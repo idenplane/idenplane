@@ -11,6 +11,18 @@
 # Run 3 pods by default; the HPA below will scale between 2 and 10.
 replicaCount: 3
 
+# ── Update strategy ───────────────────────────────────────────────────────────
+# Replace pods one at a time, a new one ready before an old one stops: no
+# outage on `helm upgrade`. Old and new versions run side by side for a moment,
+# so when a release's CHANGELOG "Before you upgrade" says it needs Recreate, or
+# when you upgrade from a release before 0.8.0, add
+#   --set strategy.type=Recreate
+strategy:
+  type: RollingUpdate
+  rollingUpdate:
+    maxUnavailable: 0
+    maxSurge: 1
+
 # ── Resources ─────────────────────────────────────────────────────────────────
 resources:
   requests:

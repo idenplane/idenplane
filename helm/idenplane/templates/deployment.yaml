@@ -11,7 +11,11 @@ spec:
   {{- end }}
   {{- with .Values.strategy }}
   strategy:
-    {{- toYaml . | nindent 4 }}
+    type: {{ .type | default "Recreate" }}
+    {{- if and (eq (.type | default "Recreate") "RollingUpdate") .rollingUpdate }}
+    rollingUpdate:
+      {{- toYaml .rollingUpdate | nindent 6 }}
+    {{- end }}
   {{- end }}
   selector:
     matchLabels:
@@ -33,6 +37,11 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "idenplane.serviceAccountName" . }}
+      # Idenplane never calls the Kubernetes API: no token in the pod unless
+      # serviceAccount.automount asks for one (it also covers a ServiceAccount
+      # this chart does not create).
+      automountServiceAccountToken: {{ .Values.serviceAccount.automount }}
+      terminationGracePeriodSeconds: {{ int .Values.terminationGracePeriodSeconds }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
       containers:
@@ -113,6 +122,13 @@ spec:
             periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
             timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
             failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+          {{- if gt (int .Values.preStopSleepSeconds) 0 }}
+          # ── Graceful stop: keep serving until the Service stops sending here ──
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "{{ int .Values.preStopSleepSeconds }}"]
+          {{- end }}
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           {{- if or .Values.volumeMounts .Values.persistence.enabled .Values.backups.enabled .Values.bootstrap.enabled }}
