@@ -344,7 +344,11 @@ env:
 
 The chart replaces pods with `strategy.type: Recreate` by default: every old pod stops before the new ones start, so there is a short outage during `helm upgrade`. Upgrading to 0.8.0 needs it, because 0.8.0 encrypts stored secrets, including the token signing key, and older versions cannot read them. Old and new pods must not run side by side.
 
-Once every installation runs 0.8.0 or later, you can switch to rolling updates for upgrades between versions that don't need this:
+`values.production.yaml` uses rolling updates instead: pods are replaced one at a time, each new one ready before an old one stops, so `helm upgrade` has no outage. Old and new versions run side by side for a moment, which is fine for upgrades between versions that don't need `Recreate`. When upgrading from a release before 0.8.0, or to a release whose notes say it needs `Recreate`, add `--set strategy.type=Recreate`; the chart drops `rollingUpdate` for it.
+
+A stopping pod waits `preStopSleepSeconds` (10 by default) before Idenplane is signalled, so the Service and the ingress stop sending it requests first; `terminationGracePeriodSeconds` (40) covers that wait and the app's own shutdown.
+
+To use rolling updates with the default values:
 
 ```yaml
 strategy:

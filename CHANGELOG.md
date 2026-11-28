@@ -20,7 +20,13 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Changed
 - **A token is verified with the published key its `kid` names**, not only the newest key. This applies to userinfo, introspection, revocation, RP-initiated and back-channel logout, the admin console and the realtime session channel, and broker state. A `kid` the realm does not publish is refused. A token without a `kid` is still checked against the current key, as before. The JWKS lists the current key first. The SAML metadata has one `KeyDescriptor` per published key.
 
+- **Helm: `values.production.yaml` upgrades without an outage.** It ran 3 to 10 replicas but replaced them with `Recreate`, so every `helm upgrade` stopped all of them first. It now uses `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`). The default values keep `Recreate`. `--set strategy.type=Recreate` now works over a values file that sets `rollingUpdate`: the chart leaves `rollingUpdate` out for it, where Kubernetes used to refuse the Deployment.
+- **Helm: a stopping pod finishes the requests it is sent.** It waits `preStopSleepSeconds` (10) before Idenplane is signalled, so the Service stops routing to it first, and `terminationGracePeriodSeconds` is 40. Measured on kind with the production values, two rolling upgrades (6 pods replaced) under constant traffic: without the wait, 6 requests failed to connect at 5 requests a second and 1 at 1 a second; with it, none.
+- **Helm: pods no longer get a Kubernetes API token.** `serviceAccount.automount` defaults to `false`, and the Deployment sets `automountServiceAccountToken` itself, so it also covers a ServiceAccount the chart does not create. Idenplane never calls the Kubernetes API.
+
 ### Before you upgrade
+- **Helm with `values.production.yaml`, upgrading from a release before 0.8.0:** add `--set strategy.type=Recreate`. Old pods cannot read the secrets 0.8.0 encrypts.
+- **Helm, a sidecar that calls the Kubernetes API:** set `serviceAccount.automount=true`.
 - Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.
 - **Before your first rotation**, check that no relying party has the realm's public key or SAML certificate pinned in its own configuration instead of reading the JWKS or metadata. Such a party refuses everything the new key signs, so give it the new key before retiring the old one.
 
