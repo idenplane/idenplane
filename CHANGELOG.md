@@ -16,8 +16,22 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
   - `{"retirePrevious": true}` retires every other key in the same step: everything they signed stops verifying, and users sign in again.
   - `GET /admin/realms/{realm}/keys` lists the published keys.
   - Rotating and retiring need `super-admin`, are written to the server log, and are recorded as admin events when the realm records them. The console has them under **Realm settings → Signing keys**.
+- **Client roles can be read, renamed and deleted one at a time.** The Admin API added `GET`, `PUT`, `PATCH` and `DELETE /admin/realms/{realm}/clients/{clientId}/roles/{roleName}`, as realm roles already had. Creating a client role whose name the client already has now answers 409 instead of 500.
 
 ### Changed
+- **Terraform provider: the documented example applies, plans clean, imports and destroys.** Before, `terraform apply` of `examples/complete` failed on its first resource. 51 of the provider's 108 API calls had no matching server route, and the resources that did reach the server wrote back values Terraform rejects. Tested against a running server: apply, plan (no changes), change in place, `terraform import` of every resource type, then destroy.
+  - **Realm, client, user, group:** attributes the server gives a default (password policy, lockout, rate limits, themes, locales, client lists, user names, group description and so on) are now Optional and Computed. Leaving one out no longer fails the apply with "inconsistent result after apply". Removing one from the configuration keeps the stored value.
+  - **Client:** `client_type` takes `confidential` or `public` in either case (the server only took upper case). `realm_id` stays the realm's name (it was replaced with the realm UUID, which broke every later read). The issued `client_secret` survives updates.
+  - **User:** setting `password` works (it sent a Keycloak-shaped body the server refused), and the password stays in state.
+  - **Role:** a client role can be changed and deleted (the endpoints above). A realm role is no longer replaced on every plan. Leaving `description` out no longer fails the apply, and removing it clears it. `client_role` is now true for a client role.
+  - **Import:** `idenplane_client`, `idenplane_user`, `idenplane_group` and `idenplane_role` imports wrote the whole import ID into `client_id`, `id` or `name`. They now import correctly.
+  - `idenplane_identity_provider` now uses the server's fields: `provider_type` (`oidc`, `oauth2` or `saml`), `client_id`, `client_secret`, `authorization_url`, `token_url`, `userinfo_url`, `jwks_url`, `issuer`, `default_scopes`, `trust_email`, `link_only`, `sync_user_profile`, and a `saml` block. `saml_sp` gives the endpoints to enter at a SAML identity provider. The old Keycloak-style fields (`provider_id`, `sync_mode`, `store_token`, the broker login flows and so on) are gone: the server never had them. `client_secret` is stored encrypted and never read back, so Terraform cannot see a change made in the console. The data source follows the same shape.
+  - `idenplane_auth_flow` (resource and data source) is removed. The server has no authentication flow API.
+  - `idenplane_user_federation` calls `/user-federation`. It called `/user-federations`, which does not exist.
+  - The client package's group membership, group role, service-account, secret regeneration, invitation and domain verification calls use the server's paths.
+  - The provider waits and retries when the admin API answers 429 (rate limited), so a large apply slows down instead of failing.
+  - An API error shows every validation message the server sent, not just "Bad Request".
+
 - **A token is verified with the published key its `kid` names**, not only the newest key. This applies to userinfo, introspection, revocation, RP-initiated and back-channel logout, the admin console and the realtime session channel, and broker state. A `kid` the realm does not publish is refused. A token without a `kid` is still checked against the current key, as before. The JWKS lists the current key first. The SAML metadata has one `KeyDescriptor` per published key.
 
 - **Helm: `values.production.yaml` upgrades without an outage.** It ran 3 to 10 replicas but replaced them with `Recreate`, so every `helm upgrade` stopped all of them first. It now uses `RollingUpdate` (`maxUnavailable: 0`, `maxSurge: 1`). The default values keep `Recreate`. `--set strategy.type=Recreate` now works over a values file that sets `rollingUpdate`: the chart leaves `rollingUpdate` out for it, where Kubernetes used to refuse the Deployment.
@@ -32,6 +46,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Helm with `values.production.yaml`, upgrading from a release before 0.8.0:** add `--set strategy.type=Recreate`. Old pods cannot read the secrets 0.8.0 encrypts.
 - **Helm, a sidecar that calls the Kubernetes API:** set `serviceAccount.automount=true`.
 - Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.
+- **Terraform:** rewrite an `idenplane_identity_provider` with the new fields, and remove any `idenplane_auth_flow`. Neither could apply before. After `terraform import`, the first apply sets the write-only values again (`client_secret`, `password`, `bind_credential`), since they cannot be read back. A realm with password history refuses a user's current password: give a new one.
 - **Before your first rotation**, check that no relying party has the realm's public key or SAML certificate pinned in its own configuration instead of reading the JWKS or metadata. Such a party refuses everything the new key signs, so give it the new key before retiring the old one.
 
 ## [0.14.2] - 2026-11-28

@@ -7,9 +7,9 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -70,6 +70,7 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the client (UUID, computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"realm_id": schema.StringAttribute{
 				MarkdownDescription: "The realm ID this client belongs to",
@@ -92,17 +93,22 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 				},
 			},
 			"client_type": schema.StringAttribute{
-				MarkdownDescription: "Client type (CONFIDENTIAL or PUBLIC)",
+				MarkdownDescription: "`confidential` (the default) or `public`, in either case.",
+				Validators:          []validator.String{stringvalidator.OneOfCaseInsensitive("confidential", "public")},
 				Optional:            true,
 				Computed:            true,
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "Display name of the client",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"description": schema.StringAttribute{
 				MarkdownDescription: "Description of the client",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"enabled": schema.BoolAttribute{
 				MarkdownDescription: "Whether the client is enabled",
@@ -112,16 +118,22 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			"redirect_uris": schema.ListAttribute{
 				MarkdownDescription: "List of valid redirect URIs",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				ElementType:         types.StringType,
 			},
 			"web_origins": schema.ListAttribute{
 				MarkdownDescription: "List of allowed web origins for CORS",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				ElementType:         types.StringType,
 			},
 			"grant_types": schema.ListAttribute{
 				MarkdownDescription: "List of allowed grant types",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				ElementType:         types.StringType,
 			},
 			"require_consent": schema.BoolAttribute{
@@ -132,6 +144,8 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			"backchannel_logout_uri": schema.StringAttribute{
 				MarkdownDescription: "Backchannel logout URI",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"backchannel_logout_session_required": schema.BoolAttribute{
 				MarkdownDescription: "Whether backchannel logout session is required",
@@ -145,11 +159,13 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			"client_secret": schema.StringAttribute{
 				MarkdownDescription: "Client secret (sensitive, computed on creation for confidential clients)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 				Sensitive:           true,
 			},
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",
@@ -192,7 +208,7 @@ func (r *ClientResource) Create(ctx context.Context, req resource.CreateRequest,
 	}
 
 	// Map the response to the Terraform state
-	var state ClientResourceModel
+	state := plan
 	mapClientToState(ctx, clientData, &state)
 
 	// Set the state
@@ -295,7 +311,8 @@ func (r *ClientResource) Update(ctx context.Context, req resource.UpdateRequest,
 	}
 
 	// Map the response to the Terraform state
-	var newState ClientResourceModel
+	// The API returns the secret only when it is issued: keep the stored one.
+	newState := plan
 	mapClientToState(ctx, clientData, &newState)
 
 	// Ensure realm_id and client_id are preserved from the original state
@@ -396,15 +413,13 @@ func (r *ClientResource) ImportState(ctx context.Context, req resource.ImportSta
 	// Map the client to the state
 	var state ClientResourceModel
 	mapClientToState(ctx, clientData, &state)
+	state.RealmID = types.StringValue(realmName)
 
 	// Set the state with the import ID
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
 	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	// Add the import state ID
-	resource.ImportStatePassthroughID(ctx, path.Root("client_id"), req, resp)
 
 	tflog.Debug(ctx, "Client imported successfully", map[string]interface{}{
 		"client_id": clientData.ClientID,
@@ -418,51 +433,51 @@ func (r *ClientResource) ImportState(ctx context.Context, req resource.ImportSta
 func mapClientPlanToCreateRequest(ctx context.Context, plan ClientResourceModel, req *client.CreateClientRequest) diag.Diagnostics {
 	var diags diag.Diagnostics
 
-	if !plan.ClientType.IsNull() {
-		req.ClientType = plan.ClientType.ValueString()
+	if !plan.ClientType.IsNull() && !plan.ClientType.IsUnknown() {
+		req.ClientType = strings.ToUpper(plan.ClientType.ValueString())
 	}
 
-	if !plan.Name.IsNull() {
+	if !plan.Name.IsNull() && !plan.Name.IsUnknown() {
 		req.Name = plan.Name.ValueString()
 	}
 
-	if !plan.Description.IsNull() {
+	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		req.Description = plan.Description.ValueString()
 	}
 
-	if !plan.Enabled.IsNull() {
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
 		enabled := plan.Enabled.ValueBool()
 		req.Enabled = &enabled
 	}
 
-	if !plan.RedirectUris.IsNull() {
+	if !plan.RedirectUris.IsNull() && !plan.RedirectUris.IsUnknown() {
 		var uris []string
 		diags.Append(plan.RedirectUris.ElementsAs(ctx, &uris, false)...)
 		req.RedirectUris = uris
 	}
 
-	if !plan.WebOrigins.IsNull() {
+	if !plan.WebOrigins.IsNull() && !plan.WebOrigins.IsUnknown() {
 		var origins []string
 		diags.Append(plan.WebOrigins.ElementsAs(ctx, &origins, false)...)
 		req.WebOrigins = origins
 	}
 
-	if !plan.GrantTypes.IsNull() {
+	if !plan.GrantTypes.IsNull() && !plan.GrantTypes.IsUnknown() {
 		var grantTypes []string
 		diags.Append(plan.GrantTypes.ElementsAs(ctx, &grantTypes, false)...)
 		req.GrantTypes = grantTypes
 	}
 
-	if !plan.RequireConsent.IsNull() {
+	if !plan.RequireConsent.IsNull() && !plan.RequireConsent.IsUnknown() {
 		val := plan.RequireConsent.ValueBool()
 		req.RequireConsent = &val
 	}
 
-	if !plan.BackchannelLogoutUri.IsNull() {
+	if !plan.BackchannelLogoutUri.IsNull() && !plan.BackchannelLogoutUri.IsUnknown() {
 		req.BackchannelLogoutUri = plan.BackchannelLogoutUri.ValueString()
 	}
 
-	if !plan.BackchannelLogoutSessionRequired.IsNull() {
+	if !plan.BackchannelLogoutSessionRequired.IsNull() && !plan.BackchannelLogoutSessionRequired.IsUnknown() {
 		val := plan.BackchannelLogoutSessionRequired.ValueBool()
 		req.BackchannelLogoutSessionRequired = &val
 	}
@@ -475,51 +490,51 @@ func mapClientPlanToCreateRequest(ctx context.Context, plan ClientResourceModel,
 func mapClientPlanToUpdateRequest(ctx context.Context, plan ClientResourceModel, req *client.UpdateClientRequest) diag.Diagnostics {
 	var diags diag.Diagnostics
 
-	if !plan.ClientType.IsNull() {
-		req.ClientType = plan.ClientType.ValueString()
+	if !plan.ClientType.IsNull() && !plan.ClientType.IsUnknown() {
+		req.ClientType = strings.ToUpper(plan.ClientType.ValueString())
 	}
 
-	if !plan.Name.IsNull() {
+	if !plan.Name.IsNull() && !plan.Name.IsUnknown() {
 		req.Name = plan.Name.ValueString()
 	}
 
-	if !plan.Description.IsNull() {
+	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		req.Description = plan.Description.ValueString()
 	}
 
-	if !plan.Enabled.IsNull() {
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
 		enabled := plan.Enabled.ValueBool()
 		req.Enabled = &enabled
 	}
 
-	if !plan.RedirectUris.IsNull() {
+	if !plan.RedirectUris.IsNull() && !plan.RedirectUris.IsUnknown() {
 		var uris []string
 		diags.Append(plan.RedirectUris.ElementsAs(ctx, &uris, false)...)
 		req.RedirectUris = uris
 	}
 
-	if !plan.WebOrigins.IsNull() {
+	if !plan.WebOrigins.IsNull() && !plan.WebOrigins.IsUnknown() {
 		var origins []string
 		diags.Append(plan.WebOrigins.ElementsAs(ctx, &origins, false)...)
 		req.WebOrigins = origins
 	}
 
-	if !plan.GrantTypes.IsNull() {
+	if !plan.GrantTypes.IsNull() && !plan.GrantTypes.IsUnknown() {
 		var grantTypes []string
 		diags.Append(plan.GrantTypes.ElementsAs(ctx, &grantTypes, false)...)
 		req.GrantTypes = grantTypes
 	}
 
-	if !plan.RequireConsent.IsNull() {
+	if !plan.RequireConsent.IsNull() && !plan.RequireConsent.IsUnknown() {
 		val := plan.RequireConsent.ValueBool()
 		req.RequireConsent = &val
 	}
 
-	if !plan.BackchannelLogoutUri.IsNull() {
+	if !plan.BackchannelLogoutUri.IsNull() && !plan.BackchannelLogoutUri.IsUnknown() {
 		req.BackchannelLogoutUri = plan.BackchannelLogoutUri.ValueString()
 	}
 
-	if !plan.BackchannelLogoutSessionRequired.IsNull() {
+	if !plan.BackchannelLogoutSessionRequired.IsNull() && !plan.BackchannelLogoutSessionRequired.IsUnknown() {
 		val := plan.BackchannelLogoutSessionRequired.ValueBool()
 		req.BackchannelLogoutSessionRequired = &val
 	}
@@ -530,9 +545,12 @@ func mapClientPlanToUpdateRequest(ctx context.Context, plan ClientResourceModel,
 // mapClientToState maps the API client response to the Terraform state
 func mapClientToState(ctx context.Context, clientData *client.Client, state *ClientResourceModel) {
 	state.ID = types.StringValue(clientData.ID)
-	state.RealmID = types.StringValue(clientData.RealmID)
+	// realm_id holds the realm name, as configured; the API answers the realm UUID.
 	state.ClientID = types.StringValue(clientData.ClientID)
-	state.ClientType = types.StringValue(clientData.ClientType)
+	// The API answers CONFIDENTIAL or PUBLIC; keep the configured spelling.
+	if !strings.EqualFold(state.ClientType.ValueString(), clientData.ClientType) {
+		state.ClientType = types.StringValue(strings.ToLower(clientData.ClientType))
+	}
 	state.Name = types.StringValue(clientData.Name)
 	state.Description = types.StringValue(clientData.Description)
 	state.Enabled = types.BoolValue(clientData.Enabled)
@@ -544,26 +562,28 @@ func mapClientToState(ctx context.Context, clientData *client.Client, state *Cli
 	state.UpdatedAt = types.StringValue(clientData.UpdatedAt)
 
 	// Include client secret if returned (only on creation for confidential clients)
-	if clientData.ClientSecret != "" {
+	if clientData.ClientSecret != "" && clientData.ClientSecret != client.SecretPlaceholder {
 		state.ClientSecret = types.StringValue(clientData.ClientSecret)
+	} else if state.ClientSecret.IsUnknown() {
+		state.ClientSecret = types.StringNull()
 	}
 
 	// Handle list types
-	if len(clientData.RedirectUris) > 0 {
+	{
 		redirectUris, diag := types.ListValueFrom(ctx, types.StringType, clientData.RedirectUris)
 		if !diag.HasError() {
 			state.RedirectUris = redirectUris
 		}
 	}
 
-	if len(clientData.WebOrigins) > 0 {
+	{
 		webOrigins, diag := types.ListValueFrom(ctx, types.StringType, clientData.WebOrigins)
 		if !diag.HasError() {
 			state.WebOrigins = webOrigins
 		}
 	}
 
-	if len(clientData.GrantTypes) > 0 {
+	{
 		grantTypes, diag := types.ListValueFrom(ctx, types.StringType, clientData.GrantTypes)
 		if !diag.HasError() {
 			state.GrantTypes = grantTypes

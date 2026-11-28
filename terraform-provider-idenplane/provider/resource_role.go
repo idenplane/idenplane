@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -61,6 +60,7 @@ func (r *RoleResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the role (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"realm_id": schema.StringAttribute{
 				MarkdownDescription: "The realm ID this role belongs to",
@@ -104,6 +104,7 @@ func (r *RoleResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",
@@ -226,9 +227,9 @@ func (r *RoleResource) Read(ctx context.Context, req resource.ReadRequest, resp 
 	// Map the response to the Terraform state
 	mapRoleToState(ctx, role, &state)
 
-	// Ensure realm_id and client_id are preserved
+	// Ensure realm_id is preserved; client_id stays as in state (null for a
+	// realm role).
 	state.RealmID = types.StringValue(realmName)
-	state.ClientID = types.StringValue(clientID)
 
 	// Set the state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -437,7 +438,10 @@ func (r *RoleResource) ImportState(ctx context.Context, req resource.ImportState
 
 	// Ensure realm_id, client_id, and name are set
 	state.RealmID = types.StringValue(realmName)
-	state.ClientID = types.StringValue(clientID)
+	state.ClientID = types.StringNull()
+	if clientID != "" {
+		state.ClientID = types.StringValue(clientID)
+	}
 	state.Name = types.StringValue(roleName)
 
 	// Set the state with the import ID
@@ -445,9 +449,6 @@ func (r *RoleResource) ImportState(ctx context.Context, req resource.ImportState
 	if resp.Diagnostics.HasError() {
 		return
 	}
-
-	// Add the import state ID
-	resource.ImportStatePassthroughID(ctx, path.Root("name"), req, resp)
 
 	tflog.Debug(ctx, "Role imported successfully", map[string]interface{}{
 		"name":      role.Name,
@@ -466,18 +467,20 @@ func mapRolePlanToCreateRequest(ctx context.Context, plan RoleResourceModel, req
 
 // mapRolePlanToUpdateRequest maps the Terraform plan to the update request
 func mapRolePlanToUpdateRequest(ctx context.Context, plan RoleResourceModel, req *client.UpdateRoleRequest) {
-	if !plan.Description.IsNull() {
-		req.Description = plan.Description.ValueString()
-	}
+	req.Description = plan.Description.ValueStringPointer()
 }
 
 // mapRoleToState maps the API role response to the Terraform state
 func mapRoleToState(ctx context.Context, role *client.Role, state *RoleResourceModel) {
 	state.ID = types.StringValue(role.ID)
 	state.Name = types.StringValue(role.Name)
-	state.Description = types.StringValue(role.Description)
+	state.Description = types.StringNull()
+	if role.Description != "" {
+		state.Description = types.StringValue(role.Description)
+	}
 	state.Composite = types.BoolValue(role.Composite)
-	state.ClientRole = types.BoolValue(role.ClientRole)
+	// The server marks a client role by its clientId.
+	state.ClientRole = types.BoolValue(role.ClientRole || role.ClientID != nil)
 	state.CreatedAt = types.StringValue(role.CreatedAt)
 	state.UpdatedAt = types.StringValue(role.UpdatedAt)
 }

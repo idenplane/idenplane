@@ -4,6 +4,7 @@ package client
 import (
 	"context"
 	"fmt"
+	"net/url"
 )
 
 // Organization represents an organization in the Idenplane API
@@ -261,10 +262,10 @@ func (c *OrganizationsClient) CreateInvitation(ctx context.Context, realmName, s
 	return &invitation, nil
 }
 
-// AcceptInvitation accepts an invitation to an organization
+// AcceptInvitation accepts the invitation with req.Token for req.UserID.
 func (c *OrganizationsClient) AcceptInvitation(ctx context.Context, realmName, slug string, req AcceptInvitationRequest) (*OrganizationMember, error) {
 	var member OrganizationMember
-	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/invitations/accept", realmName, slug)
+	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/invitations/%s/accept", realmName, slug, url.PathEscape(req.Token))
 	err := c.httpClient.PostJSON(ctx, path, req, nil, &member)
 	if err != nil {
 		return nil, fmt.Errorf("failed to accept invitation: %w", err)
@@ -288,7 +289,7 @@ func (c *OrganizationsClient) ListInvitations(ctx context.Context, realmName, sl
 // InitiateDomainVerification initiates domain verification and returns the DNS record to add
 func (c *OrganizationsClient) InitiateDomainVerification(ctx context.Context, realmName, slug string, req VerifyDomainRequest) (*DomainVerificationResult, error) {
 	var result DomainVerificationResult
-	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/domains/verify/initiate", realmName, slug)
+	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/verify-domain/initiate", realmName, slug)
 	err := c.httpClient.PostJSON(ctx, path, req, nil, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to initiate domain verification: %w", err)
@@ -299,7 +300,7 @@ func (c *OrganizationsClient) InitiateDomainVerification(ctx context.Context, re
 // VerifyDomain verifies domain ownership via DNS
 func (c *OrganizationsClient) VerifyDomain(ctx context.Context, realmName, slug string, req VerifyDomainRequest) (*DomainVerificationResult, error) {
 	var result DomainVerificationResult
-	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/domains/verify", realmName, slug)
+	path := fmt.Sprintf("/admin/realms/%s/organizations/%s/verify-domain", realmName, slug)
 	err := c.httpClient.PostJSON(ctx, path, req, nil, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to verify domain: %w", err)

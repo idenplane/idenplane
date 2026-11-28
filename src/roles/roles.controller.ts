@@ -143,6 +143,63 @@ export class RolesController {
     return this.rolesService.findClientRoles(realm, clientId);
   }
 
+  @Get('clients/:clientId/roles/:roleName')
+  @ApiOperation({ summary: 'Get a client role by name' })
+  @ApiResponse({ status: 200, description: 'Client role details' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Client or role not found' })
+  findClientRole(
+    @CurrentRealm() realm: Realm,
+    @Param('clientId') clientId: string,
+    @Param('roleName') roleName: string,
+  ) {
+    return this.rolesService.findClientRoleByName(realm, clientId, roleName);
+  }
+
+  @Put('clients/:clientId/roles/:roleName')
+  @ApiOperation({ summary: 'Update a client role (full replace)' })
+  @ApiResponse({ status: 200, description: 'Client role updated' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Client or role not found' })
+  @ApiResponse({ status: 409, description: 'Role name conflict' })
+  updateClientRole(
+    @CurrentRealm() realm: Realm,
+    @Param('clientId') clientId: string,
+    @Param('roleName') roleName: string,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.rolesService.updateClientRole(realm, clientId, roleName, dto);
+  }
+
+  @Patch('clients/:clientId/roles/:roleName')
+  @ApiOperation({ summary: 'Partially update a client role' })
+  @ApiResponse({ status: 200, description: 'Client role updated' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Client or role not found' })
+  @ApiResponse({ status: 409, description: 'Role name conflict' })
+  patchClientRole(
+    @CurrentRealm() realm: Realm,
+    @Param('clientId') clientId: string,
+    @Param('roleName') roleName: string,
+    @Body() dto: UpdateRoleDto,
+  ) {
+    return this.rolesService.updateClientRole(realm, clientId, roleName, dto);
+  }
+
+  @Delete('clients/:clientId/roles/:roleName')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Delete a client role' })
+  @ApiResponse({ status: 204, description: 'Client role deleted' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Client or role not found' })
+  deleteClientRole(
+    @CurrentRealm() realm: Realm,
+    @Param('clientId') clientId: string,
+    @Param('roleName') roleName: string,
+  ) {
+    return this.rolesService.deleteClientRole(realm, clientId, roleName);
+  }
+
   // ─── User Realm Role Assignment ─────────────────────────
 
   @Post('users/:userId/role-mappings/realm')
