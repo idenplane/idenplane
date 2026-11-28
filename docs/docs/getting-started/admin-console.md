@@ -107,7 +107,6 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Risk Dashboard** | Continuous-verification signals and risk scoring |
 | **Risk Policies** | What the risk engine does about them |
 | **Webhooks** | Outbound event delivery |
-| **Theme Builder** | Per-realm branding for login, consent, account and email pages |
 | **Migration Wizard** | Import from Keycloak, Auth0, Zitadel or Authentik (super-admins only) |
 
 ---
