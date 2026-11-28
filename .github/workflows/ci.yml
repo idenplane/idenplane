@@ -466,6 +466,34 @@ jobs:
       - name: Test
         run: go test ./...
 
+  python-sdk:
+    # packages/idenplane-python has 126 tests that no job ran. The oldest and
+    # newest Python it supports (pyproject.toml requires-python). In the
+    # official image: setup-python has no 3.9 for the Ubuntu 26.04 runners.
+    name: Python SDK — ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    container: python:${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+    defaults:
+      run:
+        working-directory: packages/idenplane-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+
   android-sdk:
     # packages/idenplane-android had real Kotlin source but no
     # settings.gradle.kts or Gradle wrapper, so it had never been compiled by
