@@ -15,15 +15,39 @@ const makeCache = () => {
     setLocalSigningKey: jest.fn((r: string, v: unknown) =>
       rows.set(`k:${r}`, v),
     ),
+    getLocalVerificationKeys: jest.fn(
+      (r: string) => rows.get(`v:${r}`) ?? null,
+    ),
+    setLocalVerificationKeys: jest.fn((r: string, v: unknown) =>
+      rows.set(`v:${r}`, v),
+    ),
   };
 };
 
 describe('CachedLookupsService', () => {
   const client = { id: 'c1', realmId: 'r1', clientId: 'app', enabled: true };
   const key = { id: 'k1', realmId: 'r1', kid: 'kid-1', active: true };
+  // Published keys, newest (current) first: kid-2 replaced kid-1 in a rotation.
+  const published = [
+    {
+      kid: 'kid-2',
+      algorithm: 'RS256',
+      publicKey: 'PUB-2',
+      createdAt: new Date(2),
+    },
+    {
+      kid: 'kid-1',
+      algorithm: 'RS256',
+      publicKey: 'PUB-1',
+      createdAt: new Date(1),
+    },
+  ];
+  /** A JWT-shaped string whose protected header is `header`. */
+  const tokenWith = (header: Record<string, unknown>) =>
+    `${Buffer.from(JSON.stringify(header)).toString('base64url')}.e30.sig`;
   let prisma: {
     client: { findUnique: jest.Mock };
-    realmSigningKey: { findFirst: jest.Mock };
+    realmSigningKey: { findFirst: jest.Mock; findMany: jest.Mock };
   };
   let cache: ReturnType<typeof makeCache>;
   let lookups: CachedLookupsService;
@@ -31,7 +55,10 @@ describe('CachedLookupsService', () => {
   beforeEach(() => {
     prisma = {
       client: { findUnique: jest.fn().mockResolvedValue(client) },
-      realmSigningKey: { findFirst: jest.fn().mockResolvedValue(key) },
+      realmSigningKey: {
+        findFirst: jest.fn().mockResolvedValue(key),
+        findMany: jest.fn().mockResolvedValue(published),
+      },
     };
     cache = makeCache();
     lookups = new CachedLookupsService(
@@ -93,5 +120,64 @@ describe('CachedLookupsService', () => {
     prisma.realmSigningKey.findFirst.mockResolvedValue(null);
     expect(await lookups.activeSigningKey('r1')).toBeNull();
     expect(cache.setLocalSigningKey).not.toHaveBeenCalled();
+  });
+
+  describe('verification keys (rotation)', () => {
+    it('reads the published keys once, newest first, public halves only', async () => {
+      expect(await lookups.verificationKeys('r1')).toEqual(published);
+      expect(await lookups.verificationKeys('r1')).toEqual(published);
+      expect(prisma.realmSigningKey.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'r1', active: true },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          kid: true,
+          algorithm: true,
+          publicKey: true,
+          createdAt: true,
+        },
+      });
+    });
+
+    it('verifies a token with the published key its kid names, the previous one included', async () => {
+      expect(
+        (
+          await lookups.verificationKey(
+            'r1',
+            tokenWith({ alg: 'RS256', kid: 'kid-2' }),
+          )
+        )?.publicKey,
+      ).toBe('PUB-2');
+      expect(
+        (
+          await lookups.verificationKey(
+            'r1',
+            tokenWith({ alg: 'RS256', kid: 'kid-1' }),
+          )
+        )?.publicKey,
+      ).toBe('PUB-1');
+    });
+
+    it('has no key for a retired or unknown kid, or for something that is not a JWT', async () => {
+      expect(
+        await lookups.verificationKey(
+          'r1',
+          tokenWith({ alg: 'RS256', kid: 'kid-0-retired' }),
+        ),
+      ).toBeNull();
+      expect(await lookups.verificationKey('r1', 'not-a-jwt')).toBeNull();
+      expect(await lookups.verificationKey('r1', '')).toBeNull();
+    });
+
+    it('gives a token without a kid the current key, as before rotation', async () => {
+      expect(
+        (await lookups.verificationKey('r1', tokenWith({ alg: 'RS256' })))?.kid,
+      ).toBe('kid-2');
+      prisma.realmSigningKey.findMany.mockResolvedValue([]);
+      cache.rows.clear();
+      expect(
+        await lookups.verificationKey('r1', tokenWith({ alg: 'RS256' })),
+      ).toBeNull();
+    });
   });
 });

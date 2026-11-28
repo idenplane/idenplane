@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import type { Client, Prisma, RealmSigningKey } from '@prisma/client';
+import { decodeProtectedHeader } from 'jose';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from './cache.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -24,6 +25,14 @@ const USER_PROFILE_SELECT = {
 export type UserProfile = Prisma.UserGetPayload<{
   select: typeof USER_PROFILE_SELECT;
 }>;
+
+/** A published signing key, public half only. */
+export interface VerificationKey {
+  kid: string;
+  algorithm: string;
+  publicKey: string;
+  createdAt: Date;
+}
 
 /**
  * The lookups every token, introspection and verification request makes,
@@ -54,9 +63,11 @@ export class CachedLookupsService {
   }
 
   /**
-   * The realm's signing key for new tokens and for verifying them: the
+   * The realm's current signing key, for new tokens and SAML responses: the
    * newest active one, or null if the realm has none. `privateKey` is the
    * decrypted PEM (it is encrypted at rest); it stays in this process.
+   * Verifying a token takes `verificationKey`, which also accepts the keys a
+   * rotation left published.
    */
   async activeSigningKey(realmId: string): Promise<RealmSigningKey | null> {
     const cached = this.cache.getLocalSigningKey<RealmSigningKey>(realmId);
@@ -72,6 +83,47 @@ export class CachedLookupsService {
     };
     this.cache.setLocalSigningKey(realmId, key);
     return key;
+  }
+
+  /**
+   * The realm's published keys, newest (the current signing key) first:
+   * every active key, the ones a rotation left behind included, until an
+   * admin retires them. Public halves only. These are the keys in the
+   * realm's JWKS, and the only ones a token of the realm verifies with.
+   */
+  async verificationKeys(realmId: string): Promise<VerificationKey[]> {
+    const cached =
+      this.cache.getLocalVerificationKeys<VerificationKey[]>(realmId);
+    if (cached) return cached;
+    const keys = await this.prisma.realmSigningKey.findMany({
+      where: { realmId, active: true },
+      orderBy: { createdAt: 'desc' },
+      select: { kid: true, algorithm: true, publicKey: true, createdAt: true },
+    });
+    this.cache.setLocalVerificationKeys(realmId, keys);
+    return keys;
+  }
+
+  /**
+   * The published key that verifies `token`: the one its header's `kid`
+   * names, or null if the realm publishes no such key (retired, from
+   * another realm, or forged) or the token is not a JWT. A token without a
+   * `kid` gets the current key, as before rotation existed; every token this
+   * server signs carries one. Callers treat null as an invalid token.
+   */
+  async verificationKey(
+    realmId: string,
+    token: string,
+  ): Promise<VerificationKey | null> {
+    let kid: string | undefined;
+    try {
+      kid = decodeProtectedHeader(token).kid;
+    } catch {
+      return null;
+    }
+    const keys = await this.verificationKeys(realmId);
+    if (kid === undefined) return keys[0] ?? null;
+    return keys.find((k) => k.kid === kid) ?? null;
   }
 
   /**

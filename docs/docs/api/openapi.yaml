@@ -285,6 +285,142 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /admin/realms/{realmName}/keys:
+    get:
+      tags:
+        - Realms
+      summary: List a realm's signing keys
+      description: >-
+        The keys the realm publishes in its JWKS and SAML metadata, the current
+        signing key (the newest) first. No key material: the public keys are in
+        the JWKS.
+      operationId: listSigningKeys
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The published keys
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SigningKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /admin/realms/{realmName}/keys/rotate:
+    post:
+      tags:
+        - Realms
+      summary: Rotate a realm's signing key
+      description: >-
+        Adds a new key, which signs every access token, ID token, logout token
+        and SAML response from now on. The previous key stays published and
+        keeps verifying what it signed until it is retired; wait at least the
+        realm's longest token lifetime first. With retirePrevious, every other
+        key is retired at once: everything they signed stops verifying, and
+        users sign in again (for a key that leaked). Requires super-admin.
+      operationId: rotateSigningKey
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                retirePrevious:
+                  type: boolean
+                  default: false
+                  description: Also retire every other key of the realm at once.
+      responses:
+        '200':
+          description: The new current key, the keys retired with it, and the published keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [current, retired, keys]
+                properties:
+                  current:
+                    type: string
+                    description: kid of the new current key
+                  retired:
+                    type: array
+                    items:
+                      type: string
+                    description: kids retired in the same step (empty without retirePrevious)
+                  keys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SigningKey'
+        '400':
+          description: retirePrevious is not a boolean
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Requires super-admin
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /admin/realms/{realmName}/keys/{kid}:
+    delete:
+      tags:
+        - Realms
+      summary: Retire a signing key
+      description: >-
+        Deletes a key that no longer signs, private half included: it leaves the
+        JWKS and SAML metadata, and nothing it signed verifies any more. Cannot
+        be undone. The current signing key cannot be retired: rotate first.
+        Requires super-admin.
+      operationId: retireSigningKey
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: kid
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The retired key and the published keys
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [retired, keys]
+                properties:
+                  retired:
+                    type: string
+                  keys:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SigningKey'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: Requires super-admin
+        '404':
+          description: Realm or key not found
+        '409':
+          description: The key is the realm's current signing key
+
   /admin/realms/{realmName}/email/test:
     post:
       tags:
@@ -2417,6 +2553,22 @@ components:
           description: What the export left out, and why (ignored on import)
           items: { type: object }
     # ── Realm ──────────────────────────────────────────────────────────────────
+    SigningKey:
+      type: object
+      description: A realm's published signing key, without key material.
+      required: [kid, algorithm, createdAt, current]
+      properties:
+        kid:
+          type: string
+        algorithm:
+          type: string
+          example: RS256
+        createdAt:
+          type: string
+          format: date-time
+        current:
+          type: boolean
+          description: The key new tokens and SAML responses are signed with (the newest one).
     Realm:
       type: object
       properties:
