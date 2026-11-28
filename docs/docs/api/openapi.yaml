@@ -1811,6 +1811,161 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: The client already has a role with this name
+
+  /admin/realms/{realmName}/clients/{clientId}/roles/{roleName}:
+    get:
+      tags:
+        - Roles
+      summary: Get client role by name
+      description: Returns one role of a client.
+      operationId: getClientRole
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: clientId
+          in: path
+          required: true
+          description: The client's client_id or its ID.
+          schema:
+            type: string
+        - name: roleName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Client role details
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+    put:
+      tags:
+        - Roles
+      summary: Update client role (full replace)
+      description: Renames a client role or changes its description. A name the client already has is refused with 409.
+      operationId: updateClientRole
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: clientId
+          in: path
+          required: true
+          description: The client's client_id or its ID.
+          schema:
+            type: string
+        - name: roleName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleRequest'
+      responses:
+        '200':
+          description: Client role updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Role name conflict
+
+    patch:
+      tags:
+        - Roles
+      summary: Partially update client role
+      description: Same as PUT; only the fields sent change.
+      operationId: patchClientRole
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: clientId
+          in: path
+          required: true
+          description: The client's client_id or its ID.
+          schema:
+            type: string
+        - name: roleName
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoleRequest'
+      responses:
+        '200':
+          description: Client role updated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Role'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: Role name conflict
+
+    delete:
+      tags:
+        - Roles
+      summary: Delete client role
+      description: Deletes a client role and its assignments to users and groups.
+      operationId: deleteClientRole
+      parameters:
+        - name: realmName
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: clientId
+          in: path
+          required: true
+          description: The client's client_id or its ID.
+          schema:
+            type: string
+        - name: roleName
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Client role deleted
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
 
   /admin/realms/{realmName}/users/{userId}/role-mappings/realm:
     get:

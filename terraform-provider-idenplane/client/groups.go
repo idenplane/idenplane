@@ -136,7 +136,7 @@ func (c *GroupsClient) GetGroupMembers(ctx context.Context, realmName, groupID s
 
 // AddUserToGroup adds a user to a group
 func (c *GroupsClient) AddUserToGroup(ctx context.Context, realmName, userID, groupID string) error {
-	path := fmt.Sprintf("/admin/realms/%s/groups/%s/members/%s", realmName, groupID, userID)
+	path := fmt.Sprintf("/admin/realms/%s/users/%s/groups/%s", realmName, userID, groupID)
 	_, err := c.httpClient.Put(ctx, path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to add user to group: %w", err)
@@ -146,7 +146,7 @@ func (c *GroupsClient) AddUserToGroup(ctx context.Context, realmName, userID, gr
 
 // RemoveUserFromGroup removes a user from a group
 func (c *GroupsClient) RemoveUserFromGroup(ctx context.Context, realmName, userID, groupID string) error {
-	path := fmt.Sprintf("/admin/realms/%s/groups/%s/members/%s", realmName, groupID, userID)
+	path := fmt.Sprintf("/admin/realms/%s/users/%s/groups/%s", realmName, userID, groupID)
 	_, err := c.httpClient.Delete(ctx, path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to remove user from group: %w", err)
@@ -178,10 +178,10 @@ func (c *GroupsClient) GetGroupRoles(ctx context.Context, realmName, groupID str
 	return roles, nil
 }
 
-// AssignRolesToGroup assigns realm roles to a group
+// AssignRolesToGroup assigns roles to a group
 func (c *GroupsClient) AssignRolesToGroup(ctx context.Context, realmName, groupID string, roles []Role) (*AssignGroupRolesResponse, error) {
 	var resp AssignGroupRolesResponse
-	path := fmt.Sprintf("/admin/realms/%s/groups/%s/role-mappings/realm", realmName, groupID)
+	path := fmt.Sprintf("/admin/realms/%s/groups/%s/role-mappings", realmName, groupID)
 	req := AssignGroupRolesRequest{Roles: roles}
 	err := c.httpClient.PostJSON(ctx, path, req, nil, &resp)
 	if err != nil {
@@ -190,24 +190,13 @@ func (c *GroupsClient) AssignRolesToGroup(ctx context.Context, realmName, groupI
 	return &resp, nil
 }
 
-// RemoveRolesFromGroup removes realm roles from a group
+// RemoveRolesFromGroup removes roles from a group
 func (c *GroupsClient) RemoveRolesFromGroup(ctx context.Context, realmName, groupID string, roles []Role) error {
-	path := fmt.Sprintf("/admin/realms/%s/groups/%s/role-mappings/realm", realmName, groupID)
+	path := fmt.Sprintf("/admin/realms/%s/groups/%s/role-mappings", realmName, groupID)
 	req := AssignGroupRolesRequest{Roles: roles}
 	_, err := c.httpClient.Delete(ctx, path, req)
 	if err != nil {
 		return fmt.Errorf("failed to remove roles from group: %w", err)
 	}
 	return nil
-}
-
-// GetUserGroupRoles returns all roles a user inherits through group membership
-func (c *GroupsClient) GetUserGroupRoles(ctx context.Context, realmName, userID string) ([]Role, error) {
-	var roles []Role
-	path := fmt.Sprintf("/admin/realms/%s/users/%s/role-mappings/groups", realmName, userID)
-	err := c.httpClient.GetJSON(ctx, path, nil, &roles)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get user group roles: %w", err)
-	}
-	return roles, nil
 }

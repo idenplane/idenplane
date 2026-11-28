@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -18,6 +20,8 @@ type HTTPClient struct {
 	apiKey    string
 	headers   map[string]string
 	client    *http.Client
+	// retryScale shortens rate-limit waits in tests; 0 means real time.
+	retryScale float64
 }
 
 // HTTPClientConfig contains configuration for creating an HTTP client
@@ -95,28 +99,56 @@ func (c *HTTPClient) doRequest(ctx context.Context, method, url string, body int
 		}
 	}
 
-	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(reqBody))
-	if err != nil {
-		return nil, 0, fmt.Errorf("failed to create request: %w", err)
-	}
+	// The admin API is rate limited: on 429, wait (Retry-After, else 1s,
+	// 2s, 4s, ...) and try again, so a large apply slows down instead of failing.
+	for attempt := 0; ; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(reqBody))
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to create request: %w", err)
+		}
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
 
-	// Set headers
-	for k, v := range c.headers {
-		req.Header.Set(k, v)
-	}
+		resp, err := c.client.Do(req)
+		if err != nil {
+			return nil, 0, fmt.Errorf("request failed: %w", err)
+		}
+		respBody, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil {
+			return nil, resp.StatusCode, fmt.Errorf("failed to read response body: %w", err)
+		}
 
-	resp, err := c.client.Do(req)
-	if err != nil {
-		return nil, 0, fmt.Errorf("request failed: %w", err)
+		if resp.StatusCode != http.StatusTooManyRequests || attempt >= maxRateLimitRetries {
+			return respBody, resp.StatusCode, nil
+		}
+		wait := time.Duration(1<<attempt) * time.Second
+		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && s > 0 {
+			wait = time.Duration(s) * time.Second
+		}
+		if wait > maxRateLimitWait {
+			wait = maxRateLimitWait
+		}
+		select {
+		case <-ctx.Done():
+			return nil, 0, ctx.Err()
+		case <-time.After(c.retryWait(wait)):
+		}
 	}
-	defer resp.Body.Close()
+}
 
-	respBody, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, resp.StatusCode, fmt.Errorf("failed to read response body: %w", err)
+const (
+	maxRateLimitRetries = 6
+	maxRateLimitWait    = 60 * time.Second
+)
+
+// retryWait is how long to wait before a retry (tests shorten it).
+func (c *HTTPClient) retryWait(d time.Duration) time.Duration {
+	if c.retryScale > 0 {
+		return time.Duration(float64(d) * c.retryScale)
 	}
-
-	return respBody, resp.StatusCode, nil
+	return d
 }
 
 // handleError converts an error response into a Go error
@@ -125,27 +157,30 @@ func (c *HTTPClient) handleError(respBody []byte, statusCode int) error {
 		return nil
 	}
 
-	// Try to parse error message from response
+	// The server answers {"message": "..."} or, for a failed validation,
+	// {"message": ["...", "..."]}: show every message.
 	var errResp ErrorResponse
-	if len(respBody) > 0 {
-		if err := json.Unmarshal(respBody, &errResp); err == nil {
-			if errResp.Message != "" {
-				return fmt.Errorf("error %d: %s", statusCode, errResp.Message)
-			}
-			if len(errResp.Error) > 0 {
-				return fmt.Errorf("error %d: %s", statusCode, errResp.Error)
-			}
+	if len(respBody) > 0 && json.Unmarshal(respBody, &errResp) == nil {
+		var one string
+		var many []string
+		switch {
+		case json.Unmarshal(errResp.Message, &one) == nil && one != "":
+			return fmt.Errorf("error %d: %s", statusCode, one)
+		case json.Unmarshal(errResp.Message, &many) == nil && len(many) > 0:
+			return fmt.Errorf("error %d: %s", statusCode, strings.Join(many, "; "))
+		case errResp.Error != "":
+			return fmt.Errorf("error %d: %s", statusCode, errResp.Error)
 		}
 	}
 
 	return fmt.Errorf("error %d: %s", statusCode, http.StatusText(statusCode))
 }
 
-// ErrorResponse represents an API error response
+// ErrorResponse represents an API error response. Message is a string or a
+// list of strings.
 type ErrorResponse struct {
-	Message string   `json:"message"`
-	Error   string   `json:"error"`
-	Errors  []string `json:"errors"`
+	Message json.RawMessage `json:"message"`
+	Error   string          `json:"error"`
 }
 
 // Get performs a GET request

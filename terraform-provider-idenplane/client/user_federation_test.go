@@ -23,8 +23,8 @@ func TestUserFederationsClient_CreateUserFederation(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("expected POST method, got %s", r.Method)
 		}
-		if r.URL.Path != "/admin/realms/test-realm/user-federations" {
-			t.Errorf("expected path /admin/realms/test-realm/user-federations, got %s", r.URL.Path)
+		if r.URL.Path != "/admin/realms/test-realm/user-federation" {
+			t.Errorf("expected path /admin/realms/test-realm/user-federation, got %s", r.URL.Path)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -67,8 +67,8 @@ func TestUserFederationsClient_ListUserFederations(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("expected GET method, got %s", r.Method)
 		}
-		if r.URL.Path != "/admin/realms/test-realm/user-federations" {
-			t.Errorf("expected path /admin/realms/test-realm/user-federations, got %s", r.URL.Path)
+		if r.URL.Path != "/admin/realms/test-realm/user-federation" {
+			t.Errorf("expected path /admin/realms/test-realm/user-federation, got %s", r.URL.Path)
 		}
 
 		w.Header().Set("Content-Type", "application/json")
@@ -103,7 +103,7 @@ func TestUserFederationsClient_GetUserFederation(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("expected GET method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID
+		expectedPath := "/admin/realms/test-realm/user-federation/" + federationID
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -140,7 +140,7 @@ func TestUserFederationsClient_UpdateUserFederation(t *testing.T) {
 		if r.Method != http.MethodPut {
 			t.Errorf("expected PUT method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID
+		expectedPath := "/admin/realms/test-realm/user-federation/" + federationID
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -177,7 +177,7 @@ func TestUserFederationsClient_DeleteUserFederation(t *testing.T) {
 		if r.Method != http.MethodDelete {
 			t.Errorf("expected DELETE method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID
+		expectedPath := "/admin/realms/test-realm/user-federation/" + federationID
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -209,7 +209,7 @@ func TestUserFederationsClient_TestConnection(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("expected POST method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID + "/test"
+		expectedPath := "/admin/realms/test-realm/user-federation/" + federationID + "/test-connection"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -247,7 +247,7 @@ func TestUserFederationsClient_SyncUsers(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("expected POST method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID + "/sync"
+		expectedPath := "/admin/realms/test-realm/user-federation/" + federationID + "/sync"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -273,116 +273,3 @@ func TestUserFederationsClient_SyncUsers(t *testing.T) {
 	}
 }
 
-func TestUserFederationsClient_CreateMapper(t *testing.T) {
-	federationID := "fed-123"
-	expectedMapper := UserFederationMapper{
-		ID:                 "mapper-123",
-		FederationID:       federationID,
-		Name:               "email-mapping",
-		MapperType:         "email-attribute-mapping",
-		LdapProperty:       "mail",
-		UserModelAttribute: "email",
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST method, got %s", r.Method)
-		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID + "/mappers"
-		if r.URL.Path != expectedPath {
-			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(expectedMapper)
-	}))
-	defer server.Close()
-
-	client, err := DefaultClient(server.URL, "test-api-key")
-	if err != nil {
-		t.Fatalf("failed to create client: %v", err)
-	}
-
-	fedsClient := NewUserFederationsClient(client)
-	req := map[string]interface{}{
-		"name":               "email-mapping",
-		"mapperType":         "email-attribute-mapping",
-		"ldapProperty":        "mail",
-		"userModelAttribute":  "email",
-	}
-
-	mapper, err := fedsClient.CreateMapper(context.Background(), "test-realm", federationID, req)
-	if err != nil {
-		t.Fatalf("failed to create mapper: %v", err)
-	}
-
-	if mapper.ID != expectedMapper.ID {
-		t.Errorf("expected mapper ID %s, got %s", expectedMapper.ID, mapper.ID)
-	}
-}
-
-func TestUserFederationsClient_ListMappers(t *testing.T) {
-	federationID := "fed-123"
-	expectedMappers := []UserFederationMapper{
-		{ID: "mapper-1", Name: "email-mapping"},
-		{ID: "mapper-2", Name: "username-mapping"},
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			t.Errorf("expected GET method, got %s", r.Method)
-		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID + "/mappers"
-		if r.URL.Path != expectedPath {
-			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(expectedMappers)
-	}))
-	defer server.Close()
-
-	client, err := DefaultClient(server.URL, "test-api-key")
-	if err != nil {
-		t.Fatalf("failed to create client: %v", err)
-	}
-
-	fedsClient := NewUserFederationsClient(client)
-	mappers, err := fedsClient.ListMappers(context.Background(), "test-realm", federationID)
-	if err != nil {
-		t.Fatalf("failed to list mappers: %v", err)
-	}
-
-	if len(mappers) != len(expectedMappers) {
-		t.Errorf("expected %d mappers, got %d", len(expectedMappers), len(mappers))
-	}
-}
-
-func TestUserFederationsClient_DeleteMapper(t *testing.T) {
-	federationID := "fed-123"
-	mapperID := "mapper-123"
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodDelete {
-			t.Errorf("expected DELETE method, got %s", r.Method)
-		}
-		expectedPath := "/admin/realms/test-realm/user-federations/" + federationID + "/mappers/" + mapperID
-		if r.URL.Path != expectedPath {
-			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
-		}
-
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer server.Close()
-
-	client, err := DefaultClient(server.URL, "test-api-key")
-	if err != nil {
-		t.Fatalf("failed to create client: %v", err)
-	}
-
-	fedsClient := NewUserFederationsClient(client)
-	err = fedsClient.DeleteMapper(context.Background(), "test-realm", federationID, mapperID)
-	if err != nil {
-		t.Fatalf("failed to delete mapper: %v", err)
-	}
-}

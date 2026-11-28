@@ -224,9 +224,8 @@ func TestUsersClient_ResetUserPassword(t *testing.T) {
 
 	usersClient := NewUsersClient(client)
 	req := ResetPasswordRequest{
-		Type:      "password",
+		Password:  "newpassword123",
 		Temporary: &temporary,
-		Value:     "newpassword123",
 	}
 
 	err = usersClient.ResetUserPassword(context.Background(), "test-realm", userID, req)

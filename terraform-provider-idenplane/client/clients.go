@@ -154,7 +154,7 @@ func (c *ClientsClient) DeleteClient(ctx context.Context, realmName, clientID st
 // GetServiceAccount returns the service account user for a client
 func (c *ClientsClient) GetServiceAccount(ctx context.Context, realmName, clientID string) (*ServiceAccountUser, error) {
 	var user ServiceAccountUser
-	path := fmt.Sprintf("/admin/realms/%s/clients/%s/service-account", realmName, clientID)
+	path := fmt.Sprintf("/admin/realms/%s/clients/%s/service-account-user", realmName, clientID)
 	err := c.httpClient.GetJSON(ctx, path, nil, &user)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get service account for client %s: %w", clientID, err)
@@ -165,7 +165,7 @@ func (c *ClientsClient) GetServiceAccount(ctx context.Context, realmName, client
 // RegenerateSecret regenerates the client secret for a confidential client
 func (c *ClientsClient) RegenerateSecret(ctx context.Context, realmName, clientID string) (*RegenerateSecretResponse, error) {
 	var resp RegenerateSecretResponse
-	path := fmt.Sprintf("/admin/realms/%s/clients/%s/client-secret/regenerate", realmName, clientID)
+	path := fmt.Sprintf("/admin/realms/%s/clients/%s/regenerate-secret", realmName, clientID)
 	err := c.httpClient.PostJSON(ctx, path, nil, nil, &resp)
 	if err != nil {
 		return nil, fmt.Errorf("failed to regenerate secret for client %s: %w", clientID, err)

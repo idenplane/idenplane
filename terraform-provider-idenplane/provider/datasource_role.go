@@ -181,7 +181,7 @@ func (d *RoleDataSource) Read(ctx context.Context, req datasource.ReadRequest, r
 	state.Name = types.StringValue(role.Name)
 	state.Description = types.StringValue(role.Description)
 	state.Composite = types.BoolValue(role.Composite)
-	state.ClientRole = types.BoolValue(role.ClientRole)
+	state.ClientRole = types.BoolValue(role.ClientRole || role.ClientID != nil)
 	state.CreatedAt = types.StringValue(role.CreatedAt)
 	state.UpdatedAt = types.StringValue(role.UpdatedAt)
 

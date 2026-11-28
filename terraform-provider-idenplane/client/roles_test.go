@@ -154,7 +154,7 @@ func TestRolesClient_UpdateRealmRole(t *testing.T) {
 
 	rolesClient := NewRolesClient(client)
 	req := UpdateRoleRequest{
-		Description: "Updated Description",
+		Description: strPtr("Updated Description"),
 	}
 
 	role, err := rolesClient.UpdateRealmRole(context.Background(), "test-realm", roleName, req)
@@ -495,3 +495,4 @@ func TestRolesClient_RemoveUserClientRoles(t *testing.T) {
 		t.Fatalf("failed to remove client roles: %v", err)
 	}
 }
+func strPtr(s string) *string { return &s }
