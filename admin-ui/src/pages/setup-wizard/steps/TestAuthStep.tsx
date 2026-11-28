@@ -1,9 +1,9 @@
 /**
- * TestAuthStep — Step 6: Test authentication flow with demo login page.
+ * TestAuthStep — Step 6: test the admin account created in Step 1.
  *
- * Displays a demo login page that mimics the actual admin login page,
- * allowing users to test their authentication with the credentials
- * created in Step 1. Shows success/error feedback and completes the wizard.
+ * Signs in for real (POST /admin/auth/login, as the login page does), without
+ * touching the session of the admin running the wizard, and revokes the test
+ * session at once. Only an accepted sign-in counts as a success.
  *
  * Follows LoginPage patterns for form styling and wizard step patterns for structure.
  */
@@ -15,13 +15,15 @@ import { completeWizard } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import PasswordInput from '../../../components/PasswordInput';
+import { testAdminSignIn } from './testAdminSignIn';
 
 export default function TestAuthStep() {
   const { adminAccount, realmSettings, complete: wizardComplete } = useWizard();
   const [username, setUsername] = useState(adminAccount?.username || '');
   const [password, setPassword] = useState('');
   const [localError, setLocalError] = useState('');
-  const [testSuccess, setTestSuccess] = useState(false);
+  const [testSuccess, setTestSuccess] = useState('');
+  const [testing, setTesting] = useState(false);
   const navigate = useNavigate();
 
   const completeMutation = useMutation({
@@ -41,7 +43,7 @@ export default function TestAuthStep() {
   async function handleTestAuth(e: FormEvent) {
     e.preventDefault();
     setLocalError('');
-    setTestSuccess(false);
+    setTestSuccess('');
 
     // Validate credentials match what was created
     if (username !== adminAccount?.username) {
@@ -54,37 +56,18 @@ export default function TestAuthStep() {
       return;
     }
 
-    // In a real implementation, this would call the auth API
-    // For demo purposes, we validate against the stored account data
-    // The actual auth flow would redirect to the realm's login page
-    // and validate against the backend
-
-    // Simulate auth test - in production this would be an actual API call
-    // to validate the credentials against the realm's user store
+    setTesting(true);
     try {
-      // Test credentials against the realm's auth endpoint
-      const response = await fetch('/api/realms/master/auth/login', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ username, password }),
-      });
-
-      if (response.ok) {
-        setTestSuccess(true);
+      const result = await testAdminSignIn(username, password);
+      if (result.ok) {
+        setTestSuccess(result.mfa
+          ? 'Your password is correct. This account also has a second factor, which sign-in will ask for.'
+          : 'Authentication successful! Your admin account is working correctly.');
       } else {
-        const data = await response.json().catch(() => ({}));
-        setLocalError(data.message || 'Authentication failed. Please check your credentials.');
+        setLocalError(result.message);
       }
-    } catch {
-      // If the endpoint doesn't exist (not yet configured), show helpful message
-      setLocalError(
-        'Auth endpoint not available. Your realm has been created successfully. ' +
-        'The authentication system is ready for use.',
-      );
-      // Still allow completion since realm was created
-      setTestSuccess(true);
+    } finally {
+      setTesting(false);
     }
   }
 
@@ -209,17 +192,17 @@ export default function TestAuthStep() {
               aria-atomic="true"
               className="mb-4 rounded-md bg-success-soft p-3 text-sm text-success-fg"
             >
-              Authentication successful! Your admin account is working correctly.
+              {testSuccess}
             </div>
           )}
 
           <div className="flex gap-3">
             <button
               type="submit"
-              disabled={!username || !password}
+              disabled={!username || !password || testing}
               className="flex-1 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
-              Test Sign In
+              {testing ? 'Signing in…' : 'Test Sign In'}
             </button>
           </div>
         </form>
