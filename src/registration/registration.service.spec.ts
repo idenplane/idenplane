@@ -1,0 +1,1052 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import type { Realm } from '@prisma/client';
+import { RegistrationService } from './registration.service.js';
+import {
+  createMockPrismaService,
+  type MockPrismaService,
+} from '../prisma/prisma.mock.js';
+import type { RegisterDto } from './dto/register.dto.js';
+
+const FIXED_NOW = new Date('2026-03-01T12:00:00.000Z');
+const CREATED_AT = new Date('2026-03-01T11:59:00.000Z');
+
+function makeRealm(overrides: Partial<Realm> = {}): Realm {
+  return {
+    id: 'realm-1',
+    name: 'acme',
+    registrationAllowed: true,
+    registrationApprovalRequired: false,
+    requireEmailVerification: false,
+    allowedEmailDomains: [],
+    passwordHistoryCount: 0,
+    ...overrides,
+  } as unknown as Realm;
+}
+
+function makeDto(overrides: Partial<RegisterDto> = {}): RegisterDto {
+  return {
+    username: 'jdoe',
+    email: 'jdoe@example.com',
+    password: 'S3cure-Passw0rd!',
+    firstName: 'John',
+    lastName: 'Doe',
+    ...overrides,
+  } as RegisterDto;
+}
+
+/** Let fire-and-forget promises (welcome email) settle. */
+const flushPromises = () => new Promise((r) => setImmediate(r));
+
+describe('RegistrationService', () => {
+  let service: RegistrationService;
+  let prisma: MockPrismaService & {
+    registrationField: Record<string, jest.Mock>;
+  };
+  let crypto: { hashPassword: jest.Mock };
+  let verification: {
+    createToken: jest.Mock;
+    createTokenUnlessRecent: jest.Mock;
+    validateToken: jest.Mock;
+  };
+  let email: { isConfigured: jest.Mock; sendEmail: jest.Mock };
+  let themeEmail: { getSubject: jest.Mock; renderEmail: jest.Mock };
+  let passwordPolicy: { validate: jest.Mock; recordHistory: jest.Mock };
+  let webhooks: { dispatchEvent: jest.Mock };
+  let captcha: { verifyForRealm: jest.Mock };
+  let config: { get: jest.Mock };
+
+  beforeEach(() => {
+    jest.useFakeTimers({
+      now: FIXED_NOW,
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
+
+    const base = createMockPrismaService();
+    prisma = Object.assign(base, {
+      registrationField: {
+        create: jest.fn(),
+        findMany: jest.fn(),
+        findFirst: jest.fn(),
+        update: jest.fn(),
+        delete: jest.fn(),
+      },
+    });
+    prisma.userAttribute.createMany = jest.fn();
+    prisma.user.findUnique.mockResolvedValue(null);
+    prisma.user.create.mockImplementation(
+      ({ data }: { data: Record<string, unknown> }) =>
+        Promise.resolve({ id: 'user-1', createdAt: CREATED_AT, ...data }),
+    );
+
+    crypto = { hashPassword: jest.fn().mockResolvedValue('hashed-pw') };
+    verification = {
+      createToken: jest.fn().mockResolvedValue('raw-token'),
+      createTokenUnlessRecent: jest.fn().mockResolvedValue('raw-token-2'),
+      validateToken: jest.fn(),
+    };
+    email = {
+      isConfigured: jest.fn().mockResolvedValue(true),
+      sendEmail: jest.fn().mockResolvedValue(undefined),
+    };
+    themeEmail = {
+      getSubject: jest.fn((_r: Realm, key: string) => `subject:${key}`),
+      renderEmail: jest.fn(
+        (_r: Realm, tpl: string, vars: Record<string, string>) =>
+          `<html>${tpl}:${JSON.stringify(vars)}</html>`,
+      ),
+    };
+    passwordPolicy = {
+      validate: jest.fn().mockReturnValue({ valid: true, errors: [] }),
+      recordHistory: jest.fn().mockResolvedValue(undefined),
+    };
+    webhooks = { dispatchEvent: jest.fn().mockResolvedValue(undefined) };
+    captcha = { verifyForRealm: jest.fn().mockResolvedValue(undefined) };
+    config = {
+      get: jest.fn((key: string, def?: string) =>
+        key === 'BASE_URL' ? 'https://id.example.test' : def,
+      ),
+    };
+
+    service = new RegistrationService(
+      prisma as any,
+      crypto as any,
+      verification as any,
+      email as any,
+      themeEmail as any,
+      passwordPolicy as any,
+      webhooks as any,
+      captcha as any,
+      config as any,
+    );
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  // ─── register ──────────────────────────────────────────────────────────
+
+  describe('register()', () => {
+    it('rejects with Forbidden when self-registration is disabled, before CAPTCHA or any lookup', async () => {
+      const realm = makeRealm({ registrationAllowed: false });
+
+      await expect(service.register(realm, makeDto())).rejects.toThrow(
+        ForbiddenException,
+      );
+      expect(captcha.verifyForRealm).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it("verifies the realm's CAPTCHA with the caller's token and remote IP", async () => {
+      const realm = makeRealm();
+      await service.register(realm, makeDto({ captchaToken: 'cap-tok' }), {
+        remoteIp: '203.0.113.9',
+      });
+
+      expect(captcha.verifyForRealm).toHaveBeenCalledWith(realm, 'cap-tok', {
+        action: 'register',
+        remoteIp: '203.0.113.9',
+      });
+    });
+
+    it('propagates a CAPTCHA failure and creates nothing', async () => {
+      captcha.verifyForRealm.mockRejectedValue(
+        new BadRequestException('CAPTCHA verification failed'),
+      );
+
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('propagates a CAPTCHA provider outage (503)', async () => {
+      captcha.verifyForRealm.mockRejectedValue(
+        new ServiceUnavailableException('provider down'),
+      );
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        ServiceUnavailableException,
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    describe('email domain allow-list', () => {
+      const realm = makeRealm({
+        allowedEmailDomains: ['Example.COM', 'corp.test'],
+      });
+
+      it('accepts an allowed domain case-insensitively', async () => {
+        await expect(
+          service.register(realm, makeDto({ email: 'a@EXAMPLE.com' })),
+        ).resolves.toMatchObject({ userId: 'user-1' });
+      });
+
+      it('rejects a domain not on the list', async () => {
+        await expect(
+          service.register(realm, makeDto({ email: 'a@evil.test' })),
+        ).rejects.toThrow(
+          "Email domain 'evil.test' is not allowed for self-registration",
+        );
+        expect(prisma.user.create).not.toHaveBeenCalled();
+      });
+
+      it('rejects an address without a domain part', async () => {
+        await expect(
+          service.register(realm, makeDto({ email: 'no-at-sign' })),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.user.create).not.toHaveBeenCalled();
+      });
+
+      it('rejects a subdomain of an allowed domain (exact match only)', async () => {
+        await expect(
+          service.register(realm, makeDto({ email: 'a@sub.corp.test' })),
+        ).rejects.toThrow(BadRequestException);
+      });
+
+      // BUG (registration.service.ts:84): the domain is taken as the text
+      // between the first and second '@' (split('@')[1]). A quoted local
+      // part may contain '@', and class-validator's @IsEmail (validator.js
+      // isEmail) accepts `"a@corp.test@"@evil.test`, for which split('@')[1]
+      // is 'corp.test'. The allow-list is bypassed with a mailbox at
+      // evil.test. The domain should be the text after the LAST '@'.
+      it.skip('BUG: a quoted local part containing @ bypasses the domain allow-list', async () => {
+        await expect(
+          service.register(
+            realm,
+            makeDto({ email: '"a@corp.test@"@evil.test' }),
+          ),
+        ).rejects.toThrow(BadRequestException);
+      });
+    });
+
+    it('skips the domain check when the allow-list is empty', async () => {
+      await expect(
+        service.register(
+          makeRealm({ allowedEmailDomains: [] }),
+          makeDto({ email: 'x@anything.test' }),
+        ),
+      ).resolves.toMatchObject({ userId: 'user-1' });
+    });
+
+    it('rejects a taken username with Conflict, scoped to the realm', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce({ id: 'other' });
+
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        ConflictException,
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { realmId_username: { realmId: 'realm-1', username: 'jdoe' } },
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects an email already in use with Conflict, scoped to the realm', async () => {
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'other' });
+
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        "Email 'jdoe@example.com' is already in use",
+      );
+      expect(prisma.user.findUnique).toHaveBeenLastCalledWith({
+        where: {
+          realmId_email: { realmId: 'realm-1', email: 'jdoe@example.com' },
+        },
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('rejects a password that fails the realm policy, joining the errors', async () => {
+      passwordPolicy.validate.mockReturnValue({
+        valid: false,
+        errors: ['Too short', 'Needs a digit'],
+      });
+
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        'Too short. Needs a digit',
+      );
+      expect(crypto.hashPassword).not.toHaveBeenCalled();
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('creates an enabled, pre-verified user when no approval or verification is required', async () => {
+      const result = await service.register(makeRealm(), makeDto());
+
+      expect(crypto.hashPassword).toHaveBeenCalledWith('S3cure-Passw0rd!');
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: {
+          realmId: 'realm-1',
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          firstName: 'John',
+          lastName: 'Doe',
+          enabled: true,
+          passwordHash: 'hashed-pw',
+          passwordChangedAt: FIXED_NOW,
+          emailVerified: true,
+        },
+      });
+      // the plaintext password is never stored
+      const data = prisma.user.create.mock.calls[0][0].data;
+      expect(JSON.stringify(data)).not.toContain('S3cure-Passw0rd!');
+      expect(result).toEqual({
+        userId: 'user-1',
+        requiresApproval: false,
+        emailSent: false,
+      });
+    });
+
+    it('dispatches user.registered and sends a welcome email for a normal registration', async () => {
+      const realm = makeRealm();
+      await service.register(realm, makeDto());
+      await flushPromises();
+
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+        realmId: 'realm-1',
+        eventType: 'user.registered',
+        payload: {
+          userId: 'user-1',
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          firstName: 'John',
+          lastName: 'Doe',
+          createdAt: CREATED_AT.toISOString(),
+        },
+      });
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(realm, 'welcome', {
+        username: 'jdoe',
+      });
+      expect(email.sendEmail).toHaveBeenCalledWith(
+        'acme',
+        'jdoe@example.com',
+        'subject:welcomeSubject',
+        expect.any(String),
+      );
+    });
+
+    it('does not fail the registration when the welcome email fails', async () => {
+      email.sendEmail.mockRejectedValue(new Error('SMTP down'));
+
+      await expect(
+        service.register(makeRealm(), makeDto()),
+      ).resolves.toMatchObject({ userId: 'user-1' });
+      await flushPromises();
+      expect(email.sendEmail).toHaveBeenCalled();
+    });
+
+    it('sends no welcome email when the user has no email', async () => {
+      await service.register(makeRealm(), makeDto({ email: '' }));
+      await flushPromises();
+      expect(email.isConfigured).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('creates a disabled user and dispatches user.approval_pending when approval is required', async () => {
+      const result = await service.register(
+        makeRealm({ registrationApprovalRequired: true }),
+        makeDto(),
+      );
+      await flushPromises();
+
+      expect(prisma.user.create.mock.calls[0][0].data.enabled).toBe(false);
+      expect(webhooks.dispatchEvent).toHaveBeenCalledTimes(1);
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          realmId: 'realm-1',
+          eventType: 'user.approval_pending',
+        }),
+      );
+      // no welcome email before approval
+      expect(email.sendEmail).not.toHaveBeenCalled();
+      expect(result).toEqual({
+        userId: 'user-1',
+        requiresApproval: true,
+        emailSent: false,
+      });
+    });
+
+    it('creates an unverified user and emails a 24h verification link when verification is required', async () => {
+      const realm = makeRealm({ requireEmailVerification: true });
+      const result = await service.register(realm, makeDto());
+
+      expect(prisma.user.create.mock.calls[0][0].data.emailVerified).toBe(
+        false,
+      );
+      expect(verification.createToken).toHaveBeenCalledWith(
+        'user-1',
+        'email_verification',
+        86400,
+      );
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        realm,
+        'verify-email',
+        {
+          verifyUrl:
+            'https://id.example.test/realms/acme/verify-email?token=raw-token',
+        },
+      );
+      expect(email.sendEmail).toHaveBeenCalledWith(
+        'acme',
+        'jdoe@example.com',
+        'subject:verifyEmailSubject',
+        expect.stringContaining('verify-email'),
+      );
+      expect(result.emailSent).toBe(true);
+    });
+
+    // BUG (registration.service.ts:182-185): `emailSent` is set to true
+    // whenever verification is required, ignoring the boolean returned by
+    // sendVerificationEmail (false when SMTP is not configured). The API then
+    // tells the client a verification email was sent when none was.
+    it.skip('BUG: reports emailSent=false when SMTP is not configured', async () => {
+      email.isConfigured.mockResolvedValue(false);
+      const result = await service.register(
+        makeRealm({ requireEmailVerification: true }),
+        makeDto(),
+      );
+      expect(email.sendEmail).not.toHaveBeenCalled();
+      expect(result.emailSent).toBe(false);
+    });
+
+    it('stores only custom attributes that exist in the realm', async () => {
+      prisma.customAttribute.findMany.mockResolvedValue([
+        { id: 'attr-dept', name: 'department' },
+      ]);
+
+      await service.register(
+        makeRealm(),
+        makeDto({
+          attributes: { department: 'R&D', unknownField: 'x' },
+        } as Partial<RegisterDto>),
+      );
+
+      expect(prisma.customAttribute.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          name: { in: ['department', 'unknownField'] },
+        },
+        select: { id: true, name: true },
+      });
+      expect(prisma.userAttribute.createMany).toHaveBeenCalledWith({
+        data: [{ userId: 'user-1', attributeId: 'attr-dept', value: 'R&D' }],
+      });
+    });
+
+    it('writes no attribute rows when none of the attributes are known', async () => {
+      prisma.customAttribute.findMany.mockResolvedValue([]);
+      await service.register(
+        makeRealm(),
+        makeDto({ attributes: { bogus: 'x' } } as Partial<RegisterDto>),
+      );
+      expect(prisma.userAttribute.createMany).not.toHaveBeenCalled();
+    });
+
+    it('skips the attribute lookup for an empty attributes object', async () => {
+      await service.register(
+        makeRealm(),
+        makeDto({ attributes: {} } as Partial<RegisterDto>),
+      );
+      expect(prisma.customAttribute.findMany).not.toHaveBeenCalled();
+    });
+
+    it('records password history when the realm keeps history', async () => {
+      await service.register(makeRealm({ passwordHistoryCount: 5 }), makeDto());
+      expect(passwordPolicy.recordHistory).toHaveBeenCalledWith(
+        'user-1',
+        'realm-1',
+        'hashed-pw',
+        5,
+      );
+    });
+
+    it('does not record password history when the realm keeps none', async () => {
+      await service.register(makeRealm(), makeDto());
+      expect(passwordPolicy.recordHistory).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── sendVerificationEmail ────────────────────────────────────────────
+
+  describe('sendVerificationEmail()', () => {
+    it('returns false and creates no token when SMTP is not configured', async () => {
+      email.isConfigured.mockResolvedValue(false);
+      await expect(
+        service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test'),
+      ).resolves.toBe(false);
+      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('on resend uses the rate-limited token creator', async () => {
+      await expect(
+        service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test', {
+          resend: true,
+        }),
+      ).resolves.toBe(true);
+      expect(verification.createTokenUnlessRecent).toHaveBeenCalledWith(
+        'user-1',
+        'email_verification',
+        86400,
+      );
+      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        'verify-email',
+        {
+          verifyUrl:
+            'https://id.example.test/realms/acme/verify-email?token=raw-token-2',
+        },
+      );
+    });
+
+    it('sends nothing on resend when a link went out recently', async () => {
+      verification.createTokenUnlessRecent.mockResolvedValue(null);
+      await expect(
+        service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test', {
+          resend: true,
+        }),
+      ).resolves.toBe(false);
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the default base URL when BASE_URL is unset', async () => {
+      config.get.mockImplementation((_k: string, def?: string) => def);
+      await service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test');
+      expect(config.get).toHaveBeenCalledWith(
+        'BASE_URL',
+        'http://localhost:3000',
+      );
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        'verify-email',
+        {
+          verifyUrl:
+            'http://localhost:3000/realms/acme/verify-email?token=raw-token',
+        },
+      );
+    });
+  });
+
+  // ─── sendWelcomeEmail ─────────────────────────────────────────────────
+
+  describe('sendWelcomeEmail()', () => {
+    it('does nothing when SMTP is not configured', async () => {
+      email.isConfigured.mockResolvedValue(false);
+      await service.sendWelcomeEmail(makeRealm(), 'a@b.test', 'jdoe');
+      expect(themeEmail.renderEmail).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── verifyEmail ──────────────────────────────────────────────────────
+
+  describe('verifyEmail()', () => {
+    it('fails for an invalid or expired token without touching users', async () => {
+      verification.validateToken.mockResolvedValue(null);
+
+      await expect(service.verifyEmail(makeRealm(), 'bad')).resolves.toEqual({
+        success: false,
+      });
+      expect(verification.validateToken).toHaveBeenCalledWith(
+        'bad',
+        'email_verification',
+      );
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('fails for a token whose user belongs to another realm', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-x' });
+      prisma.user.findFirst.mockResolvedValue(null);
+
+      await expect(service.verifyEmail(makeRealm(), 'tok')).resolves.toEqual({
+        success: false,
+      });
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 'user-x', realmId: 'realm-1' },
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('marks the email verified for a valid token in this realm', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        enabled: true,
+        username: 'jdoe',
+        email: 'jdoe@example.com',
+      });
+
+      await expect(service.verifyEmail(makeRealm(), 'tok')).resolves.toEqual({
+        success: true,
+        userId: 'user-1',
+      });
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { emailVerified: true },
+      });
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
+    });
+
+    it('does not enable a disabled user when the realm requires no approval', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      prisma.user.findFirst.mockResolvedValue({ id: 'user-1', enabled: false });
+
+      await service.verifyEmail(
+        makeRealm({ registrationApprovalRequired: false }),
+        'tok',
+      );
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+      expect(prisma.user.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { enabled: true } }),
+      );
+    });
+
+    // Documents current behaviour: in an approval-required realm, verifying
+    // the email enables the account and emits user.approved.
+    it('currently enables a pending user and emits user.approved on verification in an approval realm', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        enabled: false,
+        username: 'jdoe',
+        email: 'jdoe@example.com',
+      });
+
+      await service.verifyEmail(
+        makeRealm({ registrationApprovalRequired: true }),
+        'tok',
+      );
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { enabled: true },
+      });
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+        realmId: 'realm-1',
+        eventType: 'user.approved',
+        payload: {
+          userId: 'user-1',
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          approvedAt: FIXED_NOW.toISOString(),
+        },
+      });
+    });
+
+    // BUG (registration.service.ts:337-355): when the realm requires admin
+    // approval, a self-registered user (enabled=false) who clicks their own
+    // verification link is enabled and reported as `user.approved` without
+    // any admin action. Email verification bypasses admin approval. It also
+    // re-enables an account an admin disabled, if the user holds a still
+    // valid verification token.
+    it.skip('BUG: email verification must not bypass admin approval', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      prisma.user.findFirst.mockResolvedValue({ id: 'user-1', enabled: false });
+
+      await service.verifyEmail(
+        makeRealm({ registrationApprovalRequired: true }),
+        'tok',
+      );
+      expect(prisma.user.update).not.toHaveBeenCalledWith(
+        expect.objectContaining({ data: { enabled: true } }),
+      );
+    });
+  });
+
+  // ─── resendVerificationEmail ──────────────────────────────────────────
+
+  describe('resendVerificationEmail()', () => {
+    it('reports not sent for an unknown email (no enumeration, no email)', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.resendVerificationEmail(makeRealm(), 'ghost@x.test'),
+      ).resolves.toEqual({ sent: false });
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', email: 'ghost@x.test' },
+      });
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('sends nothing to an already verified user', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        emailVerified: true,
+      });
+      await expect(
+        service.resendVerificationEmail(makeRealm(), 'a@b.test'),
+      ).resolves.toEqual({ sent: false });
+      expect(verification.createTokenUnlessRecent).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('resends through the rate-limited path for an unverified user', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        emailVerified: false,
+      });
+      await expect(
+        service.resendVerificationEmail(makeRealm(), 'a@b.test'),
+      ).resolves.toEqual({ sent: true });
+      expect(verification.createTokenUnlessRecent).toHaveBeenCalledWith(
+        'user-1',
+        'email_verification',
+        86400,
+      );
+      expect(email.sendEmail).toHaveBeenCalledWith(
+        'acme',
+        'a@b.test',
+        'subject:verifyEmailSubject',
+        expect.any(String),
+      );
+    });
+
+    it('reports not sent when throttled', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        emailVerified: false,
+      });
+      verification.createTokenUnlessRecent.mockResolvedValue(null);
+      await expect(
+        service.resendVerificationEmail(makeRealm(), 'a@b.test'),
+      ).resolves.toEqual({ sent: false });
+    });
+  });
+
+  // ─── getPendingRegistrations ──────────────────────────────────────────
+
+  describe('getPendingRegistrations()', () => {
+    it('lists disabled users of the realm with their custom attributes', async () => {
+      prisma.user.findMany.mockResolvedValue([
+        { id: 'u1', username: 'a', createdAt: CREATED_AT },
+        { id: 'u2', username: 'b', createdAt: CREATED_AT },
+      ]);
+      prisma.user.count.mockResolvedValue(7);
+      prisma.userAttribute.findMany.mockImplementation(
+        ({ where }: { where: { userId: string } }) =>
+          Promise.resolve(
+            where.userId === 'u1'
+              ? [
+                  { attribute: { name: 'dept' }, value: 'R&D' },
+                  { attribute: { name: 'phone' }, value: '123' },
+                ]
+              : [],
+          ),
+      );
+
+      const result = await service.getPendingRegistrations(makeRealm(), 10, 5);
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { realmId: 'realm-1', enabled: false },
+          orderBy: { createdAt: 'desc' },
+          skip: 10,
+          take: 5,
+        }),
+      );
+      // never selects secrets such as the password hash
+      expect(
+        prisma.user.findMany.mock.calls[0][0].select.passwordHash,
+      ).toBeUndefined();
+      expect(prisma.user.count).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', enabled: false },
+      });
+      expect(result.total).toBe(7);
+      expect(result.users).toEqual([
+        {
+          id: 'u1',
+          username: 'a',
+          createdAt: CREATED_AT,
+          attributes: { dept: 'R&D', phone: '123' },
+        },
+        { id: 'u2', username: 'b', createdAt: CREATED_AT, attributes: {} },
+      ]);
+    });
+
+    it('defaults to skip=0, take=20', async () => {
+      prisma.user.findMany.mockResolvedValue([]);
+      prisma.user.count.mockResolvedValue(0);
+      await service.getPendingRegistrations(makeRealm());
+      expect(prisma.user.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 0, take: 20 }),
+      );
+    });
+  });
+
+  // ─── approveRegistration ──────────────────────────────────────────────
+
+  describe('approveRegistration()', () => {
+    const pending = {
+      id: 'user-1',
+      username: 'jdoe',
+      email: 'jdoe@example.com',
+      emailVerified: false,
+      enabled: false,
+    };
+
+    it('throws NotFound when there is no disabled user with that id in the realm', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.approveRegistration(makeRealm(), 'user-1', {}),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 'user-1', realmId: 'realm-1', enabled: false },
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
+    });
+
+    it('enables the user, sends a verification email if still unverified, and dispatches user.approved', async () => {
+      prisma.user.findFirst.mockResolvedValue(pending);
+      const realm = makeRealm({ requireEmailVerification: true });
+
+      const result = await service.approveRegistration(realm, 'user-1', {
+        note: 'looks fine',
+      });
+
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { enabled: true },
+      });
+      expect(verification.createToken).toHaveBeenCalledWith(
+        'user-1',
+        'email_verification',
+        86400,
+      );
+      expect(email.sendEmail).toHaveBeenCalledWith(
+        'acme',
+        'jdoe@example.com',
+        'subject:verifyEmailSubject',
+        expect.any(String),
+      );
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+        realmId: 'realm-1',
+        eventType: 'user.approved',
+        payload: {
+          userId: 'user-1',
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          approvedBy: 'admin',
+          approvedAt: FIXED_NOW.toISOString(),
+          note: 'looks fine',
+        },
+      });
+      expect(result).toEqual({ success: true, note: 'looks fine' });
+    });
+
+    it('sends a welcome email when verification is not required', async () => {
+      prisma.user.findFirst.mockResolvedValue(pending);
+      await service.approveRegistration(makeRealm(), 'user-1', {});
+      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(email.sendEmail).toHaveBeenCalledWith(
+        'acme',
+        'jdoe@example.com',
+        'subject:welcomeSubject',
+        expect.any(String),
+      );
+    });
+
+    it('sends a welcome email when the email is already verified', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        ...pending,
+        emailVerified: true,
+      });
+      await service.approveRegistration(
+        makeRealm({ requireEmailVerification: true }),
+        'user-1',
+        {},
+      );
+      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        expect.anything(),
+        'welcome',
+        { username: 'jdoe' },
+      );
+    });
+
+    it('sends no email for a user without an email address', async () => {
+      prisma.user.findFirst.mockResolvedValue({ ...pending, email: null });
+      await service.approveRegistration(makeRealm(), 'user-1', {});
+      await service.approveRegistration(
+        makeRealm({ requireEmailVerification: true }),
+        'user-1',
+        {},
+      );
+      expect(email.isConfigured).not.toHaveBeenCalled();
+      expect(email.sendEmail).not.toHaveBeenCalled();
+      expect(webhooks.dispatchEvent).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  // ─── rejectRegistration ───────────────────────────────────────────────
+
+  describe('rejectRegistration()', () => {
+    it('throws NotFound and deletes nothing when no pending user matches', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.rejectRegistration(makeRealm(), 'user-1', { reason: 'spam' }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { id: 'user-1', realmId: 'realm-1', enabled: false },
+      });
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
+
+    it('deletes the user and dispatches user.rejected with the reason', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        id: 'user-1',
+        username: 'jdoe',
+        email: 'jdoe@example.com',
+      });
+
+      await expect(
+        service.rejectRegistration(makeRealm(), 'user-1', { reason: 'spam' }),
+      ).resolves.toEqual({ success: true });
+      expect(prisma.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+      });
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+        realmId: 'realm-1',
+        eventType: 'user.rejected',
+        payload: {
+          userId: 'user-1',
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          rejectedAt: FIXED_NOW.toISOString(),
+          reason: 'spam',
+        },
+      });
+    });
+  });
+
+  // ─── Registration fields ──────────────────────────────────────────────
+
+  describe('registration fields', () => {
+    it('creates a field with defaults applied', async () => {
+      prisma.registrationField.create.mockResolvedValue({ id: 'f1' });
+      await expect(
+        service.createRegistrationField(makeRealm(), {
+          name: 'dept',
+          displayName: 'Department',
+        } as any),
+      ).resolves.toEqual({ id: 'f1' });
+      expect(prisma.registrationField.create).toHaveBeenCalledWith({
+        data: {
+          realmId: 'realm-1',
+          name: 'dept',
+          displayName: 'Department',
+          type: 'text',
+          required: false,
+          placeholder: undefined,
+          helpText: undefined,
+          options: [],
+          validationPattern: undefined,
+          defaultValue: undefined,
+          sortOrder: 0,
+          enabled: true,
+        },
+      });
+    });
+
+    it('creates a field with explicit values', async () => {
+      await service.createRegistrationField(makeRealm(), {
+        name: 'size',
+        displayName: 'Size',
+        type: 'select',
+        required: true,
+        options: ['S', 'M'],
+        sortOrder: 3,
+        enabled: false,
+        placeholder: 'pick',
+        helpText: 'help',
+        validationPattern: '^[SM]$',
+        defaultValue: 'S',
+      } as any);
+      expect(prisma.registrationField.create.mock.calls[0][0].data).toEqual(
+        expect.objectContaining({
+          type: 'select',
+          required: true,
+          options: ['S', 'M'],
+          sortOrder: 3,
+          enabled: false,
+          validationPattern: '^[SM]$',
+        }),
+      );
+    });
+
+    it('lists all fields of the realm ordered by sortOrder', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([{ id: 'f1' }]);
+      await expect(service.getRegistrationFields(makeRealm())).resolves.toEqual(
+        [{ id: 'f1' }],
+      );
+      expect(prisma.registrationField.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1' },
+        orderBy: { sortOrder: 'asc' },
+      });
+    });
+
+    it('lists only enabled fields for the public form', async () => {
+      prisma.registrationField.findMany.mockResolvedValue([]);
+      await service.getEnabledRegistrationFields(makeRealm());
+      expect(prisma.registrationField.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', enabled: true },
+        orderBy: { sortOrder: 'asc' },
+      });
+    });
+
+    it('refuses to update a field of another realm', async () => {
+      prisma.registrationField.findFirst.mockResolvedValue(null);
+      await expect(
+        service.updateRegistrationField(makeRealm(), 'f-other', {
+          displayName: 'x',
+        } as any),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.registrationField.findFirst).toHaveBeenCalledWith({
+        where: { id: 'f-other', realmId: 'realm-1' },
+      });
+      expect(prisma.registrationField.update).not.toHaveBeenCalled();
+    });
+
+    it('updates a field of this realm (name is immutable)', async () => {
+      prisma.registrationField.findFirst.mockResolvedValue({ id: 'f1' });
+      prisma.registrationField.update.mockResolvedValue({ id: 'f1' });
+      await service.updateRegistrationField(makeRealm(), 'f1', {
+        name: 'renamed',
+        displayName: 'New',
+        required: true,
+      } as any);
+      const call = prisma.registrationField.update.mock.calls[0][0];
+      expect(call.where).toEqual({ id: 'f1' });
+      expect(call.data).toEqual(
+        expect.objectContaining({ displayName: 'New', required: true }),
+      );
+      expect(call.data).not.toHaveProperty('name');
+      expect(call.data).not.toHaveProperty('realmId');
+    });
+
+    it('refuses to delete a field of another realm', async () => {
+      prisma.registrationField.findFirst.mockResolvedValue(null);
+      await expect(
+        service.deleteRegistrationField(makeRealm(), 'f-other'),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.registrationField.delete).not.toHaveBeenCalled();
+    });
+
+    it('deletes a field of this realm', async () => {
+      prisma.registrationField.findFirst.mockResolvedValue({ id: 'f1' });
+      await service.deleteRegistrationField(makeRealm(), 'f1');
+      expect(prisma.registrationField.delete).toHaveBeenCalledWith({
+        where: { id: 'f1' },
+      });
+    });
+  });
+});

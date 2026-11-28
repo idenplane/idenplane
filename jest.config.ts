@@ -20,6 +20,29 @@ module.exports = {
   },
   collectCoverageFrom: ['**/*.(t|j)s'],
   coverageDirectory: '../coverage',
+  // CI runs `npm test -- --coverage`, which fails below these floors, so
+  // coverage can only go up. Set just under what the suite reached
+  // (Nov 2026: statements 77.2, branches 69.1, functions 71.9, lines 77.6,
+  // counted without the folders below). Raise them when coverage rises;
+  // never lower them to get a change through.
+  coverageThreshold: {
+    global: { statements: 76, branches: 68, functions: 71, lines: 77 },
+    // Folders that were badly covered (18-37% of lines) and now have
+    // thorough specs: they keep their own, higher floor.
+    './src/continuous-verification/': {
+      statements: 90,
+      branches: 85,
+      functions: 90,
+      lines: 90,
+    },
+    './src/registration/': {
+      statements: 90,
+      branches: 85,
+      functions: 90,
+      lines: 90,
+    },
+    './src/step-up/': { statements: 90, branches: 85, functions: 90, lines: 90 },
+  },
   testEnvironment: 'node',
   // ESM-only dependencies (NestJS 12, jose, sanitize-html's htmlparser2 tree)
   // are loaded natively through Node's require(esm), which Jest supports on
