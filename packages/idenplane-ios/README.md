@@ -23,10 +23,12 @@ Add the package to your `Package.swift` dependencies:
 dependencies: [
     .package(
         url: "https://github.com/idenplane/idenplane",
-        from: "1.0.0"
+        from: "0.15.0"
     )
 ]
 ```
+
+Versions are the repository's release tags, from `v0.15.0` (the first with the manifest at the repository root). Swift Package Manager clones the whole repository, so the first resolve takes a little longer than for a Swift-only repository.
 
 Or in Xcode: **File › Add Package Dependencies…** and paste the repository URL.
 
@@ -36,7 +38,7 @@ Add `Idenplane` to your target:
 .target(
     name: "MyApp",
     dependencies: [
-        .product(name: "Idenplane", package: "Idenplane")
+        .product(name: "Idenplane", package: "idenplane")
     ]
 )
 ```

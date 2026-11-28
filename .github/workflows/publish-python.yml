@@ -1,0 +1,89 @@
+name: Publish idenplane (Python)
+
+# Publishes packages/idenplane-python to PyPI as idenplane, the name the
+# README installs. 0.3.0 and earlier were uploaded by hand.
+#
+#   - every py-v* git tag -> publishes, after checking that the tag version
+#     matches packages/idenplane-python/pyproject.toml
+#   - manual dispatch     -> builds and tests only (nothing is uploaded)
+#
+# Authentication: PyPI trusted publishing (OIDC). The project's settings on
+# pypi.org name this repository, this workflow file and the `pypi`
+# environment as its trusted publisher, so the job's GitHub OIDC token is
+# exchanged for a short-lived upload token; no API token is stored, and
+# PyPI attaches attestations to the files.
+on:
+  push:
+    tags: ['py-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-python-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Test & build
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: packages/idenplane-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+
+      - name: Verify tag matches pyproject.toml version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          set -e
+          TAG_VERSION="${GITHUB_REF_NAME#py-v}"
+          PKG_VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])")
+
+          echo "Tag:            ${GITHUB_REF_NAME} (${TAG_VERSION})"
+          echo "pyproject.toml: ${PKG_VERSION}"
+
+          if [ "${TAG_VERSION}" != "${PKG_VERSION}" ]; then
+            echo "::error::Tag version (${TAG_VERSION}) does not match packages/idenplane-python/pyproject.toml version (${PKG_VERSION})"
+            exit 1
+          fi
+
+      - name: Test
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: packages/idenplane-python/dist/
+          if-no-files-found: error
+
+  publish:
+    name: Publish to PyPI
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/py-v')
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/idenplane/
+    permissions:
+      id-token: write # PyPI trusted publishing
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

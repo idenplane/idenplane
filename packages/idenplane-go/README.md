@@ -19,8 +19,10 @@
 ## Install
 
 ```bash
-go get github.com/idenplane/idenplane/packages/idenplane-go
+go get github.com/idenplane/idenplane/packages/idenplane-go@latest
 ```
+
+Versions follow the server releases: `@v0.15.0` is the SDK released with Idenplane 0.15.0.
 
 Requires Go 1.24 or newer. No third-party runtime dependencies — only the standard library.
 
