@@ -24,6 +24,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Helm: a stopping pod finishes the requests it is sent.** It waits `preStopSleepSeconds` (10) before Idenplane is signalled, so the Service stops routing to it first, and `terminationGracePeriodSeconds` is 40. Measured on kind with the production values, two rolling upgrades (6 pods replaced) under constant traffic: without the wait, 6 requests failed to connect at 5 requests a second and 1 at 1 a second; with it, none.
 - **Helm: pods no longer get a Kubernetes API token.** `serviceAccount.automount` defaults to `false`, and the Deployment sets `automountServiceAccountToken` itself, so it also covers a ServiceAccount the chart does not create. Idenplane never calls the Kubernetes API.
 
+### Fixed
+- **`docker-compose.dev.yml` starts.** Its bind mount of the checkout hid the image's built `dist/`, so the app restarted in a loop with `MODULE_NOT_FOUND`. It now runs the image's build stage with `nest start --watch`, so it is the hot-reload setup it was meant to be. The app port is published on `127.0.0.1` only, not every interface, and the default admin API key no longer looks like a production value.
+- **`docker-compose.cluster.yml` starts.** Both instances exited at once because `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT` were not passed, so nginx answered 502. They are now required, like in `docker-compose.yml`. The file also adds Redis (shared sessions and caches), `TRUSTED_PROXIES` for nginx and restart policies. The database and the instances are published on `127.0.0.1` only (Postgres was on `0.0.0.0:5432`), and nginx waits for both instances to be healthy.
+
 ### Before you upgrade
 - **Helm with `values.production.yaml`, upgrading from a release before 0.8.0:** add `--set strategy.type=Recreate`. Old pods cannot read the secrets 0.8.0 encrypts.
 - **Helm, a sidecar that calls the Kubernetes API:** set `serviceAccount.automount=true`.

@@ -627,10 +627,10 @@ Idenplane/
 ├── prisma/                        # Database schema & migrations
 ├── test/                          # E2E tests
 ├── docker-compose.yml             # Local quick start (pulls from Docker Hub, localhost only)
-├── docker-compose.dev.yml         # Builds the image from your checkout
+├── docker-compose.dev.yml         # Development: your checkout mounted, hot reload
 ├── docker-compose.production.yml  # Production with Traefik TLS and Redis
 ├── docker-compose.nginx.yml       # Production with nginx-proxy TLS and Redis
-├── docker-compose.cluster.yml     # Multi-instance with Nginx LB
+├── docker-compose.cluster.yml     # Two instances + Nginx LB + Redis, built from your checkout
 └── Dockerfile                     # Multi-stage production build
 ```
 
@@ -673,19 +673,22 @@ docker pull islamawad/idenplane:latest
 docker compose up -d
 ```
 
-### Build from Source (Docker)
+### Develop with Docker (hot reload)
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml up --build
 ```
+
+Your checkout is mounted into the container and rebuilt on every change. The API is on `http://localhost:3000`; run the admin console from `admin-ui/` with `npm run dev`. To run an image built from your checkout instead, `docker build -t idenplane:local .` and `IDENPLANE_IMAGE=idenplane:local docker compose up -d`.
 
 ### Horizontal Scaling
 
 Idenplane is fully stateless — all state is stored in PostgreSQL (and optionally Redis). Scale horizontally:
 
 ```bash
-# Using the cluster compose file (2 instances + Nginx LB)
-docker compose -f docker-compose.cluster.yml up -d
+# Two instances + Nginx LB + Redis, built from your checkout.
+# Needs the same variables as docker-compose.yml (node scripts/setup-env.cjs writes them to .env).
+docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
 For production clusters, enable Redis for shared session storage:
