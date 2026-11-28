@@ -28,7 +28,7 @@ Abbreviations: **M** = Met, **N/A** = not applicable, **SUGGESTED** = the criter
 | `floss_license` | M | AGPL-3.0-only. [LICENSE](https://github.com/idenplane/idenplane/blob/dev/LICENSE) |
 | `floss_license_osi` | M | AGPL-3.0 is OSI-approved. |
 | `license_location` | M | [LICENSE](https://github.com/idenplane/idenplane/blob/dev/LICENSE) is in the repository root. |
-| `documentation_basics` | M | Install, configure, deploy and upgrade guides: <https://idenplane.com/docs>. The sources are in [docs/docs](https://github.com/idenplane/idenplane/tree/dev/docs/docs). |
+| `documentation_basics` | M | Install, configure, deploy and upgrade guides: <https://docs.idenplane.com>. The sources are in [docs/docs](https://github.com/idenplane/idenplane/tree/dev/docs/docs). |
 | `documentation_interface` | M | An API reference ([docs/docs/api](https://github.com/idenplane/idenplane/tree/dev/docs/docs/api)) and the OpenAPI document every instance serves at `/api-json`, with Swagger UI at `/api`. |
 | `sites_https` | M | The project site, the repository, downloads (GitHub releases, Docker Hub, npm) and the docs all use HTTPS. |
 | `discussion` | M | GitHub issues and pull requests are public, searchable and linkable. |
