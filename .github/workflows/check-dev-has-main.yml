@@ -1,0 +1,49 @@
+name: Check dev has main
+
+# After every push to `main` (a dev→main promotion, or a fix merged into
+# `main`), check that `dev` already holds everything `main` has, so the next
+# feature branch starts from the latest code.
+#
+# Promotions are merge commits, so `main` always has commits `dev` lacks: the
+# merge commits themselves. What matters is content. If `main` carries changes
+# `dev` does not (for example a hotfix merged into `main`), this job fails:
+# open a pull request main → dev.
+#
+# It used to push `main` to `dev` as a fast-forward. The `dev` ruleset
+# (changes through a pull request, required checks) refused every such push,
+# the merge commits made a fast-forward impossible anyway, and the job turned
+# the refusal into a warning and reported success.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-dev-has-main
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: dev has everything on main
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Compare main with dev
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin dev
+          main=$(git rev-parse HEAD)
+          base=$(git merge-base "$main" origin/dev)
+          if git diff --quiet "$base" "$main"; then
+            echo "dev has everything on main ($(git rev-parse --short "$main")); they differ only by merge commits."
+          else
+            echo "::error::main has changes that dev does not. Open a pull request main → dev."
+            git diff --stat "$base" "$main"
+            exit 1
+          fi
