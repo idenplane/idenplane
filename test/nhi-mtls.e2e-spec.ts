@@ -337,9 +337,17 @@ describe('NHI certificate binding (e2e)', () => {
     });
 
     it('records the use on the credential and in the NHI audit log', async () => {
-      const row = await ctx.prisma.nhiCredential.findUniqueOrThrow({
+      // The use is written after the response (the write does not block the
+      // token request), so wait for it like the audit log below.
+      let row = await ctx.prisma.nhiCredential.findUniqueOrThrow({
         where: { id: firstCredentialId },
       });
+      for (let i = 0; i < 50 && row.requestCount < 1; i++) {
+        await new Promise((r) => setTimeout(r, 100));
+        row = await ctx.prisma.nhiCredential.findUniqueOrThrow({
+          where: { id: firstCredentialId },
+        });
+      }
       expect(row.requestCount).toBeGreaterThanOrEqual(1);
       expect(row.lastUsedAt).not.toBeNull();
       expect(claims(firstToken).nhi_cid).toBe(firstCredentialId);
