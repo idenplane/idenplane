@@ -99,7 +99,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Outbound Webhooks** | Event-driven HTTP callbacks with AES-256-GCM encryption at rest |
 | **Retry & Scheduling** | Async delivery with configurable retry policies and status tracking |
 | **Plugin System** | Extensible plugin architecture with event listeners and token enrichment hooks |
-| **Data Migration** | Built-in importers for Keycloak, Auth0, Zitadel and Authentik exports; guides for [Keycloak](https://idenplane.com/migration/keycloak), [Auth0](https://idenplane.com/migration/auth0) and [Authentik](https://idenplane.com/migration/authentik) |
+| **Data Migration** | Built-in importers for Keycloak, Auth0, Zitadel and Authentik exports; guides for [Keycloak](https://docs.idenplane.com/migration/keycloak), [Auth0](https://docs.idenplane.com/migration/auth0) and [Authentik](https://docs.idenplane.com/migration/authentik) |
 
 ### Operations & DevOps
 
@@ -112,7 +112,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Horizontal Scaling** | Stateless design — run multiple instances behind a load balancer |
 | **Redis Support** | Optional Redis for session storage and caching (Sentinel support for HA) |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
-| **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://idenplane.com/deployment/upgrading) |
+| **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://docs.idenplane.com/deployment/upgrading) |
 | **API Deprecation Headers** | `Deprecation` and `Sunset` headers (RFC 8594) on the admin API. There is no versioned `/api/v1` admin API yet; use `/admin/...` ([details](docs/docs/project/versioning-and-support.md)) |
 | **CORS Management** | Dynamic origin validation with two-level caching (in-process + Redis) |
 | **Realm Theming** | Custom logos, colors, and CSS per realm for login, consent, account, and email pages |

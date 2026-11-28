@@ -2,7 +2,7 @@
 
 This document records important architectural and technical decisions made during Idenplane development.
 
-The subset of these with the broadest relevance for contributors is written up as formal ADRs (Context/Decision/Consequences, with links to source commits and PRs) on the [docs site](https://idenplane.com/docs/contributing/adrs).
+The subset of these with the broadest relevance for contributors is written up as formal ADRs (Context/Decision/Consequences, with links to source commits and PRs) on the [docs site](https://docs.idenplane.com/contributing/adrs).
 
 ---
 
@@ -16,7 +16,7 @@ The subset of these with the broadest relevance for contributors is written up a
 - The check uses only the GitHub API from a workflow in this repository. The hosted CLA Assistant would keep the signatures with a third party. The `contributor-assistant/github-action` is archived, and its maintained fork calls its vendor's API on every run.
 - Contributions merged before this date are not covered; #1912 lists them.
 
-See [ADR-011](https://idenplane.com/docs/contributing/adrs).
+See [ADR-011](https://docs.idenplane.com/contributing/adrs).
 
 ---
 
