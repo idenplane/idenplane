@@ -45,11 +45,10 @@ type UpdateUserRequest struct {
 	Attributes    map[string][]string `json:"attributes,omitempty"`
 }
 
-// ResetPasswordRequest represents the request body for resetting a user's password
+// ResetPasswordRequest is the body of PUT .../users/{id}/reset-password.
 type ResetPasswordRequest struct {
-	Type      string `json:"type"`
+	Password  string `json:"password"`
 	Temporary *bool  `json:"temporary,omitempty"`
-	Value     string `json:"value"`
 }
 
 // UsersClient provides methods for interacting with Idenplane users API

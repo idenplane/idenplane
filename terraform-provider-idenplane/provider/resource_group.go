@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
@@ -60,6 +59,7 @@ func (r *GroupResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the group (UUID, computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"realm_id": schema.StringAttribute{
 				MarkdownDescription: "The realm ID this group belongs to",
@@ -88,17 +88,22 @@ func (r *GroupResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"description": schema.StringAttribute{
 				MarkdownDescription: "Description of the group",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"parent_id": schema.StringAttribute{
 				MarkdownDescription: "The parent group ID (for creating sub-groups)",
 				Optional:            true,
+				Computed:            true,
 				PlanModifiers: []planmodifier.String{
+					stringplanmodifier.UseStateForUnknown(),
 					stringplanmodifier.RequiresReplace(),
 				},
 			},
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",
@@ -352,9 +357,6 @@ func (r *GroupResource) ImportState(ctx context.Context, req resource.ImportStat
 		return
 	}
 
-	// Add the import state ID
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
-
 	tflog.Debug(ctx, "Group imported successfully", map[string]interface{}{
 		"name":     group.Name,
 		"id":       group.ID,
@@ -364,11 +366,11 @@ func (r *GroupResource) ImportState(ctx context.Context, req resource.ImportStat
 
 // mapGroupPlanToCreateRequest maps the Terraform plan to the create request
 func mapGroupPlanToCreateRequest(ctx context.Context, plan GroupResourceModel, req *client.CreateGroupRequest) {
-	if !plan.Description.IsNull() {
+	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		req.Description = plan.Description.ValueString()
 	}
 
-	if !plan.ParentID.IsNull() {
+	if !plan.ParentID.IsNull() && !plan.ParentID.IsUnknown() {
 		parentID := plan.ParentID.ValueString()
 		req.ParentID = &parentID
 	}
@@ -376,15 +378,15 @@ func mapGroupPlanToCreateRequest(ctx context.Context, plan GroupResourceModel, r
 
 // mapGroupPlanToUpdateRequest maps the Terraform plan to the update request
 func mapGroupPlanToUpdateRequest(ctx context.Context, plan GroupResourceModel, req *client.UpdateGroupRequest) {
-	if !plan.Name.IsNull() {
+	if !plan.Name.IsNull() && !plan.Name.IsUnknown() {
 		req.Name = plan.Name.ValueString()
 	}
 
-	if !plan.Description.IsNull() {
+	if !plan.Description.IsNull() && !plan.Description.IsUnknown() {
 		req.Description = plan.Description.ValueString()
 	}
 
-	if !plan.ParentID.IsNull() {
+	if !plan.ParentID.IsNull() && !plan.ParentID.IsUnknown() {
 		parentID := plan.ParentID.ValueString()
 		req.ParentID = &parentID
 	}

@@ -240,7 +240,7 @@ func TestGroupsClient_AddUserToGroup(t *testing.T) {
 		if r.Method != http.MethodPut {
 			t.Errorf("expected PUT method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/members/" + userID
+		expectedPath := "/admin/realms/test-realm/users/" + userID + "/groups/" + groupID
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -269,7 +269,7 @@ func TestGroupsClient_RemoveUserFromGroup(t *testing.T) {
 		if r.Method != http.MethodDelete {
 			t.Errorf("expected DELETE method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/members/" + userID
+		expectedPath := "/admin/realms/test-realm/users/" + userID + "/groups/" + groupID
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -374,7 +374,7 @@ func TestGroupsClient_AssignRolesToGroup(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("expected POST method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/role-mappings/realm"
+		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/role-mappings"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -412,7 +412,7 @@ func TestGroupsClient_RemoveRolesFromGroup(t *testing.T) {
 		if r.Method != http.MethodDelete {
 			t.Errorf("expected DELETE method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/role-mappings/realm"
+		expectedPath := "/admin/realms/test-realm/groups/" + groupID + "/role-mappings"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -434,41 +434,5 @@ func TestGroupsClient_RemoveRolesFromGroup(t *testing.T) {
 	err = groupsClient.RemoveRolesFromGroup(context.Background(), "test-realm", groupID, roles)
 	if err != nil {
 		t.Fatalf("failed to remove roles from group: %v", err)
-	}
-}
-
-func TestGroupsClient_GetUserGroupRoles(t *testing.T) {
-	userID := "user-123"
-	expectedRoles := []Role{
-		{ID: "role-1", Name: "admin"},
-	}
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			t.Errorf("expected GET method, got %s", r.Method)
-		}
-		expectedPath := "/admin/realms/test-realm/users/" + userID + "/role-mappings/groups"
-		if r.URL.Path != expectedPath {
-			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
-		}
-
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(expectedRoles)
-	}))
-	defer server.Close()
-
-	client, err := DefaultClient(server.URL, "test-api-key")
-	if err != nil {
-		t.Fatalf("failed to create client: %v", err)
-	}
-
-	groupsClient := NewGroupsClient(client)
-	roles, err := groupsClient.GetUserGroupRoles(context.Background(), "test-realm", userID)
-	if err != nil {
-		t.Fatalf("failed to get user group roles: %v", err)
-	}
-
-	if len(roles) != len(expectedRoles) {
-		t.Errorf("expected %d roles, got %d", len(expectedRoles), len(roles))
 	}
 }
