@@ -163,8 +163,9 @@ curl http://localhost:3000/health/ready
 Idenplane is fully stateless — all state is stored in PostgreSQL (and optionally Redis). Scale horizontally:
 
 ```bash
-# Using the cluster compose file (2 instances + Nginx LB)
-docker compose -f docker-compose.cluster.yml up -d
+# Two instances + Nginx LB + Redis, built from your checkout.
+# Needs the same variables as docker-compose.yml (node scripts/setup-env.cjs writes them to .env).
+docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
 For production clusters, enable Redis for shared session storage:

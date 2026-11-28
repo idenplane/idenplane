@@ -13,7 +13,9 @@ const config: Config = {
   tagline: 'Open-source authentication made simple',
   favicon: 'img/icon.svg',
 
-  url: 'https://idenplane.com',
+  // Published by .github/workflows/docs-pages.yml (GitHub Pages) from main,
+  // so the site always describes the latest release.
+  url: 'https://docs.idenplane.com',
   baseUrl: '/',
   organizationName: 'idenplane',
   projectName: 'idenplane-docs',

@@ -99,7 +99,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Outbound Webhooks** | Event-driven HTTP callbacks with AES-256-GCM encryption at rest |
 | **Retry & Scheduling** | Async delivery with configurable retry policies and status tracking |
 | **Plugin System** | Extensible plugin architecture with event listeners and token enrichment hooks |
-| **Data Migration** | Built-in importers for Keycloak, Auth0, Zitadel and Authentik exports; guides for [Keycloak](https://idenplane.com/migration/keycloak), [Auth0](https://idenplane.com/migration/auth0) and [Authentik](https://idenplane.com/migration/authentik) |
+| **Data Migration** | Built-in importers for Keycloak, Auth0, Zitadel and Authentik exports; guides for [Keycloak](https://docs.idenplane.com/migration/keycloak), [Auth0](https://docs.idenplane.com/migration/auth0) and [Authentik](https://docs.idenplane.com/migration/authentik) |
 
 ### Operations & DevOps
 
@@ -112,7 +112,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Horizontal Scaling** | Stateless design — run multiple instances behind a load balancer |
 | **Redis Support** | Optional Redis for session storage and caching (Sentinel support for HA) |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
-| **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://idenplane.com/deployment/upgrading) |
+| **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://docs.idenplane.com/deployment/upgrading) |
 | **API Deprecation Headers** | `Deprecation` and `Sunset` headers (RFC 8594) on the admin API. There is no versioned `/api/v1` admin API yet; use `/admin/...` ([details](docs/docs/project/versioning-and-support.md)) |
 | **CORS Management** | Dynamic origin validation with two-level caching (in-process + Redis) |
 | **Realm Theming** | Custom logos, colors, and CSS per realm for login, consent, account, and email pages |
@@ -627,10 +627,10 @@ Idenplane/
 ├── prisma/                        # Database schema & migrations
 ├── test/                          # E2E tests
 ├── docker-compose.yml             # Local quick start (pulls from Docker Hub, localhost only)
-├── docker-compose.dev.yml         # Builds the image from your checkout
+├── docker-compose.dev.yml         # Development: your checkout mounted, hot reload
 ├── docker-compose.production.yml  # Production with Traefik TLS and Redis
 ├── docker-compose.nginx.yml       # Production with nginx-proxy TLS and Redis
-├── docker-compose.cluster.yml     # Multi-instance with Nginx LB
+├── docker-compose.cluster.yml     # Two instances + Nginx LB + Redis, built from your checkout
 └── Dockerfile                     # Multi-stage production build
 ```
 
@@ -673,19 +673,22 @@ docker pull islamawad/idenplane:latest
 docker compose up -d
 ```
 
-### Build from Source (Docker)
+### Develop with Docker (hot reload)
 
 ```bash
-docker compose -f docker-compose.dev.yml up -d --build
+docker compose -f docker-compose.dev.yml up --build
 ```
+
+Your checkout is mounted into the container and rebuilt on every change. The API is on `http://localhost:3000`; run the admin console from `admin-ui/` with `npm run dev`. To run an image built from your checkout instead, `docker build -t idenplane:local .` and `IDENPLANE_IMAGE=idenplane:local docker compose up -d`.
 
 ### Horizontal Scaling
 
 Idenplane is fully stateless — all state is stored in PostgreSQL (and optionally Redis). Scale horizontally:
 
 ```bash
-# Using the cluster compose file (2 instances + Nginx LB)
-docker compose -f docker-compose.cluster.yml up -d
+# Two instances + Nginx LB + Redis, built from your checkout.
+# Needs the same variables as docker-compose.yml (node scripts/setup-env.cjs writes them to .env).
+docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
 For production clusters, enable Redis for shared session storage:
