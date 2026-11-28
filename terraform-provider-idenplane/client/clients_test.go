@@ -212,7 +212,7 @@ func TestClientsClient_GetServiceAccount(t *testing.T) {
 		if r.Method != http.MethodGet {
 			t.Errorf("expected GET method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/clients/" + clientID + "/service-account"
+		expectedPath := "/admin/realms/test-realm/clients/" + clientID + "/service-account-user"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}
@@ -249,7 +249,7 @@ func TestClientsClient_RegenerateSecret(t *testing.T) {
 		if r.Method != http.MethodPost {
 			t.Errorf("expected POST method, got %s", r.Method)
 		}
-		expectedPath := "/admin/realms/test-realm/clients/" + clientID + "/client-secret/regenerate"
+		expectedPath := "/admin/realms/test-realm/clients/" + clientID + "/regenerate-secret"
 		if r.URL.Path != expectedPath {
 			t.Errorf("expected path %s, got %s", expectedPath, r.URL.Path)
 		}

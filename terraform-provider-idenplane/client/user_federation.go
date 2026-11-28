@@ -40,16 +40,6 @@ type UserFederation struct {
 	UpdatedAt        string `json:"updatedAt,omitempty"`
 }
 
-// UserFederationMapper represents an attribute mapper for user federation
-type UserFederationMapper struct {
-	ID                 string `json:"id"`
-	FederationID       string `json:"federationId,omitempty"`
-	Name               string `json:"name"`
-	MapperType         string `json:"mapperType,omitempty"`
-	LdapProperty       string `json:"ldapProperty,omitempty"`
-	UserModelAttribute string `json:"userModelAttribute,omitempty"`
-}
-
 // CreateUserFederationRequest represents the request body for creating a user federation
 type CreateUserFederationRequest struct {
 	Name             string  `json:"name"`
@@ -132,7 +122,7 @@ func NewUserFederationsClient(httpClient *HTTPClient) *UserFederationsClient {
 // CreateUserFederation creates a new user federation
 func (c *UserFederationsClient) CreateUserFederation(ctx context.Context, realmName string, req CreateUserFederationRequest) (*UserFederation, error) {
 	var federation UserFederation
-	path := fmt.Sprintf("/admin/realms/%s/user-federations", realmName)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation", realmName)
 	err := c.httpClient.PostJSON(ctx, path, req, nil, &federation)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create user federation: %w", err)
@@ -143,7 +133,7 @@ func (c *UserFederationsClient) CreateUserFederation(ctx context.Context, realmN
 // ListUserFederations returns all user federations in a realm
 func (c *UserFederationsClient) ListUserFederations(ctx context.Context, realmName string) ([]UserFederation, error) {
 	var federations []UserFederation
-	path := fmt.Sprintf("/admin/realms/%s/user-federations", realmName)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation", realmName)
 	err := c.httpClient.GetJSON(ctx, path, nil, &federations)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list user federations: %w", err)
@@ -154,7 +144,7 @@ func (c *UserFederationsClient) ListUserFederations(ctx context.Context, realmNa
 // GetUserFederation returns a user federation by ID
 func (c *UserFederationsClient) GetUserFederation(ctx context.Context, realmName, federationID string) (*UserFederation, error) {
 	var federation UserFederation
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s", realmName, federationID)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation/%s", realmName, federationID)
 	err := c.httpClient.GetJSON(ctx, path, nil, &federation)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get user federation %s: %w", federationID, err)
@@ -165,7 +155,7 @@ func (c *UserFederationsClient) GetUserFederation(ctx context.Context, realmName
 // UpdateUserFederation updates a user federation
 func (c *UserFederationsClient) UpdateUserFederation(ctx context.Context, realmName, federationID string, req UpdateUserFederationRequest) (*UserFederation, error) {
 	var federation UserFederation
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s", realmName, federationID)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation/%s", realmName, federationID)
 	err := c.httpClient.PutJSON(ctx, path, req, &federation)
 	if err != nil {
 		return nil, fmt.Errorf("failed to update user federation %s: %w", federationID, err)
@@ -175,7 +165,7 @@ func (c *UserFederationsClient) UpdateUserFederation(ctx context.Context, realmN
 
 // DeleteUserFederation deletes a user federation
 func (c *UserFederationsClient) DeleteUserFederation(ctx context.Context, realmName, federationID string) error {
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s", realmName, federationID)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation/%s", realmName, federationID)
 	_, err := c.httpClient.Delete(ctx, path, nil)
 	if err != nil {
 		return fmt.Errorf("failed to delete user federation %s: %w", federationID, err)
@@ -188,7 +178,7 @@ func (c *UserFederationsClient) DeleteUserFederation(ctx context.Context, realmN
 // TestConnection tests the connection to a user federation
 func (c *UserFederationsClient) TestConnection(ctx context.Context, realmName, federationID string) (*TestConnectionResponse, error) {
 	var result TestConnectionResponse
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/test", realmName, federationID)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation/%s/test-connection", realmName, federationID)
 	err := c.httpClient.PostJSON(ctx, path, nil, nil, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to test connection for federation %s: %w", federationID, err)
@@ -201,7 +191,7 @@ func (c *UserFederationsClient) TestConnection(ctx context.Context, realmName, f
 // SyncUsers synchronizes users from a user federation
 func (c *UserFederationsClient) SyncUsers(ctx context.Context, realmName, federationID string) (*SyncUsersResponse, error) {
 	var result SyncUsersResponse
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/sync", realmName, federationID)
+	path := fmt.Sprintf("/admin/realms/%s/user-federation/%s/sync", realmName, federationID)
 	err := c.httpClient.PostJSON(ctx, path, nil, nil, &result)
 	if err != nil {
 		return nil, fmt.Errorf("failed to sync users for federation %s: %w", federationID, err)
@@ -209,58 +199,3 @@ func (c *UserFederationsClient) SyncUsers(ctx context.Context, realmName, federa
 	return &result, nil
 }
 
-// ─── Attribute Mappers ─────────────────────────────────
-
-// CreateMapper creates an attribute mapper for a user federation
-func (c *UserFederationsClient) CreateMapper(ctx context.Context, realmName, federationID string, req map[string]interface{}) (*UserFederationMapper, error) {
-	var mapper UserFederationMapper
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/mappers", realmName, federationID)
-	err := c.httpClient.PostJSON(ctx, path, req, nil, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create mapper: %w", err)
-	}
-	return &mapper, nil
-}
-
-// ListMappers returns all attribute mappers for a user federation
-func (c *UserFederationsClient) ListMappers(ctx context.Context, realmName, federationID string) ([]UserFederationMapper, error) {
-	var mappers []UserFederationMapper
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/mappers", realmName, federationID)
-	err := c.httpClient.GetJSON(ctx, path, nil, &mappers)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list mappers: %w", err)
-	}
-	return mappers, nil
-}
-
-// GetMapper returns an attribute mapper by ID
-func (c *UserFederationsClient) GetMapper(ctx context.Context, realmName, federationID, mapperID string) (*UserFederationMapper, error) {
-	var mapper UserFederationMapper
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/mappers/%s", realmName, federationID, mapperID)
-	err := c.httpClient.GetJSON(ctx, path, nil, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get mapper %s: %w", mapperID, err)
-	}
-	return &mapper, nil
-}
-
-// UpdateMapper updates an attribute mapper
-func (c *UserFederationsClient) UpdateMapper(ctx context.Context, realmName, federationID, mapperID string, req map[string]interface{}) (*UserFederationMapper, error) {
-	var mapper UserFederationMapper
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/mappers/%s", realmName, federationID, mapperID)
-	err := c.httpClient.PutJSON(ctx, path, req, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to update mapper %s: %w", mapperID, err)
-	}
-	return &mapper, nil
-}
-
-// DeleteMapper deletes an attribute mapper
-func (c *UserFederationsClient) DeleteMapper(ctx context.Context, realmName, federationID, mapperID string) error {
-	path := fmt.Sprintf("/admin/realms/%s/user-federations/%s/mappers/%s", realmName, federationID, mapperID)
-	_, err := c.httpClient.Delete(ctx, path, nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete mapper %s: %w", mapperID, err)
-	}
-	return nil
-}

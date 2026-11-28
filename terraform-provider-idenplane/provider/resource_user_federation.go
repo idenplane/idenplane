@@ -76,6 +76,7 @@ func (r *UserFederationResource) Schema(ctx context.Context, req resource.Schema
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the user federation (UUID, computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"realm_id": schema.StringAttribute{
 				MarkdownDescription: "The realm ID this user federation belongs to",
@@ -200,6 +201,7 @@ func (r *UserFederationResource) Schema(ctx context.Context, req resource.Schema
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",

@@ -28,10 +28,11 @@ type CreateRoleRequest struct {
 	Description string `json:"description,omitempty"`
 }
 
-// UpdateRoleRequest represents the request body for updating a role
+// UpdateRoleRequest represents the request body for updating a role. A nil
+// Description is sent as null, which clears it.
 type UpdateRoleRequest struct {
-	Name        string `json:"name,omitempty"`
-	Description string `json:"description,omitempty"`
+	Name        string  `json:"name,omitempty"`
+	Description *string `json:"description"`
 }
 
 // AssignRolesRequest represents the request body for assigning roles to a user or group

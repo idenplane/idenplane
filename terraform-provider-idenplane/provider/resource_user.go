@@ -6,9 +6,9 @@ import (
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
-	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -63,6 +63,7 @@ func (r *UserResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the user (UUID, computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"realm_id": schema.StringAttribute{
 				MarkdownDescription: "The realm ID this user belongs to",
@@ -87,22 +88,32 @@ func (r *UserResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			"email": schema.StringAttribute{
 				MarkdownDescription: "Email address",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"email_verified": schema.BoolAttribute{
 				MarkdownDescription: "Whether the email has been verified",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"first_name": schema.StringAttribute{
 				MarkdownDescription: "First name",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"last_name": schema.StringAttribute{
 				MarkdownDescription: "Last name",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"enabled": schema.BoolAttribute{
 				MarkdownDescription: "Whether the user is enabled",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"password": schema.StringAttribute{
 				MarkdownDescription: "The initial password for the user",
@@ -112,6 +123,7 @@ func (r *UserResource) Schema(ctx context.Context, req resource.SchemaRequest, r
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",
@@ -153,9 +165,8 @@ func (r *UserResource) Create(ctx context.Context, req resource.CreateRequest, r
 	// If password is provided, set it
 	if !plan.Password.IsNull() && plan.Password.ValueString() != "" {
 		passwordReq := client.ResetPasswordRequest{
-			Type:      "password",
+			Password:  plan.Password.ValueString(),
 			Temporary: boolPtr(false),
-			Value:     plan.Password.ValueString(),
 		}
 		if err := usersClient.ResetUserPassword(ctx, realmName, user.ID, passwordReq); err != nil {
 			addAPIError(&resp.Diagnostics, "Error Setting User Password", "Unable to set password for user %s: %v", user.ID, err)
@@ -163,12 +174,10 @@ func (r *UserResource) Create(ctx context.Context, req resource.CreateRequest, r
 		}
 	}
 
-	// Map the response to the Terraform state
-	var state UserResourceModel
+	// Map the response to the Terraform state; password is write-only and
+	// stays as configured.
+	state := plan
 	mapUserToState(ctx, user, &state)
-
-	// Ensure realm_id is preserved
-	state.RealmID = plan.RealmID
 
 	// Set the state
 	resp.Diagnostics.Append(resp.State.Set(ctx, &state)...)
@@ -269,9 +278,8 @@ func (r *UserResource) Update(ctx context.Context, req resource.UpdateRequest, r
 	// If password is provided, update it
 	if !plan.Password.IsNull() && plan.Password.ValueString() != "" {
 		passwordReq := client.ResetPasswordRequest{
-			Type:      "password",
+			Password:  plan.Password.ValueString(),
 			Temporary: boolPtr(false),
-			Value:     plan.Password.ValueString(),
 		}
 		if err := usersClient.ResetUserPassword(ctx, realmName, user.ID, passwordReq); err != nil {
 			addAPIError(&resp.Diagnostics, "Error Setting User Password", "Unable to set password for user %s: %v", user.ID, err)
@@ -279,8 +287,8 @@ func (r *UserResource) Update(ctx context.Context, req resource.UpdateRequest, r
 		}
 	}
 
-	// Map the response to the Terraform state
-	var newState UserResourceModel
+	// Map the response to the Terraform state; password stays as configured.
+	newState := plan
 	mapUserToState(ctx, user, &newState)
 
 	// Ensure realm_id is preserved from the original state
@@ -391,9 +399,6 @@ func (r *UserResource) ImportState(ctx context.Context, req resource.ImportState
 		return
 	}
 
-	// Add the import state ID
-	resource.ImportStatePassthroughID(ctx, path.Root("id"), req, resp)
-
 	tflog.Debug(ctx, "User imported successfully", map[string]interface{}{
 		"username": user.Username,
 		"id":       user.ID,
@@ -403,15 +408,15 @@ func (r *UserResource) ImportState(ctx context.Context, req resource.ImportState
 
 // mapUserPlanToCreateRequest maps the Terraform plan to the create request
 func mapUserPlanToCreateRequest(ctx context.Context, plan UserResourceModel, req *client.CreateUserRequest) {
-	if !plan.Email.IsNull() {
+	if !plan.Email.IsNull() && !plan.Email.IsUnknown() {
 		req.Email = plan.Email.ValueString()
 	}
 
-	if !plan.FirstName.IsNull() {
+	if !plan.FirstName.IsNull() && !plan.FirstName.IsUnknown() {
 		req.FirstName = plan.FirstName.ValueString()
 	}
 
-	if !plan.LastName.IsNull() {
+	if !plan.LastName.IsNull() && !plan.LastName.IsUnknown() {
 		req.LastName = plan.LastName.ValueString()
 	}
 
@@ -424,27 +429,27 @@ func mapUserPlanToCreateRequest(ctx context.Context, plan UserResourceModel, req
 
 // mapUserPlanToUpdateRequest maps the Terraform plan to the update request
 func mapUserPlanToUpdateRequest(ctx context.Context, plan UserResourceModel, req *client.UpdateUserRequest) {
-	if !plan.Email.IsNull() {
+	if !plan.Email.IsNull() && !plan.Email.IsUnknown() {
 		email := plan.Email.ValueString()
 		req.Email = &email
 	}
 
-	if !plan.FirstName.IsNull() {
+	if !plan.FirstName.IsNull() && !plan.FirstName.IsUnknown() {
 		firstName := plan.FirstName.ValueString()
 		req.FirstName = &firstName
 	}
 
-	if !plan.LastName.IsNull() {
+	if !plan.LastName.IsNull() && !plan.LastName.IsUnknown() {
 		lastName := plan.LastName.ValueString()
 		req.LastName = &lastName
 	}
 
-	if !plan.Enabled.IsNull() {
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
 		enabled := plan.Enabled.ValueBool()
 		req.Enabled = &enabled
 	}
 
-	if !plan.EmailVerified.IsNull() {
+	if !plan.EmailVerified.IsNull() && !plan.EmailVerified.IsUnknown() {
 		emailVerified := plan.EmailVerified.ValueBool()
 		req.EmailVerified = &emailVerified
 	}

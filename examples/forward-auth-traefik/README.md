@@ -87,4 +87,4 @@ curl -X POST http://auth.localhost/admin/realms/demo/proxy-applications/whoami/r
 
 The secrets in `docker-compose.yml` are fixed and public, everything is plain HTTP, and the proxy session cookie is sent with `Secure` — which browsers accept on `localhost` as a secure context but will not on a plain-HTTP domain. For anything real, terminate TLS at the proxy and generate your own secrets.
 
-See the [Forward Auth guide](https://idenplane.com/docs/guides/forward-auth) for nginx and Caddy configurations and the full reference.
+See the [Forward Auth guide](https://docs.idenplane.com/guides/forward-auth) for nginx and Caddy configurations and the full reference.

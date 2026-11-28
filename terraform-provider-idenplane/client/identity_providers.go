@@ -4,238 +4,158 @@ package client
 import (
 	"context"
 	"fmt"
+	"net/url"
 )
 
-// IdentityProvider represents an identity provider in the Idenplane API
+// SecretPlaceholder is what the API returns in place of a stored secret
+// (client secrets are encrypted at rest and never read back). Sending it on
+// an update keeps the stored value.
+const SecretPlaceholder = "••••••"
+
+// IdentityProvider is an external identity provider a realm brokers sign-in to
+// (/admin/realms/{realm}/identity-providers): OpenID Connect, OAuth 2.0 or
+// SAML 2.0, with Idenplane as the client or service provider.
 type IdentityProvider struct {
-	ID                       string   `json:"id"`
-	RealmID                  string   `json:"realmId,omitempty"`
-	Alias                    string   `json:"alias"`
-	DisplayName              string   `json:"displayName,omitempty"`
-	Enabled                  bool     `json:"enabled,omitempty"`
-	ProviderID               string   `json:"providerId"`
-	FirstBrokerLoginFlowAlias string  `json:"firstBrokerLoginFlowAlias,omitempty"`
-	PostBrokerLoginFlowAlias string   `json:"postBrokerLoginFlowAlias,omitempty"`
-	InternalID               string   `json:"internalId,omitempty"`
-	// Provider configuration
-	TrustEmail               bool     `json:"trustEmail,omitempty"`
-	StoreToken               bool     `json:"storeToken,omitempty"`
-	ReadOnly                 bool     `json:"readOnly,omitempty"`
-	AddReadTokenRoleOnCreate bool     `json:"addReadTokenRoleOnCreate,omitempty"`
-	SyncMode                 string   `json:"syncMode,omitempty"`
-	// Discovery metadata
-	Discoverable             bool     `json:"discoverable,omitempty"`
-	// SAML specific
-	SamlMetadataURL          string   `json:"samlMetadataUrl,omitempty"`
-	SamlMetadata             string   `json:"samlMetadata,omitempty"`
-	WantAssertionsSigned     bool     `json:"wantAssertionsSigned,omitempty"`
-	// OIDC specific
-	OidcMetadataURL          string   `json:"oidcMetadataUrl,omitempty"`
-	ClientID                 string   `json:"clientId,omitempty"`
-	ClientSecret             string   `json:"clientSecret,omitempty"`
-	// Social configuration
-	HideOnLoginPage          bool     `json:"hideOnLoginPage,omitempty"`
-	// Mappers (stored as JSON)
-	From                    string   `json:"from,omitempty"`
-	// Timestamps
-	CreatedAt string `json:"createdAt,omitempty"`
-	UpdatedAt string `json:"updatedAt,omitempty"`
+	ID               string           `json:"id"`
+	RealmID          string           `json:"realmId,omitempty"`
+	Alias            string           `json:"alias"`
+	DisplayName      *string          `json:"displayName,omitempty"`
+	Enabled          bool             `json:"enabled"`
+	ProviderType     string           `json:"providerType"`
+	ClientID         string           `json:"clientId"`
+	ClientSecret     string           `json:"clientSecret,omitempty"`
+	AuthorizationURL string           `json:"authorizationUrl"`
+	TokenURL         string           `json:"tokenUrl"`
+	UserinfoURL      *string          `json:"userinfoUrl,omitempty"`
+	JwksURL          *string          `json:"jwksUrl,omitempty"`
+	Issuer           *string          `json:"issuer,omitempty"`
+	DefaultScopes    string           `json:"defaultScopes"`
+	TrustEmail       bool             `json:"trustEmail"`
+	LinkOnly         bool             `json:"linkOnly"`
+	SyncUserProfile  bool             `json:"syncUserProfile"`
+	SamlConfig       *SamlConfig      `json:"samlConfig,omitempty"`
+	SamlSP           *SamlSPEndpoints `json:"samlSp,omitempty"`
+	CreatedAt        string           `json:"createdAt,omitempty"`
+	UpdatedAt        string           `json:"updatedAt,omitempty"`
 }
 
-// CreateIdentityProviderRequest represents the request body for creating an identity provider
-type CreateIdentityProviderRequest struct {
-	Alias                    string   `json:"alias"`
-	DisplayName              string   `json:"displayName,omitempty"`
-	Enabled                  *bool    `json:"enabled,omitempty"`
-	ProviderID               string   `json:"providerId"`
-	FirstBrokerLoginFlowAlias string  `json:"firstBrokerLoginFlowAlias,omitempty"`
-	PostBrokerLoginFlowAlias string   `json:"postBrokerLoginFlowAlias,omitempty"`
-	TrustEmail               *bool    `json:"trustEmail,omitempty"`
-	StoreToken              *bool    `json:"storeToken,omitempty"`
-	AddReadTokenRoleOnCreate *bool   `json:"addReadTokenRoleOnCreate,omitempty"`
-	SyncMode                 string   `json:"syncMode,omitempty"`
-	Discoverable             *bool    `json:"discoverable,omitempty"`
-	// SAML specific
-	SamlMetadataURL          string   `json:"samlMetadataUrl,omitempty"`
-	SamlMetadata             string   `json:"samlMetadata,omitempty"`
-	WantAssertionsSigned     *bool    `json:"wantAssertionsSigned,omitempty"`
-	// OIDC specific
-	OidcMetadataURL          string   `json:"oidcMetadataUrl,omitempty"`
-	ClientID                 string   `json:"clientId,omitempty"`
-	ClientSecret             string   `json:"clientSecret,omitempty"`
-	// Social configuration
-	HideOnLoginPage          *bool    `json:"hideOnLoginPage,omitempty"`
+// SamlConfig is a SAML 2.0 provider's settings (providerType "saml"). The
+// server fills in a default for each optional field left out.
+type SamlConfig struct {
+	EntityID             string          `json:"entityId"`
+	SsoURL               string          `json:"ssoUrl"`
+	SsoBinding           string          `json:"ssoBinding,omitempty"`
+	SigningCertificates  []string        `json:"signingCertificates"`
+	NameIDFormat         string          `json:"nameIdFormat,omitempty"`
+	SignAuthnRequests    *bool           `json:"signAuthnRequests,omitempty"`
+	WantAssertionsSigned *bool           `json:"wantAssertionsSigned,omitempty"`
+	WantResponseSigned   *bool           `json:"wantResponseSigned,omitempty"`
+	AllowSha1            *bool           `json:"allowSha1,omitempty"`
+	SloURL               *string         `json:"sloUrl,omitempty"`
+	ClockSkewSeconds     *int64          `json:"clockSkewSeconds,omitempty"`
+	SubjectAttribute     *string         `json:"subjectAttribute,omitempty"`
+	UsernameSource       string          `json:"usernameSource,omitempty"`
+	Attributes           *SamlAttributes `json:"attributes,omitempty"`
 }
 
-// UpdateIdentityProviderRequest represents the request body for updating an identity provider
-type UpdateIdentityProviderRequest struct {
-	DisplayName              string   `json:"displayName,omitempty"`
-	Enabled                  *bool    `json:"enabled,omitempty"`
-	FirstBrokerLoginFlowAlias string  `json:"firstBrokerLoginFlowAlias,omitempty"`
-	PostBrokerLoginFlowAlias string   `json:"postBrokerLoginFlowAlias,omitempty"`
-	TrustEmail               *bool    `json:"trustEmail,omitempty"`
-	StoreToken              *bool    `json:"storeToken,omitempty"`
-	AddReadTokenRoleOnCreate *bool   `json:"addReadTokenRoleOnCreate,omitempty"`
-	SyncMode                 string   `json:"syncMode,omitempty"`
-	Discoverable             *bool    `json:"discoverable,omitempty"`
-	// SAML specific
-	SamlMetadataURL          string   `json:"samlMetadataUrl,omitempty"`
-	SamlMetadata             string   `json:"samlMetadata,omitempty"`
-	WantAssertionsSigned     *bool    `json:"wantAssertionsSigned,omitempty"`
-	// OIDC specific
-	OidcMetadataURL          string   `json:"oidcMetadataUrl,omitempty"`
-	ClientID                 string   `json:"clientId,omitempty"`
-	ClientSecret             string   `json:"clientSecret,omitempty"`
-	// Social configuration
-	HideOnLoginPage          *bool    `json:"hideOnLoginPage,omitempty"`
+// SamlAttributes names the SAML attributes the broker reads into the user.
+type SamlAttributes struct {
+	Email     *string `json:"email,omitempty"`
+	FirstName *string `json:"firstName,omitempty"`
+	LastName  *string `json:"lastName,omitempty"`
+	Username  *string `json:"username,omitempty"`
 }
 
-// IdentityProviderMapper represents a mapper for identity provider attributes
-type IdentityProviderMapper struct {
-	ID                string   `json:"id"`
-	Name              string   `json:"name"`
-	IdentityProviderAlias string `json:"identityProviderAlias"`
-	IdentityProviderMapperType string `json:"identityProviderMapperType"`
-	Config            map[string]string `json:"config,omitempty"`
+// SamlSPEndpoints are Idenplane's own SAML endpoints for a provider, to enter
+// at the identity provider.
+type SamlSPEndpoints struct {
+	EntityID    string `json:"entityId"`
+	AcsURL      string `json:"acsUrl"`
+	MetadataURL string `json:"metadataUrl"`
 }
 
-// CreateIdentityProviderMapperRequest represents the request body for creating a mapper
-type CreateIdentityProviderMapperRequest struct {
-	Name                      string            `json:"name"`
-	IdentityProviderAlias     string            `json:"identityProviderAlias"`
-	IdentityProviderMapperType string           `json:"identityProviderMapperType"`
-	Config                    map[string]string `json:"config,omitempty"`
+// IdentityProviderRequest is the body of a create or an update (alias left
+// out). Fields left nil are not changed, except the four nullable ones
+// (displayName, userinfoUrl, jwksUrl, issuer): they are always sent, so that
+// removing one from the configuration clears it.
+type IdentityProviderRequest struct {
+	Alias            string      `json:"alias,omitempty"`
+	DisplayName      *string     `json:"displayName"`
+	Enabled          *bool       `json:"enabled,omitempty"`
+	ProviderType     string      `json:"providerType,omitempty"`
+	ClientID         *string     `json:"clientId,omitempty"`
+	ClientSecret     *string     `json:"clientSecret,omitempty"`
+	AuthorizationURL *string     `json:"authorizationUrl,omitempty"`
+	TokenURL         *string     `json:"tokenUrl,omitempty"`
+	UserinfoURL      *string     `json:"userinfoUrl"`
+	JwksURL          *string     `json:"jwksUrl"`
+	Issuer           *string     `json:"issuer"`
+	DefaultScopes    *string     `json:"defaultScopes,omitempty"`
+	TrustEmail       *bool       `json:"trustEmail,omitempty"`
+	LinkOnly         *bool       `json:"linkOnly,omitempty"`
+	SyncUserProfile  *bool       `json:"syncUserProfile,omitempty"`
+	SamlConfig       *SamlConfig `json:"samlConfig,omitempty"`
 }
 
-// IdentityProvidersClient provides methods for interacting with Idenplane identity providers API
+// IdentityProvidersClient calls the identity provider endpoints.
 type IdentityProvidersClient struct {
 	httpClient *HTTPClient
 }
 
 // NewIdentityProvidersClient creates a new IdentityProvidersClient
 func NewIdentityProvidersClient(httpClient *HTTPClient) *IdentityProvidersClient {
-	return &IdentityProvidersClient{
-		httpClient: httpClient,
-	}
+	return &IdentityProvidersClient{httpClient: httpClient}
 }
 
-// CreateIdentityProvider creates a new identity provider
-func (c *IdentityProvidersClient) CreateIdentityProvider(ctx context.Context, realmName string, req CreateIdentityProviderRequest) (*IdentityProvider, error) {
+func idpPath(realmName string, alias ...string) string {
+	p := fmt.Sprintf("/admin/realms/%s/identity-providers", url.PathEscape(realmName))
+	if len(alias) > 0 {
+		p += "/" + url.PathEscape(alias[0])
+	}
+	return p
+}
+
+// CreateIdentityProvider creates an identity provider.
+func (c *IdentityProvidersClient) CreateIdentityProvider(ctx context.Context, realmName string, req IdentityProviderRequest) (*IdentityProvider, error) {
 	var idp IdentityProvider
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances", realmName)
-	err := c.httpClient.PostJSON(ctx, path, req, nil, &idp)
-	if err != nil {
+	if err := c.httpClient.PostJSON(ctx, idpPath(realmName), req, nil, &idp); err != nil {
 		return nil, fmt.Errorf("failed to create identity provider: %w", err)
 	}
 	return &idp, nil
 }
 
-// ListIdentityProviders returns all identity providers in a realm
+// ListIdentityProviders returns the realm's identity providers.
 func (c *IdentityProvidersClient) ListIdentityProviders(ctx context.Context, realmName string) ([]IdentityProvider, error) {
 	var idps []IdentityProvider
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances", realmName)
-	err := c.httpClient.GetJSON(ctx, path, nil, &idps)
-	if err != nil {
+	if err := c.httpClient.GetJSON(ctx, idpPath(realmName), nil, &idps); err != nil {
 		return nil, fmt.Errorf("failed to list identity providers: %w", err)
 	}
 	return idps, nil
 }
 
-// GetIdentityProvider returns an identity provider by alias
+// GetIdentityProvider returns one identity provider by alias.
 func (c *IdentityProvidersClient) GetIdentityProvider(ctx context.Context, realmName, alias string) (*IdentityProvider, error) {
 	var idp IdentityProvider
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s", realmName, alias)
-	err := c.httpClient.GetJSON(ctx, path, nil, &idp)
-	if err != nil {
+	if err := c.httpClient.GetJSON(ctx, idpPath(realmName, alias), nil, &idp); err != nil {
 		return nil, fmt.Errorf("failed to get identity provider %s: %w", alias, err)
 	}
 	return &idp, nil
 }
 
-// UpdateIdentityProvider updates an identity provider
-func (c *IdentityProvidersClient) UpdateIdentityProvider(ctx context.Context, realmName, alias string, req UpdateIdentityProviderRequest) (*IdentityProvider, error) {
+// UpdateIdentityProvider changes an identity provider (the alias cannot change).
+func (c *IdentityProvidersClient) UpdateIdentityProvider(ctx context.Context, realmName, alias string, req IdentityProviderRequest) (*IdentityProvider, error) {
+	req.Alias = ""
 	var idp IdentityProvider
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s", realmName, alias)
-	err := c.httpClient.PutJSON(ctx, path, req, &idp)
-	if err != nil {
+	if err := c.httpClient.PutJSON(ctx, idpPath(realmName, alias), req, &idp); err != nil {
 		return nil, fmt.Errorf("failed to update identity provider %s: %w", alias, err)
 	}
 	return &idp, nil
 }
 
-// DeleteIdentityProvider deletes an identity provider
+// DeleteIdentityProvider deletes an identity provider.
 func (c *IdentityProvidersClient) DeleteIdentityProvider(ctx context.Context, realmName, alias string) error {
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s", realmName, alias)
-	_, err := c.httpClient.Delete(ctx, path, nil)
-	if err != nil {
+	if _, err := c.httpClient.Delete(ctx, idpPath(realmName, alias), nil); err != nil {
 		return fmt.Errorf("failed to delete identity provider %s: %w", alias, err)
-	}
-	return nil
-}
-
-// ImportIdentityProvider imports an identity provider from URL
-func (c *IdentityProvidersClient) ImportIdentityProvider(ctx context.Context, realmName, alias string, req CreateIdentityProviderRequest) (*IdentityProvider, error) {
-	var idp IdentityProvider
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/import", realmName, alias)
-	err := c.httpClient.PostJSON(ctx, path, req, nil, &idp)
-	if err != nil {
-		return nil, fmt.Errorf("failed to import identity provider %s: %w", alias, err)
-	}
-	return &idp, nil
-}
-
-// ─── Identity Provider Mappers ─────────────────────────────────
-
-// CreateMapper creates a new identity provider mapper
-func (c *IdentityProvidersClient) CreateMapper(ctx context.Context, realmName, alias string, req CreateIdentityProviderMapperRequest) (*IdentityProviderMapper, error) {
-	var mapper IdentityProviderMapper
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers", realmName, alias)
-	err := c.httpClient.PostJSON(ctx, path, req, nil, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create identity provider mapper: %w", err)
-	}
-	return &mapper, nil
-}
-
-// ListMappers returns all mappers for an identity provider
-func (c *IdentityProvidersClient) ListMappers(ctx context.Context, realmName, alias string) ([]IdentityProviderMapper, error) {
-	var mappers []IdentityProviderMapper
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers", realmName, alias)
-	err := c.httpClient.GetJSON(ctx, path, nil, &mappers)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list identity provider mappers: %w", err)
-	}
-	return mappers, nil
-}
-
-// GetMapper returns a mapper by ID
-func (c *IdentityProvidersClient) GetMapper(ctx context.Context, realmName, alias, mapperID string) (*IdentityProviderMapper, error) {
-	var mapper IdentityProviderMapper
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers/%s", realmName, alias, mapperID)
-	err := c.httpClient.GetJSON(ctx, path, nil, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to get identity provider mapper %s: %w", mapperID, err)
-	}
-	return &mapper, nil
-}
-
-// UpdateMapper updates an identity provider mapper
-func (c *IdentityProvidersClient) UpdateMapper(ctx context.Context, realmName, alias, mapperID string, req CreateIdentityProviderMapperRequest) (*IdentityProviderMapper, error) {
-	var mapper IdentityProviderMapper
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers/%s", realmName, alias, mapperID)
-	err := c.httpClient.PutJSON(ctx, path, req, &mapper)
-	if err != nil {
-		return nil, fmt.Errorf("failed to update identity provider mapper %s: %w", mapperID, err)
-	}
-	return &mapper, nil
-}
-
-// DeleteMapper deletes an identity provider mapper
-func (c *IdentityProvidersClient) DeleteMapper(ctx context.Context, realmName, alias, mapperID string) error {
-	path := fmt.Sprintf("/admin/realms/%s/identity-provider/instances/%s/mappers/%s", realmName, alias, mapperID)
-	_, err := c.httpClient.Delete(ctx, path, nil)
-	if err != nil {
-		return fmt.Errorf("failed to delete identity provider mapper %s: %w", mapperID, err)
 	}
 	return nil
 }
