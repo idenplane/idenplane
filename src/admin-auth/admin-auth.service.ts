@@ -537,7 +537,10 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Admin system not initialized');
     }
 
-    const signingKey = await this.lookups.activeSigningKey(masterRealm.id);
+    const signingKey = await this.lookups.verificationKey(
+      masterRealm.id,
+      token,
+    );
 
     if (!signingKey) {
       throw new UnauthorizedException('No signing key found');

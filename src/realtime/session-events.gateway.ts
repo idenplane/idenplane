@@ -189,7 +189,7 @@ export class SessionEventsGateway implements OnModuleDestroy {
     });
     if (!realm) return null;
 
-    const signingKey = await this.lookups.activeSigningKey(realm.id);
+    const signingKey = await this.lookups.verificationKey(realm.id, token);
     if (!signingKey) return null;
 
     let payload;

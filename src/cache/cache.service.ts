@@ -18,6 +18,8 @@ const KEY = {
   clientRow: (realmId: string, clientId: string) =>
     `local:client:${realmId}:${clientId}`,
   signingKey: (realmId: string) => `local:signing-key:${realmId}`,
+  // Public halves only; in-process like the signing key it belongs with.
+  verificationKeys: (realmId: string) => `local:verification-keys:${realmId}`,
   user: (userId: string) => `local:user:${userId}`,
   session: (sessionId: string) => `${SESSION_PREFIX}${sessionId}`,
   grants: (userId: string) => `${GRANTS_PREFIX}${userId}`,
@@ -209,6 +211,15 @@ export class CacheService {
     this.l1Set(KEY.signingKey(realmId), key, 600);
   }
 
+  /** The public keys a realm's tokens may be verified with; in-process only. */
+  getLocalVerificationKeys<T>(realmId: string): T | null {
+    return this.l1Get<T>(KEY.verificationKeys(realmId), 'verification_keys');
+  }
+
+  setLocalVerificationKeys(realmId: string, keys: object): void {
+    this.l1Set(KEY.verificationKeys(realmId), keys, 600);
+  }
+
   /**
    * What a token says about a user: their profile, their roles and
    * attribute claims, and a realm's scope mappers. In-process only (a
@@ -263,6 +274,7 @@ export class CacheService {
           KEY.realm(event.id),
           KEY.jwks(event.id),
           KEY.signingKey(event.id),
+          KEY.verificationKeys(event.id),
           ...event.names.map((n) => KEY.realmByName(n)),
         ]);
         break;
@@ -278,6 +290,7 @@ export class CacheService {
         await this.drop([
           KEY.jwks(event.realmId),
           KEY.signingKey(event.realmId),
+          KEY.verificationKeys(event.realmId),
         ]);
         break;
       case 'users':

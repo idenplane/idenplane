@@ -19,6 +19,20 @@ export const lookupsBackedBy = (prisma: {
       where: { realmId, active: true },
       orderBy: { createdAt: 'desc' },
     }),
+  // The spec's one mocked key verifies whatever kid a token names; choosing
+  // by kid is CachedLookupsService's own, tested in its spec.
+  verificationKey: (realmId: string, _token: string) =>
+    prisma.realmSigningKey.findFirst({
+      where: { realmId, active: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+  verificationKeys: async (realmId: string) => {
+    const key = await prisma.realmSigningKey.findFirst({
+      where: { realmId, active: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    return key ? [key] : [];
+  },
   userProfile: (userId: string) =>
     prisma.user?.findUnique({ where: { id: userId } }) ?? null,
   sessionExists: async (sessionId: string) =>

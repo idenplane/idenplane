@@ -9,6 +9,21 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+- **A realm's signing key can be rotated, and a leaked one replaced at once.** Each realm signed everything with one RSA key, made with the realm. Nothing could replace it, so a key that leaked (from a database dump or a backup) could sign tokens for any user of the realm for as long as the realm existed. Now:
+  - `POST /admin/realms/{realm}/keys/rotate` adds a new key, which signs every access token, ID token, logout token and SAML response from then on.
+  - The previous key stays published in the JWKS and the SAML metadata, so tokens it signed keep working until an admin retires it with `DELETE /admin/realms/{realm}/keys/{kid}`.
+  - `{"retirePrevious": true}` retires every other key in the same step: everything they signed stops verifying, and users sign in again.
+  - `GET /admin/realms/{realm}/keys` lists the published keys.
+  - Rotating and retiring need `super-admin`, are written to the server log, and are recorded as admin events when the realm records them. The console has them under **Realm settings → Signing keys**.
+
+### Changed
+- **A token is verified with the published key its `kid` names**, not only the newest key. This applies to userinfo, introspection, revocation, RP-initiated and back-channel logout, the admin console and the realtime session channel, and broker state. A `kid` the realm does not publish is refused. A token without a `kid` is still checked against the current key, as before. The JWKS lists the current key first. The SAML metadata has one `KeyDescriptor` per published key.
+
+### Before you upgrade
+- Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.
+- **Before your first rotation**, check that no relying party has the realm's public key or SAML certificate pinned in its own configuration instead of reading the JWKS or metadata. Such a party refuses everything the new key signs, so give it the new key before retiring the old one.
+
 ## [0.14.2] - 2026-11-28
 
 Four security fixes. Each one changes behaviour that a deployment may rely on: read *Before you upgrade*.

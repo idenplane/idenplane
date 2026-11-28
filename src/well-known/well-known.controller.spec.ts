@@ -211,6 +211,7 @@ describe('WellKnownController', () => {
 
       expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
         where: { realmId: 'realm-1', active: true },
+        orderBy: { createdAt: 'desc' },
       });
       expect(mockJwkService.publicKeyToJwk).toHaveBeenCalledWith(
         'pk-1',

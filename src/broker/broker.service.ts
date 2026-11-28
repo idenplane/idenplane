@@ -303,9 +303,11 @@ export class BrokerService {
     alias: string,
     stateJwt: string,
   ): Promise<BrokerState> {
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    // A state signed just before a key rotation still names a published key.
+    const signingKey = await this.lookups.verificationKey(realm.id, stateJwt);
     let brokerState: BrokerState;
     try {
+      if (!signingKey) throw new Error('no published key for this state');
       // cert-binding: exempt: broker state JWT this server round-trips through the browser, not an access token
       const payload = await this.jwkService.verifyJwt(
         stateJwt,

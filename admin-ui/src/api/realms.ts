@@ -105,3 +105,41 @@ export async function testRealmSmtp(
   );
   return data;
 }
+
+/** A realm's published signing key (no key material; the public keys are in its JWKS). */
+export interface SigningKey {
+  kid: string;
+  algorithm: string;
+  createdAt: string;
+  /** The key new tokens and SAML responses are signed with. */
+  current: boolean;
+}
+
+export async function getSigningKeys(name: string): Promise<SigningKey[]> {
+  const { data } = await apiClient.get<SigningKey[]>(`/realms/${name}/keys`);
+  return data;
+}
+
+/**
+ * Adds a new current signing key. The previous ones stay published until
+ * retired; with `retirePrevious` they are retired at once (everyone signs in
+ * again).
+ */
+export async function rotateSigningKey(
+  name: string,
+  options?: { retirePrevious?: boolean },
+): Promise<{ current: string; retired: string[]; keys: SigningKey[] }> {
+  const { data } = await apiClient.post(`/realms/${name}/keys/rotate`, {
+    retirePrevious: options?.retirePrevious === true,
+  });
+  return data;
+}
+
+/** Retires (deletes) a key that no longer signs. */
+export async function retireSigningKey(
+  name: string,
+  kid: string,
+): Promise<{ retired: string; keys: SigningKey[] }> {
+  const { data } = await apiClient.delete(`/realms/${name}/keys/${encodeURIComponent(kid)}`);
+  return data;
+}
