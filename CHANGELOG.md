@@ -20,6 +20,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Changed
 - **A token is verified with the published key its `kid` names**, not only the newest key. This applies to userinfo, introspection, revocation, RP-initiated and back-channel logout, the admin console and the realtime session channel, and broker state. A `kid` the realm does not publish is refused. A token without a `kid` is still checked against the current key, as before. The JWKS lists the current key first. The SAML metadata has one `KeyDescriptor` per published key.
 
+### Fixed
+- **`docker-compose.dev.yml` starts.** Its bind mount of the checkout hid the image's built `dist/`, so the app restarted in a loop with `MODULE_NOT_FOUND`. It now runs the image's build stage with `nest start --watch`, so it is the hot-reload setup it was meant to be. The app port is published on `127.0.0.1` only, not every interface, and the default admin API key no longer looks like a production value.
+- **`docker-compose.cluster.yml` starts.** Both instances exited at once because `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT` were not passed, so nginx answered 502. They are now required, like in `docker-compose.yml`. The file also adds Redis (shared sessions and caches), `TRUSTED_PROXIES` for nginx and restart policies. The database and the instances are published on `127.0.0.1` only (Postgres was on `0.0.0.0:5432`), and nginx waits for both instances to be healthy.
+
 ### Before you upgrade
 - Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.
 - **Before your first rotation**, check that no relying party has the realm's public key or SAML certificate pinned in its own configuration instead of reading the JWKS or metadata. Such a party refuses everything the new key signs, so give it the new key before retiring the old one.

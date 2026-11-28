@@ -1,3 +1,13 @@
+# Local development: the source tree mounted into the container, rebuilt and
+# restarted on every change (`nest start --watch`). Not for production: the
+# database password is fixed, and nothing here is hardened.
+#
+#   docker compose -f docker-compose.dev.yml up --build
+#
+# The API, OIDC endpoints and Swagger are on http://localhost:3000. The admin
+# console is not built in this mode; run it with hot reload from admin-ui/
+# (`npm install && npm run dev`, http://localhost:5173), or use
+# docker-compose.yml for the built image with the console at /console/.
 services:
   # ── Redis (optional) ──────────────────────────────────────────────────────
   # Uncomment to enable the Redis cache/session layer.
@@ -5,7 +15,7 @@ services:
   #   image: redis:7-alpine
   #   command: ["redis-server", "--save", "", "--appendonly", "no"]
   #   ports:
-  #     - "6379:6379"
+  #     - "127.0.0.1:6379:6379"
   #   healthcheck:
   #     test: ["CMD", "redis-cli", "ping"]
   #     interval: 5s
@@ -17,6 +27,8 @@ services:
     image: postgres:16-alpine
     environment:
       POSTGRES_USER: idenplane
+      # A development-only password; the database is reachable from this
+      # machine only.
       POSTGRES_PASSWORD: idenplane
       POSTGRES_DB: idenplane
     ports:
@@ -30,19 +42,29 @@ services:
       retries: 5
 
   app:
-    build: .
+    # The image's build stage: dependencies, the generated Prisma client and
+    # the toolchain, without the production stage's entrypoint. The source
+    # comes from the bind mount below, so the dist/ the image built is not
+    # used: `nest start --watch` compiles the mounted source itself.
+    build:
+      context: .
+      target: build
+    command: ["sh", "-c", "npx prisma migrate deploy && npx prisma generate && npm run start:dev"]
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     volumes:
       - .:/app
+      # Keep the image's dependencies: the host's node_modules (if any) are
+      # for the host's platform, and an empty one would hide them.
       - /app/node_modules
+      - /app/admin-ui/node_modules
     environment:
       DATABASE_URL: postgresql://idenplane:idenplane@db:5432/idenplane
       PORT: "3000"
       NODE_ENV: development
-      ADMIN_API_KEY: ${ADMIN_API_KEY:-change-me-in-production}
-      ADMIN_USER: ${ADMIN_USER}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-dev-admin-api-key-not-for-production}
+      ADMIN_USER: ${ADMIN_USER:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:-dev-admin-password}
       THROTTLE_TTL: ${THROTTLE_TTL:-60000}
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: ${BASE_URL:-http://localhost:3000}
