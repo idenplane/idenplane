@@ -16,12 +16,16 @@
  * delivery-time enforcement.
  */
 
+import { isIP } from 'node:net';
 import {
   registerDecorator,
   type ValidationArguments,
   type ValidationOptions,
 } from 'class-validator';
-import { isBlockedHostnameLiteral } from './ip-range-guard.js';
+import {
+  isBlockedHostnameLiteral,
+  isLinkLocalOrMetadataIp,
+} from './ip-range-guard.js';
 import { privateTargetsAllowed } from './safe-http-client.js';
 
 /**
@@ -46,13 +50,43 @@ export function isSafeWebhookUrl(value: unknown): boolean {
     return false;
   }
 
-  // Deployments that opt into internal targets must be able to configure them
-  // too, not just deliver to them -- otherwise the escape hatch is unusable.
-  if (privateTargetsAllowed()) {
-    return true;
-  }
+  return isSafeTargetHostname(url.hostname);
+}
 
-  return !isBlockedHostnameLiteral(url.hostname);
+/**
+ * The I/O-free part of the outbound-address policy for a hostname or IP
+ * literal (no DNS lookup; delivery re-checks the resolved address).
+ * Deployments that opt into internal targets must be able to configure them
+ * too, not just deliver to them -- otherwise the escape hatch is unusable --
+ * but a link-local or cloud-metadata literal is refused either way.
+ */
+export function isSafeTargetHostname(rawHostname: string): boolean {
+  const hostname = rawHostname.trim().replace(/^\[|\]$/g, '');
+  if (!hostname) return false;
+  if (isIP(hostname) !== 0 && isLinkLocalOrMetadataIp(hostname)) return false;
+  if (privateTargetsAllowed()) return true;
+  return !isBlockedHostnameLiteral(hostname);
+}
+
+/** Class-validator decorator: a syslog (or other non-URL) target host. */
+export function IsSafeTargetHost(validationOptions?: ValidationOptions) {
+  return function (object: object, propertyName: string): void {
+    registerDecorator({
+      name: 'isSafeTargetHost',
+      target: object.constructor,
+      propertyName,
+      options: {
+        message:
+          '$property must be a host name or a publicly routable address (private addresses need WEBHOOK_ALLOW_PRIVATE_TARGETS=true; link-local and cloud-metadata addresses are never allowed)',
+        ...validationOptions,
+      },
+      validator: {
+        validate(value: unknown): boolean {
+          return typeof value === 'string' && isSafeTargetHostname(value);
+        },
+      },
+    });
+  };
 }
 
 export function IsSafeWebhookUrl(validationOptions?: ValidationOptions) {
