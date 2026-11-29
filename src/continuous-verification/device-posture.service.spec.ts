@@ -466,12 +466,7 @@ describe('DevicePostureService', () => {
       ]);
     });
 
-    // BUG: the previous evaluation's complianceStatus is read back as an input.
-    // Once a record is stored NON_COMPLIANT, the posture signal reports
-    // "Device failed compliance check" (score 20), which becomes a MEDIUM
-    // failure, so the record is written NON_COMPLIANT again even after the
-    // device is fixed. The status can never recover on its own.
-    it.skip('lets a fixed device recover from a previous NON_COMPLIANT status', async () => {
+    it('lets a fixed device recover from a previous NON_COMPLIANT status', async () => {
       const result = await evaluate(
         healthyRecord({ complianceStatus: 'NON_COMPLIANT' }),
       );

@@ -1,3 +1,4 @@
+import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Injectable,
   BadRequestException,
@@ -415,14 +416,14 @@ export class OrganizationsService {
     userId: string,
     email: string,
   ) {
-    const emailDomain = email.split('@')[1]?.toLowerCase();
-    if (!emailDomain) return;
+    const domain = emailDomain(email);
+    if (!domain) return;
 
     const orgs = await this.prisma.organization.findMany({
       where: {
         realmId,
         enabled: true,
-        verifiedDomains: { has: emailDomain },
+        verifiedDomains: { has: domain },
       },
     });
 

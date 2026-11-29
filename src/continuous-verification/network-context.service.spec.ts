@@ -135,11 +135,7 @@ describe('NetworkContextService', () => {
       expect(fetchMock).not.toHaveBeenCalled();
     });
 
-    // BUG: isPrivateIp uses ip.startsWith('172.2'), which also matches public
-    // ranges such as 172.2.x.x and 172.200-172.255 (e.g. Google's
-    // 172.217.0.0/16). Those addresses are never looked up and are scored as
-    // trusted private addresses.
-    it.skip('looks up a public 172.217.x.x address', async () => {
+    it('looks up a public 172.217.x.x address', async () => {
       process.env['GEOIP_PROVIDER'] = 'ip-api';
       fetchMock.mockResolvedValue(okResponse({ status: 'success' }));
 
@@ -477,10 +473,7 @@ describe('NetworkContextService', () => {
       expect(result.geoChanged).toBe(false);
     });
 
-    // BUG: the "previous" record is read *after* the new one is created, so
-    // findFirst(orderBy capturedAt desc) returns the new record itself, the
-    // ids match and the geo-change branch never runs against a real DB.
-    it.skip('detects a country change against the previous record (DB-like ordering)', async () => {
+    it('detects a country change against the previous record (DB-like ordering)', async () => {
       const rows: any[] = [dbRow({ id: 'nc-1', geoCountry: 'Germany' })];
       prisma.networkContextRecord.create.mockImplementation(({ data }) => {
         const row = dbRow({
@@ -520,7 +513,11 @@ describe('NetworkContextService', () => {
       const rows = [dbRow()];
       prisma.networkContextRecord.findMany.mockResolvedValue(rows);
 
-      await expect(service.getNetworkContextHistory('s-1')).resolves.toBe(rows);
+      const history = await service.getNetworkContextHistory('s-1');
+      // rows are mapped: ipReputationScore -> ipReputation
+      expect(history).toHaveLength(1);
+      expect(history[0]).toMatchObject({ id: 'nc-1', ipReputation: 'GOOD' });
+      expect(history[0]).not.toHaveProperty('ipReputationScore');
       expect(prisma.networkContextRecord.findMany).toHaveBeenCalledWith({
         where: { sessionId: 's-1' },
         orderBy: { capturedAt: 'desc' },
@@ -529,7 +526,9 @@ describe('NetworkContextService', () => {
 
     it('getUserNetworkHistory lists the user records since a date', async () => {
       const since = new Date('2026-05-01T00:00:00Z');
-      await service.getUserNetworkHistory('u-1', since);
+      prisma.networkContextRecord.findMany.mockResolvedValue([dbRow()]);
+      const history = await service.getUserNetworkHistory('u-1', since);
+      expect(history[0]).toMatchObject({ ipReputation: 'GOOD' });
       expect(prisma.networkContextRecord.findMany).toHaveBeenCalledWith({
         where: { userId: 'u-1', capturedAt: { gte: since } },
         orderBy: { capturedAt: 'desc' },
@@ -655,9 +654,13 @@ describe('NetworkContextService', () => {
       await expect(service.buildNetworkContextData('s-1')).resolves.toBeNull();
     });
 
-    it('maps a record carrying the public ipReputation field', async () => {
+    it('builds the signal data from the latest stored record', async () => {
       prisma.networkContextRecord.findFirst.mockResolvedValue(
-        ctx({ ipReputation: 'SUSPICIOUS', isVpn: true, geoLatitude: null }),
+        dbRow({
+          ipReputationScore: 'SUSPICIOUS',
+          isVpn: true,
+          geoLatitude: null,
+        }),
       );
 
       await expect(service.buildNetworkContextData('s-1')).resolves.toEqual({
@@ -676,11 +679,7 @@ describe('NetworkContextService', () => {
       });
     });
 
-    // BUG: getLastNetworkContext casts the raw Prisma row to
-    // NetworkContextRecord without mapping ipReputationScore -> ipReputation,
-    // so buildNetworkContextData calls undefined.toUpperCase() and throws a
-    // TypeError for every real record.
-    it.skip('maps a real Prisma row (ipReputationScore)', async () => {
+    it('maps a real Prisma row (ipReputationScore)', async () => {
       prisma.networkContextRecord.findFirst.mockResolvedValue(
         dbRow({ ipReputationScore: 'SUSPICIOUS' }),
       );

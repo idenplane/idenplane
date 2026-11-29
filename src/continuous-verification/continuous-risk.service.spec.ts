@@ -449,23 +449,27 @@ describe('ContinuousRiskAssessmentService', () => {
       expect(result.riskScore).toBe(6);
     });
 
-    it('derives typing speed as mean burstLength / 60', async () => {
+    it('derives typing speed in chars/minute from characters over time', async () => {
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
+      prisma.behavioralSample.findMany.mockResolvedValue([
+        { interactionType: 'typing', burstLength: 300, duration: 40_000 },
+        { interactionType: 'typing', burstLength: null, duration: 20_000 },
+      ]);
+      await service.assessContinuousRisk(ctx());
+      // 300 chars over 60 s = 300 chars/min
+      expect(updateData().behavioralSignals.typingSpeed).toBe(300);
+    });
+
+    it('has no typing speed when the samples carry no duration', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
         { interactionType: 'typing', burstLength: 300 },
-        { interactionType: 'typing', burstLength: null },
       ]);
       await service.assessContinuousRisk(ctx());
-      // (300 + 0) / 2 / 60 = 2.5
-      expect(updateData().behavioralSignals.typingSpeed).toBe(2.5);
+      expect(updateData().behavioralSignals.typingSpeed).toBeNull();
     });
 
-    // BUG (continuous-risk.service.ts getCurrentBehavioralData): the current
-    // typing speed is computed as mean(burstLength) / 60, while the baseline
-    // is converted to chars/minute (avgTypingSpeed * 60). A user typing at
-    // exactly their baseline rate (5 chars/s = 300 chars/min) is therefore
-    // reported as ~99% deviation and flagged as anomalous.
-    it.skip('does not flag a user typing at their baseline rate (BUG: unit mismatch)', async () => {
+    it('does not flag a user typing at their baseline rate', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
         // 300 chars typed over 60 s = 300 chars/min = the baseline
@@ -743,20 +747,33 @@ describe('ContinuousRiskAssessmentService', () => {
     });
 
     it.each([
+      // Only the device signal is triggered here (jailbroken device).
+      ['a triggered signal', { signal: 'device_posture' }, true],
+      ['an untriggered signal', { signal: 'behavioral_biometrics' }, false],
       [
-        'an "any" with one known signal',
-        { any: [{ signal: 'nope' }, { signal: 'network_context' }] },
+        'an "any" with one triggered signal',
+        { any: [{ signal: 'nope' }, { signal: 'device_posture' }] },
         true,
+      ],
+      [
+        'an "any" with no triggered signal',
+        { any: [{ signal: 'nope' }, { signal: 'network_context' }] },
+        false,
       ],
       ['an "any" with no known signals', { any: [{ signal: 'nope' }] }, false],
       [
-        'an "all" with all known signals',
+        'an "all" with one untriggered signal',
         {
           all: [
             { signal: 'device_posture' },
             { signal: 'behavioral_biometrics' },
           ],
         },
+        false,
+      ],
+      [
+        'an "all" whose signals all triggered',
+        { all: [{ signal: 'device_posture' }, { signal: 'device_posture' }] },
         true,
       ],
       [
@@ -783,13 +800,7 @@ describe('ContinuousRiskAssessmentService', () => {
       expect(result.riskScore).toBe(fires ? 53 : 28);
     });
 
-    // BUG (continuous-risk.service.ts evaluateCondition): a simple
-    // { signal: '<name>' } condition only checks that the name is one of the
-    // three known signal names. It ignores the signal map entirely, so a
-    // policy keyed on 'network_context' fires even when the network signal
-    // scored 0 and was not triggered. All three signals are always present,
-    // so such policies fire on every evaluation.
-    it.skip('does not fire a signal policy when that signal is not triggered (BUG)', async () => {
+    it('does not fire a signal policy when that signal is not triggered', async () => {
       prisma.continuousRiskPolicy.findMany.mockResolvedValue([
         policy({ conditions: { signal: 'network_context' } }),
       ]);

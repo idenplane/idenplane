@@ -1,3 +1,4 @@
+import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Controller,
   Get,
@@ -1215,11 +1216,11 @@ export class LoginController {
 
     // Check allowed email domains
     if (realm.allowedEmailDomains.length > 0) {
-      const emailDomain = email.split('@')[1]?.toLowerCase() ?? '';
+      const domain = emailDomain(email) ?? '';
       const allowed = realm.allowedEmailDomains.map((d: string) =>
         d.toLowerCase(),
       );
-      if (!allowed.includes(emailDomain)) {
+      if (!allowed.includes(domain)) {
         return res.redirect(
           `/realms/${realm.name}/register?error=${encodeURIComponent(`Registration is only allowed for email domains: ${allowed.join(', ')}`)}${preserveFields}`,
         );

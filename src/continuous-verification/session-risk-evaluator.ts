@@ -436,7 +436,10 @@ export class SessionRiskEvaluator {
 
     // Impossible travel: > 500 km/h average speed
     const hoursElapsed = timeDiff / (1000 * 60 * 60);
-    const avgSpeedKmh = hoursElapsed > 0 ? distanceKm / hoursElapsed : 0;
+    // Two logins at (almost) the same moment are not stationary: count at
+    // least a minute, so a jump across the world reads as a huge speed while
+    // a few km of geo-IP noise does not.
+    const avgSpeedKmh = distanceKm / Math.max(hoursElapsed, 1 / 60);
     const isAnomalous = avgSpeedKmh > 500;
 
     return {

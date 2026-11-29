@@ -735,9 +735,7 @@ describe('ContinuousVerificationController', () => {
       expect(behavioralBiometrics.recordSample).not.toHaveBeenCalled();
     });
 
-    // BUG: the body is not validated. A body without `samples` crashes with
-    // "TypeError: body.samples is not iterable" (HTTP 500) instead of a 400.
-    it.skip('rejects a body without samples with BadRequest', async () => {
+    it('rejects a body without samples with BadRequest', async () => {
       await expect(
         controller.recordBehavioralSamples('acme', {
           sessionId: 's-1',

@@ -48,7 +48,24 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **The Python SDK is tested in CI and published by a workflow.** Its 126 tests never ran in CI. They now run on Python 3.9 and 3.13. `publish-python.yml` publishes `idenplane` to PyPI from a `py-v*` tag with trusted publishing. 0.3.0 was uploaded by hand.
 - **The Next.js quickstart uses `idenplane-nextjs` 2.x.** It was still on 1.0.2, which belongs to the release line whose `withAuth` accepted ID tokens and tokens issued to other clients.
 
+- **Continuous verification scores what it measures.**
+  - A risk policy whose condition names a signal (`{"signal": "network_context"}`) fired on every evaluation, triggered or not, so its score was added to every session. It now fires only when that signal is triggered.
+  - Typing speed was the mean burst length divided by 60, compared with a baseline in characters per minute, so users typing at their usual rate were flagged. Speed is now characters over the time taken. Stored samples do not record that time yet, so typing speed is left out rather than guessed.
+  - A device marked non-compliant stayed non-compliant after it was fixed: the stored verdict was read back as an input. The verdict is now worked out from the device's reported state alone.
+  - Moving to another country within a session was never detected: the previous network record was read after the new one was written, so the new record was compared with itself.
+  - Two sign-ins far apart at the same moment were not flagged as impossible travel (zero elapsed time counted as 0 km/h). The elapsed time now counts as at least a minute.
+  - A typing anomaly was reported with no reason, and an elevated typing error rate was also reported as a typing-speed deviation.
+  - `POST /admin/realms/{realm}/continuous-verification/behavioral/samples` without `samples` answers 400, not 500.
+  - Renaming a continuous risk policy to a name already in use answers 409. Before, it failed with a 500 or, for realm-wide policies, created a duplicate name.
+- **`POST /realms/{realm}/registration/register` reports `emailSent: false` when no verification e-mail went out** (no SMTP configured), instead of `true`.
+
+### Security
+- **Verifying an e-mail address no longer bypasses admin approval.** In a realm with `registrationApprovalRequired`, a self-registered user is created disabled until an admin approves them. Clicking their own verification link enabled the account and sent `user.approved`, with no admin involved. It also re-enabled an account an admin had disabled, if its owner still held a valid verification link. Verification now only marks the address verified; only `approveRegistration` enables a pending user.
+- **The e-mail domain allow-list could be bypassed.** The domain was read as the text after the *first* `@`. `"a@corp.test@"@evil.test` is a valid address delivered to `evil.test`, but was accepted as `corp.test` by `allowedEmailDomains`, in both the registration API and the registration page. The domain is now the text after the last `@`. The same fix is applied to matching organizations by verified domain.
+- **Some public IP addresses were treated as private.** The private-address check matched every address starting with `172.2`, so 172.2.x.x and 172.200–255.x.x (172.217.x.x is Google's) were never looked up, and were scored as trusted by continuous verification and impossible-travel detection. It now checks the real ranges (172.16.0.0/12 and the other non-routable IPv4 and IPv6 ranges).
+
 ### Before you upgrade
+- **Pending registrations need an admin, even after the user verifies their e-mail.** In realms with `registrationApprovalRequired`, users who verified their address were enabled by that alone. They now stay pending until approved (console, or `POST /realms/{realm}/registration/approve/{userId}`). Accounts already enabled that way are not changed.
 - **Helm with `values.production.yaml`, upgrading from a release before 0.8.0:** add `--set strategy.type=Recreate`. Old pods cannot read the secrets 0.8.0 encrypts.
 - **Helm, a sidecar that calls the Kubernetes API:** set `serviceAccount.automount=true`.
 - Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.

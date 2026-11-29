@@ -532,25 +532,12 @@ describe('SessionRiskEvaluator', () => {
       expect(result.signals[0].name).toBe('impossible_travel');
     });
 
-    // BUG (session-risk-evaluator.ts performImpossibleTravelCheck): when the
-    // previous login has the same timestamp as now (or a later one), the
-    // average speed is forced to 0 instead of being treated as infinite, so
-    // a simultaneous session from the other side of the world is NOT
-    // flagged as impossible travel.
-    it.skip('flags a large jump with zero elapsed time (BUG: speed forced to 0)', async () => {
+    it('flags a large jump with zero elapsed time', async () => {
       setupTravel(10, 0);
       const result = await evaluator.evaluateSession(
         job({ ipAddress: CURRENT_IP }),
       );
       expect(result.signals.map((s) => s.name)).toContain('impossible_travel');
-    });
-
-    it('currently treats zero elapsed time as 0 km/h (documents the bug above)', async () => {
-      setupTravel(10, 0);
-      const result = await evaluator.evaluateSession(
-        job({ ipAddress: CURRENT_IP }),
-      );
-      expect(result.signals.map((s) => s.name)).toEqual(['baseline_monitor']);
     });
   });
 

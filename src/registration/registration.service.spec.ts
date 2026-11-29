@@ -211,13 +211,7 @@ describe('RegistrationService', () => {
         ).rejects.toThrow(BadRequestException);
       });
 
-      // BUG (registration.service.ts:84): the domain is taken as the text
-      // between the first and second '@' (split('@')[1]). A quoted local
-      // part may contain '@', and class-validator's @IsEmail (validator.js
-      // isEmail) accepts `"a@corp.test@"@evil.test`, for which split('@')[1]
-      // is 'corp.test'. The allow-list is bypassed with a mailbox at
-      // evil.test. The domain should be the text after the LAST '@'.
-      it.skip('BUG: a quoted local part containing @ bypasses the domain allow-list', async () => {
+      it('a quoted local part containing @ bypasses the domain allow-list', async () => {
         await expect(
           service.register(
             realm,
@@ -402,11 +396,7 @@ describe('RegistrationService', () => {
       expect(result.emailSent).toBe(true);
     });
 
-    // BUG (registration.service.ts:182-185): `emailSent` is set to true
-    // whenever verification is required, ignoring the boolean returned by
-    // sendVerificationEmail (false when SMTP is not configured). The API then
-    // tells the client a verification email was sent when none was.
-    it.skip('BUG: reports emailSent=false when SMTP is not configured', async () => {
+    it('reports emailSent=false when SMTP is not configured', async () => {
       email.isConfigured.mockResolvedValue(false);
       const result = await service.register(
         makeRealm({ requireEmailVerification: true }),
@@ -611,45 +601,7 @@ describe('RegistrationService', () => {
       );
     });
 
-    // Documents current behaviour: in an approval-required realm, verifying
-    // the email enables the account and emits user.approved.
-    it('currently enables a pending user and emits user.approved on verification in an approval realm', async () => {
-      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
-      prisma.user.findFirst.mockResolvedValue({
-        id: 'user-1',
-        enabled: false,
-        username: 'jdoe',
-        email: 'jdoe@example.com',
-      });
-
-      await service.verifyEmail(
-        makeRealm({ registrationApprovalRequired: true }),
-        'tok',
-      );
-
-      expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
-        data: { enabled: true },
-      });
-      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
-        realmId: 'realm-1',
-        eventType: 'user.approved',
-        payload: {
-          userId: 'user-1',
-          username: 'jdoe',
-          email: 'jdoe@example.com',
-          approvedAt: FIXED_NOW.toISOString(),
-        },
-      });
-    });
-
-    // BUG (registration.service.ts:337-355): when the realm requires admin
-    // approval, a self-registered user (enabled=false) who clicks their own
-    // verification link is enabled and reported as `user.approved` without
-    // any admin action. Email verification bypasses admin approval. It also
-    // re-enables an account an admin disabled, if the user holds a still
-    // valid verification token.
-    it.skip('BUG: email verification must not bypass admin approval', async () => {
+    it('email verification must not bypass admin approval', async () => {
       verification.validateToken.mockResolvedValue({ userId: 'user-1' });
       prisma.user.findFirst.mockResolvedValue({ id: 'user-1', enabled: false });
 
@@ -660,6 +612,11 @@ describe('RegistrationService', () => {
       expect(prisma.user.update).not.toHaveBeenCalledWith(
         expect.objectContaining({ data: { enabled: true } }),
       );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { emailVerified: true },
+      });
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
     });
   });
 

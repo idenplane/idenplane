@@ -651,6 +651,9 @@ export class ContinuousVerificationController {
       }>;
     },
   ) {
+    if (!Array.isArray(body?.samples)) {
+      throw new BadRequestException('samples must be an array');
+    }
     const realm = await this.requireRealm(realmName);
 
     // The session must be of this realm: its user's baseline is what changes.

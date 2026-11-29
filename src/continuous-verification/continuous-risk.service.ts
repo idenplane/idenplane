@@ -512,12 +512,21 @@ export class ContinuousRiskAssessmentService {
       (s) => s.interactionType === 'pointer',
     );
 
+    // chars per minute, the unit of the baseline (as in
+    // BehavioralBiometricsService): characters typed over the time taken.
+    // Stored samples carry no duration yet, so this is null for them rather
+    // than a figure in the wrong unit that flags every user.
+    const timedTyping: {
+      burstLength: number | null;
+      duration?: number | null;
+    }[] = typingSamples;
+    const typedChars = timedTyping.reduce(
+      (acc, s) => acc + (s.burstLength ?? 0),
+      0,
+    );
+    const typingMs = timedTyping.reduce((acc, s) => acc + (s.duration ?? 0), 0);
     const avgTypingSpeed =
-      typingSamples.length > 0
-        ? typingSamples.reduce((acc, s) => acc + (s.burstLength ?? 0), 0) /
-          typingSamples.length /
-          60
-        : null;
+      typingMs > 0 ? (typedChars / typingMs) * 60_000 : null;
 
     const avgPointerSpeed =
       pointerSamples.length > 0
@@ -627,15 +636,9 @@ export class ContinuousRiskAssessmentService {
       );
     }
 
-    // Simple signal check
+    // Signal check: true when that signal was evaluated and triggered
     if (cond.signal && typeof cond.signal === 'string') {
-      // Basic signal name matching
-      const signalName = cond.signal;
-      const signalMatch =
-        signalName === 'device_posture' ||
-        signalName === 'network_context' ||
-        signalName === 'behavioral_biometrics';
-      return signalMatch;
+      return _signalMap.get(cond.signal)?.triggered === true;
     }
 
     return false;

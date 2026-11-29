@@ -178,6 +178,9 @@ describe('RiskPolicyService', () => {
     });
 
     it('updatePolicy writes the given fields and invalidates the cache', async () => {
+      prisma.continuousRiskPolicy.findFirst
+        .mockResolvedValueOnce(existingPolicy) // the policy itself
+        .mockResolvedValueOnce(null); // the new name is free
       const result = await service.updatePolicy(realm, 'p-1', {
         name: 'renamed',
         clientId: null,
@@ -200,15 +203,24 @@ describe('RiskPolicyService', () => {
           cooldownSeconds: undefined,
         },
       });
+      expect(prisma.continuousRiskPolicy.findFirst).toHaveBeenLastCalledWith({
+        where: {
+          realmId: 'realm-1',
+          clientId: null,
+          name: 'renamed',
+          NOT: { id: 'p-1' },
+        },
+      });
       expect(result.name).toBe('renamed');
       expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
     });
 
-    // BUG: updatePolicy does no duplicate-name check (createPolicy does).
-    // Renaming onto an existing name either fails on the unique index with an
-    // unhandled P2002 (500) or, for realm-wide policies (clientId NULL, which
-    // the unique index does not compare), silently creates a duplicate.
-    it.skip('updatePolicy rejects renaming onto an existing name with Conflict', async () => {
+    it('updatePolicy skips the name check when neither name nor client changes', async () => {
+      await service.updatePolicy(realm, 'p-1', { priority: 3 });
+      expect(prisma.continuousRiskPolicy.findFirst).toHaveBeenCalledTimes(1);
+    });
+
+    it('updatePolicy rejects renaming onto an existing name with Conflict', async () => {
       prisma.continuousRiskPolicy.findFirst
         .mockResolvedValueOnce(existingPolicy) // the policy itself
         .mockResolvedValueOnce({ id: 'p-2', name: 'other' }); // name taken
