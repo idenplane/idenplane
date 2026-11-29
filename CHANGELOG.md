@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Geo-IP from local MaxMind databases, with no third party.** `GEOIP_PROVIDER=maxmind` reads a GeoLite2 or GeoIP2 City database (`GEOIP_MAXMIND_CITY_DB`), and optionally an ASN database (`GEOIP_MAXMIND_ASN_DB`), on the server itself. Impossible travel, network context and sign-in locations get country, city, coordinates and network, and the user's address is sent nowhere. GeoLite2 is free with a MaxMind account; `geoipupdate` keeps the files current, and a replaced file is picked up without a restart. The databases have no VPN, proxy, Tor or hosting data, so those signals stay unknown with this provider. `none` stays the default.
+
 ### Security
 
 - **`WEBHOOK_ALLOW_PRIVATE_TARGETS=true` no longer opens cloud-metadata addresses.** The option lets webhooks, HTTP audit streams, identity providers and SAML metadata reach private and loopback addresses, for receivers on your own network. It also let them reach link-local and instance-metadata addresses such as `169.254.169.254`, which hand out the host's cloud credentials (AWS, GCP, Azure, DigitalOcean and others). Those stay refused now, with or without the option, both when a URL is saved and on every delivery and redirect. A name that resolves to a metadata address and an internal one is connected to the internal one.
@@ -20,6 +24,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Before you upgrade
 
 - **A syslog audit stream that sends to your own network** (a private or loopback address, the usual place for a SIEM) needs `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` from now on, as HTTP streams and webhooks already did. Without it, its events are not sent, and each refused send is logged as a warning.
+
 
 ## [0.15.0] - 2026-11-29
 
