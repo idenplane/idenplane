@@ -74,6 +74,7 @@ export class BehavioralBiometricsService {
         interactionType: input.interactionType,
         collectedAt: input.timestamp,
         burstLength: input.burstLength ?? null,
+        duration: input.duration ?? null,
         velocity: input.velocity ?? null,
         acceleration: input.acceleration ?? null,
       },
@@ -97,6 +98,7 @@ export class BehavioralBiometricsService {
         interactionType: input.interactionType,
         collectedAt: input.timestamp,
         burstLength: input.burstLength ?? undefined,
+        duration: input.duration ?? undefined,
         velocity: input.velocity ?? undefined,
         acceleration: input.acceleration ?? undefined,
       })),
@@ -393,11 +395,16 @@ export class BehavioralBiometricsService {
     let errorRate: number | null = null;
 
     if (typingSamples.length > 0) {
-      const totalBurstLength = typingSamples.reduce(
+      // Speed counts only samples that say how long they took (older rows
+      // have no duration): their characters over their time.
+      const timed = typingSamples.filter(
+        (s) => s.burstLength != null && s.duration != null && s.duration > 0,
+      );
+      const totalBurstLength = timed.reduce(
         (acc, s) => acc + (s.burstLength ?? 0),
         0,
       );
-      const totalDuration = typingSamples.reduce(
+      const totalDuration = timed.reduce(
         (acc, s) => acc + (s.duration ?? 0),
         0,
       );

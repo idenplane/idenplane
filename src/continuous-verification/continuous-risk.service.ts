@@ -513,13 +513,11 @@ export class ContinuousRiskAssessmentService {
     );
 
     // chars per minute, the unit of the baseline (as in
-    // BehavioralBiometricsService): characters typed over the time taken.
-    // Stored samples carry no duration yet, so this is null for them rather
-    // than a figure in the wrong unit that flags every user.
-    const timedTyping: {
-      burstLength: number | null;
-      duration?: number | null;
-    }[] = typingSamples;
+    // BehavioralBiometricsService): characters typed over the time taken,
+    // counting only samples that recorded a duration.
+    const timedTyping = typingSamples.filter(
+      (s) => s.burstLength != null && s.duration != null && s.duration > 0,
+    );
     const typedChars = timedTyping.reduce(
       (acc, s) => acc + (s.burstLength ?? 0),
       0,

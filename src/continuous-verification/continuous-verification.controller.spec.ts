@@ -1,5 +1,8 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { ContinuousVerificationController } from './continuous-verification.controller.js';
+import {
+  ContinuousVerificationController,
+  typingDurationMs,
+} from './continuous-verification.controller.js';
 
 const NOW = new Date('2026-06-30T12:00:00.000Z');
 const REALM = { id: 'realm-1', name: 'acme' };
@@ -694,7 +697,7 @@ describe('ContinuousVerificationController', () => {
         realmId: 'realm-1',
         interactionType: 'typing',
         timestamp: new Date('2026-06-30T11:00:00.000Z'),
-        duration: 900,
+        duration: 10_800, // 12 keys x 900 ms between them
         burstLength: 12,
         velocity: undefined,
         acceleration: undefined,
@@ -784,5 +787,27 @@ describe('ContinuousVerificationController', () => {
       ).rejects.toThrow(new NotFoundException('Session not found'));
       expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe('typingDurationMs', () => {
+  it.each([
+    [{ interactionType: 'typing', burstLength: 12, latency: 900 }, 10_800],
+    [{ interactionType: 'keystroke', burstLength: 3, latency: 120.4 }, 361],
+    [{ interactionType: 'typing', burstLength: 1e9, latency: 1e9 }, 86_400_000],
+  ])('%j -> %p ms', (sample, ms) => {
+    expect(typingDurationMs(sample)).toBe(ms);
+  });
+
+  it.each([
+    { interactionType: 'pointer', burstLength: 12, latency: 900 },
+    { interactionType: 'typing', burstLength: 12 },
+    { interactionType: 'typing', latency: 900 },
+    { interactionType: 'typing', burstLength: 0, latency: 900 },
+    { interactionType: 'typing', burstLength: 12, latency: -1 },
+    { interactionType: 'typing', burstLength: 12, latency: null },
+    { interactionType: 'typing', burstLength: Number.NaN, latency: 900 },
+  ])('%j -> undefined', (sample) => {
+    expect(typingDurationMs(sample)).toBeUndefined();
   });
 });
