@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-29
+
+Features that were built but never ran now run: login events reach webhooks, plugins and audit streams; scheduled account deletions are carried out; and the login risk score can reach the step-up and block thresholds. Security fixes bind a device code to its client, accept only real logout tokens at the back-channel logout endpoint, install plugins disabled, and keep webhooks and syslog streams away from cloud-metadata addresses. Geo-IP can come from local MaxMind databases. A database migration runs at startup, and risk-based authentication starts acting: read *Before you upgrade*.
+
 ### Added
 
 - **Geo-IP from local MaxMind databases, with no third party.** `GEOIP_PROVIDER=maxmind` reads a GeoLite2 or GeoIP2 City database (`GEOIP_MAXMIND_CITY_DB`), and optionally an ASN database (`GEOIP_MAXMIND_ASN_DB`), on the server itself. Impossible travel, network context and sign-in locations get country, city, coordinates and network, and the user's address is sent nowhere. GeoLite2 is free with a MaxMind account; `geoipupdate` keeps the files current, and a replaced file is picked up without a restart. The databases have no VPN, proxy, Tor or hosting data, so those signals stay unknown with this provider. `none` stays the default.
@@ -1161,7 +1165,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.15.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/idenplane/idenplane/releases/tag/v0.16.0
 [0.15.0]: https://github.com/idenplane/idenplane/releases/tag/v0.15.0
 [0.14.2]: https://github.com/idenplane/idenplane/releases/tag/v0.14.2
 [0.14.1]: https://github.com/idenplane/idenplane/releases/tag/v0.14.1
