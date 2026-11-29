@@ -619,13 +619,31 @@ export class ContinuousVerificationController {
                 type: 'string',
                 enum: ['typing', 'pointer', 'scroll', 'keystroke'],
               },
-              burstLength: { type: 'number', nullable: true },
-              latency: { type: 'number', nullable: true },
+              burstLength: {
+                type: 'number',
+                nullable: true,
+                description:
+                  'Typing: how long the burst took, in milliseconds. Scroll: the distance scrolled.',
+              },
+              latency: {
+                type: 'number',
+                nullable: true,
+                description:
+                  'Typing: mean time between key presses, in milliseconds (used to estimate the key count when eventCount is missing).',
+              },
               velocity: { type: 'number', nullable: true },
               variance: { type: 'number', nullable: true },
               scrollVelocity: { type: 'number', nullable: true },
-              eventCount: { type: 'number', nullable: true },
-              hasErrors: { type: 'boolean' },
+              eventCount: {
+                type: 'number',
+                nullable: true,
+                description: 'Typing: the number of key presses in the burst.',
+              },
+              hasErrors: {
+                type: 'boolean',
+                description:
+                  'Typing: whether the burst had errors. Leave it out if not tracked: an omitted value is not counted as error-free.',
+              },
               collectedAt: { type: 'string' },
             },
           },
@@ -673,11 +691,8 @@ export class ContinuousVerificationController {
         timestamp: sample.collectedAt
           ? new Date(sample.collectedAt)
           : new Date(),
-        duration: typingDurationMs(sample),
-        burstLength: sample.burstLength ?? undefined,
+        ...typingFields(sample),
         velocity: sample.velocity ?? undefined,
-        acceleration: sample.variance ?? undefined,
-        errorCount: sample.hasErrors ? 1 : undefined,
       });
     }
 
@@ -788,32 +803,57 @@ export class ContinuousVerificationController {
 }
 
 /**
- * How long a typing burst took, in ms. The SDK reports `latency` as the
- * mean time between key presses (typing only), so a burst of n characters
- * took about n × latency. Undefined when either is missing or not positive.
+ * The typing fields of a sample, in the meaning the SDK documents
+ * (BehavioralSampleInput in packages/idenplane-js):
+ *
+ *   burstLength  how long the burst took, in ms   -> `duration`
+ *   eventCount   key presses in the burst          -> `burstLength` (characters)
+ *   latency      mean time between key presses, in ms: the key count is
+ *                estimated from it when eventCount is missing
+ *   hasErrors    errors in the burst               -> `errorCount` 1 or 0;
+ *                left unset when the client did not say
+ *
+ * Other interaction types keep `burstLength` as sent (a scroll distance).
+ * The SDK's pointer `variance` is not stored: the server derives pointer
+ * variance from the velocities itself. (It used to be written to
+ * `acceleration`, a different quantity that nothing read.)
  */
-export function typingDurationMs(sample: {
+export function typingFields(sample: {
   interactionType: string;
   burstLength?: number | null;
   latency?: number | null;
-}): number | undefined {
+  eventCount?: number | null;
+  hasErrors?: boolean;
+}): { burstLength?: number; duration?: number; errorCount?: number } {
+  const positive = (v: number | null | undefined): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) && v > 0 ? v : undefined;
   if (
     sample.interactionType !== 'typing' &&
     sample.interactionType !== 'keystroke'
   ) {
-    return undefined;
+    const b = sample.burstLength;
+    return typeof b === 'number' && Number.isFinite(b)
+      ? { burstLength: b }
+      : {};
   }
-  const { burstLength, latency } = sample;
-  if (
-    typeof burstLength !== 'number' ||
-    typeof latency !== 'number' ||
-    !Number.isFinite(burstLength) ||
-    !Number.isFinite(latency) ||
-    burstLength <= 0 ||
-    latency <= 0
-  ) {
-    return undefined;
-  }
-  // Int column: cap at a day so a bogus value cannot overflow it
-  return Math.min(Math.round(burstLength * latency), 86_400_000);
+  // Int columns: cap so a bogus value cannot overflow them
+  const durationMs = positive(sample.burstLength);
+  const duration =
+    durationMs === undefined
+      ? undefined
+      : Math.min(Math.round(durationMs), 86_400_000);
+  const keys = positive(sample.eventCount);
+  const latency = positive(sample.latency);
+  let chars: number | undefined;
+  if (keys !== undefined) chars = Math.round(keys);
+  else if (duration !== undefined && latency !== undefined)
+    chars = Math.max(1, Math.round(duration / latency));
+  if (chars !== undefined) chars = Math.min(chars, 1_000_000);
+  const errorCount =
+    sample.hasErrors === true ? 1 : sample.hasErrors === false ? 0 : undefined;
+  return {
+    ...(chars !== undefined ? { burstLength: chars } : {}),
+    ...(duration !== undefined ? { duration } : {}),
+    ...(errorCount !== undefined ? { errorCount } : {}),
+  };
 }

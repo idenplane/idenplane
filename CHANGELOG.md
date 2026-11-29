@@ -13,6 +13,16 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Geo-IP from local MaxMind databases, with no third party.** `GEOIP_PROVIDER=maxmind` reads a GeoLite2 or GeoIP2 City database (`GEOIP_MAXMIND_CITY_DB`), and optionally an ASN database (`GEOIP_MAXMIND_ASN_DB`), on the server itself. Impossible travel, network context and sign-in locations get country, city, coordinates and network, and the user's address is sent nowhere. GeoLite2 is free with a MaxMind account; `geoipupdate` keeps the files current, and a replaced file is picked up without a restart. The databases have no VPN, proxy, Tor or hosting data, so those signals stay unknown with this provider. `none` stays the default.
 
+### Fixed
+
+- **Behavioural biometrics reads the SDK's fields as the SDK documents them.** The server took a typing sample's `burstLength` as a character count. The SDK documents it as the burst's duration in milliseconds, with `eventCount` as the number of key presses. Typing speed (0.15.0) was therefore worked out from the wrong numbers. Now `burstLength` is the duration, `eventCount` is the characters, and `latency` estimates the count when `eventCount` is missing. The API reference describes each field.
+- **The typing error rate is recorded and compared with the user's own.** `hasErrors` was dropped when `false` and never stored when `true`, and every user's usual error rate was a constant 0, so the error signal could not work. Now:
+  - samples store the errors they report;
+  - each user's profile keeps their usual error rate;
+  - a rate counts as elevated when it is at least double the usual one and at least 5 points above it, so a single typo is not an anomaly;
+  - samples that did not report errors, and profiles built before this release, are not compared.
+- **The SDK's pointer `variance` is no longer stored as `acceleration`**, a different quantity. The server works out pointer variance from the velocities itself.
+
 ### Security
 
 - **`WEBHOOK_ALLOW_PRIVATE_TARGETS=true` no longer opens cloud-metadata addresses.** The option lets webhooks, HTTP audit streams, identity providers and SAML metadata reach private and loopback addresses, for receivers on your own network. It also let them reach link-local and instance-metadata addresses such as `169.254.169.254`, which hand out the host's cloud credentials (AWS, GCP, Azure, DigitalOcean and others). Those stay refused now, with or without the option, both when a URL is saved and on every delivery and redirect. A name that resolves to a metadata address and an internal one is connected to the internal one.
@@ -23,8 +33,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Before you upgrade
 
+- **A database migration runs at startup.** It adds two nullable columns, `behavioral_samples.error_count` and `behavioral_biometric_profiles.avg_error_rate`. No existing data changes.
+- **Clients that send behavioural samples:** send `burstLength` as the burst's duration in milliseconds and `eventCount` as its key presses, as the SDK documents them. Send `hasErrors` only when errors are tracked: an omitted value is unknown, not error-free.
 - **A syslog audit stream that sends to your own network** (a private or loopback address, the usual place for a SIEM) needs `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` from now on, as HTTP streams and webhooks already did. Without it, its events are not sent, and each refused send is logged as a warning.
-
 
 ## [0.15.0] - 2026-11-29
 
