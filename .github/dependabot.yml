@@ -353,6 +353,28 @@ updates:
           - minor
           - patch
 
+  - package-ecosystem: pip
+    # The Python SDK's CI and release tools, pinned by hash in
+    # requirements-ci.txt and requirements-build.txt: security updates only.
+    directory: "/packages/idenplane-python"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "08:00"
+      timezone: "Africa/Cairo"
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+      - python
+    groups:
+      python-security-updates:
+        applies-to: security-updates
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
   - package-ecosystem: gomod
     directories:
       - "/packages/idenplane-go"

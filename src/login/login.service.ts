@@ -14,6 +14,7 @@ import {
   loginSessionLifetime,
   notIdleWhere,
 } from '../sessions/session-lifetime.js';
+import { findUserByLoginName } from './login-identifier.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
 export type LoginSessionAuthContext = AuthContext;
@@ -34,9 +35,7 @@ export class LoginService {
     password: string,
     ip?: string,
   ): Promise<User> {
-    const user = await this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: realm.id, username } },
-    });
+    const user = await findUserByLoginName(this.prisma, realm.id, username);
 
     // If user exists with a federation link, authenticate via LDAP
     if (user && user.federationLink && this.federationService) {
@@ -51,9 +50,11 @@ export class LoginService {
         );
       }
 
+      // The directory knows the account by its username, not the address
+      // the user may have typed.
       const result = await this.federationService.authenticateViaFederation(
         realm.id,
-        username,
+        user.username,
         password,
       );
 
@@ -299,12 +300,11 @@ export class LoginService {
     return this.prisma.user.findUnique({ where: { id: userId } });
   }
 
+  /** By username, or by e-mail address (see findUserByLoginName). */
   async findUserByUsername(
     realm: Realm,
     username: string,
   ): Promise<User | null> {
-    return this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: realm.id, username } },
-    });
+    return findUserByLoginName(this.prisma, realm.id, username);
   }
 }

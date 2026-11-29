@@ -9,6 +9,15 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Sign in with the account's e-mail address.** The login page, the password grant, the device verification page and the admin console looked accounts up by username only. They now also accept the e-mail address:
+  - the username is tried first;
+  - an identifier with an `@` that is nobody's username is matched against e-mail addresses, without case, and only when exactly one account of the realm has that address;
+  - an LDAP-backed account found by its address is checked against the directory with its username.
+
+  The username field is labelled "Username or email" in both themes and all ten languages.
+
 ### Fixed
 
 - **"Remember me" keeps the user signed in.** Ticking "remember me" on the login page gave the SSO cookie a 30-day `Max-Age`, but the session behind it still expired after `refreshTokenLifespan` (30 minutes by default). After that the browser sent a cookie for a session that no longer existed, and the user had to sign in again. A remembered session now has its own lifetime, set by two realm settings with Keycloak's names:
@@ -32,7 +41,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [0.16.0] - 2026-11-29
 
-Features that were built but never ran now run: login events reach webhooks, plugins and audit streams; scheduled account deletions are carried out; and the login risk score can reach the step-up and block thresholds. Security fixes bind a device code to its client, accept only real logout tokens at the back-channel logout endpoint, install plugins disabled, and keep webhooks and syslog streams away from cloud-metadata addresses. Geo-IP can come from local MaxMind databases. A database migration runs at startup, and risk-based authentication starts acting: read *Before you upgrade*.
+Features that were built but never ran now run: login events reach webhooks, plugins and audit streams; scheduled account deletions are carried out; and the login risk score can reach the step-up and block thresholds. Security fixes bind a device code to its client, accept only real logout tokens at the back-channel logout endpoint, install plugins disabled, and keep webhooks and syslog streams away from cloud-metadata addresses. Geo-IP can come from local MaxMind databases. A database migration runs at startup, and risk-based authentication starts acting: read _Before you upgrade_.
 
 ### Added
 
