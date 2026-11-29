@@ -50,7 +50,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Continuous verification scores what it measures.**
   - A risk policy whose condition names a signal (`{"signal": "network_context"}`) fired on every evaluation, triggered or not, so its score was added to every session. It now fires only when that signal is triggered.
-  - Typing speed was the mean burst length divided by 60, compared with a baseline in characters per minute, so users typing at their usual rate were flagged. Speed is now characters over the time taken. Stored samples do not record that time yet, so typing speed is left out rather than guessed.
+  - Typing speed was the mean burst length divided by 60, compared with a baseline in characters per minute, so users typing at their usual rate were flagged. Speed is now characters over the time taken. That time was never stored: the SDK's `latency` (the mean time between key presses) was passed on as the whole burst's duration, then dropped. Samples now store the burst's duration (`burstLength` × `latency`). Samples recorded before the upgrade have none and are not counted, so typing speed is compared again once a user has a baseline built from new samples.
   - A device marked non-compliant stayed non-compliant after it was fixed: the stored verdict was read back as an input. The verdict is now worked out from the device's reported state alone.
   - Moving to another country within a session was never detected: the previous network record was read after the new one was written, so the new record was compared with itself.
   - Two sign-ins far apart at the same moment were not flagged as impossible travel (zero elapsed time counted as 0 km/h). The elapsed time now counts as at least a minute.
@@ -68,7 +68,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Pending registrations need an admin, even after the user verifies their e-mail.** In realms with `registrationApprovalRequired`, users who verified their address were enabled by that alone. They now stay pending until approved (console, or `POST /realms/{realm}/registration/approve/{userId}`). Accounts already enabled that way are not changed.
 - **Helm with `values.production.yaml`, upgrading from a release before 0.8.0:** add `--set strategy.type=Recreate`. Old pods cannot read the secrets 0.8.0 encrypts.
 - **Helm, a sidecar that calls the Kubernetes API:** set `serviceAccount.automount=true`.
-- Nothing to do: there is no migration and no new setting, and a realm keeps its one key until an admin rotates it.
+- **A database migration runs at startup.** It adds the nullable column `behavioral_samples.duration_ms`. No existing data changes. There is no new setting, and a realm keeps its one key until an admin rotates it.
 - **Terraform:** rewrite an `idenplane_identity_provider` with the new fields, and remove any `idenplane_auth_flow`. Neither could apply before. After `terraform import`, the first apply sets the write-only values again (`client_secret`, `password`, `bind_credential`), since they cannot be read back. A realm with password history refuses a user's current password: give a new one.
 - **Before your first rotation**, check that no relying party has the realm's public key or SAML certificate pinned in its own configuration instead of reading the JWKS or metadata. Such a party refuses everything the new key signs, so give it the new key before retiring the old one.
 

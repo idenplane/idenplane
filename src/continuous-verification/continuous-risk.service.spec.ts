@@ -452,11 +452,23 @@ describe('ContinuousRiskAssessmentService', () => {
     it('derives typing speed in chars/minute from characters over time', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
       prisma.behavioralSample.findMany.mockResolvedValue([
-        { interactionType: 'typing', burstLength: 300, duration: 40_000 },
+        { interactionType: 'typing', burstLength: 200, duration: 40_000 },
+        { interactionType: 'typing', burstLength: 100, duration: 20_000 },
+        // no character count: its time is not counted either
         { interactionType: 'typing', burstLength: null, duration: 20_000 },
       ]);
       await service.assessContinuousRisk(ctx());
       // 300 chars over 60 s = 300 chars/min
+      expect(updateData().behavioralSignals.typingSpeed).toBe(300);
+    });
+
+    it('ignores the characters of samples recorded without a duration', async () => {
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(profile);
+      prisma.behavioralSample.findMany.mockResolvedValue([
+        { interactionType: 'typing', burstLength: 300, duration: 60_000 },
+        { interactionType: 'typing', burstLength: 900, duration: null },
+      ]);
+      await service.assessContinuousRisk(ctx());
       expect(updateData().behavioralSignals.typingSpeed).toBe(300);
     });
 

@@ -63,13 +63,14 @@ describe('BehavioralBiometricsService', () => {
           interactionType: 'pointer',
           collectedAt: T0,
           burstLength: null,
+          duration: null,
           velocity: 250,
           acceleration: null,
         },
       });
     });
 
-    it('does not persist duration, errorCount or idleTime (no columns for them)', async () => {
+    it('persists duration, but not errorCount or idleTime (no columns for them)', async () => {
       await service.recordSample({
         sessionId: 's-1',
         realmId: 'r-1',
@@ -90,10 +91,10 @@ describe('BehavioralBiometricsService', () => {
         interactionType: 'typing',
         collectedAt: T0,
         burstLength: 12,
+        duration: 1200,
         velocity: null,
         acceleration: 5,
       });
-      expect(data).not.toHaveProperty('duration');
       expect(data).not.toHaveProperty('errorCount');
     });
   });

@@ -673,7 +673,7 @@ export class ContinuousVerificationController {
         timestamp: sample.collectedAt
           ? new Date(sample.collectedAt)
           : new Date(),
-        duration: sample.latency ?? undefined,
+        duration: typingDurationMs(sample),
         burstLength: sample.burstLength ?? undefined,
         velocity: sample.velocity ?? undefined,
         acceleration: sample.variance ?? undefined,
@@ -785,4 +785,35 @@ export class ContinuousVerificationController {
     if (!realm) throw new NotFoundException(`Realm '${realmName}' not found`);
     return realm;
   }
+}
+
+/**
+ * How long a typing burst took, in ms. The SDK reports `latency` as the
+ * mean time between key presses (typing only), so a burst of n characters
+ * took about n × latency. Undefined when either is missing or not positive.
+ */
+export function typingDurationMs(sample: {
+  interactionType: string;
+  burstLength?: number | null;
+  latency?: number | null;
+}): number | undefined {
+  if (
+    sample.interactionType !== 'typing' &&
+    sample.interactionType !== 'keystroke'
+  ) {
+    return undefined;
+  }
+  const { burstLength, latency } = sample;
+  if (
+    typeof burstLength !== 'number' ||
+    typeof latency !== 'number' ||
+    !Number.isFinite(burstLength) ||
+    !Number.isFinite(latency) ||
+    burstLength <= 0 ||
+    latency <= 0
+  ) {
+    return undefined;
+  }
+  // Int column: cap at a day so a bogus value cannot overflow it
+  return Math.min(Math.round(burstLength * latency), 86_400_000);
 }
