@@ -369,6 +369,33 @@ export class CreateRealmDto {
   @Min(60, { message: 'ssoSessionIdleTimeout must be 0 (off) or at least 60' })
   ssoSessionIdleTimeout?: number;
 
+  @ApiPropertyOptional({
+    default: 2592000,
+    description:
+      'How long a "remember me" SSO session lives, in seconds (Keycloak ssoSessionMaxLifespanRememberMe). When the user ticks "remember me", the browser SSO session and its cookie last this long from sign-in, and never less than refreshTokenLifespan. 0 turns remember-me off: the session lasts as without it and the cookie ends with the browser session. Default 2592000 (30 days), at most 31536000. OAuth sessions and refresh tokens are not affected.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(31536000)
+  ssoSessionMaxLifespanRememberMe?: number;
+
+  @ApiPropertyOptional({
+    default: 0,
+    description:
+      'Idle timeout of a "remember me" SSO session, in seconds (Keycloak ssoSessionIdleTimeoutRememberMe). A remembered browser SSO session not used for this long ends. 0 (the default) means ssoSessionIdleTimeout applies to remembered sessions too. Otherwise at least 60 and at most 31536000. Refresh tokens are not affected.',
+  })
+  @IsOptional()
+  // 0 (use ssoSessionIdleTimeout) needs no further check.
+  @ValidateIf((_, value) => value !== 0)
+  @IsInt()
+  @Min(60, {
+    message:
+      'ssoSessionIdleTimeoutRememberMe must be 0 (use ssoSessionIdleTimeout) or at least 60',
+  })
+  @Max(31536000)
+  ssoSessionIdleTimeoutRememberMe?: number;
+
   // Theming
   @ApiPropertyOptional({
     default: 'idenplane',

@@ -729,6 +729,70 @@ describe('LoginService', () => {
       expect(expiresAt.getTime()).toBeLessThanOrEqual(expectedMax);
     });
 
+    describe('with "remember me"', () => {
+      const rmRealm = {
+        ...realm,
+        refreshTokenLifespan: 1800,
+        ssoSessionMaxLifespanRememberMe: 2592000,
+      } as Realm;
+
+      const create = async (r: Realm, rememberMe?: boolean) => {
+        prisma.loginSession.create.mockResolvedValue({ id: 'session-1' });
+        const before = Date.now();
+        await service.createLoginSession(
+          r,
+          dbUser,
+          undefined,
+          undefined,
+          undefined,
+          {},
+          rememberMe === undefined ? undefined : { rememberMe },
+        );
+        const data = prisma.loginSession.create.mock.calls.at(-1)[0].data;
+        const seconds = Math.round(
+          ((data.expiresAt as Date).getTime() - before) / 1000,
+        );
+        return { rememberMe: data.rememberMe as boolean, seconds };
+      };
+
+      it('gives a remembered session the remember-me lifespan', async () => {
+        await expect(create(rmRealm, true)).resolves.toEqual({
+          rememberMe: true,
+          seconds: 2592000,
+        });
+      });
+
+      it('gives a session without it the refresh token lifespan', async () => {
+        await expect(create(rmRealm, false)).resolves.toEqual({
+          rememberMe: false,
+          seconds: 1800,
+        });
+        await expect(create(rmRealm)).resolves.toEqual({
+          rememberMe: false,
+          seconds: 1800,
+        });
+      });
+
+      it('remembers nothing where the realm sets the lifespan to 0', async () => {
+        await expect(
+          create({ ...rmRealm, ssoSessionMaxLifespanRememberMe: 0 }, true),
+        ).resolves.toEqual({ rememberMe: false, seconds: 1800 });
+      });
+
+      it('never gives a remembered session less than a normal one', async () => {
+        await expect(
+          create(
+            {
+              ...rmRealm,
+              refreshTokenLifespan: 36000,
+              ssoSessionMaxLifespanRememberMe: 3600,
+            },
+            true,
+          ),
+        ).resolves.toEqual({ rememberMe: true, seconds: 36000 });
+      });
+    });
+
     it('should allow undefined ip and userAgent', async () => {
       prisma.loginSession.create.mockResolvedValue({ id: 'session-1' });
 
@@ -881,6 +945,44 @@ describe('LoginService', () => {
             'raw-session-token',
           ),
         ).resolves.toEqual(dbUser);
+      });
+
+      it("judges a remembered session by the realm's remember-me idle timeout", async () => {
+        const rmRealm = {
+          ...idleRealm,
+          ssoSessionIdleTimeoutRememberMe: 86400,
+        } as Realm;
+
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: true,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(rmRealm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: false,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(rmRealm, 'raw-session-token'),
+        ).resolves.toBeNull();
+
+        // 0: a remembered session goes by the realm's idle timeout.
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: true,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(
+            { ...idleRealm, ssoSessionIdleTimeoutRememberMe: 0 } as Realm,
+            'raw-session-token',
+          ),
+        ).resolves.toBeNull();
       });
 
       it('records the use, at most once a minute, with a conditional write', async () => {

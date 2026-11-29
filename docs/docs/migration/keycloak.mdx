@@ -71,8 +71,12 @@ Exported password hashes depend on Keycloak's password hashing algorithm. See [P
 | `accessTokenLifespan` | `accessTokenLifespan` |
 | `ssoSessionMaxLifespan` | `refreshTokenLifespan` (the maximum lifetime of a session) |
 | `ssoSessionIdleTimeout` | `ssoSessionIdleTimeout` (since 0.12.0; a value under 60 is raised to 60, and an absent or `0` value leaves it off) |
+| `rememberMe`, `ssoSessionMaxLifespanRememberMe` | `ssoSessionMaxLifespanRememberMe` (since 0.17.0). With `rememberMe` off it is `0`: remember-me off. With it on, Keycloak's `0` (a remembered session lasts as long as a normal one) becomes the realm's `ssoSessionMaxLifespan`. Without either field, Idenplane's default of 30 days applies. |
+| `ssoSessionIdleTimeoutRememberMe` | `ssoSessionIdleTimeoutRememberMe` (since 0.17.0; `0` means `ssoSessionIdleTimeout` applies in both, and a value under 60 is raised to 60) |
 
 Keycloak exports always carry `ssoSessionIdleTimeout` (30 minutes by default), so an imported realm signs users out after the same idle time as in Keycloak.
+
+Keycloak's `rememberMe` is off by default, so most imported realms get remember-me off: a sign-in with "remember me" is not remembered. Set `ssoSessionMaxLifespanRememberMe` after the import to turn it on.
 
 ---
 
