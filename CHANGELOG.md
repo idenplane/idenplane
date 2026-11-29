@@ -33,6 +33,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
+- **A device code is redeemed only by the client it was issued to.** The device grant checked only that the code belonged to the realm. Another client of the realm with the device grant, holding a leaked `device_code`, could take the user's tokens (RFC 8628 §3.4). It now gets `invalid_grant`.
+- **The inbound back-channel logout endpoint accepts only real logout tokens.** `POST /realms/{realm}/protocol/openid-connect/logout/backchannel` checked the realm's signature and the event. It now also requires:
+  - `typ: logout+jwt`;
+  - this realm as the issuer;
+  - an audience that is one of its clients;
+  - a `jti` and an `exp`, and no `nonce`.
+
+  Each `jti` is accepted once, so a client that received a logout token cannot replay it here.
+
+- **Plugins are installed disabled, and a changed plugin file is not trusted.** A plugin runs in the server process with the database client:
+  - a newly discovered plugin is recorded **disabled** until an admin enables it (`POST /admin/plugins/{name}/enable`), and enabling records its file as the trusted one;
+  - a plugin whose file no longer matches the one an admin enabled is disabled, with an error in the log, where before there was only a warning;
+  - a version bump no longer replaces the trusted hash silently.
 - **A new installation's `master` realm does not allow self-registration.** Every realm was created with `registrationAllowed` on, the admin realm included, so anyone could open `/realms/master/register` and create an account there. That account gets no admin access, because the console needs an admin role, but the admin realm has no use for visitors' accounts. Existing installations keep their setting: turn it off under **Realm settings → Registration** for `master` (auth.idenplane.com already has). Other realms still default to on.
 - **`prisma/seed.ts` refuses to run with `NODE_ENV=production`.** It loads development sample data, including the user `testuser` with the password `password123`. The docs said not to run it on a production database; now it stops before connecting.
 - **`WEBHOOK_ALLOW_PRIVATE_TARGETS=true` no longer opens cloud-metadata addresses.** The option lets webhooks, HTTP audit streams, identity providers and SAML metadata reach private and loopback addresses, for receivers on your own network. It also let them reach link-local and instance-metadata addresses such as `169.254.169.254`, which hand out the host's cloud credentials (AWS, GCP, Azure, DigitalOcean and others). Those stay refused now, with or without the option, both when a URL is saved and on every delivery and redirect. A name that resolves to a metadata address and an internal one is connected to the internal one.
@@ -43,6 +56,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Before you upgrade
 
+- **Plugins:** a plugin discovered for the first time after the upgrade starts disabled; enable it in the console or with `POST /admin/plugins/{name}/enable`. A plugin already installed and enabled keeps running as long as its file is unchanged. If you replaced a plugin's file, enable it again after the upgrade to approve the new file.
 - **A database migration runs at startup.** It adds two nullable columns, `behavioral_samples.error_count` and `behavioral_biometric_profiles.avg_error_rate`. No existing data changes.
 - **Clients that send behavioural samples:** send `burstLength` as the burst's duration in milliseconds and `eventCount` as its key presses, as the SDK documents them. Send `hasErrors` only when errors are tracked: an omitted value is unknown, not error-free.
 - **Risk-based authentication starts acting.** A realm with risk assessment on now gets step-up and blocks at its thresholds (50 and 80 by default), which the old score never reached. Check `riskThresholdStepUp` and `riskThresholdBlock` before upgrading.

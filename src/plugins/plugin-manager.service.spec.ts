@@ -126,6 +126,75 @@ describe('PluginManagerService', () => {
       expect(registry.isEnabled('test-listener')).toBe(false);
     });
 
+    it('installs a new plugin disabled, with its file hash as the baseline', async () => {
+      const plugin = makeEventListenerPlugin();
+      (loader.discoverAll as jest.Mock).mockResolvedValue([
+        { plugin, source: 'directory', sourcePath: '/plugins/test' },
+      ]);
+      jest.spyOn(service as any, 'computeFileHash').mockReturnValue('hash-a');
+      prisma.installedPlugin.findUnique.mockResolvedValue(null);
+      prisma.installedPlugin.create.mockResolvedValue(
+        makeDbRecord({ enabled: false, fileHash: 'hash-a' }),
+      );
+
+      await service.onModuleInit();
+
+      expect(prisma.installedPlugin.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ enabled: false, fileHash: 'hash-a' }),
+        }),
+      );
+      expect(registry.isEnabled('test-listener')).toBe(false);
+      expect(plugin.onEnable).not.toHaveBeenCalled();
+    });
+
+    it('disables a plugin whose file changed since it was enabled', async () => {
+      const plugin = makeEventListenerPlugin();
+      (loader.discoverAll as jest.Mock).mockResolvedValue([
+        { plugin, source: 'directory', sourcePath: '/plugins/test' },
+      ]);
+      jest.spyOn(service as any, 'computeFileHash').mockReturnValue('hash-b');
+      prisma.installedPlugin.findUnique.mockResolvedValue(
+        makeDbRecord({ enabled: true, fileHash: 'hash-a' }),
+      );
+      prisma.installedPlugin.update.mockResolvedValue(
+        makeDbRecord({ enabled: false, fileHash: 'hash-a' }),
+      );
+
+      await service.onModuleInit();
+
+      expect(prisma.installedPlugin.update).toHaveBeenCalledWith({
+        where: { name: 'test-listener' },
+        data: { enabled: false },
+      });
+      expect(registry.isEnabled('test-listener')).toBe(false);
+      expect(plugin.onEnable).not.toHaveBeenCalled();
+    });
+
+    it('does not move the trusted hash with a version bump', async () => {
+      const plugin = { ...makeEventListenerPlugin(), version: '2.0.0' };
+      (loader.discoverAll as jest.Mock).mockResolvedValue([
+        { plugin, source: 'directory', sourcePath: '/plugins/test' },
+      ]);
+      jest.spyOn(service as any, 'computeFileHash').mockReturnValue('hash-b');
+      prisma.installedPlugin.findUnique.mockResolvedValue(
+        makeDbRecord({ enabled: true, version: '1.0.0', fileHash: 'hash-a' }),
+      );
+      prisma.installedPlugin.update.mockResolvedValue(
+        makeDbRecord({ enabled: false, fileHash: 'hash-a' }),
+      );
+
+      await service.onModuleInit();
+
+      const writes = prisma.installedPlugin.update.mock.calls.map(
+        (c: any[]) => c[0].data,
+      );
+      expect(writes).toContainEqual({ version: '2.0.0' });
+      expect(writes.some((d: Record<string, unknown>) => 'fileHash' in d)).toBe(
+        false,
+      );
+    });
+
     it('should persist a new plugin to the database with onInstall lifecycle', async () => {
       const plugin = makeEventListenerPlugin();
       (loader.discoverAll as jest.Mock).mockResolvedValue([
@@ -242,6 +311,36 @@ describe('PluginManagerService', () => {
   // ─── enablePlugin ───────────────────────────────────────────────────────
 
   describe('enablePlugin', () => {
+    it('approves the current file as the trusted baseline', async () => {
+      const plugin = makeEventListenerPlugin();
+      (loader.discoverAll as jest.Mock).mockResolvedValue([
+        { plugin, source: 'directory', sourcePath: '/plugins/test' },
+      ]);
+      const hash = jest
+        .spyOn(service as any, 'computeFileHash')
+        .mockReturnValue('hash-b');
+      prisma.installedPlugin.findUnique.mockResolvedValue(
+        makeDbRecord({ enabled: false, fileHash: 'hash-b' }),
+      );
+      await service.onModuleInit();
+      prisma.installedPlugin.update.mockClear();
+
+      prisma.installedPlugin.findUnique
+        .mockResolvedValueOnce(
+          makeDbRecord({ enabled: false, fileHash: 'hash-a' }),
+        )
+        .mockResolvedValueOnce(
+          makeDbRecord({ enabled: true, fileHash: 'hash-b' }),
+        );
+      await service.enablePlugin('test-listener');
+
+      expect(hash).toHaveBeenCalledWith('/plugins/test');
+      expect(prisma.installedPlugin.update).toHaveBeenCalledWith({
+        where: { name: 'test-listener' },
+        data: { enabled: true, fileHash: 'hash-b' },
+      });
+    });
+
     it('should enable a disabled plugin', async () => {
       const plugin = makeEventListenerPlugin();
       registry.register(plugin, false);

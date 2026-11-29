@@ -147,10 +147,14 @@ export class PluginManagerService implements OnModuleInit {
    * @param sourcePath Absolute path to the plugin's resolved entry file — used
    *   for integrity verification.
    */
+  /** Where each loaded plugin's file is, for approving it on enable. */
+  private readonly sourcePaths = new Map<string, string>();
+
   private async installOrSync(
     plugin: IdenplanePlugin,
     sourcePath: string,
   ): Promise<void> {
+    this.sourcePaths.set(plugin.name, sourcePath);
     try {
       const currentHash = this.computeFileHash(sourcePath);
 
@@ -158,8 +162,9 @@ export class PluginManagerService implements OnModuleInit {
         where: { name: plugin.name },
       });
 
-      // First time seeing this plugin: persist it as enabled by default,
-      // recording the current file hash as the trusted baseline. Another
+      // First time seeing this plugin: persist it DISABLED, recording the
+      // current file hash as the baseline an admin approves by enabling it
+      // (a plugin runs in-process with the database client). Another
       // instance booting at the same moment may insert it first; then this
       // one takes that row and continues, rather than running without it.
       let installedHere = false;
@@ -170,7 +175,7 @@ export class PluginManagerService implements OnModuleInit {
               name: plugin.name,
               version: plugin.version,
               type: plugin.type,
-              enabled: true,
+              enabled: false,
               config: Prisma.JsonNull,
               fileHash: currentHash,
             },
@@ -188,17 +193,25 @@ export class PluginManagerService implements OnModuleInit {
         const context = this.buildContext(plugin, null);
         await this.invokeLifecycle(plugin, 'onInstall', context);
         this.logger.log(
-          `Installed new plugin '${plugin.name}' (hash: ${currentHash ?? 'unavailable'}).`,
+          `Installed new plugin '${plugin.name}' (hash: ${currentHash ?? 'unavailable'}), disabled. ` +
+            `Enable it with POST /admin/plugins/${plugin.name}/enable.`,
         );
       } else {
         // Already known — verify file integrity against the stored hash.
         if (record.fileHash && currentHash && record.fileHash !== currentHash) {
-          this.logger.warn(
+          // The file is not the one an admin enabled: it stays disabled
+          // until an admin enables it again, which approves this file.
+          this.logger.error(
             `Integrity check failed for plugin '${plugin.name}': ` +
               `stored hash ${record.fileHash} does not match current file hash ${currentHash}. ` +
-              `The plugin file may have been modified after installation. ` +
-              `If this is expected (e.g. a manual update), re-install the plugin to update the baseline.`,
+              `The plugin is disabled; if the change is expected, enable it again to approve the new file.`,
           );
+          if (record.enabled) {
+            record = await this.prisma.installedPlugin.update({
+              where: { name: plugin.name },
+              data: { enabled: false },
+            });
+          }
         } else if (!record.fileHash && currentHash) {
           // No stored hash yet (plugin was recorded before this feature existed) — store it now.
           await this.prisma.installedPlugin.update({
@@ -207,11 +220,12 @@ export class PluginManagerService implements OnModuleInit {
           });
         }
 
-        // Update version in case it changed
+        // Update the version in case it changed. The trusted hash changes
+        // only when an admin enables the plugin, not with a version bump.
         if (record.version !== plugin.version) {
           await this.prisma.installedPlugin.update({
             where: { name: plugin.name },
-            data: { version: plugin.version, fileHash: currentHash },
+            data: { version: plugin.version },
           });
         }
       }
@@ -281,9 +295,12 @@ export class PluginManagerService implements OnModuleInit {
     if (record.enabled)
       throw new ConflictException(`Plugin '${name}' is already enabled`);
 
+    // Enabling approves the plugin's current file as the trusted baseline.
+    const path = this.sourcePaths.get(name);
+    const fileHash = path ? this.computeFileHash(path) : null;
     await this.prisma.installedPlugin.update({
       where: { name },
-      data: { enabled: true },
+      data: { enabled: true, ...(fileHash ? { fileHash } : {}) },
     });
 
     const entry = this.registry.get(name);
