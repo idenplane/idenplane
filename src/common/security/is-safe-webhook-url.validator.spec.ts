@@ -1,4 +1,7 @@
-import { isSafeWebhookUrl } from './is-safe-webhook-url.validator.js';
+import {
+  isSafeTargetHostname,
+  isSafeWebhookUrl,
+} from './is-safe-webhook-url.validator.js';
 
 describe('WEBHOOK_ALLOW_PRIVATE_TARGETS', () => {
   const OLD = process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'];
@@ -25,8 +28,33 @@ describe('WEBHOOK_ALLOW_PRIVATE_TARGETS', () => {
     // value cannot silently disable it.
     for (const v of ['1', 'yes', 'TRUE', 'on', '']) {
       process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = v;
-      expect([v, isSafeWebhookUrl('http://127.0.0.1/hook')]).toEqual([v, false]);
+      expect([v, isSafeWebhookUrl('http://127.0.0.1/hook')]).toEqual([
+        v,
+        false,
+      ]);
     }
+  });
+
+  it('still rejects link-local and metadata literals when private targets are allowed', () => {
+    process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = 'true';
+    expect(isSafeWebhookUrl('http://169.254.169.254/latest/meta-data/')).toBe(
+      false,
+    );
+    expect(isSafeWebhookUrl('http://[fd00:ec2::254]/latest')).toBe(false);
+    expect(isSafeWebhookUrl('http://10.0.0.5:8080/hook')).toBe(true);
+  });
+
+  it('applies the same policy to a bare host (syslog)', () => {
+    delete process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'];
+    expect(isSafeTargetHostname('syslog.corp.example.com')).toBe(true);
+    expect(isSafeTargetHostname('203.0.114.10')).toBe(true);
+    expect(isSafeTargetHostname('10.0.0.5')).toBe(false);
+    expect(isSafeTargetHostname('localhost')).toBe(false);
+    expect(isSafeTargetHostname('')).toBe(false);
+    process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = 'true';
+    expect(isSafeTargetHostname('10.0.0.5')).toBe(true);
+    expect(isSafeTargetHostname('[::1]')).toBe(true);
+    expect(isSafeTargetHostname('169.254.169.254')).toBe(false);
   });
 
   it('still rejects non-http(s) protocols even when private targets are allowed', () => {
