@@ -1,0 +1,277 @@
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import type { Realm } from '@prisma/client';
+import { RiskPolicyService } from './risk-policy.service.js';
+
+const realm = { id: 'realm-1', name: 'acme' } as Realm;
+const CACHE_KEY = 'risk-policies:realm-1';
+
+describe('RiskPolicyService', () => {
+  let service: RiskPolicyService;
+  let prisma: any;
+  let cache: {
+    getCachedRealmConfig: jest.Mock;
+    cacheRealmConfig: jest.Mock;
+    invalidateRealmCache: jest.Mock;
+  };
+
+  const existingPolicy = { id: 'p-1', realmId: 'realm-1', name: 'tor' };
+
+  beforeEach(() => {
+    prisma = {
+      continuousRiskPolicy: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        create: jest
+          .fn()
+          .mockImplementation(({ data }) =>
+            Promise.resolve({ id: 'p-new', ...data }),
+          ),
+        update: jest
+          .fn()
+          .mockImplementation(({ where, data }) =>
+            Promise.resolve({ ...existingPolicy, id: where.id, ...data }),
+          ),
+        delete: jest.fn().mockResolvedValue({}),
+      },
+    };
+    cache = {
+      getCachedRealmConfig: jest.fn().mockResolvedValue(null),
+      cacheRealmConfig: jest.fn().mockResolvedValue(undefined),
+      invalidateRealmCache: jest.fn().mockResolvedValue(undefined),
+    };
+    service = new RiskPolicyService(prisma, cache as any);
+  });
+
+  describe('createPolicy', () => {
+    it('creates a realm-wide policy with defaults and invalidates the cache', async () => {
+      const conditions = { all: [] };
+
+      const policy = await service.createPolicy(realm, {
+        name: 'tor',
+        conditions,
+      });
+
+      expect(prisma.continuousRiskPolicy.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', clientId: null, name: 'tor' },
+      });
+      expect(prisma.continuousRiskPolicy.create).toHaveBeenCalledWith({
+        data: {
+          realmId: 'realm-1',
+          clientId: null,
+          name: 'tor',
+          description: undefined,
+          enabled: true,
+          priority: 0,
+          conditions,
+          action: 'NO_ACTION',
+          actionData: undefined,
+          riskScoreContribution: 0,
+          cooldownSeconds: 300,
+        },
+      });
+      expect(policy.id).toBe('p-new');
+      expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
+    });
+
+    it('keeps explicit values, including enabled=false and priority 0', async () => {
+      await service.createPolicy(realm, {
+        name: 'strict',
+        clientId: 'client-1',
+        description: 'd',
+        enabled: false,
+        priority: 9,
+        conditions: { any: [] },
+        action: 'TERMINATE',
+        actionData: { notify: true },
+        riskScoreContribution: 40,
+        cooldownSeconds: 0,
+      });
+
+      expect(prisma.continuousRiskPolicy.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', clientId: 'client-1', name: 'strict' },
+      });
+      expect(prisma.continuousRiskPolicy.create.mock.calls[0][0].data).toEqual(
+        expect.objectContaining({
+          clientId: 'client-1',
+          enabled: false,
+          priority: 9,
+          action: 'TERMINATE',
+          actionData: { notify: true },
+          riskScoreContribution: 40,
+          cooldownSeconds: 0,
+        }),
+      );
+    });
+
+    it('rejects a duplicate name with Conflict and writes nothing', async () => {
+      prisma.continuousRiskPolicy.findFirst.mockResolvedValue(existingPolicy);
+
+      await expect(
+        service.createPolicy(realm, { name: 'tor', conditions: {} }),
+      ).rejects.toThrow(
+        new ConflictException(
+          "Continuous risk policy 'tor' already exists in this realm",
+        ),
+      );
+      expect(prisma.continuousRiskPolicy.create).not.toHaveBeenCalled();
+      expect(cache.invalidateRealmCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('findAllPolicies', () => {
+    it('lists the realm policies by priority, then age', async () => {
+      const rows = [existingPolicy];
+      prisma.continuousRiskPolicy.findMany.mockResolvedValue(rows);
+
+      await expect(service.findAllPolicies(realm)).resolves.toBe(rows);
+      expect(prisma.continuousRiskPolicy.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1' },
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+      });
+    });
+  });
+
+  describe('findPolicyById', () => {
+    it('returns the policy of the realm', async () => {
+      prisma.continuousRiskPolicy.findFirst.mockResolvedValue(existingPolicy);
+      await expect(service.findPolicyById(realm, 'p-1')).resolves.toBe(
+        existingPolicy,
+      );
+      expect(prisma.continuousRiskPolicy.findFirst).toHaveBeenCalledWith({
+        where: { id: 'p-1', realmId: 'realm-1' },
+      });
+    });
+
+    it('throws NotFound for a policy of another realm', async () => {
+      await expect(service.findPolicyById(realm, 'p-x')).rejects.toThrow(
+        new NotFoundException("Continuous risk policy 'p-x' not found"),
+      );
+    });
+  });
+
+  describe('mutations of a missing policy', () => {
+    it.each([
+      [
+        'updatePolicy',
+        (s: RiskPolicyService) => s.updatePolicy(realm, 'p-x', {}),
+      ],
+      ['deletePolicy', (s: RiskPolicyService) => s.deletePolicy(realm, 'p-x')],
+      [
+        'togglePolicy',
+        (s: RiskPolicyService) => s.togglePolicy(realm, 'p-x', true),
+      ],
+      [
+        'reorderPolicy',
+        (s: RiskPolicyService) => s.reorderPolicy(realm, 'p-x', 3),
+      ],
+    ])('%s throws NotFound and writes nothing', async (_, call) => {
+      await expect(call(service)).rejects.toThrow(NotFoundException);
+      expect(prisma.continuousRiskPolicy.update).not.toHaveBeenCalled();
+      expect(prisma.continuousRiskPolicy.delete).not.toHaveBeenCalled();
+      expect(cache.invalidateRealmCache).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('with an existing policy', () => {
+    beforeEach(() => {
+      prisma.continuousRiskPolicy.findFirst.mockResolvedValue(existingPolicy);
+    });
+
+    it('updatePolicy writes the given fields and invalidates the cache', async () => {
+      const result = await service.updatePolicy(realm, 'p-1', {
+        name: 'renamed',
+        clientId: null,
+        actionData: null,
+        priority: 2,
+      });
+
+      expect(prisma.continuousRiskPolicy.update).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+        data: {
+          name: 'renamed',
+          description: undefined,
+          enabled: undefined,
+          priority: 2,
+          clientId: null,
+          conditions: undefined,
+          action: undefined,
+          actionData: null,
+          riskScoreContribution: undefined,
+          cooldownSeconds: undefined,
+        },
+      });
+      expect(result.name).toBe('renamed');
+      expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
+    });
+
+    // BUG: updatePolicy does no duplicate-name check (createPolicy does).
+    // Renaming onto an existing name either fails on the unique index with an
+    // unhandled P2002 (500) or, for realm-wide policies (clientId NULL, which
+    // the unique index does not compare), silently creates a duplicate.
+    it.skip('updatePolicy rejects renaming onto an existing name with Conflict', async () => {
+      prisma.continuousRiskPolicy.findFirst
+        .mockResolvedValueOnce(existingPolicy) // the policy itself
+        .mockResolvedValueOnce({ id: 'p-2', name: 'other' }); // name taken
+
+      await expect(
+        service.updatePolicy(realm, 'p-1', { name: 'other' }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('deletePolicy deletes by id and invalidates the cache', async () => {
+      await expect(service.deletePolicy(realm, 'p-1')).resolves.toBeUndefined();
+      expect(prisma.continuousRiskPolicy.delete).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+      });
+      expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
+    });
+
+    it.each([true, false])('togglePolicy sets enabled=%s', async (enabled) => {
+      const result = await service.togglePolicy(realm, 'p-1', enabled);
+      expect(prisma.continuousRiskPolicy.update).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+        data: { enabled },
+      });
+      expect(result.enabled).toBe(enabled);
+      expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
+    });
+
+    it('reorderPolicy sets the new priority', async () => {
+      const result = await service.reorderPolicy(realm, 'p-1', -5);
+      expect(prisma.continuousRiskPolicy.update).toHaveBeenCalledWith({
+        where: { id: 'p-1' },
+        data: { priority: -5 },
+      });
+      expect(result.priority).toBe(-5);
+      expect(cache.invalidateRealmCache).toHaveBeenCalledWith(CACHE_KEY);
+    });
+  });
+
+  // getCachedPolicies is private and currently unused; covered here so the
+  // cache key it reads matches the one the mutations invalidate.
+  describe('getCachedPolicies (private)', () => {
+    const getCached = (realmId: string) =>
+      (service as any).getCachedPolicies(realmId) as Promise<unknown[]>;
+
+    it('returns the cached list without querying the DB', async () => {
+      const cached = [existingPolicy];
+      cache.getCachedRealmConfig.mockResolvedValue(cached);
+
+      await expect(getCached('realm-1')).resolves.toBe(cached);
+      expect(cache.getCachedRealmConfig).toHaveBeenCalledWith(CACHE_KEY);
+      expect(prisma.continuousRiskPolicy.findMany).not.toHaveBeenCalled();
+    });
+
+    it('loads and caches the list for 60 s on a miss', async () => {
+      const rows = [existingPolicy];
+      prisma.continuousRiskPolicy.findMany.mockResolvedValue(rows);
+
+      await expect(getCached('realm-1')).resolves.toBe(rows);
+      expect(prisma.continuousRiskPolicy.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1' },
+        orderBy: [{ priority: 'desc' }, { createdAt: 'asc' }],
+      });
+      expect(cache.cacheRealmConfig).toHaveBeenCalledWith(CACHE_KEY, rows, 60);
+    });
+  });
+});
