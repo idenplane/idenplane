@@ -527,6 +527,43 @@ describe('AuthService', () => {
         '127.0.0.1',
       );
 
+    describe('by e-mail address', () => {
+      it('finds an LDAP-backed account by its address and binds with its username', async () => {
+        const ldapUser = {
+          ...dbUser,
+          username: 'ldap.alice',
+          email: 'alice@example.com',
+          passwordHash: null,
+          federationLink: 'ldap-demo',
+        };
+        setupValidClient();
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([ldapUser]);
+        bruteForceService.checkLocked.mockReturnValue({ locked: false });
+        userFederationService.authenticateViaFederation.mockResolvedValue({
+          authenticated: false,
+        });
+
+        await service
+          .handleTokenRequest(
+            realm,
+            {
+              grant_type: 'password',
+              client_id: 'my-client',
+              client_secret: 'correct-secret',
+              username: 'Alice@Example.com',
+              password: 'placeholder-pw',
+            },
+            '127.0.0.1',
+          )
+          .catch(() => undefined);
+
+        expect(
+          userFederationService.authenticateViaFederation,
+        ).toHaveBeenCalledWith(realm.id, 'ldap.alice', 'placeholder-pw');
+      });
+    });
+
     describe('a locked account', () => {
       const ldapUser = {
         ...dbUser,

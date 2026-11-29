@@ -55,6 +55,7 @@ import {
 import { deleteSessionsReturning } from '../sessions/delete-sessions.js';
 import { BackchannelLogoutService } from '../tokens/backchannel-logout.service.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
+import { findUserByLoginName } from '../login/login-identifier.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -381,9 +382,7 @@ export class AuthService {
       );
     }
 
-    let user = await this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: realm.id, username } },
-    });
+    let user = await findUserByLoginName(this.prisma, realm.id, username);
 
     // A locked account is refused before ANY credential check, local or
     // LDAP. Checking the password first would let a locked account answer
@@ -406,7 +405,7 @@ export class AuthService {
       const federationResult =
         await this.userFederationService.authenticateViaFederation(
           realm.id,
-          username,
+          user.username,
           password,
         );
       if (!federationResult.authenticated) {

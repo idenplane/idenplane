@@ -31,6 +31,7 @@ import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
+import { findUserByLoginName } from '../login/login-identifier.js';
 
 @ApiTags('Device Authorization')
 @Controller('realms/:realmName')
@@ -210,11 +211,11 @@ export class DeviceController {
         );
       }
 
-      const user = await this.prisma.user.findUnique({
-        where: {
-          realmId_username: { realmId: realm.id, username: body.username },
-        },
-      });
+      const user = await findUserByLoginName(
+        this.prisma,
+        realm.id,
+        body.username,
+      );
 
       // A disabled user gets the same answer as an unknown one.
       if (!user || !user.enabled || !user.passwordHash) {
