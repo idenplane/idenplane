@@ -26,8 +26,14 @@ async function exportKeyToPem(
 }
 
 async function main() {
-  // Initialise Prisma here so the dynamic import stays inside an async
-  // function and never becomes a top-level await.
+  // Development sample data: a "test" realm, the user testuser with the
+  // password password123, and a client with a printed secret. Never on a
+  // production database.
+  if (process.env['NODE_ENV'] === 'production') {
+    throw new Error(
+      'prisma/seed.ts loads development sample data (testuser / password123) and refuses to run with NODE_ENV=production.',
+    );
+  }
   const databaseUrl = process.env['DATABASE_URL'] ?? '';
   if (!databaseUrl) {
     throw new Error(
@@ -118,7 +124,10 @@ async function main() {
         {
           name: 'username',
           mapperType: 'oidc-usermodel-attribute-mapper',
-          config: { 'user.attribute': 'username', 'claim.name': 'preferred_username' },
+          config: {
+            'user.attribute': 'username',
+            'claim.name': 'preferred_username',
+          },
         },
         { name: 'full name', mapperType: 'oidc-full-name-mapper', config: {} },
         {
@@ -145,7 +154,10 @@ async function main() {
         {
           name: 'email verified',
           mapperType: 'oidc-usermodel-attribute-mapper',
-          config: { 'user.attribute': 'emailVerified', 'claim.name': 'email_verified' },
+          config: {
+            'user.attribute': 'emailVerified',
+            'claim.name': 'email_verified',
+          },
         },
       ],
     },
@@ -161,7 +173,11 @@ async function main() {
       ],
     },
     { name: 'web-origins', description: 'Web origins for CORS', mappers: [] },
-    { name: 'offline_access', description: 'Offline access for long-lived tokens', mappers: [] },
+    {
+      name: 'offline_access',
+      description: 'Offline access for long-lived tokens',
+      mappers: [],
+    },
   ];
   for (const scope of SEEDED_SCOPES) {
     const existing = await prisma.clientScope.findUnique({
@@ -234,17 +250,13 @@ async function main() {
       enabled: true,
       redirectUris: ['http://localhost:3000/callback'],
       webOrigins: ['http://localhost:3000'],
-      grantTypes: [
-        'authorization_code',
-        'client_credentials',
-        'refresh_token',
-      ],
+      grantTypes: ['authorization_code', 'client_credentials', 'refresh_token'],
     },
   });
 
   console.log(`  Client: ${client.clientId}`);
   console.log(`  Client Secret: ${rawSecret}`);
-  console.log('  (Save this secret — it won\'t be shown again!)');
+  console.log("  (Save this secret — it won't be shown again!)");
 
   // Create test roles (realm-level, no clientId)
   let adminRole = await prisma.role.findFirst({
@@ -298,9 +310,7 @@ async function main() {
   console.log(
     `  curl -X POST http://localhost:3000/realms/test/protocol/openid-connect/token \\`,
   );
-  console.log(
-    `    -H "Content-Type: application/x-www-form-urlencoded" \\`,
-  );
+  console.log(`    -H "Content-Type: application/x-www-form-urlencoded" \\`);
   console.log(
     `    -d 'grant_type=authorization_code&client_id=test-client&client_secret=${rawSecret}&code=<CODE>&redirect_uri=http://localhost:3000/callback'`,
   );

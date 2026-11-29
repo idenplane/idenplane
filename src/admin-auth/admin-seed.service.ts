@@ -102,6 +102,10 @@ export class AdminSeedService implements OnApplicationBootstrap {
             name: 'master',
             displayName: 'Master',
             enabled: true,
+            // The admin realm: its users are created by admins, never by
+            // visitors. (registrationAllowed defaults to true for every
+            // other realm.) An admin can still turn it on.
+            registrationAllowed: false,
             // Brute-force protection on, temporary lockout only: see
             // realm-security-defaults.ts for why it can't lock admins out
             // for good.
