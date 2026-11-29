@@ -1,3 +1,4 @@
+import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Injectable,
   BadRequestException,
@@ -81,15 +82,13 @@ export class RegistrationService {
 
     // Validate email domain if restrictions are configured
     if (realm.allowedEmailDomains && realm.allowedEmailDomains.length > 0) {
-      const emailDomain = dto.email.split('@')[1]?.toLowerCase();
+      const domain = emailDomain(dto.email);
       if (
-        !emailDomain ||
-        !realm.allowedEmailDomains
-          .map((d) => d.toLowerCase())
-          .includes(emailDomain)
+        !domain ||
+        !realm.allowedEmailDomains.map((d) => d.toLowerCase()).includes(domain)
       ) {
         throw new BadRequestException(
-          `Email domain '${emailDomain}' is not allowed for self-registration`,
+          `Email domain '${domain}' is not allowed for self-registration`,
         );
       }
     }
@@ -180,8 +179,7 @@ export class RegistrationService {
 
     // Send email verification if required
     if (realm.requireEmailVerification && user.email) {
-      await this.sendVerificationEmail(realm, user.id, user.email);
-      emailSent = true;
+      emailSent = await this.sendVerificationEmail(realm, user.id, user.email);
     }
 
     // If approval required, notify admins and dispatch webhook
@@ -328,31 +326,14 @@ export class RegistrationService {
       return { success: false };
     }
 
-    // Update user email verification status
+    // Only the address is verified. A disabled account stays disabled:
+    // approving a pending registration is an admin action
+    // (approveRegistration), and an account an admin disabled must not come
+    // back because its owner still holds a verification link.
     await this.prisma.user.update({
       where: { id: user.id },
       data: { emailVerified: true },
     });
-
-    // If user was disabled pending approval, enable them
-    if (!user.enabled && realm.registrationApprovalRequired) {
-      await this.prisma.user.update({
-        where: { id: user.id },
-        data: { enabled: true },
-      });
-
-      // Dispatch webhook for approved user
-      await this.webhooksService.dispatchEvent({
-        realmId: realm.id,
-        eventType: 'user.approved',
-        payload: {
-          userId: user.id,
-          username: user.username,
-          email: user.email,
-          approvedAt: new Date().toISOString(),
-        },
-      });
-    }
 
     return { success: true, userId: user.id };
   }

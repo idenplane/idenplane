@@ -1,3 +1,4 @@
+import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { evaluateNetworkContext } from './continuous-risk-signals.js';
@@ -78,6 +79,10 @@ export class NetworkContextService {
   ): Promise<NetworkContextRecord> {
     const lookup = await this.lookupIp(ipAddress);
 
+    // Read the previous record first: once the new one is written it is the
+    // latest, and would be compared with itself.
+    const previousRecord = await this.getLastNetworkContext(sessionId);
+
     const record = await this.prisma.networkContextRecord.create({
       data: {
         sessionId,
@@ -104,8 +109,7 @@ export class NetworkContextService {
       },
     });
 
-    // Check for geolocation change against most recent previous record
-    const previousRecord = await this.getLastNetworkContext(sessionId);
+    // Check for geolocation change against the previous record
     const mappedRecord = this.mapPrismaRecord(record);
     if (previousRecord && previousRecord.id !== mappedRecord.id) {
       const changed = this.detectGeoChange(mappedRecord, previousRecord);
@@ -196,7 +200,7 @@ export class NetworkContextService {
       where: { sessionId },
       orderBy: { capturedAt: 'desc' },
     });
-    return record as unknown as NetworkContextRecord | null;
+    return record ? this.mapPrismaRecord(record) : null;
   }
 
   /**
@@ -209,7 +213,7 @@ export class NetworkContextService {
       where: { sessionId },
       orderBy: { capturedAt: 'desc' },
     });
-    return records as unknown as NetworkContextRecord[];
+    return records.map((r) => this.mapPrismaRecord(r));
   }
 
   /**
@@ -226,7 +230,7 @@ export class NetworkContextService {
       },
       orderBy: { capturedAt: 'desc' },
     });
-    return records as unknown as NetworkContextRecord[];
+    return records.map((r) => this.mapPrismaRecord(r));
   }
 
   /**
@@ -397,20 +401,7 @@ export class NetworkContextService {
   }
 
   private isPrivateIp(ip: string): boolean {
-    return (
-      ip === '::1' ||
-      ip === '127.0.0.1' ||
-      ip.startsWith('10.') ||
-      ip.startsWith('192.168.') ||
-      ip.startsWith('172.16.') ||
-      ip.startsWith('172.17.') ||
-      ip.startsWith('172.18.') ||
-      ip.startsWith('172.19.') ||
-      ip.startsWith('172.2') ||
-      ip.startsWith('172.30.') ||
-      ip.startsWith('172.31.') ||
-      ip === 'localhost'
-    );
+    return isPrivateIp(ip);
   }
 
   private inferNetworkType(data: IpApiResponse): string | null {

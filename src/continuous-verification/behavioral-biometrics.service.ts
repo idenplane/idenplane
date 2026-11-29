@@ -628,7 +628,7 @@ export class BehavioralBiometricsService {
     if (
       current.typingSpeed !== null &&
       baseline.avgTypingSpeed > 0 &&
-      signal.reason.includes('typing')
+      signal.reason.toLowerCase().includes('typing speed')
     ) {
       const deviation = Math.round(
         (Math.abs(current.typingSpeed - baseline.avgTypingSpeed) /

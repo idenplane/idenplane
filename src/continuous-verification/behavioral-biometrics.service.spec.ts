@@ -742,10 +742,7 @@ describe('BehavioralBiometricsService', () => {
       expect(summary!.isAnomalous).toBe(true);
     });
 
-    // BUG: extractAnomalyReasons checks signal.reason.includes('typing'), but
-    // the signal says "Typing speed deviation..." (capital T), so a typing
-    // anomaly is reported as anomalous with an empty reason list.
-    it.skip('explains a typing-speed anomaly in anomalyReasons', async () => {
+    it('explains a typing-speed anomaly in anomalyReasons', async () => {
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(
         storedProfile({ avgSessionDuration: 0 }),
       );
