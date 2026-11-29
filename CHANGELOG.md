@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-29
+
+A realm's signing key can now be rotated, and a leaked one replaced at once. Three security fixes came from new tests: e-mail verification no longer bypasses admin approval, the e-mail domain allow-list can no longer be bypassed, and public addresses in 172.2x.x.x are no longer treated as private. The Terraform provider works end to end, Helm upgrades without an outage, and the SDKs install as documented. A database migration runs at startup: read *Before you upgrade*.
+
 ### Added
 - **A realm's signing key can be rotated, and a leaked one replaced at once.** Each realm signed everything with one RSA key, made with the realm. Nothing could replace it, so a key that leaked (from a database dump or a backup) could sign tokens for any user of the realm for as long as the realm existed. Now:
   - `POST /admin/realms/{realm}/keys/rotate` adds a new key, which signs every access token, ID token, logout token and SAML response from then on.
@@ -994,7 +998,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.14.2...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.15.0...HEAD
+[0.15.0]: https://github.com/idenplane/idenplane/releases/tag/v0.15.0
 [0.14.2]: https://github.com/idenplane/idenplane/releases/tag/v0.14.2
 [0.14.1]: https://github.com/idenplane/idenplane/releases/tag/v0.14.1
 [0.14.0]: https://github.com/idenplane/idenplane/releases/tag/v0.14.0
