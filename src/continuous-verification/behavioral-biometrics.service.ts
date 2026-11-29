@@ -6,6 +6,8 @@ import {
   BaselineProfile,
   ContinuousRiskSignal,
   evaluateBehavioralBiometrics,
+  errorRateElevated,
+  typingErrorRate,
 } from './continuous-risk-signals.js';
 
 // ─── Public API types ─────────────────────────────────────────────────────────
@@ -75,6 +77,7 @@ export class BehavioralBiometricsService {
         collectedAt: input.timestamp,
         burstLength: input.burstLength ?? null,
         duration: input.duration ?? null,
+        errorCount: input.errorCount ?? null,
         velocity: input.velocity ?? null,
         acceleration: input.acceleration ?? null,
       },
@@ -99,6 +102,7 @@ export class BehavioralBiometricsService {
         collectedAt: input.timestamp,
         burstLength: input.burstLength ?? undefined,
         duration: input.duration ?? undefined,
+        errorCount: input.errorCount ?? undefined,
         velocity: input.velocity ?? undefined,
         acceleration: input.acceleration ?? undefined,
       })),
@@ -219,6 +223,7 @@ export class BehavioralBiometricsService {
         interactionFrequency: newBaseline.avgClickFrequency,
         avgSessionDuration: newBaseline.avgSessionDuration * 60, // store in seconds
         sampleCount: newBaseline.sampleCount,
+        avgErrorRate: newBaseline.avgErrorRate,
       },
       update: {
         avgTypingSpeed: newBaseline.avgTypingSpeed / 60,
@@ -227,6 +232,7 @@ export class BehavioralBiometricsService {
         interactionFrequency: newBaseline.avgClickFrequency,
         avgSessionDuration: newBaseline.avgSessionDuration * 60,
         sampleCount: newBaseline.sampleCount,
+        avgErrorRate: newBaseline.avgErrorRate,
       },
     });
 
@@ -271,7 +277,7 @@ export class BehavioralBiometricsService {
       avgMouseSpeed: profile.avgPointerSpeed,
       avgMouseVariance: profile.typingVariance,
       avgClickFrequency: profile.interactionFrequency,
-      avgErrorRate: 0,
+      avgErrorRate: profile.avgErrorRate ?? null,
       avgSessionDuration: profile.avgSessionDuration / 60,
       avgIdleTime: 0,
       sampleCount: profile.sampleCount,
@@ -414,18 +420,7 @@ export class BehavioralBiometricsService {
         typingSpeed = Math.round((totalBurstLength / totalDuration) * 60_000);
       }
 
-      const totalErrors = typingSamples.reduce(
-        (acc, s) => acc + (s.errorCount ?? 0),
-        0,
-      );
-      const totalChars = typingSamples.reduce(
-        (acc, s) => acc + (s.burstLength ?? 0),
-        0,
-      );
-
-      if (totalChars > 0) {
-        errorRate = totalErrors / totalChars;
-      }
+      errorRate = typingErrorRate(typingSamples);
     }
 
     // Compute pointer/mouse metrics
@@ -532,7 +527,7 @@ export class BehavioralBiometricsService {
       avgMouseSpeed: current.mouseMovementAvgSpeed ?? 0,
       avgMouseVariance: current.mouseMovementVariance ?? 0,
       avgClickFrequency: current.clickFrequency ?? 0,
-      avgErrorRate: current.errorRateTyping ?? 0,
+      avgErrorRate: current.errorRateTyping,
       avgSessionDuration: current.sessionDuration ?? 0,
       avgIdleTime: current.idleTimeAvg ?? 0,
       sampleCount: samples.length,
@@ -545,7 +540,7 @@ export class BehavioralBiometricsService {
       avgMouseSpeed: 0,
       avgMouseVariance: 0,
       avgClickFrequency: 0,
-      avgErrorRate: 0,
+      avgErrorRate: null,
       avgSessionDuration: 0,
       avgIdleTime: 0,
       sampleCount: 0,
@@ -663,8 +658,7 @@ export class BehavioralBiometricsService {
 
     // Error rate
     if (
-      current.errorRateTyping !== null &&
-      current.errorRateTyping > baseline.avgErrorRate * 2 &&
+      errorRateElevated(current.errorRateTyping, baseline.avgErrorRate) &&
       signal.reason.includes('error')
     ) {
       reasons.push('Typing error rate significantly elevated');

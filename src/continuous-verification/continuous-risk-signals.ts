@@ -65,7 +65,7 @@ export interface BaselineProfile {
   avgMouseSpeed: number;
   avgMouseVariance: number;
   avgClickFrequency: number;
-  avgErrorRate: number;
+  avgErrorRate: number | null; // typing errors per character; null = not known
   avgSessionDuration: number;
   avgIdleTime: number;
   sampleCount: number;
@@ -379,12 +379,12 @@ export function evaluateBehavioralBiometrics(
     }
   }
 
-  // Error rate deviation (higher than normal may indicate different user)
-  if (current.errorRateTyping !== null && baseline.avgErrorRate !== null) {
-    if (current.errorRateTyping > baseline.avgErrorRate * 2) {
-      score += 20;
-      reasonParts.push('Typing error rate significantly higher than baseline');
-    }
+  // Error rate deviation (higher than normal may indicate different user):
+  // at least double the usual rate and 5 points above it, see
+  // errorRateElevated. Unknown on either side is not compared.
+  if (errorRateElevated(current.errorRateTyping, baseline.avgErrorRate)) {
+    score += 20;
+    reasonParts.push('Typing error rate significantly higher than baseline');
   }
 
   // Session duration anomaly (very short sessions may indicate suspicious activity)
@@ -474,4 +474,41 @@ export function determineContinuousAction(
   if (score >= thresholds.stepUpThreshold) return 'STEP_UP';
   if (score >= thresholds.alertThreshold) return 'ALERT';
   return 'MONITOR';
+}
+
+/**
+ * Typing errors per character, over the typing samples that reported their
+ * errors (`errorCount` set) and a character count. `null` when none did:
+ * a sample that did not say is unknown, not error-free.
+ */
+export function typingErrorRate(
+  samples: { burstLength?: number | null; errorCount?: number | null }[],
+): number | null {
+  const reported = samples.filter(
+    (s) => s.errorCount != null && (s.burstLength ?? 0) > 0,
+  );
+  const chars = reported.reduce((acc, s) => acc + (s.burstLength ?? 0), 0);
+  if (chars === 0) return null;
+  return reported.reduce((acc, s) => acc + (s.errorCount ?? 0), 0) / chars;
+}
+
+/** How far above the usual rate a typing error rate must be to count. */
+export const ERROR_RATE_MIN_RISE = 0.05;
+
+/**
+ * Whether the current typing error rate is clearly above the user's usual
+ * one: at least double it, and at least ERROR_RATE_MIN_RISE (5 points)
+ * higher, so a single typo is not an anomaly. Unknown on either side is
+ * never elevated.
+ */
+export function errorRateElevated(
+  current: number | null,
+  baseline: number | null,
+): boolean {
+  return (
+    current !== null &&
+    baseline !== null &&
+    current > baseline * 2 &&
+    current - baseline >= ERROR_RATE_MIN_RISE
+  );
 }

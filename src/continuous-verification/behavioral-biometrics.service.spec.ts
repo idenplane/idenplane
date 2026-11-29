@@ -64,13 +64,14 @@ describe('BehavioralBiometricsService', () => {
           collectedAt: T0,
           burstLength: null,
           duration: null,
+          errorCount: null,
           velocity: 250,
           acceleration: null,
         },
       });
     });
 
-    it('persists duration, but not errorCount or idleTime (no columns for them)', async () => {
+    it('persists duration and errorCount, but not idleTime (no column for it)', async () => {
       await service.recordSample({
         sessionId: 's-1',
         realmId: 'r-1',
@@ -92,10 +93,11 @@ describe('BehavioralBiometricsService', () => {
         collectedAt: T0,
         burstLength: 12,
         duration: 1200,
+        errorCount: 3,
         velocity: null,
         acceleration: 5,
       });
-      expect(data).not.toHaveProperty('errorCount');
+      expect(data).not.toHaveProperty('idleTime');
     });
   });
 
@@ -158,13 +160,13 @@ describe('BehavioralBiometricsService', () => {
   // ── Baseline reads ─────────────────────────────────────────────────────────
 
   describe('getBaselineProfile', () => {
-    it('returns an all-zero baseline when the user has no profile', async () => {
+    it('returns an empty baseline when the user has no profile', async () => {
       await expect(service.getBaselineProfile('u-1')).resolves.toEqual({
         avgTypingSpeed: 0,
         avgMouseSpeed: 0,
         avgMouseVariance: 0,
         avgClickFrequency: 0,
-        avgErrorRate: 0,
+        avgErrorRate: null,
         avgSessionDuration: 0,
         avgIdleTime: 0,
         sampleCount: 0,
@@ -189,10 +191,25 @@ describe('BehavioralBiometricsService', () => {
         avgMouseSpeed: 120,
         avgMouseVariance: 30,
         avgClickFrequency: 4,
-        avgErrorRate: 0,
+        avgErrorRate: null, // the profile has no error data
         avgSessionDuration: 15,
         avgIdleTime: 0,
         sampleCount: 42,
+      });
+    });
+
+    it('returns the stored typing error rate', async () => {
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue({
+        avgTypingSpeed: 5,
+        avgPointerSpeed: 120,
+        typingVariance: 30,
+        interactionFrequency: 4,
+        avgSessionDuration: 900,
+        sampleCount: 42,
+        avgErrorRate: 0.02,
+      });
+      await expect(service.getBaselineProfile('u-1')).resolves.toMatchObject({
+        avgErrorRate: 0.02,
       });
     });
   });
@@ -354,7 +371,7 @@ describe('BehavioralBiometricsService', () => {
         avgMouseVariance: 0,
         // 5 interactions over 4 minutes
         avgClickFrequency: 1.25,
-        avgErrorRate: 0,
+        avgErrorRate: null, // no typing sample reported errors
         avgSessionDuration: 4,
         avgIdleTime: 0,
         sampleCount: 5,
@@ -367,6 +384,7 @@ describe('BehavioralBiometricsService', () => {
         interactionFrequency: 1.25,
         avgSessionDuration: 240, // minutes -> seconds
         sampleCount: 5,
+        avgErrorRate: null,
       };
       expect(prisma.behavioralBiometricProfile.upsert).toHaveBeenCalledWith({
         where: { userId: 'u-1' },
@@ -771,8 +789,9 @@ describe('BehavioralBiometricsService', () => {
       ]);
     });
 
-    it('flags any typing error, since the stored baseline error rate is always 0', async () => {
-      // typing speed equals baseline (600 chars/min), so only the error rate fires
+    it('does not compare the error rate with a baseline that has no error data', async () => {
+      // typing speed equals baseline (600 chars/min); the baseline's error
+      // rate is unknown, so 1 error in 20 characters is not an anomaly
       prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(
         storedProfile({ avgTypingSpeed: 10, avgSessionDuration: 0 }),
       );
@@ -798,16 +817,85 @@ describe('BehavioralBiometricsService', () => {
       const summary = await service.getBehavioralSummary('s-1', 'u-1', 'r-1');
 
       expect(summary!.currentProfile.errorRateTyping).toBeCloseTo(0.05);
+      expect(summary!.riskSignal.score).toBe(0);
+      expect(summary!.anomalyReasons).toEqual([]);
+    });
+
+    it('does not flag one typo above a known low error rate', async () => {
+      // 0.05 against 0.01 is five times the usual rate but only 4 points
+      // above it: under the 5-point floor
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(
+        storedProfile({
+          avgTypingSpeed: 10,
+          avgSessionDuration: 0,
+          avgErrorRate: 0.01,
+        }),
+      );
+      prisma.behavioralSample.findMany.mockResolvedValue(
+        desc([
+          {
+            interactionType: 'typing',
+            collectedAt: at(0),
+            burstLength: 10,
+            duration: 1000,
+            errorCount: 1,
+          },
+          {
+            interactionType: 'typing',
+            collectedAt: at(60),
+            burstLength: 10,
+            duration: 1000,
+            errorCount: 0,
+          },
+        ]),
+      );
+
+      const summary = await service.getBehavioralSummary('s-1', 'u-1', 'r-1');
+
+      expect(summary!.riskSignal.score).toBe(0);
+    });
+
+    it('flags an error rate far above the known baseline', async () => {
+      // typing speed equals baseline (600 chars/min), so only the error rate fires
+      prisma.behavioralBiometricProfile.findUnique.mockResolvedValue(
+        storedProfile({
+          avgTypingSpeed: 10,
+          avgSessionDuration: 0,
+          avgErrorRate: 0.01,
+        }),
+      );
+      prisma.behavioralSample.findMany.mockResolvedValue(
+        desc([
+          {
+            interactionType: 'typing',
+            collectedAt: at(0),
+            burstLength: 10,
+            duration: 1000,
+            errorCount: 1,
+          },
+          {
+            interactionType: 'typing',
+            collectedAt: at(60),
+            burstLength: 10,
+            duration: 1000,
+            errorCount: 1,
+          },
+        ]),
+      );
+
+      const summary = await service.getBehavioralSummary('s-1', 'u-1', 'r-1');
+
+      // 2 errors in 20 characters = 0.10, against 0.01
+      expect(summary!.currentProfile.errorRateTyping).toBeCloseTo(0.1);
       expect(summary!.riskSignal.score).toBe(20);
       expect(summary!.anomalyReasons).toEqual([
         'Typing error rate significantly elevated',
       ]);
     });
 
-    it('never computes typing speed from rows shaped like the persisted schema (no duration)', async () => {
-      // BehavioralSample has burstLength but no duration column, and
-      // recordSample drops `duration`, so typing speed is always null for
-      // real data.
+    it('has no typing speed or error rate for rows without a duration or an error report', async () => {
+      // Rows recorded before the duration and error columns existed: neither
+      // is counted as zero.
       prisma.behavioralSample.findMany.mockResolvedValue(
         desc([
           { interactionType: 'typing', collectedAt: at(0), burstLength: 10 },
@@ -818,7 +906,7 @@ describe('BehavioralBiometricsService', () => {
       const summary = await service.getBehavioralSummary('s-1', 'u-1', 'r-1');
 
       expect(summary!.currentProfile.typingSpeed).toBeNull();
-      expect(summary!.currentProfile.errorRateTyping).toBe(0);
+      expect(summary!.currentProfile.errorRateTyping).toBeNull();
     });
   });
 });

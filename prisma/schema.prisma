@@ -1787,9 +1787,11 @@ model BehavioralBiometricProfile {
   interactionFrequency Float @default(0) @map("interaction_frequency") // interactions per minute
 
   // Confidence & anomaly thresholds
-  modelConfidence  Float @default(0) @map("model_confidence") // 0-1, how confident the model is
-  anomalyThreshold Float @default(2.5) @map("anomaly_threshold") // std-devs before flagging anomaly
-  sampleCount      Int   @default(0) @map("sample_count") // total samples used to train
+  modelConfidence  Float  @default(0) @map("model_confidence") // 0-1, how confident the model is
+  anomalyThreshold Float  @default(2.5) @map("anomaly_threshold") // std-devs before flagging anomaly
+  sampleCount      Int    @default(0) @map("sample_count") // total samples used to train
+  // Typing errors per character; null until samples have reported errors
+  avgErrorRate     Float? @map("avg_error_rate")
 
   updatedAt DateTime @updatedAt @map("updated_at")
   createdAt DateTime @default(now()) @map("created_at")
@@ -1818,6 +1820,9 @@ model BehavioralSample {
   burstLength        Int?  @map("burst_length")
   // Time the burst took, in ms: what typing speed is computed from
   duration           Int?  @map("duration_ms")
+  // Typing: errors in the burst (the SDK's hasErrors: 1 or 0); null when the
+  // client did not say, so such samples do not count towards the error rate
+  errorCount         Int?  @map("error_count")
 
   // Pointer/scroll signals (only for pointer/scroll interactions)
   velocity        Float? @map("velocity")
