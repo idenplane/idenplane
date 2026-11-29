@@ -152,6 +152,39 @@ describe('LoginService', () => {
         expect(result).toEqual(dbUser);
       });
 
+      it('signs a local user in by e-mail address', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([dbUser]);
+        crypto.verifyPassword.mockResolvedValue(true);
+
+        const result = await service.validateCredentials(
+          realm,
+          'TEST@example.com',
+          'correct-password',
+        );
+
+        expect(result).toEqual(dbUser);
+      });
+
+      it('refuses an address two accounts share in different case', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([
+          dbUser,
+          { ...dbUser, id: 'user-2' },
+        ]);
+        federation.authenticateViaFederation.mockResolvedValue({
+          authenticated: false,
+        });
+
+        await expect(
+          service.validateCredentials(
+            realm,
+            'test@example.com',
+            'correct-password',
+          ),
+        ).rejects.toThrow('Invalid credentials');
+      });
+
       it('should look up the user by realmId and username', async () => {
         prisma.user.findUnique.mockResolvedValue(dbUser);
         crypto.verifyPassword.mockResolvedValue(true);
@@ -320,6 +353,27 @@ describe('LoginService', () => {
     // -----------------------------------------------------------------------
 
     describe('federation user (user.federationLink exists)', () => {
+      it('signs a federated user in by e-mail address, binding with their username', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([federatedUser]);
+        federation.authenticateViaFederation.mockResolvedValue({
+          authenticated: true,
+          userId: federatedUser.id,
+        });
+
+        await service.validateCredentials(
+          realm,
+          'ldap.user@example.com',
+          'ldap-password',
+        );
+
+        expect(federation.authenticateViaFederation).toHaveBeenCalledWith(
+          realm.id,
+          federatedUser.username,
+          'ldap-password',
+        );
+      });
+
       it('should authenticate via federation service when user has a federationLink', async () => {
         prisma.user.findUnique.mockResolvedValue(federatedUser);
         federation.authenticateViaFederation.mockResolvedValue({

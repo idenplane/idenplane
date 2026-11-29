@@ -619,6 +619,15 @@ function getAcrStrength(acr: string): number {
 
 ---
 
+## Username or e-mail address
+
+The login page, the password grant (`username`), the device verification page and the admin console accept the account's username or its e-mail address:
+
+1. The account whose username is exactly what was typed is used first.
+2. Otherwise, an identifier containing `@` is matched against e-mail addresses, ignoring case, and is used only when exactly one account of the realm has that address. Two accounts whose addresses differ only in case can then sign in with their usernames only.
+
+Lockout, failed-attempt counting and timing are the same either way. For an LDAP-backed account found by its address, the password is checked against the directory with the account's username.
+
 ## Session Management
 
 Idenplane manages sessions to track user authentication state and enforce concurrent session limits.
