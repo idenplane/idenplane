@@ -279,17 +279,19 @@ export interface RealmThresholds {
 }
 
 /**
- * Aggregates weighted signal scores into a single 0-100 risk score.
+ * The login's risk score, 0-100: the points of the signals that fired,
+ * added, capped at 100.
  *
- * Weighted mean: sum(score_i * weight_i) / sum(weight_i), then capped at 100.
+ * Each signal's `score` is the points it contributes (impossible travel 40,
+ * a new country 30, a new device 20, ...). This was a weighted mean over all
+ * signals, so the signals that did not fire, at 0, pulled it down: with
+ * every signal firing it came to about 27, below the default step-up
+ * threshold of 50, and risk-based step-up and blocking never happened.
+ * `weight` stays on each signal for display and is not used here.
  */
 export function aggregateSignals(signals: RiskSignal[]): number {
-  if (signals.length === 0) return 0;
-
-  const totalWeight = signals.reduce((acc, s) => acc + s.weight, 0);
-  const weightedSum = signals.reduce((acc, s) => acc + s.score * s.weight, 0);
-
-  return Math.min(100, Math.round(weightedSum / totalWeight));
+  const points = signals.reduce((acc, s) => acc + Math.max(0, s.score), 0);
+  return Math.min(100, Math.round(points));
 }
 
 /**

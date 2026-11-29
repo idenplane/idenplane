@@ -264,22 +264,55 @@ describe('aggregateSignals', () => {
     expect(aggregateSignals([])).toBe(0);
   });
 
-  it('computes weighted mean correctly', () => {
+  it('adds the points of the signals that fired', () => {
     const signals: RiskSignal[] = [
       { name: 'a', score: 20, weight: 1, reason: '', triggered: true },
       { name: 'b', score: 40, weight: 1, reason: '', triggered: true },
     ];
-    // (20*1 + 40*1) / (1+1) = 30
-    expect(aggregateSignals(signals)).toBe(30);
+    expect(aggregateSignals(signals)).toBe(60);
   });
 
-  it('respects weights', () => {
+  it('is not diluted by the signals that did not fire', () => {
+    const quiet = (name: string): RiskSignal => ({
+      name,
+      score: 0,
+      weight: 2,
+      reason: '',
+      triggered: false,
+    });
     const signals: RiskSignal[] = [
-      { name: 'a', score: 0, weight: 1, reason: '', triggered: false },
-      { name: 'b', score: 100, weight: 3, reason: '', triggered: true },
+      quiet('a'),
+      quiet('b'),
+      quiet('c'),
+      {
+        name: 'impossible_travel',
+        score: 40,
+        weight: 2,
+        reason: '',
+        triggered: true,
+      },
+      {
+        name: 'device_anomaly',
+        score: 20,
+        weight: 1,
+        reason: '',
+        triggered: true,
+      },
     ];
-    // (0*1 + 100*3) / (1+3) = 75
-    expect(aggregateSignals(signals)).toBe(75);
+    expect(aggregateSignals(signals)).toBe(60);
+  });
+
+  it('reaches the default step-up and block thresholds', () => {
+    // impossible travel + new country + new device + 5 failures
+    const fired = [40, 30, 20, 30].map((score, i): RiskSignal => ({
+      name: `s${i}`,
+      score,
+      weight: 1,
+      reason: '',
+      triggered: true,
+    }));
+    expect(aggregateSignals(fired.slice(0, 2))).toBeGreaterThanOrEqual(50);
+    expect(aggregateSignals(fired)).toBeGreaterThanOrEqual(80);
   });
 
   it('caps at 100', () => {
