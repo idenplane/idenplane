@@ -23,6 +23,12 @@ describe('ipApiUrl', () => {
     expect(ipApiUrl('203.0.113.5', 'status,lat,lon')).toBeNull();
   });
 
+  it('builds no ip-api URL when the local MaxMind provider is chosen', () => {
+    process.env['GEOIP_PROVIDER'] = 'MaxMind ';
+    expect(geoIpProvider()).toBe('maxmind');
+    expect(ipApiUrl('203.0.113.5', 'status,lat,lon')).toBeNull();
+  });
+
   it('uses TLS with the pro endpoint and its key', () => {
     process.env['GEOIP_PROVIDER'] = 'ip-api-pro';
     process.env['GEOIP_API_KEY'] = 'k&y';

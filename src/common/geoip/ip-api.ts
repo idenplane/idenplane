@@ -10,21 +10,22 @@
  * - `ip-api`: the free `http://ip-api.com` endpoint, which has no TLS: the
  *   address and the answer cross the network in clear text. Choose it only
  *   knowingly.
+ * - `maxmind`: local MaxMind databases (see maxmind.ts); nothing is sent.
  *
  * Read per call so tests (and a restart-free config reload) see changes.
  */
 
-export type GeoIpProvider = 'none' | 'ip-api' | 'ip-api-pro';
+export type GeoIpProvider = 'none' | 'ip-api' | 'ip-api-pro' | 'maxmind';
 
 export function geoIpProvider(): GeoIpProvider {
   const raw = (process.env['GEOIP_PROVIDER'] ?? '').trim().toLowerCase();
-  if (raw === 'ip-api' || raw === 'ip-api-pro') return raw;
+  if (raw === 'ip-api' || raw === 'ip-api-pro' || raw === 'maxmind') return raw;
   return 'none';
 }
 
 /**
  * The ip-api URL for one address and field list, or null when lookups are
- * off (or `ip-api-pro` is chosen without a key).
+ * off, another provider is chosen, or `ip-api-pro` has no key.
  */
 export function ipApiUrl(ip: string, fields: string): string | null {
   const path = `/json/${encodeURIComponent(ip)}?fields=${fields}`;

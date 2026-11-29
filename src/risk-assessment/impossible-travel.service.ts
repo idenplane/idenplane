@@ -2,7 +2,7 @@ import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { haversineDistance } from './risk-signals.js';
-import { ipApiUrl } from '../common/geoip/ip-api.js';
+import { geoLookup } from '../common/geoip/geo-lookup.js';
 
 export interface GeoCoords {
   lat: number;
@@ -38,22 +38,10 @@ export class ImpossibleTravelService {
       return this.coordsCache.get(ip) ?? null;
     }
 
-    const url = ipApiUrl(ip, 'status,lat,lon');
-    if (!url) return null;
-
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(3_000) });
-
-      if (!response.ok) {
-        this.cacheCoords(ip, null);
-        return null;
-      }
-
-      const data = (await response.json()) as {
-        status: string;
-        lat?: number;
-        lon?: number;
-      };
+      const data = await geoLookup(ip, 'status,lat,lon');
+      // No provider chosen (GEOIP_PROVIDER): nothing is sent, nothing is known.
+      if (!data) return null;
 
       if (data.status !== 'success' || data.lat == null || data.lon == null) {
         this.cacheCoords(ip, null);
@@ -78,21 +66,9 @@ export class ImpossibleTravelService {
   async lookupLocation(ip: string): Promise<string | null> {
     if (!ip || this.isPrivateIp(ip)) return null;
 
-    const url = ipApiUrl(ip, 'status,city,country');
-    if (!url) return null;
-
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(3_000) });
-
-      if (!response.ok) return null;
-
-      const data = (await response.json()) as {
-        status: string;
-        city?: string;
-        country?: string;
-      };
-
-      if (data.status !== 'success') return null;
+      const data = await geoLookup(ip, 'status,city,country');
+      if (!data || data.status !== 'success') return null;
       const parts = [data.city, data.country].filter(Boolean);
       return parts.length > 0 ? parts.join(', ') : null;
     } catch {
