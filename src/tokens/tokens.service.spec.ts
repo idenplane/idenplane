@@ -684,14 +684,90 @@ describe('TokensService', () => {
     });
 
     it('an inbound logout token with sub only spares offline sessions too', async () => {
-      jwkService.verifyJwt.mockResolvedValue({
-        sub: 'user-1',
-        events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
-      });
+      const claims = { ...validLogoutClaims(), sub: 'user-1' };
+      delete claims['sid'];
+      jwkService.verifyJwt.mockResolvedValue(claims);
+      prisma.client.findFirst.mockResolvedValue({ id: 'c-1' } as never);
 
-      await service.handleBackchannelLogout(mockRealm, 'logout-token');
+      await service.handleBackchannelLogout(mockRealm, logoutJwt());
 
       expect(prisma.session.findMany).toHaveBeenCalledWith(onlineOnly);
+    });
+  });
+
+  describe('handleBackchannelLogout: what an inbound logout token must be', () => {
+    beforeEach(() => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      prisma.client.findFirst.mockResolvedValue({ id: 'c-1' } as never);
+      jest.spyOn(service as any, 'endSession').mockResolvedValue(undefined);
+    });
+
+    it('accepts a logout token of this realm, for one of its clients, once', async () => {
+      jwkService.verifyJwt.mockResolvedValue(validLogoutClaims());
+      await service.handleBackchannelLogout(mockRealm, logoutJwt());
+      expect(prisma.client.findFirst).toHaveBeenCalledWith({
+        where: { realmId: mockRealm.id, clientId: { in: ['my-app'] } },
+        select: { id: true },
+      });
+      expect((service as any).blacklist.blacklistToken).toHaveBeenCalledWith(
+        'backchannel-logout:jti-1',
+        expect.any(Number),
+      );
+    });
+
+    it.each([
+      ['no typ', { alg: 'RS256' }],
+      ['an access token', { alg: 'RS256', typ: 'at+jwt' }],
+      ['an ID token', { alg: 'RS256', typ: 'JWT' }],
+    ])('refuses %s before verifying anything', async (_l, header) => {
+      await expect(
+        service.handleBackchannelLogout(mockRealm, logoutJwt(header)),
+      ).rejects.toThrow('typ must be logout+jwt');
+      expect(jwkService.verifyJwt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a string that is not a JWT', async () => {
+      await expect(
+        service.handleBackchannelLogout(mockRealm, 'logout-token'),
+      ).rejects.toThrow('Invalid logout token');
+    });
+
+    it.each([
+      [
+        'another issuer',
+        { iss: 'https://evil.example/realms/test-realm' },
+        'wrong issuer',
+      ],
+      ['a nonce', { nonce: 'n' }, 'nonce present'],
+      ['no jti', { jti: undefined }, 'jti and exp required'],
+    ])('refuses a token with %s', async (_l, override, message) => {
+      jwkService.verifyJwt.mockResolvedValue({
+        ...validLogoutClaims(),
+        ...override,
+      });
+      await expect(
+        service.handleBackchannelLogout(mockRealm, logoutJwt()),
+      ).rejects.toThrow(message);
+    });
+
+    it('refuses an audience that is not a client of the realm', async () => {
+      jwkService.verifyJwt.mockResolvedValue({
+        ...validLogoutClaims(),
+        aud: 'stranger',
+      });
+      prisma.client.findFirst.mockResolvedValue(null);
+      await expect(
+        service.handleBackchannelLogout(mockRealm, logoutJwt()),
+      ).rejects.toThrow('aud is not a client of this realm');
+    });
+
+    it('refuses a replayed jti', async () => {
+      jwkService.verifyJwt.mockResolvedValue(validLogoutClaims());
+      (service as any).blacklist.isBlacklisted.mockResolvedValueOnce(true);
+      await expect(
+        service.handleBackchannelLogout(mockRealm, logoutJwt()),
+      ).rejects.toThrow('already used');
+      expect((service as any).endSession).not.toHaveBeenCalled();
     });
   });
 
@@ -871,3 +947,25 @@ describe('TokensService', () => {
     });
   });
 });
+
+// A JWT-shaped string with the given protected header; the signature is not
+// checked here (verifyJwt is mocked), only the header is decoded.
+function logoutJwt(
+  header: Record<string, unknown> = { alg: 'RS256', typ: 'logout+jwt' },
+): string {
+  const b64 = (o: unknown) =>
+    Buffer.from(JSON.stringify(o)).toString('base64url');
+  return `${b64(header)}.${b64({})}.sig`;
+}
+
+function validLogoutClaims(): Record<string, unknown> {
+  return {
+    iss: `${process.env['BASE_URL'] ?? 'http://localhost:3000'}/realms/test-realm`,
+    aud: 'my-app',
+    jti: 'jti-1',
+    iat: Math.floor(Date.now() / 1000),
+    exp: Math.floor(Date.now() / 1000) + 120,
+    sid: 'session-1',
+    events: { 'http://schemas.openid.net/event/backchannel-logout': {} },
+  };
+}

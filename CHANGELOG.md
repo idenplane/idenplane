@@ -15,6 +15,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **Login events reach webhooks, plugins and audit streams.** `EventsService` took the webhook and plugin services as constructor parameters typed with `import type`, which leaves Nest no class to inject, so both were always missing:
+  - a webhook subscribed to a `user.*` event (`user.login`, `user.login_error`, ...) received nothing;
+  - an event-listener plugin was never called.
+
+  Both now get every login event of a realm with events on. **Audit log streams** were not connected to anything; they now get every login event and every admin event that is recorded, with the admin event's representation redacted as in the database.
+
+- **A scheduled account deletion is carried out.** A user who asked to delete their account got a deletion scheduled after the grace period, but nothing ran it. A job now deletes the accounts that are due every 15 minutes, on one instance, each deletion claimed once.
+- **The login risk score reaches the step-up and block thresholds.** It was a weighted mean over all signals, so the ones that did not fire pulled it down: with every signal firing it came to about 27, under the default step-up threshold of 50. It is now the points of the signals that fired, added and capped at 100. For example, impossible travel (40) plus a new country (30) is 70, which means step-up.
 - **Behavioural biometrics reads the SDK's fields as the SDK documents them.** The server took a typing sample's `burstLength` as a character count. The SDK documents it as the burst's duration in milliseconds, with `eventCount` as the number of key presses. Typing speed (0.15.0) was therefore worked out from the wrong numbers. Now `burstLength` is the duration, `eventCount` is the characters, and `latency` estimates the count when `eventCount` is missing. The API reference describes each field.
 - **The typing error rate is recorded and compared with the user's own.** `hasErrors` was dropped when `false` and never stored when `true`, and every user's usual error rate was a constant 0, so the error signal could not work. Now:
   - samples store the errors they report;
@@ -39,6 +47,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
+- **A device code is redeemed only by the client it was issued to.** The device grant checked only that the code belonged to the realm. Another client of the realm with the device grant, holding a leaked `device_code`, could take the user's tokens (RFC 8628 §3.4). It now gets `invalid_grant`.
+- **The inbound back-channel logout endpoint accepts only real logout tokens.** `POST /realms/{realm}/protocol/openid-connect/logout/backchannel` checked the realm's signature and the event. It now also requires:
+  - `typ: logout+jwt`;
+  - this realm as the issuer;
+  - an audience that is one of its clients;
+  - a `jti` and an `exp`, and no `nonce`.
+
+  Each `jti` is accepted once, so a client that received a logout token cannot replay it here.
+
+- **Plugins are installed disabled, and a changed plugin file is not trusted.** A plugin runs in the server process with the database client:
+  - a newly discovered plugin is recorded **disabled** until an admin enables it (`POST /admin/plugins/{name}/enable`), and enabling records its file as the trusted one;
+  - a plugin whose file no longer matches the one an admin enabled is disabled, with an error in the log, where before there was only a warning;
+  - a version bump no longer replaces the trusted hash silently.
 - **A new installation's `master` realm does not allow self-registration.** Every realm was created with `registrationAllowed` on, the admin realm included, so anyone could open `/realms/master/register` and create an account there. That account gets no admin access, because the console needs an admin role, but the admin realm has no use for visitors' accounts. Existing installations keep their setting: turn it off under **Realm settings → Registration** for `master` (auth.idenplane.com already has). Other realms still default to on.
 - **`prisma/seed.ts` refuses to run with `NODE_ENV=production`.** It loads development sample data, including the user `testuser` with the password `password123`. The docs said not to run it on a production database; now it stops before connecting.
 - **`WEBHOOK_ALLOW_PRIVATE_TARGETS=true` no longer opens cloud-metadata addresses.** The option lets webhooks, HTTP audit streams, identity providers and SAML metadata reach private and loopback addresses, for receivers on your own network. It also let them reach link-local and instance-metadata addresses such as `169.254.169.254`, which hand out the host's cloud credentials (AWS, GCP, Azure, DigitalOcean and others). Those stay refused now, with or without the option, both when a URL is saved and on every delivery and redirect. A name that resolves to a metadata address and an internal one is connected to the internal one.
@@ -49,8 +70,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Before you upgrade
 
+- **Plugins:** a plugin discovered for the first time after the upgrade starts disabled; enable it in the console or with `POST /admin/plugins/{name}/enable`. A plugin already installed and enabled keeps running as long as its file is unchanged. If you replaced a plugin's file, enable it again after the upgrade to approve the new file.
 - **A database migration runs at startup.** It adds two nullable columns, `behavioral_samples.error_count` and `behavioral_biometric_profiles.avg_error_rate`. No existing data changes.
 - **Clients that send behavioural samples:** send `burstLength` as the burst's duration in milliseconds and `eventCount` as its key presses, as the SDK documents them. Send `hasErrors` only when errors are tracked: an omitted value is unknown, not error-free.
+- **Risk-based authentication starts acting.** A realm with risk assessment on now gets step-up and blocks at its thresholds (50 and 80 by default), which the old score never reached. Check `riskThresholdStepUp` and `riskThresholdBlock` before upgrading.
+- **Webhooks and audit streams get more events.** A webhook subscribed to `user.*` events, and every enabled audit stream, start receiving events after the upgrade.
+- **Account deletions that were due are carried out** within 15 minutes of the upgrade, oldest first.
 - **A syslog audit stream that sends to your own network** (a private or loopback address, the usual place for a SIEM) needs `WEBHOOK_ALLOW_PRIVATE_TARGETS=true` from now on, as HTTP streams and webhooks already did. Without it, its events are not sent, and each refused send is logged as a warning.
 
 ## [0.15.0] - 2026-11-29

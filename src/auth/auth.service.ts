@@ -1262,6 +1262,17 @@ export class AuthService {
       );
     }
 
+    // RFC 8628 §3.4: a device code is redeemed only by the client it was
+    // issued to. Another client of the realm holding a leaked device_code
+    // must not get the user's tokens.
+    if (deviceCode.clientId !== client.id) {
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'The device code was issued to another client',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
     if (deviceCode.expiresAt < new Date()) {
       throw new OAuthTokenError(
         'expired_token',
