@@ -2091,6 +2091,23 @@ describe('AuthService', () => {
       }
     });
 
+    it('refuses a device code issued to another client (invalid_grant)', async () => {
+      setupDeviceClient();
+      prisma.deviceCode.findUnique.mockResolvedValue(
+        makeDeviceCode({ clientId: 'some-other-client' }) as any,
+      );
+
+      await expect(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: 'test-device-code',
+          client_id: deviceClientId,
+          client_secret: deviceClientSecret,
+        }),
+      ).rejects.toThrow('The device code was issued to another client');
+      expect(prisma.deviceCode.update).not.toHaveBeenCalled();
+    });
+
     it('should increase the polling interval by 5 seconds when returning slow_down', async () => {
       setupDeviceClient();
       const dc = makeDeviceCode({
