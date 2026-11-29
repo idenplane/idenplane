@@ -9,7 +9,11 @@ import {
 } from './dto/audit-stream.dto.js';
 import * as dgram from 'node:dgram';
 import * as net from 'node:net';
-import { safePost } from '../common/security/safe-http-client.js';
+import {
+  resolveSafeHost,
+  safePost,
+  SsrfBlockedError,
+} from '../common/security/safe-http-client.js';
 
 @Injectable()
 export class AuditStreamsService {
@@ -190,7 +194,6 @@ export class AuditStreamsService {
     },
     message: string,
   ): Promise<void> {
-    const host = stream.syslogHost ?? 'localhost';
     const port = stream.syslogPort ?? 514;
     const facility = stream.syslogFacility ?? 16;
     const severity = 6; // informational
@@ -208,20 +211,58 @@ export class AuditStreamsService {
     const packet = `<${priority}>${ts} idenplane audit: ${message}`;
     const buf = Buffer.from(packet, 'utf8');
 
-    if (stream.syslogProtocol === 'tcp') {
-      return this.deliverSyslogTcp(stream.id, host, port, buf);
+    return this.sendSyslog(stream, port, buf);
+  }
+
+  /**
+   * The host is set by a realm admin, so it gets the same outbound-address
+   * policy as HTTP streams and webhooks (`resolveSafeHost`): public
+   * addresses only unless WEBHOOK_ALLOW_PRIVATE_TARGETS=true, never
+   * link-local or cloud-metadata ones. The packet goes to the validated
+   * address itself, so a DNS change between the check and the send cannot
+   * redirect it.
+   */
+  private async sendSyslog(
+    stream: { id: string; syslogHost: string | null; syslogProtocol: string },
+    port: number,
+    buf: Buffer,
+  ): Promise<void> {
+    if (!stream.syslogHost) {
+      this.logger.warn(`Syslog stream ${stream.id} has no host; nothing sent`);
+      return;
     }
-    return this.deliverSyslogUdp(stream.id, host, port, buf);
+    let target: { address: string; family: 4 | 6 };
+    try {
+      target = await resolveSafeHost(stream.syslogHost);
+    } catch (err) {
+      this.logger.warn(
+        err instanceof SsrfBlockedError
+          ? `Syslog stream ${stream.id} blocked: its host is not an allowed address`
+          : `Syslog stream ${stream.id} delivery failed: ${(err as Error).message}`,
+      );
+      return;
+    }
+    if (stream.syslogProtocol === 'tcp') {
+      return this.deliverSyslogTcp(stream.id, target.address, port, buf);
+    }
+    return this.deliverSyslogUdp(
+      stream.id,
+      target.address,
+      target.family,
+      port,
+      buf,
+    );
   }
 
   private deliverSyslogUdp(
     streamId: string,
     host: string,
+    family: 4 | 6,
     port: number,
     buf: Buffer,
   ): Promise<void> {
     return new Promise((resolve) => {
-      const client = dgram.createSocket('udp4');
+      const client = dgram.createSocket(family === 6 ? 'udp6' : 'udp4');
       client.send(buf, port, host, (err) => {
         client.close();
         if (err) {

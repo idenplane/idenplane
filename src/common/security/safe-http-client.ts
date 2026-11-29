@@ -51,7 +51,10 @@ const SSRF_BLOCKED_MESSAGE =
  *
  * Note this only relaxes *which addresses* are permitted. The protocol
  * allowlist, the redirect cap, and DNS pinning still apply, so a delivery can
- * never be redirected somewhere the operator did not point it.
+ * never be redirected somewhere the operator did not point it. Link-local and
+ * cloud instance-metadata addresses (`isLinkLocalOrMetadataIp`, e.g.
+ * 169.254.169.254) stay refused even then: an internal receiver never needs
+ * them, and they hand out the host's cloud credentials.
  */
 export function privateTargetsAllowed(): boolean {
   return process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] === 'true';
@@ -117,25 +120,34 @@ export interface SafeTarget {
  * policy decision) are surfaced as a plain `Error` instead, so callers can
  * still tell "blocked by policy" apart from "couldn't resolve at all".
  */
-export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
-  let url: URL;
-  try {
-    url = new URL(rawUrl);
-  } catch {
-    // Not a network/DNS failure -- the URL itself is rejected before any
-    // I/O is attempted, so this is a policy decision from the caller's
-    // perspective too.
-    throw new SsrfBlockedError();
-  }
+/** A host resolved and validated under the outbound-address policy. */
+export interface SafeHost {
+  /** The validated address the connection must use. */
+  address: string;
+  /** Address family of `address`. */
+  family: 4 | 6;
+}
 
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new SsrfBlockedError();
-  }
-
-  // `URL#hostname` already strips the surrounding brackets from an IPv6
-  // literal (e.g. "http://[::1]/" -> hostname "::1"), so no extra
-  // unwrapping is needed here.
-  const hostname = url.hostname;
+/**
+ * The outbound-address policy for a bare hostname or IP literal, shared by
+ * `resolveSafeTarget` (URLs) and non-HTTP senders such as syslog audit
+ * streams:
+ *
+ *   - by default, only publicly routable addresses (`isBlockedIp`), and
+ *     known-unsafe hostname literals are refused without a DNS lookup;
+ *   - with `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`, private and loopback
+ *     addresses are allowed too;
+ *   - link-local and cloud-metadata addresses are refused in both cases.
+ *
+ * A name is resolved (all addresses) and the first acceptable one returned,
+ * so the caller can connect to exactly that address. Throws
+ * `SsrfBlockedError` (generic message) when nothing acceptable remains, and a
+ * plain `Error` when DNS fails.
+ */
+export async function resolveSafeHost(rawHostname: string): Promise<SafeHost> {
+  // Accept a bracketed IPv6 literal as well as a bare one.
+  const hostname = rawHostname.trim().replace(/^\[|\]$/g, '');
+  if (!hostname) throw new SsrfBlockedError();
   const allowPrivate = privateTargetsAllowed();
 
   if (!allowPrivate && isBlockedHostnameLiteral(hostname)) {
@@ -144,10 +156,11 @@ export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
 
   const literalFamily = isIP(hostname);
   if (literalFamily === 4 || literalFamily === 6) {
-    // Already confirmed non-blocked above (isBlockedHostnameLiteral defers
-    // IP literals to isBlockedIp), and there's nothing to resolve -- no DNS
-    // lookup is performed for a literal IP target.
-    return { url, pinnedAddress: hostname, family: literalFamily };
+    // Without the override this literal already passed isBlockedHostnameLiteral
+    // (which defers IP literals to isBlockedIp); with it, only the
+    // link-local/metadata ranges are still refused.
+    if (isLinkLocalOrMetadataIp(hostname)) throw new SsrfBlockedError();
+    return { address: hostname, family: literalFamily };
   }
 
   // A DNS lookup failure/empty result is a genuine network/resolution
@@ -165,15 +178,40 @@ export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
     throw new Error('Delivery blocked: DNS resolution returned no addresses');
   }
 
-  const safeRecord = allowPrivate
-    ? records[0]
-    : records.find((record) => !isBlockedIp(record.address));
+  const safeRecord = records.find((record) =>
+    allowPrivate
+      ? !isLinkLocalOrMetadataIp(record.address)
+      : !isBlockedIp(record.address),
+  );
   if (!safeRecord) {
     throw new SsrfBlockedError();
   }
 
-  const family: 4 | 6 = safeRecord.family === 6 ? 6 : 4;
-  return { url, pinnedAddress: safeRecord.address, family };
+  return {
+    address: safeRecord.address,
+    family: safeRecord.family === 6 ? 6 : 4,
+  };
+}
+
+export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
+  let url: URL;
+  try {
+    url = new URL(rawUrl);
+  } catch {
+    // Not a network/DNS failure -- the URL itself is rejected before any
+    // I/O is attempted, so this is a policy decision from the caller's
+    // perspective too.
+    throw new SsrfBlockedError();
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new SsrfBlockedError();
+  }
+
+  // `URL#hostname` already strips the surrounding brackets from an IPv6
+  // literal (e.g. "http://[::1]/" -> hostname "::1").
+  const { address, family } = await resolveSafeHost(url.hostname);
+  return { url, pinnedAddress: address, family };
 }
 
 /** Default request timeout, matching the previous fetch-based implementations. */

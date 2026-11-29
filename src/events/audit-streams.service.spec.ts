@@ -1,12 +1,26 @@
-jest.mock('../common/security/safe-http-client.js', () => ({
-  safePost: jest.fn(),
+jest.mock('../common/security/safe-http-client.js', () => {
+  class SsrfBlockedError extends Error {}
+  return { safePost: jest.fn(), resolveSafeHost: jest.fn(), SsrfBlockedError };
+});
+const mockSend = jest.fn(
+  (_buf: Buffer, _port: number, _host: string, cb: (e: Error | null) => void) =>
+    cb(null),
+);
+const mockCreateSocket = jest.fn(() => ({ send: mockSend, close: jest.fn() }));
+jest.mock('node:dgram', () => ({
+  createSocket: (...a: unknown[]) => (mockCreateSocket as any)(...a),
 }));
 
 import { NotFoundException } from '@nestjs/common';
 import { AuditStreamsService } from './audit-streams.service.js';
-import { safePost } from '../common/security/safe-http-client.js';
+import {
+  resolveSafeHost,
+  safePost,
+  SsrfBlockedError,
+} from '../common/security/safe-http-client.js';
 
 const mockSafePost = safePost as unknown as jest.Mock;
+const mockResolveSafeHost = resolveSafeHost as unknown as jest.Mock;
 import {
   createMockPrismaService,
   type MockPrismaService,
@@ -244,6 +258,98 @@ describe('AuditStreamsService', () => {
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('not publicly routable'),
       );
+    });
+
+    describe('syslog streams', () => {
+      const syslogStream = (overrides: Record<string, unknown> = {}) => ({
+        ...baseStream,
+        streamType: 'syslog',
+        url: null,
+        syslogHost: 'syslog.corp.example.com',
+        syslogPort: 5514,
+        syslogProtocol: 'udp',
+        ...overrides,
+      });
+      const flush = async () => {
+        await new Promise((r) => setImmediate(r));
+        await new Promise((r) => setTimeout(r, 10));
+      };
+      beforeEach(() => {
+        mockResolveSafeHost.mockReset();
+        mockSend.mockClear();
+        mockCreateSocket.mockClear();
+      });
+
+      it('sends to the address the host policy validated, not the name', async () => {
+        prisma.auditLogStream.findMany.mockResolvedValue([syslogStream()]);
+        mockResolveSafeHost.mockResolvedValue({
+          address: '203.0.114.20',
+          family: 4,
+        });
+
+        service.dispatchToStreams('realm-1', 'user.login', { userId: 'u1' });
+        await flush();
+
+        expect(mockResolveSafeHost).toHaveBeenCalledWith(
+          'syslog.corp.example.com',
+        );
+        expect(mockCreateSocket).toHaveBeenCalledWith('udp4');
+        expect(mockSend).toHaveBeenCalledWith(
+          expect.any(Buffer),
+          5514,
+          '203.0.114.20',
+          expect.any(Function),
+        );
+      });
+
+      it('uses an IPv6 socket for an IPv6 address', async () => {
+        prisma.auditLogStream.findMany.mockResolvedValue([syslogStream()]);
+        mockResolveSafeHost.mockResolvedValue({
+          address: '2001:4860::8888',
+          family: 6,
+        });
+
+        service.dispatchToStreams('realm-1', 'user.login', { userId: 'u1' });
+        await flush();
+
+        expect(mockCreateSocket).toHaveBeenCalledWith('udp6');
+      });
+
+      it('sends nothing to a host the policy refuses, and says so', async () => {
+        prisma.auditLogStream.findMany.mockResolvedValue([
+          syslogStream({ syslogHost: '169.254.169.254' }),
+        ]);
+        mockResolveSafeHost.mockRejectedValue(new SsrfBlockedError('blocked'));
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        service.dispatchToStreams('realm-1', 'user.login', { userId: 'u1' });
+        await flush();
+
+        expect(mockCreateSocket).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('its host is not an allowed address'),
+        );
+      });
+
+      it('sends nothing when the stream has no host (no localhost fallback)', async () => {
+        prisma.auditLogStream.findMany.mockResolvedValue([
+          syslogStream({ syslogHost: null }),
+        ]);
+        const warn = jest
+          .spyOn((service as any).logger, 'warn')
+          .mockImplementation(() => undefined);
+
+        service.dispatchToStreams('realm-1', 'user.login', { userId: 'u1' });
+        await flush();
+
+        expect(mockResolveSafeHost).not.toHaveBeenCalled();
+        expect(mockCreateSocket).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining('has no host'),
+        );
+      });
     });
   });
 });
