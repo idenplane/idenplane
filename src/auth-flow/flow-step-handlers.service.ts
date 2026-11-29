@@ -1,3 +1,4 @@
+import type { UpstreamAuth } from '../broker/upstream-oidc.js';
 import {
   BadRequestException,
   Injectable,
@@ -67,6 +68,8 @@ export interface SocialStepInput {
   verified?: ExternalIdentity;
   /** The `flow` part of the signed broker state. */
   flow: { txn: string; step: string; nonce: string };
+  /** The PKCE and nonce part of the signed broker state. */
+  upstream?: UpstreamAuth;
 }
 
 const LOCKED_MESSAGE = 'Account is temporarily locked';
@@ -299,6 +302,7 @@ export class FlowStepHandlers {
           realm,
           alias,
           input.code as string,
+          input.upstream,
         ));
     } catch (err) {
       if (

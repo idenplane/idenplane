@@ -16,6 +16,12 @@ import { idpSecrets } from '../identity-providers/idp-secrets.js';
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import { SamlBrokerService } from './saml/saml-broker.service.js';
 import { EventsService } from '../events/events.service.js';
+import {
+  startUpstream,
+  upstreamVerifier,
+  verifyUpstreamIdToken,
+  type UpstreamAuth,
+} from './upstream-oidc.js';
 import { LoginEventType } from '../events/event-types.js';
 import {
   ResponseTooLargeError,
@@ -99,6 +105,8 @@ export interface BrokerState {
   claims?: string;
   /** Set when a flow's social step started the sign-in. */
   flow?: BrokerFlowState;
+  /** PKCE and nonce of the request to the provider (absent for SAML). */
+  upstream?: UpstreamAuth;
 }
 
 /** The provider and the account it vouched for, after a callback. */
@@ -233,6 +241,8 @@ export class BrokerService {
       return this.samlBroker().createStart(realm, idp, brokerState);
     }
 
+    const upstream = startUpstream(this.crypto, idp);
+    brokerState.upstream = upstream.state;
     const stateJwt = await this.jwkService.signJwt(
       { ...brokerState, typ: 'broker_state' },
       signingKey.privateKey,
@@ -240,7 +250,7 @@ export class BrokerService {
       600, // 10 minutes
     );
 
-    return this.authorizationUrl(realm, idp, stateJwt);
+    return this.authorizationUrl(realm, idp, stateJwt, upstream.params);
   }
 
   /** The provider's authorization URL, with our callback and signed state. */
@@ -248,6 +258,7 @@ export class BrokerService {
     realm: Realm,
     idp: IdentityProvider,
     stateJwt: string,
+    upstreamParams: Record<string, string>,
   ): string {
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
     const callbackUrl = `${baseUrl}/realms/${realm.name}/broker/${idp.alias}/callback`;
@@ -258,6 +269,9 @@ export class BrokerService {
     authUrl.searchParams.set('response_type', 'code');
     authUrl.searchParams.set('scope', idp.defaultScopes);
     authUrl.searchParams.set('state', stateJwt);
+    for (const [name, value] of Object.entries(upstreamParams)) {
+      authUrl.searchParams.set(name, value);
+    }
 
     return authUrl.toString();
   }
@@ -287,6 +301,8 @@ export class BrokerService {
     if (idp.providerType === 'saml') {
       return this.samlBroker().createStart(realm, idp, brokerState);
     }
+    const upstream = startUpstream(this.crypto, idp);
+    brokerState.upstream = upstream.state;
     const signingKey = await this.getActiveSigningKey(realm.id);
     const stateJwt = await this.jwkService.signJwt(
       { ...brokerState, typ: 'broker_state' },
@@ -294,7 +310,7 @@ export class BrokerService {
       signingKey.kid,
       600, // 10 minutes, as the login transaction
     );
-    return this.authorizationUrl(realm, idp, stateJwt);
+    return this.authorizationUrl(realm, idp, stateJwt, upstream.params);
   }
 
   /** Verifies the signed broker state of a callback for `alias`. */
@@ -331,6 +347,7 @@ export class BrokerService {
     realm: Realm,
     alias: string,
     code: string,
+    upstream?: UpstreamAuth,
   ): Promise<ExternalIdentity> {
     const idp = await this.idpService.findByAlias(realm, alias);
     if (!idp.enabled) {
@@ -344,7 +361,23 @@ export class BrokerService {
     }
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
     const callbackUrl = `${baseUrl}/realms/${realm.name}/broker/${alias}/callback`;
-    const tokenResponse = await this.exchangeCode(idp, code, callbackUrl);
+    let verifier: string | undefined;
+    try {
+      verifier = upstreamVerifier(this.crypto, upstream);
+    } catch {
+      throw new UnauthorizedException('Invalid or expired broker state');
+    }
+    const tokenResponse = await this.exchangeCode(
+      idp,
+      code,
+      callbackUrl,
+      verifier,
+    );
+    const idTokenSub = await this.checkIdToken(
+      idp,
+      tokenResponse.id_token,
+      upstream?.n,
+    );
     const external = await this.fetchExternalUserInfo(
       idp,
       tokenResponse.access_token,
@@ -354,7 +387,54 @@ export class BrokerService {
         'The identity provider did not identify the user',
       );
     }
+    // OIDC Core §5.3.2: the userinfo answer is about the ID token's user.
+    if (idTokenSub !== undefined && external.sub !== idTokenSub) {
+      this.logger.warn(
+        `Identity provider '${idp.alias}': userinfo sub differs from the ID token's`,
+      );
+      throw new UnauthorizedException(
+        'The identity provider did not identify the user',
+      );
+    }
     return { idp, external };
+  }
+
+  /**
+   * Verifies the provider's ID token when the provider is `oidc` and has a
+   * `jwksUrl` and an `issuer`: the signature, issuer, audience, expiry and
+   * this sign-in's nonce. Returns its `sub`, or undefined when the provider
+   * is not set up for it (an `oauth2` provider, or one without keys).
+   */
+  private async checkIdToken(
+    idp: IdentityProvider,
+    idToken: string | undefined,
+    nonce: string | undefined,
+  ): Promise<string | undefined> {
+    if (idp.providerType !== 'oidc' || !idp.jwksUrl || !idp.issuer) {
+      return undefined;
+    }
+    if (!idToken) {
+      if (idp.defaultScopes.split(/\s+/).includes('openid')) {
+        this.logger.warn(
+          `Identity provider '${idp.alias}' returned no ID token for an openid request`,
+        );
+        throw new UnauthorizedException(
+          'The identity provider did not identify the user',
+        );
+      }
+      return undefined;
+    }
+    try {
+      const claims = await verifyUpstreamIdToken(idToken, idp, nonce);
+      return claims.sub;
+    } catch (err) {
+      this.logger.warn(
+        `ID token from identity provider '${idp.alias}' refused: ${(err as Error).message}`,
+      );
+      throw new UnauthorizedException(
+        'The identity provider did not identify the user',
+      );
+    }
   }
 
   /**
@@ -420,7 +500,12 @@ export class BrokerService {
     }
 
     // Exchange the code, fetch user info, then link or create the user.
-    const identity = await this.fetchExternalIdentity(realm, alias, code);
+    const identity = await this.fetchExternalIdentity(
+      realm,
+      alias,
+      code,
+      brokerState.upstream,
+    );
     const user = await this.linkOrCreateUser(
       realm,
       identity.idp,
@@ -468,6 +553,7 @@ export class BrokerService {
     idp: IdentityProvider,
     code: string,
     redirectUri: string,
+    codeVerifier?: string,
   ): Promise<{ access_token: string; id_token?: string }> {
     const body = new URLSearchParams({
       grant_type: 'authorization_code',
@@ -476,6 +562,7 @@ export class BrokerService {
       client_id: idp.clientId,
       client_secret: idpSecrets.clientSecret(this.crypto, idp),
     });
+    if (codeVerifier) body.set('code_verifier', codeVerifier);
 
     // The token URL is set by a realm admin: send it through the SSRF-safe
     // client (no private or metadata addresses unless allowed, DNS pinned,

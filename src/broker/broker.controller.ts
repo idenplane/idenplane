@@ -133,6 +133,7 @@ export class BrokerController {
             alias,
             code: typeof code === 'string' && code ? code : undefined,
             flow: brokerState.flow,
+            upstream: brokerState.upstream,
           },
           req,
           res,

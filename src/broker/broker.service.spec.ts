@@ -41,6 +41,7 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { clearUpstreamJwksCache } from './upstream-oidc.js';
 
 describe('BrokerService', () => {
   let service: BrokerService;
@@ -985,6 +986,159 @@ describe('BrokerService', () => {
   });
 
   // ─── Custom-flow social steps ─────────────────────────────────
+
+  describe('PKCE, nonce and the ID token at the external provider', () => {
+    const ISSUER = 'https://idp.example.com';
+    const oidcIdp = {
+      ...mockIdp,
+      jwksUrl: 'https://idp.example.com/keys',
+      issuer: ISSUER,
+    };
+    let keys: { privateKey: CryptoKey; jwk: Record<string, unknown> };
+
+    beforeAll(async () => {
+      const { generateKeyPair, exportJWK } = await import('jose');
+      const pair = await generateKeyPair('RS256', { extractable: true });
+      keys = {
+        privateKey: pair.privateKey,
+        jwk: { ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256' },
+      };
+    });
+
+    beforeEach(() => clearUpstreamJwksCache());
+
+    const idToken = async (claims: Record<string, unknown> = {}) => {
+      const { SignJWT } = await import('jose');
+      return new SignJWT({ nonce: 'nonce-1', ...claims })
+        .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+        .setIssuer(ISSUER)
+        .setAudience(oidcIdp.clientId)
+        .setSubject((claims['sub'] as string) ?? 'ext-user-123')
+        .setIssuedAt()
+        .setExpirationTime('5m')
+        .sign(keys.privateKey);
+    };
+
+    it('sends an S256 code challenge and a nonce, and keeps the verifier encrypted in the state', async () => {
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.signJwt.mockResolvedValue('signed-state-jwt');
+
+      const url = new URL(
+        await service.initiateLogin(mockRealm, 'google', {
+          client_id: 'my-app',
+          redirect_uri: 'https://example.com/callback',
+        }),
+      );
+
+      const state = jwkService.signJwt.mock.calls[0][0];
+      const verifier = (service as any).crypto.decrypt(state.upstream.v);
+      const { createHash } = await import('node:crypto');
+      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+      expect(url.searchParams.get('code_challenge')).toBe(
+        createHash('sha256').update(verifier).digest('base64url'),
+      );
+      expect(url.searchParams.get('nonce')).toBe(state.upstream.n);
+      expect(url.toString()).not.toContain(verifier);
+    });
+
+    function setupCallback(
+      tokenAnswer: Record<string, unknown>,
+      userinfoSub = 'ext-user-123',
+    ) {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue({
+        realmId: 'realm-1',
+        realmName: 'test-realm',
+        alias: 'google',
+        clientId: 'my-app',
+        redirectUri: 'https://example.com/callback',
+        upstream: {
+          v: (service as any).crypto.encrypt('verifier-1'),
+          n: 'nonce-1',
+        },
+      });
+      idpService.findByAlias.mockResolvedValue(oidcIdp);
+      (global.fetch as jest.Mock).mockImplementation(async (url: string) => {
+        if (url === oidcIdp.tokenUrl) {
+          return { ok: true, json: async () => tokenAnswer };
+        }
+        if (url === oidcIdp.jwksUrl) {
+          return { ok: true, json: async () => ({ keys: [keys.jwk] }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({ sub: userinfoSub, email: 'test@example.com' }),
+        };
+      });
+      prisma.federatedIdentity.findUnique.mockResolvedValue({
+        userId: 'user-1',
+        identityProviderId: 'idp-1',
+        externalUserId: 'ext-user-123',
+        user: mockUser,
+      });
+      prisma.user.update.mockResolvedValue(mockUser);
+    }
+
+    it('redeems the code with the verifier and accepts a valid ID token', async () => {
+      setupCallback({ access_token: 'at', id_token: await idToken() });
+
+      const result = await service.handleCallback(
+        mockRealm,
+        'google',
+        'code-1',
+        'state-jwt',
+      );
+
+      expect(result.user).toEqual(mockUser);
+      const tokenCall = (global.fetch as jest.Mock).mock.calls.find(
+        ([url]) => url === oidcIdp.tokenUrl,
+      );
+      expect(new URLSearchParams(tokenCall[1].body).get('code_verifier')).toBe(
+        'verifier-1',
+      );
+    });
+
+    it.each([
+      ['an ID token for another nonce', { nonce: 'nonce-2' }],
+      ['an ID token from another issuer', { iss: 'https://evil.example.com' }],
+    ])('refuses %s', async (_l, claims) => {
+      const { SignJWT } = await import('jose');
+      const token =
+        'iss' in claims
+          ? await new SignJWT({ nonce: 'nonce-1' })
+              .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+              .setIssuer(claims.iss as string)
+              .setAudience(oidcIdp.clientId)
+              .setSubject('ext-user-123')
+              .setIssuedAt()
+              .setExpirationTime('5m')
+              .sign(keys.privateKey)
+          : await idToken(claims);
+      setupCallback({ access_token: 'at', id_token: token });
+      await expect(
+        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('refuses a userinfo answer about another user than the ID token', async () => {
+      setupCallback(
+        { access_token: 'at', id_token: await idToken() },
+        'someone-else',
+      );
+      await expect(
+        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('refuses an openid answer without an ID token from a provider set up to verify one', async () => {
+      setupCallback({ access_token: 'at' });
+      await expect(
+        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+  });
 
   describe('flow social steps', () => {
     const identity = (external: Record<string, unknown>, idp = mockIdp) => ({
