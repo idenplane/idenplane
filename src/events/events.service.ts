@@ -1,4 +1,10 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  Optional,
+  type OnApplicationBootstrap,
+} from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { redactAdminRepresentation } from './admin-event-redaction.js';
@@ -7,8 +13,9 @@ import type {
   OperationTypeValue,
   ResourceTypeValue,
 } from './event-types.js';
-import type { WebhooksService } from '../webhooks/webhooks.service.js';
-import type { PluginManagerService } from '../plugins/plugin-manager.service.js';
+import { WebhooksService } from '../webhooks/webhooks.service.js';
+import { PluginManagerService } from '../plugins/plugin-manager.service.js';
+import { AuditStreamsService } from './audit-streams.service.js';
 
 export interface RecordLoginEventParams {
   realmId: string;
@@ -58,14 +65,39 @@ export interface QueryAdminEventsParams {
 }
 
 @Injectable()
-export class EventsService {
+export class EventsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(EventsService.name);
+
+  // Where a recorded event goes besides the database. Resolved once the
+  // application is up rather than injected: these were constructor
+  // parameters typed with `import type`, which leaves no class for Nest to
+  // inject, so all three were always undefined and no event ever reached a
+  // webhook, a plugin or an audit stream.
+  private webhooksService?: WebhooksService;
+  private pluginManager?: PluginManagerService;
+  private auditStreams?: AuditStreamsService;
 
   constructor(
     private readonly prisma: PrismaService,
-    @Optional() private readonly webhooksService?: WebhooksService,
-    @Optional() private readonly pluginManager?: PluginManagerService,
+    @Optional() private readonly moduleRef?: ModuleRef,
   ) {}
+
+  onApplicationBootstrap(): void {
+    this.webhooksService = this.resolve(WebhooksService);
+    this.pluginManager = this.resolve(PluginManagerService);
+    this.auditStreams = this.resolve(AuditStreamsService);
+  }
+
+  private resolve<T>(type: new (...args: never[]) => T): T | undefined {
+    try {
+      return this.moduleRef?.get(type, { strict: false });
+    } catch {
+      this.logger.warn(
+        `${type.name} is not available: its events are not sent`,
+      );
+      return undefined;
+    }
+  }
 
   async recordLoginEvent(params: RecordLoginEventParams): Promise<void> {
     const realm = await this.prisma.realm.findUnique({
@@ -110,6 +142,22 @@ export class EventsService {
       },
     });
 
+    // Send to the realm's audit log streams (non-blocking, best-effort)
+    this.auditStreams?.dispatchToStreams(
+      params.realmId,
+      `user.${params.type.toLowerCase()}`,
+      {
+        category: 'login',
+        type: params.type,
+        userId: params.userId,
+        sessionId: params.sessionId,
+        clientId: params.clientId,
+        ipAddress: params.ipAddress,
+        error: params.error,
+        details: params.details,
+      },
+    );
+
     // Dispatch to event-listener plugins (non-blocking, best-effort)
     void this.pluginManager?.dispatchEvent({
       type: `user.${params.type.toLowerCase()}`,
@@ -131,6 +179,16 @@ export class EventsService {
     if (!realm) return;
     if (!realm.adminEventsEnabled && !params.always) return;
 
+    // Every writer (the admin API interceptor, SCIM, auth flows,
+    // impersonation) is redacted here, so none can record a secret, in the
+    // database or in an audit stream.
+    const representation =
+      params.representation !== undefined
+        ? (redactAdminRepresentation(
+            params.representation,
+          ) as Prisma.InputJsonValue)
+        : undefined;
+
     try {
       await this.prisma.adminEvent.create({
         data: {
@@ -139,14 +197,7 @@ export class EventsService {
           operationType: params.operationType,
           resourceType: params.resourceType,
           resourcePath: params.resourcePath,
-          // Every writer (the admin API interceptor, SCIM, auth flows,
-          // impersonation) is redacted here, so none can record a secret.
-          representation:
-            params.representation !== undefined
-              ? (redactAdminRepresentation(
-                  params.representation,
-                ) as Prisma.InputJsonValue)
-              : undefined,
+          representation,
           ipAddress: params.ipAddress,
         },
       });
@@ -155,6 +206,20 @@ export class EventsService {
         `Failed to record admin event: ${(err as Error).message}`,
       );
     }
+
+    this.auditStreams?.dispatchToStreams(
+      params.realmId,
+      `admin.${params.operationType.toLowerCase()}`,
+      {
+        category: 'admin',
+        adminUserId: params.adminUserId,
+        operationType: params.operationType,
+        resourceType: params.resourceType,
+        resourcePath: params.resourcePath,
+        representation,
+        ipAddress: params.ipAddress,
+      },
+    );
   }
 
   async queryLoginEvents(params: QueryEventsParams) {

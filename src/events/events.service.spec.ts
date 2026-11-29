@@ -9,6 +9,9 @@ import {
   MockPrismaService,
 } from '../prisma/prisma.mock.js';
 import { LoginEventType, OperationType, ResourceType } from './event-types.js';
+import { WebhooksService } from '../webhooks/webhooks.service.js';
+import { PluginManagerService } from '../plugins/plugin-manager.service.js';
+import { AuditStreamsService } from './audit-streams.service.js';
 
 describe('EventsService', () => {
   let service: EventsService;
@@ -17,6 +20,113 @@ describe('EventsService', () => {
   beforeEach(() => {
     prisma = createMockPrismaService();
     service = new EventsService(prisma as any);
+  });
+
+  // ─── where events go besides the database ──────────────────
+
+  describe('fan-out to webhooks, plugins and audit streams', () => {
+    let webhooks: { dispatchEvent: jest.Mock };
+    let plugins: { dispatchEvent: jest.Mock };
+    let streams: { dispatchToStreams: jest.Mock };
+
+    beforeEach(() => {
+      webhooks = { dispatchEvent: jest.fn().mockResolvedValue(undefined) };
+      plugins = { dispatchEvent: jest.fn().mockResolvedValue(undefined) };
+      streams = { dispatchToStreams: jest.fn() };
+      const byType = new Map<unknown, unknown>([
+        [WebhooksService, webhooks],
+        [PluginManagerService, plugins],
+        [AuditStreamsService, streams],
+      ]);
+      const moduleRef = { get: jest.fn((type: unknown) => byType.get(type)) };
+      service = new EventsService(prisma as any, moduleRef as any);
+      service.onApplicationBootstrap();
+    });
+
+    it('sends a login event to webhooks, plugins and audit streams', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
+      prisma.loginEvent.create.mockResolvedValue({});
+
+      await service.recordLoginEvent({
+        realmId: 'realm-1',
+        userId: 'user-1',
+        type: LoginEventType.LOGIN,
+        clientId: 'my-app',
+      });
+
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          realmId: 'realm-1',
+          eventType: 'user.login',
+        }),
+      );
+      expect(plugins.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'user.login', userId: 'user-1' }),
+      );
+      expect(streams.dispatchToStreams).toHaveBeenCalledWith(
+        'realm-1',
+        'user.login',
+        expect.objectContaining({
+          category: 'login',
+          userId: 'user-1',
+          clientId: 'my-app',
+        }),
+      );
+    });
+
+    it('sends nothing for a realm with events off', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: false });
+      await service.recordLoginEvent({
+        realmId: 'realm-1',
+        type: LoginEventType.LOGIN,
+      });
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
+      expect(streams.dispatchToStreams).not.toHaveBeenCalled();
+    });
+
+    it('sends an admin event to the audit streams, redacted', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.adminEvent.create.mockResolvedValue({});
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.CLIENT,
+        resourcePath: 'clients/c-1',
+        representation: { clientId: 'c-1', secret: 's3cret' },
+      });
+
+      expect(streams.dispatchToStreams).toHaveBeenCalledWith(
+        'realm-1',
+        'admin.create',
+        expect.objectContaining({
+          category: 'admin',
+          resourcePath: 'clients/c-1',
+        }),
+      );
+      const sent = JSON.stringify(streams.dispatchToStreams.mock.calls[0][2]);
+      expect(sent).not.toContain('s3cret');
+    });
+
+    it('still records events when a listener is not available', async () => {
+      const moduleRef = {
+        get: jest.fn(() => {
+          throw new Error('not found');
+        }),
+      };
+      service = new EventsService(prisma as any, moduleRef as any);
+      service.onApplicationBootstrap();
+      prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
+      prisma.loginEvent.create.mockResolvedValue({});
+
+      await service.recordLoginEvent({
+        realmId: 'realm-1',
+        type: LoginEventType.LOGIN,
+      });
+
+      expect(prisma.loginEvent.create).toHaveBeenCalled();
+    });
   });
 
   // ─── recordLoginEvent ─────────────────────────────────────
