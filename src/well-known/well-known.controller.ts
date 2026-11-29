@@ -163,8 +163,11 @@ export class WellKnownController {
     );
     if (cached) return cached;
 
+    // Every published key, the current signing key first: after a rotation
+    // the previous key stays here (and keeps verifying) until it is retired.
     const keys = await this.prisma.realmSigningKey.findMany({
       where: { realmId: realm.id, active: true },
+      orderBy: { createdAt: 'desc' },
     });
 
     const jwks = await Promise.all(

@@ -47,14 +47,7 @@ data "idenplane_user" "alice" {
   username = "alice"
 }
 
-data "idenplane_auth_flow" "browser" {
-  realm_id = data.idenplane_realm.existing.name
-  alias    = "browser"
-}
-
-# Identity providers are readable but not manageable from Terraform — there is a
-# data source and no matching resource. Configure them in the admin console or
-# over the Admin API; see /guides/authentication#identity-providers.
+# The identity provider's settings, without its client secret.
 data "idenplane_identity_provider" "okta" {
   realm_id = data.idenplane_realm.existing.name
   alias    = "okta"

@@ -9,6 +9,7 @@ import { useAuthContext } from './context/AuthContext';
 import PageFallback from './components/PageFallback';
 import StepUpPrompt from './components/StepUpPrompt';
 import { RequireRealmWrite, RequireSuperAdmin } from './components/PermissionGate';
+import { THEME_BUILDER_ENABLED } from './features';
 
 // Each page is its own chunk, loaded when first visited.
 const RealmListPage = lazy(() => import('./pages/realms/RealmListPage'));
@@ -199,7 +200,9 @@ export default function App() {
           <Route path="/console/realms/:name/authorization-policies" element={<PolicyListPage />} />
           <Route path="/console/realms/:name/authorization-policies/new" element={<RequireRealmWrite><PolicyCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/authorization-policies/:policyId" element={<PolicyDetailPage />} />
-          <Route path="/console/realms/:name/theme-builder" element={<ThemeBuilderPage />} />
+          {THEME_BUILDER_ENABLED && (
+            <Route path="/console/realms/:name/theme-builder" element={<ThemeBuilderPage />} />
+          )}
           <Route path="/console/realms/:name/nhi" element={<NhiListPage />} />
           <Route path="/console/realms/:name/nhi/new" element={<RequireRealmWrite><NhiCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/nhi/:id" element={<NhiDetailPage />} />

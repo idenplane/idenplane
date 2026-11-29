@@ -92,9 +92,12 @@ export class DevicePostureService {
 
     const postureData = this.buildDevicePostureData(latestRecord);
 
-    // Evaluate device posture signals
+    // Evaluate device posture signals. The record's complianceStatus is
+    // what this method wrote last time; feeding it back in would keep a
+    // device NON_COMPLIANT after it is fixed, so the verdict is re-derived
+    // from the posture facts alone.
     const signal = evaluateDevicePosture(
-      postureData,
+      { ...postureData, complianceStatus: 'UNKNOWN' },
       postureConfig.requireMDM,
       {
         minDaysSinceScan: postureConfig.maxDaysSinceSecurityScan,

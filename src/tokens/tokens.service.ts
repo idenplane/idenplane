@@ -49,11 +49,13 @@ export class TokensService {
 
   async introspect(realm: Realm, token: string) {
     try {
-      const signingKey = await this.lookups.activeSigningKey(realm.id);
+      // The published key the token names (a rotation leaves the old one published).
+      const signingKey = await this.lookups.verificationKey(realm.id, token);
 
-      if (!signingKey) {
-        return { active: false };
-      }
+      // No published key for it: not one of this realm's JWTs (a refresh
+      // token is opaque), or one whose key was retired. The refresh token
+      // lookup in the catch below answers for both.
+      if (!signingKey) throw new Error('no published key for this token');
 
       // cert-binding: exempt: introspection reports cnf (RFC 8705 §3.2); the resource server enforces it
       const payload = await this.jwkService.verifyJwt(
@@ -229,7 +231,7 @@ export class TokensService {
     // --- Access token (JWT) check ---
     if (tokenTypeHint === 'access_token' || !tokenTypeHint) {
       try {
-        const signingKey = await this.lookups.activeSigningKey(realm.id);
+        const signingKey = await this.lookups.verificationKey(realm.id, token);
         if (signingKey) {
           // cert-binding: exempt: revocation ownership check, the token is not used for access
           const payload = await this.jwkService.verifyJwt(
@@ -280,7 +282,7 @@ export class TokensService {
     // For access tokens (JWTs), blacklist them by jti
     if (tokenTypeHint === 'access_token' || !tokenTypeHint) {
       try {
-        const signingKey = await this.lookups.activeSigningKey(realm.id);
+        const signingKey = await this.lookups.verificationKey(realm.id, token);
         if (signingKey) {
           // cert-binding: exempt: revocation reads jti to blacklist the token, it grants no access
           const payload = await this.jwkService.verifyJwt(
@@ -330,7 +332,10 @@ export class TokensService {
     }
 
     try {
-      const signingKey = await this.lookups.activeSigningKey(realm.id);
+      const signingKey = await this.lookups.verificationKey(
+        realm.id,
+        idTokenHint,
+      );
 
       if (!signingKey) return;
 
@@ -394,7 +399,10 @@ export class TokensService {
     // formed we still extract the client id so the redirect can be validated.
     let clientId: string | undefined;
     try {
-      const signingKey = await this.lookups.activeSigningKey(realm.id);
+      const signingKey = await this.lookups.verificationKey(
+        realm.id,
+        idTokenHint,
+      );
       if (signingKey) {
         // cert-binding: exempt: id_token_hint, an ID token is never certificate-bound
         const payload = await this.jwkService.verifyJwt(
@@ -518,7 +526,10 @@ export class TokensService {
     accessToken: string,
     presentedCert: PresentedCertificateInput = null,
   ) {
-    const signingKey = await this.lookups.activeSigningKey(realm.id);
+    const signingKey = await this.lookups.verificationKey(
+      realm.id,
+      accessToken,
+    );
 
     if (!signingKey) {
       throw new UnauthorizedException('No signing key');
@@ -576,7 +587,10 @@ export class TokensService {
   }
 
   async handleBackchannelLogout(realm: Realm, logoutToken: string) {
-    const signingKey = await this.lookups.activeSigningKey(realm.id);
+    const signingKey = await this.lookups.verificationKey(
+      realm.id,
+      logoutToken,
+    );
 
     if (!signingKey) {
       throw new UnauthorizedException('No signing key');

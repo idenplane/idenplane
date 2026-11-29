@@ -1816,6 +1816,8 @@ model BehavioralSample {
   // Typed text cadence (only for typing interactions)
   keystrokeDurations Json? @map("keystroke_durations") // array of ms between keypresses
   burstLength        Int?  @map("burst_length")
+  // Time the burst took, in ms: what typing speed is computed from
+  duration           Int?  @map("duration_ms")
 
   // Pointer/scroll signals (only for pointer/scroll interactions)
   velocity        Float? @map("velocity")

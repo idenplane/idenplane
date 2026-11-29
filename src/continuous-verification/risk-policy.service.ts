@@ -77,7 +77,29 @@ export class RiskPolicyService {
     id: string,
     dto: UpdateContinuousRiskPolicyDto,
   ) {
-    await this.findPolicyById(realm, id);
+    const current = await this.findPolicyById(realm, id);
+
+    // Same rule as createPolicy: names are unique per realm and client. The
+    // unique index does not compare NULL client ids, so realm-wide policies
+    // rely on this check.
+    const name = dto.name ?? current.name;
+    const clientId =
+      dto.clientId !== undefined ? dto.clientId : current.clientId;
+    if (dto.name !== undefined || dto.clientId !== undefined) {
+      const clash = await this.prisma.continuousRiskPolicy.findFirst({
+        where: {
+          realmId: realm.id,
+          clientId: clientId ?? null,
+          name,
+          NOT: { id },
+        },
+      });
+      if (clash) {
+        throw new ConflictException(
+          `Continuous risk policy '${name}' already exists in this realm`,
+        );
+      }
+    }
 
     const updated = await this.prisma.continuousRiskPolicy.update({
       where: { id },

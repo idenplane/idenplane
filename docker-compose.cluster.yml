@@ -1,3 +1,39 @@
+# Two Idenplane instances behind nginx, sharing one database and one Redis:
+# a local model of a multi-replica deployment (sessions, caches, leader
+# election and the cache-invalidation bus across processes).
+#
+#   docker compose -f docker-compose.cluster.yml up -d --build
+#   curl http://localhost:8081/health/ready
+#
+# The same variables as docker-compose.yml are required (`node
+# scripts/setup-env.cjs` writes them to .env). Only nginx is published on
+# every interface (8081); each instance (3001, 3002) and the database are
+# reachable from this machine only.
+x-app: &app
+  build: .
+  # Built once from this checkout and shared by both instances.
+  image: idenplane:cluster-local
+  environment: &app-env
+    DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/idenplane
+    BASE_URL: ${BASE_URL:-http://localhost:8081}
+    NODE_ENV: production
+    ADMIN_USER: ${ADMIN_USER:-admin}
+    ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY}
+    ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
+    # The key that encrypts secrets at rest: the same on every instance.
+    WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?Set WEBHOOK_SECRET_KEY (openssl rand -hex 32)}
+    WEBHOOK_ENCRYPTION_SALT: ${WEBHOOK_ENCRYPTION_SALT:?Set WEBHOOK_ENCRYPTION_SALT (openssl rand -hex 16)}
+    REDIS_URL: redis://redis:6379
+    SESSION_STORE: redis
+    # nginx is the one proxy in front: the client address is the hop it saw.
+    TRUSTED_PROXIES: "*"
+  depends_on:
+    db:
+      condition: service_healthy
+    redis:
+      condition: service_healthy
+  restart: unless-stopped
+
 services:
   db:
     image: postgres:16-alpine
@@ -6,7 +42,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       POSTGRES_DB: idenplane
     ports:
-      - '5432:5432'
+      - '127.0.0.1:5432:5432'
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -14,36 +50,29 @@ services:
       interval: 5s
       timeout: 3s
       retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: ['redis-server', '--appendonly', 'yes']
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
 
   app1:
-    build: .
+    <<: *app
     ports:
-      - '3001:3000'
-    environment:
-      DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/idenplane
-      BASE_URL: http://localhost:8081
-      NODE_ENV: production
-      ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
-    depends_on:
-      db:
-        condition: service_healthy
+      - '127.0.0.1:3001:3000'
 
   app2:
-    build: .
+    <<: *app
     ports:
-      - '3002:3000'
-    environment:
-      DATABASE_URL: postgresql://idenplane:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/idenplane
-      BASE_URL: http://localhost:8081
-      NODE_ENV: production
-      ADMIN_USER: ${ADMIN_USER:-admin}
-      ADMIN_API_KEY: ${ADMIN_API_KEY:?Set ADMIN_API_KEY}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD}
-    depends_on:
-      db:
-        condition: service_healthy
+      - '127.0.0.1:3002:3000'
 
   nginx:
     image: nginx:alpine
@@ -52,8 +81,12 @@ services:
     volumes:
       - ./nginx-cluster.conf:/etc/nginx/conf.d/default.conf:ro
     depends_on:
-      - app1
-      - app2
+      app1:
+        condition: service_healthy
+      app2:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   pgdata:
+  redisdata:

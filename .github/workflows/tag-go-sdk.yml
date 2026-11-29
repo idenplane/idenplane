@@ -1,0 +1,60 @@
+name: Tag the Go SDK
+
+# The Go SDK is the module github.com/idenplane/idenplane/packages/idenplane-go.
+# Go resolves a module in a subdirectory from tags named
+# packages/idenplane-go/vX.Y.Z, so without one `go get` only ever found a
+# pseudo-version of the default branch. Every release tag vX.Y.Z gets the
+# matching module tag on the same commit, so
+#
+#     go get github.com/idenplane/idenplane/packages/idenplane-go@v0.15.0
+#
+# works and the Go SDK version follows the server it was released with.
+#
+#   - every vX.Y.Z tag -> tags that commit packages/idenplane-go/vX.Y.Z
+#   - manual dispatch  -> the same for an existing release tag (backfill)
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag, e.g. v0.14.2'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  tag:
+    name: Tag packages/idenplane-go
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the module tag
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Tag the release commit
+        run: |
+          set -e
+          if ! printf '%s' "$RELEASE_TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::$RELEASE_TAG is not a vX.Y.Z release tag"
+            exit 1
+          fi
+          COMMIT=$(git rev-parse "refs/tags/${RELEASE_TAG}^{commit}")
+          if ! git cat-file -e "${COMMIT}:packages/idenplane-go/go.mod"; then
+            echo "::error::${RELEASE_TAG} has no packages/idenplane-go/go.mod"
+            exit 1
+          fi
+          GO_TAG="packages/idenplane-go/${RELEASE_TAG}"
+          if git rev-parse -q --verify "refs/tags/${GO_TAG}" >/dev/null; then
+            echo "${GO_TAG} already exists at $(git rev-parse "refs/tags/${GO_TAG}^{commit}")"
+            exit 0
+          fi
+          git tag "$GO_TAG" "$COMMIT"
+          git push origin "refs/tags/${GO_TAG}"
+          echo "Tagged ${GO_TAG} at ${COMMIT}"

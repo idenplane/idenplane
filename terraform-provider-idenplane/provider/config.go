@@ -107,7 +107,6 @@ func (p *IdenplaneProvider) Resources(ctx context.Context) []func() resource.Res
 		NewGroupResource,
 		NewUserResource,
 		NewIdentityProviderResource,
-		NewAuthFlowResource,
 		NewUserFederationResource,
 	}
 }
@@ -121,7 +120,6 @@ func (p *IdenplaneProvider) DataSources(ctx context.Context) []func() datasource
 		NewGroupDataSource,
 		NewUserDataSource,
 		NewIdentityProviderDataSource,
-		NewAuthFlowDataSource,
 		NewOrganizationDataSource,
 		NewUserFederationDataSource,
 	}

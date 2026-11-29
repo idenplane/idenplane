@@ -466,12 +466,46 @@ jobs:
       - name: Test
         run: go test ./...
 
+  python-sdk:
+    # packages/idenplane-python has 126 tests that no job ran. The oldest and
+    # newest Python it supports (pyproject.toml requires-python). In the
+    # official image: setup-python has no 3.9 for the Ubuntu 26.04 runners.
+    name: Python SDK — ${{ matrix.python }}
+    runs-on: ubuntu-latest
+    container: python:${{ matrix.python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.9', '3.13']
+    defaults:
+      run:
+        working-directory: packages/idenplane-python
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Test
+        run: |
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+
+      - name: Build
+        run: |
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+
   android-sdk:
     # packages/idenplane-android had real Kotlin source but no
     # settings.gradle.kts or Gradle wrapper, so it had never been compiled by
     # anything — not CI, not a local machine. (#1347/#1325)
     name: Android SDK
     runs-on: ubuntu-latest
+    env:
+      # What still has to be downloaded is retried longer: 6 attempts with a
+      # growing backoff starting at 2 s, instead of Gradle's 3 starting at 1 s
+      # (ErrorHandlingModuleComponentRepository in Gradle). Passed on the
+      # ./gradlew command line, where -D reaches the build in the daemon.
+      GRADLE_RETRY: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=2000
     defaults:
       run:
         working-directory: packages/idenplane-android
@@ -493,11 +527,17 @@ jobs:
 
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
+      # Caches the Gradle user home (downloaded dependencies, wrapper) between
+      # runs: a run then fetches little or nothing from Maven Central, whose
+      # occasional refusals (HTTP 429/5xx) failed this job with no code change.
+      # Saved from dev and read by pull requests.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest --stacktrace
+        run: ./gradlew $GRADLE_RETRY testDebugUnitTest --stacktrace
 
       - name: Assemble (debug + release AAR)
-        run: ./gradlew assembleDebug assembleRelease --stacktrace
+        run: ./gradlew $GRADLE_RETRY assembleDebug assembleRelease --stacktrace
 
   android-quickstart:
     # examples/android-quickstart depends on packages/idenplane-android via a composite build
@@ -506,6 +546,12 @@ jobs:
     # source as it evolves, not just that it compiled once locally.
     name: Examples — android-quickstart
     runs-on: ubuntu-latest
+    env:
+      # What still has to be downloaded is retried longer: 6 attempts with a
+      # growing backoff starting at 2 s, instead of Gradle's 3 starting at 1 s
+      # (ErrorHandlingModuleComponentRepository in Gradle). Passed on the
+      # ./gradlew command line, where -D reaches the build in the daemon.
+      GRADLE_RETRY: -Dorg.gradle.internal.repository.max.tentatives=6 -Dorg.gradle.internal.repository.initial.backoff=2000
     defaults:
       run:
         working-directory: examples/android-quickstart
@@ -527,8 +573,14 @@ jobs:
 
       - uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4.0.4
 
+      # Caches the Gradle user home (downloaded dependencies, wrapper) between
+      # runs: a run then fetches little or nothing from Maven Central, whose
+      # occasional refusals (HTTP 429/5xx) failed this job with no code change.
+      # Saved from dev and read by pull requests.
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+
       - name: Assemble (debug + release APK)
-        run: ./gradlew :app:assembleDebug :app:assembleRelease --stacktrace
+        run: ./gradlew $GRADLE_RETRY :app:assembleDebug :app:assembleRelease --stacktrace
 
   java-sdk:
     # packages/idenplane-java had real Java source (data models) but no CI job ever ran `mvn`

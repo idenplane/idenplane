@@ -92,7 +92,7 @@ The built-in themes are `idenplane` and `midnight`. Their templates are Handleba
 
 ### Custom Themes
 
-Build a theme in the console's **Theme Builder**, or through the theme API:
+Build a theme through the theme API (the console's visual Theme Builder is not finished and is hidden unless the console is built with `VITE_THEME_BUILDER=true`):
 
 ```
 GET    /admin/realms/{realm}/themes

@@ -4,6 +4,18 @@
   "description": "Configuration schema for the Idenplane Helm chart. All values are optional unless marked as required.",
   "type": "object",
   "properties": {
+    "preStopSleepSeconds": {
+      "type": "integer",
+      "minimum": 0,
+      "default": 10,
+      "description": "Seconds a stopping pod waits before the app is signalled, so Services stop routing to it first. 0 disables the wait."
+    },
+    "terminationGracePeriodSeconds": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 40,
+      "description": "Time Kubernetes allows a pod to stop: the preStop wait plus the app's own shutdown."
+    },
     "replicaCount": {
       "type": "integer",
       "minimum": 0,
@@ -12,7 +24,7 @@
     },
     "strategy": {
       "type": "object",
-      "description": "Deployment update strategy. Recreate (the default) stops old pods before new ones start; required when upgrading to 0.8.0.",
+      "description": "Deployment update strategy. Recreate (the default) stops old pods before new ones start; required when upgrading from a release before 0.8.0, or when a release's notes say so. RollingUpdate replaces pods one at a time (values.production.yaml); rollingUpdate is ignored with Recreate.",
       "properties": {
         "type": { "type": "string", "enum": ["Recreate", "RollingUpdate"] },
         "rollingUpdate": { "type": "object" }
@@ -66,8 +78,8 @@
         },
         "automount": {
           "type": "boolean",
-          "default": true,
-          "description": "Automatically mount the ServiceAccount credentials."
+          "default": false,
+          "description": "Mount the ServiceAccount API token into the pods. Idenplane does not call the Kubernetes API, so it is off by default."
         },
         "annotations": {
           "type": "object",

@@ -454,6 +454,84 @@ Version 1 files never contained the settings that format 2 added, so those setti
   - **Realm names that are not lowercase slugs**, which a version 1 import could create. Change `realm.name` in the file.
 - **Realms already moved with an export file** kept the defaults for every setting version 1 did not carry. Check them, or export and import them again.
 
+## Signing Keys
+
+Each realm signs its access tokens, ID tokens, logout tokens and SAML responses with an RSA key (RS256). A realm can publish more than one key:
+
+- **The current key** is the newest. Everything new is signed with it.
+- **Previous keys** stay published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata, so what they signed keeps verifying, until an admin retires them.
+
+A token is verified with the published key its `kid` header names. A token whose key was retired, or whose `kid` the realm does not publish, is refused everywhere: userinfo, introspection, revocation, logout and the admin console. The console tab is **Realm settings → Signing keys**.
+
+All three endpoints need an admin. Rotating and retiring need `super-admin`. Both are written to the server log, and recorded as admin events when the realm records them (`adminEventsEnabled`).
+
+### List Signing Keys
+
+```
+GET /admin/realms/:realmName/keys
+```
+
+```json
+[
+  { "kid": "6f1c…", "algorithm": "RS256", "createdAt": "2026-12-01T09:00:00.000Z", "current": true },
+  { "kid": "0b9e…", "algorithm": "RS256", "createdAt": "2026-06-01T09:00:00.000Z", "current": false }
+]
+```
+
+There is no key material in the response. The public keys are in the JWKS.
+
+### Rotate the Signing Key
+
+```
+POST /admin/realms/:realmName/keys/rotate
+```
+
+| Field | Type | Description |
+|---|---|---|
+| `retirePrevious` | boolean | Optional, default `false`. Also retire every other key of the realm at once. |
+
+A new key is generated and becomes the current key. Every process picks it up with its next request.
+
+```bash
+curl -X POST "http://localhost:3000/admin/realms/partner-portal/keys/rotate" \
+  -H "x-admin-api-key: your-api-key-here" -H "Content-Type: application/json" -d '{}'
+```
+
+```json
+{ "current": "6f1c…", "retired": [], "keys": [ … ] }
+```
+
+**A planned rotation** (`retirePrevious` false): nothing stops working.
+
+- Relying parties that read the JWKS pick up the new key by its `kid`.
+- SAML service providers that refresh the metadata trust both keys.
+- Retire the previous key once nothing it signed is still in use. Wait at least the realm's longest token lifetime, and longer if a client verifies against a pinned key or certificate.
+
+**A key that leaked** (`retirePrevious` true): every other key is deleted in the same step.
+
+- Every access token, ID token and logout token signed before stops verifying here.
+- Every SAML assertion signed before stops verifying too.
+- Users sign in again. Their refresh tokens and SSO sessions are not tokens signed with the key, so they are not ended by the rotation; end them from the sessions API if the incident calls for it.
+- Relying parties that cache the JWKS refuse new tokens until they fetch it again.
+
+### Retire a Signing Key
+
+```
+DELETE /admin/realms/:realmName/keys/:kid
+```
+
+The key is deleted, private half included. It leaves the JWKS and the SAML metadata, and nothing it signed verifies any more. This cannot be undone.
+
+- `200` with `{ "retired": "<kid>", "keys": [ … ] }`.
+- `409` for the current key: rotate first.
+- `404` for a key the realm does not have.
+
+### Before you rotate
+
+- **Relying parties with a pinned key** must add the new key before the old one is retired. A pinned key is a public key or certificate copied into their configuration, not read from the JWKS or metadata.
+- **SAML service providers that do not read the metadata** need the new key too. Its public key is in the metadata as soon as you rotate.
+- **Import and export** do not carry keys. An imported realm gets its own new key.
+
 ## List Available Themes
 
 ```

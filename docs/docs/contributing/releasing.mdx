@@ -6,7 +6,7 @@ description: How each Idenplane artifact is published — the tags that trigger 
 
 # Releasing
 
-Six artifacts publish to three registries (Docker Hub, Maven Central and npm), each from its own tag. A push to `main` publishes only a `main-<sha>` Docker image.
+Seven artifacts publish to four registries (Docker Hub, Maven Central, npm and PyPI), each from its own tag. The Go and Swift SDKs are not uploaded anywhere: they are fetched from this repository by tag. A push to `main` publishes only a `main-<sha>` Docker image.
 
 ## What publishes, and from what
 
@@ -18,6 +18,9 @@ Six artifacts publish to three registries (Docker Hub, Maven Central and npm), e
 | `idenplane-mcp` | npm | tag `mcp-v*` |
 | `idenplane-sdk` (JavaScript SDK) | npm | tag `sdk-v*` |
 | Android SDK | Maven Central | tag `android-v*` |
+| `idenplane` (Python SDK) | PyPI | tag `py-v*` |
+| Go SDK (`packages/idenplane-go`) | the Go module proxy, from this repository | tag `packages/idenplane-go/vX.Y.Z`, pushed by `tag-go-sdk.yml` for every `vX.Y.Z` |
+| Swift SDK (`Package.swift` at the root) | Swift Package Manager, from this repository | tag `vX.Y.Z` itself |
 
 Merging `dev` → `main` therefore does **not** move the Docker `latest` tag that the quickstart docs tell people to pull, and does not touch Maven Central or npm: each needs its tag.
 
@@ -99,6 +102,20 @@ git push origin sdk-v1.1.0
 ```
 
 `publish-sdk.yml` checks the tag against `package.json`, typechecks, tests and builds before `npm publish`. As with the MCP server there is no validated stage.
+
+## Python SDK (`py-v*`)
+
+```bash
+# set version in packages/idenplane-python/pyproject.toml, merge to main, then:
+git tag -a py-v0.4.0 -m "idenplane (Python) 0.4.0"
+git push origin py-v0.4.0
+```
+
+`publish-python.yml` checks the tag against `pyproject.toml`, runs the tests, builds and checks the wheel and sdist, then uploads them with PyPI trusted publishing. The `idenplane` project on PyPI must name this repository, `publish-python.yml` and the `pypi` environment as a trusted publisher. PyPI never lets a version be uploaded twice, even after it is deleted.
+
+## Go and Swift SDKs (with the server release)
+
+Nothing to do. The Go SDK is a module in a subdirectory, which Go finds through tags named `packages/idenplane-go/vX.Y.Z`. `tag-go-sdk.yml` adds that tag on the same commit whenever a `vX.Y.Z` tag is pushed. To tag an older release, run it by hand with the release tag. The Swift package is resolved from the `vX.Y.Z` tag through the root `Package.swift`.
 
 ## Choosing a version number
 

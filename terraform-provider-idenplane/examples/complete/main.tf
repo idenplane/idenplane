@@ -146,6 +146,59 @@ resource "idenplane_group" "platform" {
   parent_id   = idenplane_group.engineering.id
 }
 
+# ─── Identity providers ───────────────────────────────────────────────────────
+# Sign-in with an external provider. client_secret is stored encrypted and never
+# read back: Terraform keeps the value you set and cannot see a change made in
+# the console.
+
+resource "idenplane_identity_provider" "google" {
+  realm_id     = idenplane_realm.example.name
+  alias        = "google"
+  display_name = "Google"
+
+  provider_type     = "oidc"
+  client_id         = var.google_client_id
+  client_secret     = var.google_client_secret
+  authorization_url = "https://accounts.google.com/o/oauth2/v2/auth"
+  token_url         = "https://oauth2.googleapis.com/token"
+  userinfo_url      = "https://openidconnect.googleapis.com/v1/userinfo"
+  jwks_url          = "https://www.googleapis.com/oauth2/v3/certs"
+  issuer            = "https://accounts.google.com"
+
+  trust_email = true
+}
+
+variable "google_client_id" {
+  description = "OAuth client ID from the Google Cloud console"
+  type        = string
+}
+
+variable "google_client_secret" {
+  description = "OAuth client secret from the Google Cloud console"
+  type        = string
+  sensitive   = true
+}
+
+# A SAML 2.0 provider. Enter saml_sp.acs_url and saml_sp.entity_id at the
+# identity provider (see the outputs below).
+
+resource "idenplane_identity_provider" "okta" {
+  realm_id      = idenplane_realm.example.name
+  alias         = "okta"
+  display_name  = "Okta"
+  provider_type = "saml"
+
+  saml = {
+    entity_id            = "http://www.okta.com/exk1example"
+    sso_url              = "https://example.okta.com/app/example/exk1example/sso/saml"
+    signing_certificates = [file("${path.module}/okta.pem")]
+    attributes = {
+      first_name = "firstName"
+      last_name  = "lastName"
+    }
+  }
+}
+
 # ─── User ─────────────────────────────────────────────────────────────────────
 # `password` is write-only from Terraform's point of view — it is sent on create
 # and never read back, so keep it out of version control.
@@ -168,6 +221,11 @@ variable "alice_password" {
 }
 
 # ─── Outputs ──────────────────────────────────────────────────────────────────
+
+output "okta_acs_url" {
+  description = "Assertion consumer service URL to enter in Okta"
+  value       = idenplane_identity_provider.okta.saml_sp.acs_url
+}
 
 output "realm_name" {
   description = "Name of the created realm"

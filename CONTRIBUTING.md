@@ -59,7 +59,7 @@ npm run prisma:seed      # seed development data
 npm run start:dev
 ```
 
-The [development setup guide](https://idenplane.com/contributing/development-setup) covers the admin console, the docs site, using your own Postgres and the common failures. Its steps are run in CI on Linux, macOS and WSL.
+The [development setup guide](https://docs.idenplane.com/contributing/development-setup) covers the admin console, the docs site, using your own Postgres and the common failures. Its steps are run in CI on Linux, macOS and WSL.
 
 ### Required Tools
 

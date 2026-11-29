@@ -23,7 +23,7 @@ export const SCIM_MAX_PAYLOAD_BYTES = SCIM_JSON_BODY_LIMIT;
 /** Most operations in one Bulk request. */
 export const SCIM_BULK_MAX_OPERATIONS = 1000;
 
-const DOCS_URI = 'https://idenplane.com/guides/scim';
+const DOCS_URI = 'https://docs.idenplane.com/guides/scim';
 
 type AttributeOptions = Partial<Omit<ScimSchemaAttribute, 'name' | 'type'>>;
 

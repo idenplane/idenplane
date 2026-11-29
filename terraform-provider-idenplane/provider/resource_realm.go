@@ -8,6 +8,9 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/boolplanmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/int64planmodifier"
+	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/planmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/stringplanmodifier"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
@@ -109,6 +112,7 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"id": schema.StringAttribute{
 				MarkdownDescription: "Unique identifier for the realm (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"name": schema.StringAttribute{
 				MarkdownDescription: "Unique name of the realm",
@@ -123,6 +127,8 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"display_name": schema.StringAttribute{
 				MarkdownDescription: "Display name of the realm",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"enabled": schema.BoolAttribute{
 				MarkdownDescription: "Whether the realm is enabled",
@@ -148,14 +154,20 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"smtp_host": schema.StringAttribute{
 				MarkdownDescription: "SMTP host",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"smtp_port": schema.Int64Attribute{
 				MarkdownDescription: "SMTP port",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"smtp_user": schema.StringAttribute{
 				MarkdownDescription: "SMTP username",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"smtp_password": schema.StringAttribute{
 				MarkdownDescription: "SMTP password (sensitive)",
@@ -165,6 +177,8 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"smtp_from": schema.StringAttribute{
 				MarkdownDescription: "SMTP from address",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"smtp_secure": schema.BoolAttribute{
 				MarkdownDescription: "Whether to use SMTP over TLS/SSL",
@@ -175,30 +189,44 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"password_min_length": schema.Int64Attribute{
 				MarkdownDescription: "Minimum password length",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"password_require_uppercase": schema.BoolAttribute{
 				MarkdownDescription: "Require uppercase characters in passwords",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"password_require_lowercase": schema.BoolAttribute{
 				MarkdownDescription: "Require lowercase characters in passwords",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"password_require_digits": schema.BoolAttribute{
 				MarkdownDescription: "Require digits in passwords",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"password_require_special": schema.BoolAttribute{
 				MarkdownDescription: "Require special characters in passwords",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Bool{boolplanmodifier.UseStateForUnknown()},
 			},
 			"password_history_count": schema.Int64Attribute{
 				MarkdownDescription: "Number of previous passwords to remember",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"password_max_age_days": schema.Int64Attribute{
 				MarkdownDescription: "Maximum password age in days",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// Brute force protection
 			"brute_force_enabled": schema.BoolAttribute{
@@ -209,18 +237,26 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"max_login_failures": schema.Int64Attribute{
 				MarkdownDescription: "Maximum login failures before lockout",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"lockout_duration": schema.Int64Attribute{
 				MarkdownDescription: "Lockout duration in seconds",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"failure_reset_time": schema.Int64Attribute{
 				MarkdownDescription: "Seconds before the failure count resets",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"permanent_lockout_after": schema.Int64Attribute{
 				MarkdownDescription: "Lockouts before the account is disabled for good (0 = never)",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// Registration settings
 			"registration_allowed": schema.BoolAttribute{
@@ -247,6 +283,8 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"events_expiration": schema.Int64Attribute{
 				MarkdownDescription: "Event expiration time in seconds",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"admin_events_enabled": schema.BoolAttribute{
 				MarkdownDescription: "Whether admin events are enabled",
@@ -262,48 +300,70 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"client_rate_limit_per_minute": schema.Int64Attribute{
 				MarkdownDescription: "Client rate limit per minute",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"client_rate_limit_per_hour": schema.Int64Attribute{
 				MarkdownDescription: "Client rate limit per hour",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"user_rate_limit_per_minute": schema.Int64Attribute{
 				MarkdownDescription: "User rate limit per minute",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"user_rate_limit_per_hour": schema.Int64Attribute{
 				MarkdownDescription: "User rate limit per hour",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"ip_rate_limit_per_minute": schema.Int64Attribute{
 				MarkdownDescription: "IP rate limit per minute",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"ip_rate_limit_per_hour": schema.Int64Attribute{
 				MarkdownDescription: "IP rate limit per hour",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// Session settings
 			"max_sessions_per_user": schema.Int64Attribute{
 				MarkdownDescription: "Maximum sessions per user",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// Theme settings
 			"theme_name": schema.StringAttribute{
 				MarkdownDescription: "Name of the theme",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"login_theme": schema.StringAttribute{
 				MarkdownDescription: "Login page theme",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"account_theme": schema.StringAttribute{
 				MarkdownDescription: "Account page theme",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"email_theme": schema.StringAttribute{
 				MarkdownDescription: "Email template theme",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			// Impersonation settings
 			"impersonation_enabled": schema.BoolAttribute{
@@ -314,6 +374,8 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"impersonation_max_duration": schema.Int64Attribute{
 				MarkdownDescription: "Maximum impersonation duration in minutes",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// WebAuthn settings
 			"webauthn_enabled": schema.BoolAttribute{
@@ -324,10 +386,14 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"webauthn_rp_name": schema.StringAttribute{
 				MarkdownDescription: "WebAuthn relying party name",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"webauthn_rp_id": schema.StringAttribute{
 				MarkdownDescription: "WebAuthn relying party ID",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			// Adaptive auth settings
 			"adaptive_auth_enabled": schema.BoolAttribute{
@@ -338,25 +404,35 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"risk_threshold_step_up": schema.Int64Attribute{
 				MarkdownDescription: "Risk threshold for step-up authentication",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			"risk_threshold_block": schema.Int64Attribute{
 				MarkdownDescription: "Risk threshold for blocking",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.Int64{int64planmodifier.UseStateForUnknown()},
 			},
 			// Locale settings
 			"default_locale": schema.StringAttribute{
 				MarkdownDescription: "Default locale",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"supported_locales": schema.ListAttribute{
 				MarkdownDescription: "List of supported locales",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				ElementType:         types.StringType,
 			},
 			// Legal / registration controls
 			"terms_of_service_url": schema.StringAttribute{
 				MarkdownDescription: "Terms of service URL",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"registration_approval_required": schema.BoolAttribute{
 				MarkdownDescription: "Whether registration requires approval",
@@ -366,12 +442,15 @@ func (r *RealmResource) Schema(ctx context.Context, req resource.SchemaRequest, 
 			"allowed_email_domains": schema.ListAttribute{
 				MarkdownDescription: "List of allowed email domains",
 				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
 				ElementType:         types.StringType,
 			},
 			// Timestamps
 			"created_at": schema.StringAttribute{
 				MarkdownDescription: "Creation timestamp (computed)",
 				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"updated_at": schema.StringAttribute{
 				MarkdownDescription: "Last update timestamp (computed)",
@@ -599,215 +678,215 @@ func (r *RealmResource) ImportState(ctx context.Context, req resource.ImportStat
 func mapRealmPlanToRequestFields(ctx context.Context, plan RealmResourceModel) client.RealmRequestFields {
 	var req client.RealmRequestFields
 
-	if !plan.DisplayName.IsNull() {
+	if !plan.DisplayName.IsNull() && !plan.DisplayName.IsUnknown() {
 		req.DisplayName = plan.DisplayName.ValueString()
 	}
 
-	if !plan.Enabled.IsNull() {
+	if !plan.Enabled.IsNull() && !plan.Enabled.IsUnknown() {
 		enabled := plan.Enabled.ValueBool()
 		req.Enabled = &enabled
 	}
 
-	if !plan.AccessTokenLifespan.IsNull() {
+	if !plan.AccessTokenLifespan.IsNull() && !plan.AccessTokenLifespan.IsUnknown() {
 		req.AccessTokenLifespan = int(plan.AccessTokenLifespan.ValueInt64())
 	}
 
-	if !plan.RefreshTokenLifespan.IsNull() {
+	if !plan.RefreshTokenLifespan.IsNull() && !plan.RefreshTokenLifespan.IsUnknown() {
 		req.RefreshTokenLifespan = int(plan.RefreshTokenLifespan.ValueInt64())
 	}
 
-	if !plan.OfflineTokenLifespan.IsNull() {
+	if !plan.OfflineTokenLifespan.IsNull() && !plan.OfflineTokenLifespan.IsUnknown() {
 		req.OfflineTokenLifespan = int(plan.OfflineTokenLifespan.ValueInt64())
 	}
 
 	// SMTP settings
-	if !plan.SMTPHost.IsNull() {
+	if !plan.SMTPHost.IsNull() && !plan.SMTPHost.IsUnknown() {
 		req.SMTPHost = plan.SMTPHost.ValueString()
 	}
-	if !plan.SMTPPort.IsNull() {
+	if !plan.SMTPPort.IsNull() && !plan.SMTPPort.IsUnknown() {
 		req.SMTPPort = int(plan.SMTPPort.ValueInt64())
 	}
-	if !plan.SMTPUser.IsNull() {
+	if !plan.SMTPUser.IsNull() && !plan.SMTPUser.IsUnknown() {
 		req.SMTPUser = plan.SMTPUser.ValueString()
 	}
 	if !plan.SMTPPassword.IsNull() && plan.SMTPPassword.ValueString() != "" {
 		req.SMTPPassword = plan.SMTPPassword.ValueString()
 	}
-	if !plan.SMTPFrom.IsNull() {
+	if !plan.SMTPFrom.IsNull() && !plan.SMTPFrom.IsUnknown() {
 		req.SMTPFrom = plan.SMTPFrom.ValueString()
 	}
-	if !plan.SMTPSecure.IsNull() {
+	if !plan.SMTPSecure.IsNull() && !plan.SMTPSecure.IsUnknown() {
 		secure := plan.SMTPSecure.ValueBool()
 		req.SMTPSecure = &secure
 	}
 
 	// Password settings
-	if !plan.PasswordMinLength.IsNull() {
+	if !plan.PasswordMinLength.IsNull() && !plan.PasswordMinLength.IsUnknown() {
 		req.PasswordMinLength = int(plan.PasswordMinLength.ValueInt64())
 	}
-	if !plan.PasswordRequireUppercase.IsNull() {
+	if !plan.PasswordRequireUppercase.IsNull() && !plan.PasswordRequireUppercase.IsUnknown() {
 		val := plan.PasswordRequireUppercase.ValueBool()
 		req.PasswordRequireUppercase = &val
 	}
-	if !plan.PasswordRequireLowercase.IsNull() {
+	if !plan.PasswordRequireLowercase.IsNull() && !plan.PasswordRequireLowercase.IsUnknown() {
 		val := plan.PasswordRequireLowercase.ValueBool()
 		req.PasswordRequireLowercase = &val
 	}
-	if !plan.PasswordRequireDigits.IsNull() {
+	if !plan.PasswordRequireDigits.IsNull() && !plan.PasswordRequireDigits.IsUnknown() {
 		val := plan.PasswordRequireDigits.ValueBool()
 		req.PasswordRequireDigits = &val
 	}
-	if !plan.PasswordRequireSpecial.IsNull() {
+	if !plan.PasswordRequireSpecial.IsNull() && !plan.PasswordRequireSpecial.IsUnknown() {
 		val := plan.PasswordRequireSpecial.ValueBool()
 		req.PasswordRequireSpecialChars = &val
 	}
-	if !plan.PasswordHistoryCount.IsNull() {
+	if !plan.PasswordHistoryCount.IsNull() && !plan.PasswordHistoryCount.IsUnknown() {
 		req.PasswordHistoryCount = int(plan.PasswordHistoryCount.ValueInt64())
 	}
-	if !plan.PasswordMaxAgeDays.IsNull() {
+	if !plan.PasswordMaxAgeDays.IsNull() && !plan.PasswordMaxAgeDays.IsUnknown() {
 		req.PasswordMaxAgeDays = int(plan.PasswordMaxAgeDays.ValueInt64())
 	}
 
 	// Brute force protection
-	if !plan.BruteForceEnabled.IsNull() {
+	if !plan.BruteForceEnabled.IsNull() && !plan.BruteForceEnabled.IsUnknown() {
 		val := plan.BruteForceEnabled.ValueBool()
 		req.BruteForceEnabled = &val
 	}
-	if !plan.MaxLoginFailures.IsNull() {
+	if !plan.MaxLoginFailures.IsNull() && !plan.MaxLoginFailures.IsUnknown() {
 		req.MaxLoginFailures = int(plan.MaxLoginFailures.ValueInt64())
 	}
-	if !plan.LockoutDuration.IsNull() {
+	if !plan.LockoutDuration.IsNull() && !plan.LockoutDuration.IsUnknown() {
 		req.LockoutDuration = int(plan.LockoutDuration.ValueInt64())
 	}
-	if !plan.FailureResetTime.IsNull() {
+	if !plan.FailureResetTime.IsNull() && !plan.FailureResetTime.IsUnknown() {
 		req.FailureResetTime = int(plan.FailureResetTime.ValueInt64())
 	}
-	if !plan.PermanentLockoutAfter.IsNull() {
+	if !plan.PermanentLockoutAfter.IsNull() && !plan.PermanentLockoutAfter.IsUnknown() {
 		req.PermanentLockoutAfter = int(plan.PermanentLockoutAfter.ValueInt64())
 	}
 
 	// Registration settings
-	if !plan.RegistrationAllowed.IsNull() {
+	if !plan.RegistrationAllowed.IsNull() && !plan.RegistrationAllowed.IsUnknown() {
 		val := plan.RegistrationAllowed.ValueBool()
 		req.RegistrationAllowed = &val
 	}
-	if !plan.RequireEmailVerification.IsNull() {
+	if !plan.RequireEmailVerification.IsNull() && !plan.RequireEmailVerification.IsUnknown() {
 		val := plan.RequireEmailVerification.ValueBool()
 		req.RequireEmailVerification = &val
 	}
-	if !plan.MFARequired.IsNull() {
+	if !plan.MFARequired.IsNull() && !plan.MFARequired.IsUnknown() {
 		val := plan.MFARequired.ValueBool()
 		req.MFARequired = &val
 	}
 
 	// Event settings
-	if !plan.EventsEnabled.IsNull() {
+	if !plan.EventsEnabled.IsNull() && !plan.EventsEnabled.IsUnknown() {
 		val := plan.EventsEnabled.ValueBool()
 		req.EventsEnabled = &val
 	}
-	if !plan.EventsExpiration.IsNull() {
+	if !plan.EventsExpiration.IsNull() && !plan.EventsExpiration.IsUnknown() {
 		req.EventsExpiration = int(plan.EventsExpiration.ValueInt64())
 	}
-	if !plan.AdminEventsEnabled.IsNull() {
+	if !plan.AdminEventsEnabled.IsNull() && !plan.AdminEventsEnabled.IsUnknown() {
 		val := plan.AdminEventsEnabled.ValueBool()
 		req.AdminEventsEnabled = &val
 	}
 
 	// Rate limiting
-	if !plan.RateLimitEnabled.IsNull() {
+	if !plan.RateLimitEnabled.IsNull() && !plan.RateLimitEnabled.IsUnknown() {
 		val := plan.RateLimitEnabled.ValueBool()
 		req.RateLimitEnabled = &val
 	}
-	if !plan.ClientRateLimitPerMinute.IsNull() {
+	if !plan.ClientRateLimitPerMinute.IsNull() && !plan.ClientRateLimitPerMinute.IsUnknown() {
 		req.ClientRateLimitPerMinute = int(plan.ClientRateLimitPerMinute.ValueInt64())
 	}
-	if !plan.ClientRateLimitPerHour.IsNull() {
+	if !plan.ClientRateLimitPerHour.IsNull() && !plan.ClientRateLimitPerHour.IsUnknown() {
 		req.ClientRateLimitPerHour = int(plan.ClientRateLimitPerHour.ValueInt64())
 	}
-	if !plan.UserRateLimitPerMinute.IsNull() {
+	if !plan.UserRateLimitPerMinute.IsNull() && !plan.UserRateLimitPerMinute.IsUnknown() {
 		req.UserRateLimitPerMinute = int(plan.UserRateLimitPerMinute.ValueInt64())
 	}
-	if !plan.UserRateLimitPerHour.IsNull() {
+	if !plan.UserRateLimitPerHour.IsNull() && !plan.UserRateLimitPerHour.IsUnknown() {
 		req.UserRateLimitPerHour = int(plan.UserRateLimitPerHour.ValueInt64())
 	}
-	if !plan.IPRateLimitPerMinute.IsNull() {
+	if !plan.IPRateLimitPerMinute.IsNull() && !plan.IPRateLimitPerMinute.IsUnknown() {
 		req.IPRateLimitPerMinute = int(plan.IPRateLimitPerMinute.ValueInt64())
 	}
-	if !plan.IPRateLimitPerHour.IsNull() {
+	if !plan.IPRateLimitPerHour.IsNull() && !plan.IPRateLimitPerHour.IsUnknown() {
 		req.IPRateLimitPerHour = int(plan.IPRateLimitPerHour.ValueInt64())
 	}
 
 	// Session management
-	if !plan.MaxSessionsPerUser.IsNull() {
+	if !plan.MaxSessionsPerUser.IsNull() && !plan.MaxSessionsPerUser.IsUnknown() {
 		req.MaxSessionsPerUser = int(plan.MaxSessionsPerUser.ValueInt64())
 	}
 
 	// Theme settings
-	if !plan.ThemeName.IsNull() {
+	if !plan.ThemeName.IsNull() && !plan.ThemeName.IsUnknown() {
 		req.ThemeName = plan.ThemeName.ValueString()
 	}
-	if !plan.LoginTheme.IsNull() {
+	if !plan.LoginTheme.IsNull() && !plan.LoginTheme.IsUnknown() {
 		req.LoginTheme = plan.LoginTheme.ValueString()
 	}
-	if !plan.AccountTheme.IsNull() {
+	if !plan.AccountTheme.IsNull() && !plan.AccountTheme.IsUnknown() {
 		req.AccountTheme = plan.AccountTheme.ValueString()
 	}
-	if !plan.EmailTheme.IsNull() {
+	if !plan.EmailTheme.IsNull() && !plan.EmailTheme.IsUnknown() {
 		req.EmailTheme = plan.EmailTheme.ValueString()
 	}
 
 	// Impersonation
-	if !plan.ImpersonationEnabled.IsNull() {
+	if !plan.ImpersonationEnabled.IsNull() && !plan.ImpersonationEnabled.IsUnknown() {
 		val := plan.ImpersonationEnabled.ValueBool()
 		req.ImpersonationEnabled = &val
 	}
-	if !plan.ImpersonationMaxDuration.IsNull() {
+	if !plan.ImpersonationMaxDuration.IsNull() && !plan.ImpersonationMaxDuration.IsUnknown() {
 		req.ImpersonationMaxDuration = int(plan.ImpersonationMaxDuration.ValueInt64())
 	}
 
 	// WebAuthn
-	if !plan.WebAuthnEnabled.IsNull() {
+	if !plan.WebAuthnEnabled.IsNull() && !plan.WebAuthnEnabled.IsUnknown() {
 		val := plan.WebAuthnEnabled.ValueBool()
 		req.WebAuthnEnabled = &val
 	}
-	if !plan.WebAuthnRpName.IsNull() {
+	if !plan.WebAuthnRpName.IsNull() && !plan.WebAuthnRpName.IsUnknown() {
 		req.WebAuthnRpName = plan.WebAuthnRpName.ValueString()
 	}
-	if !plan.WebAuthnRpID.IsNull() {
+	if !plan.WebAuthnRpID.IsNull() && !plan.WebAuthnRpID.IsUnknown() {
 		req.WebAuthnRpID = plan.WebAuthnRpID.ValueString()
 	}
 
 	// Adaptive auth
-	if !plan.AdaptiveAuthEnabled.IsNull() {
+	if !plan.AdaptiveAuthEnabled.IsNull() && !plan.AdaptiveAuthEnabled.IsUnknown() {
 		val := plan.AdaptiveAuthEnabled.ValueBool()
 		req.AdaptiveAuthEnabled = &val
 	}
-	if !plan.RiskThresholdStepUp.IsNull() {
+	if !plan.RiskThresholdStepUp.IsNull() && !plan.RiskThresholdStepUp.IsUnknown() {
 		req.RiskThresholdStepUp = int(plan.RiskThresholdStepUp.ValueInt64())
 	}
-	if !plan.RiskThresholdBlock.IsNull() {
+	if !plan.RiskThresholdBlock.IsNull() && !plan.RiskThresholdBlock.IsUnknown() {
 		req.RiskThresholdBlock = int(plan.RiskThresholdBlock.ValueInt64())
 	}
 
 	// Locale settings
-	if !plan.DefaultLocale.IsNull() {
+	if !plan.DefaultLocale.IsNull() && !plan.DefaultLocale.IsUnknown() {
 		req.DefaultLocale = plan.DefaultLocale.ValueString()
 	}
-	if !plan.SupportedLocales.IsNull() {
+	if !plan.SupportedLocales.IsNull() && !plan.SupportedLocales.IsUnknown() {
 		var locales []string
 		plan.SupportedLocales.ElementsAs(ctx, &locales, false)
 		req.SupportedLocales = locales
 	}
 
 	// Legal / registration controls
-	if !plan.TermsOfServiceURL.IsNull() {
+	if !plan.TermsOfServiceURL.IsNull() && !plan.TermsOfServiceURL.IsUnknown() {
 		req.TermsOfServiceURL = plan.TermsOfServiceURL.ValueString()
 	}
-	if !plan.RegistrationApprovalRequired.IsNull() {
+	if !plan.RegistrationApprovalRequired.IsNull() && !plan.RegistrationApprovalRequired.IsUnknown() {
 		val := plan.RegistrationApprovalRequired.ValueBool()
 		req.RegistrationApprovalRequired = &val
 	}
-	if !plan.AllowedEmailDomains.IsNull() {
+	if !plan.AllowedEmailDomains.IsNull() && !plan.AllowedEmailDomains.IsUnknown() {
 		var domains []string
 		plan.AllowedEmailDomains.ElementsAs(ctx, &domains, false)
 		req.AllowedEmailDomains = domains
@@ -875,14 +954,14 @@ func mapRealmToState(ctx context.Context, realm *client.Realm, state *RealmResou
 	state.UpdatedAt = types.StringValue(realm.UpdatedAt)
 
 	// Handle list types
-	if len(realm.SupportedLocales) > 0 {
+	{
 		locales, diag := types.ListValueFrom(ctx, types.StringType, realm.SupportedLocales)
 		if !diag.HasError() {
 			state.SupportedLocales = locales
 		}
 	}
 
-	if len(realm.AllowedEmailDomains) > 0 {
+	{
 		domains, diag := types.ListValueFrom(ctx, types.StringType, realm.AllowedEmailDomains)
 		if !diag.HasError() {
 			state.AllowedEmailDomains = domains

@@ -13,13 +13,14 @@ import SecuritySettingsForm from '../../components/realms/SecuritySettingsForm';
 import EventSettingsForm from '../../components/realms/EventSettingsForm';
 import ThemeSettingsForm from '../../components/realms/ThemeSettingsForm';
 import LocaleSettingsForm from '../../components/realms/LocaleSettingsForm';
+import SigningKeysPanel from '../../components/realms/SigningKeysPanel';
 
 export default function RealmDetailPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
-  const [activeTab, setActiveTab] = useState<'general' | 'tokens' | 'email' | 'sms' | 'security' | 'events' | 'theme' | 'magic-link' | 'locale'>('general');
+  const [activeTab, setActiveTab] = useState<'general' | 'tokens' | 'email' | 'sms' | 'security' | 'events' | 'theme' | 'magic-link' | 'locale' | 'keys'>('general');
 
   const { data: realm, isLoading } = useQuery({
     queryKey: ['realm', name],
@@ -61,6 +62,7 @@ export default function RealmDetailPage() {
     { key: 'theme' as const, label: 'Theme' },
     { key: 'magic-link' as const, label: 'Magic Link' },
     { key: 'locale' as const, label: 'Locale' },
+    { key: 'keys' as const, label: 'Signing keys' },
   ];
 
   return (
@@ -128,6 +130,7 @@ export default function RealmDetailPage() {
       {activeTab === 'theme' && <ThemeSettingsForm realm={realm} />}
       {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
       {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
+      {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
 
       <ConfirmDialog
         isOpen={showDelete}

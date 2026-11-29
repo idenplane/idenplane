@@ -94,7 +94,7 @@ These are left open on purpose. Most would change behaviour that existing deploy
 4. **RP-initiated logout without `id_token_hint`** ends the session with no confirmation (V10.6.2).
 5. **WebSocket upgrade has no Origin check** (V4.4.2).
 6. **Theme asset uploads trust the declared MIME type** (V5.2.2) and store SVG unsanitized (V1.3.4).
-7. **RSA 2048 signing keys** (V11.2.3). New keys should be 3072-bit; that changes JWKS consumers' expectations only slightly but needs a rotation story.
+7. **RSA 2048 signing keys** (V11.2.3). New keys should be 3072-bit; that changes JWKS consumers' expectations only slightly. The rotation story exists now (a realm publishes every key until it is retired, and tokens are verified by `kid`: `POST /admin/realms/{realm}/keys/rotate`), so a key size change would reach existing realms through a rotation.
 8. **Users cannot list or end their own sessions, or revoke consents** (V7.5.2, V10.7.3).
 9. **Documentation-only gaps:** input validation rules (V2.1.x), file handling (V5.1.1), data classification (V14.1.x), log inventory (V16.1.1), SBOM (V15.1.2).
 

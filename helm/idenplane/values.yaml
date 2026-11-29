@@ -7,15 +7,27 @@
 replicaCount: 1
 
 # How Kubernetes replaces pods on an upgrade.
-# Recreate stops every old pod before the new ones start. Upgrading to 0.8.0
-# needs it: 0.8.0 encrypts stored secrets (including the token signing key)
-# that older versions cannot read, so old and new pods must not run together.
-# Once every release runs 0.8.0 or later you can switch to rolling updates:
+# Recreate stops every old pod before the new ones start. Upgrading from a
+# release before 0.8.0 needs it: 0.8.0 encrypts stored secrets (including the
+# token signing key) that older versions cannot read, so old and new pods must
+# not run together. So does any release whose CHANGELOG "Before you upgrade"
+# says so. Otherwise rolling updates replace pods one at a time without an
+# outage (values.production.yaml uses them):
 #   strategy:
 #     type: RollingUpdate
 #     rollingUpdate: { maxUnavailable: 0, maxSurge: 1 }
+# `rollingUpdate` is ignored with Recreate, so `--set strategy.type=Recreate`
+# works over a values file that sets it.
 strategy:
   type: Recreate
+
+# A stopping pod waits this long before Idenplane is told to stop, so the
+# Service and any ingress stop sending it requests first: without it, an
+# upgrade or a scale-down drops the requests that reach a pod in its last
+# moments. 0 turns it off. terminationGracePeriodSeconds covers this wait plus
+# Idenplane's own clean shutdown.
+preStopSleepSeconds: 10
+terminationGracePeriodSeconds: 40
 
 # ── Image ─────────────────────────────────────────────────────────────────────
 image:
@@ -36,8 +48,9 @@ fullnameOverride: ""
 serviceAccount:
   # Create a dedicated ServiceAccount for the Idenplane pods.
   create: true
-  # Automatically mount the ServiceAccount API credentials.
-  automount: true
+  # Mount the ServiceAccount's API token into the pods. Idenplane never calls
+  # the Kubernetes API, so it is off; turn it on only for a sidecar that does.
+  automount: false
   # Extra annotations to add to the ServiceAccount resource.
   annotations: {}
   # Override the generated ServiceAccount name.

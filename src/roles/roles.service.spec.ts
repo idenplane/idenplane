@@ -179,11 +179,92 @@ describe('RolesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.createClientRole(mockRealm, 'nonexistent', 'role'),
       ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  describe('client role by name', () => {
+    const clientRole = {
+      ...mockRole,
+      id: 'role-c1',
+      clientId: 'client-uuid-1',
+      name: 'editor',
+    };
+
+    it('refuses a second role of the same name on the client', async () => {
+      prisma.role.findFirst.mockResolvedValue(clientRole);
+      await expect(
+        service.createClientRole(mockRealm, 'my-app', 'editor'),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.role.create).not.toHaveBeenCalled();
+    });
+
+    it('finds one role of the client, scoped to that client', async () => {
+      prisma.role.findFirst.mockResolvedValue(clientRole);
+      expect(
+        await service.findClientRoleByName(mockRealm, 'my-app', 'editor'),
+      ).toBe(clientRole);
+      expect(mockClientsService.findByClientId).toHaveBeenCalledWith(
+        mockRealm,
+        'my-app',
+      );
+      expect(prisma.role.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          clientId: 'client-uuid-1',
+          name: 'editor',
+        },
+      });
+    });
+
+    it('404s a role the client does not have, and a client that does not exist', async () => {
+      prisma.role.findFirst.mockResolvedValue(null);
+      await expect(
+        service.findClientRoleByName(mockRealm, 'my-app', 'nope'),
+      ).rejects.toThrow(NotFoundException);
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
+      await expect(
+        service.deleteClientRole(mockRealm, 'nope', 'editor'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('updates the description, and renames unless the name is taken on that client', async () => {
+      prisma.role.findFirst
+        .mockResolvedValueOnce(clientRole)
+        .mockResolvedValueOnce(null);
+      prisma.role.update.mockResolvedValue({ ...clientRole, name: 'writer' });
+      await service.updateClientRole(mockRealm, 'my-app', 'editor', {
+        name: 'writer',
+        description: 'd',
+      });
+      expect(prisma.role.update).toHaveBeenCalledWith({
+        where: { id: 'role-c1' },
+        data: { name: 'writer', description: 'd' },
+      });
+      prisma.role.findFirst
+        .mockResolvedValueOnce(clientRole)
+        .mockResolvedValueOnce({ ...clientRole, id: 'other', name: 'writer' });
+      await expect(
+        service.updateClientRole(mockRealm, 'my-app', 'editor', {
+          name: 'writer',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('deletes the role', async () => {
+      prisma.role.findFirst.mockResolvedValue(clientRole);
+      await service.deleteClientRole(mockRealm, 'my-app', 'editor');
+      expect(prisma.role.delete).toHaveBeenCalledWith({
+        where: { id: 'role-c1' },
+      });
     });
   });
 
@@ -203,7 +284,9 @@ describe('RolesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.findClientRoles(mockRealm, 'nonexistent'),
@@ -386,7 +469,9 @@ describe('RolesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.assignClientRoles(mockRealm, 'user-1', 'nonexistent', [
@@ -441,7 +526,9 @@ describe('RolesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.getUserClientRoles(mockRealm, 'user-1', 'nonexistent'),
@@ -477,7 +564,9 @@ describe('RolesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.removeUserClientRoles(mockRealm, 'user-1', 'nonexistent', [

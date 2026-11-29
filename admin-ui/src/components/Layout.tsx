@@ -10,6 +10,7 @@ import PageFallback from './PageFallback';
 import ForbiddenNotice from './ForbiddenNotice';
 import { usePermissions } from '../hooks/usePermissions';
 import { roleLabel } from '../auth/permissions';
+import { THEME_BUILDER_ENABLED } from '../features';
 
 type NavItem = { to: string; label: string; icon: (p: IconProps) => React.JSX.Element; end?: boolean };
 
@@ -73,7 +74,10 @@ export default function Layout() {
         { to: `/console/realms/${currentRealm}/custom-attributes`, label: 'Custom Attributes', icon: Icons.Code },
         { to: `/console/realms/${currentRealm}/scim`, label: 'SCIM', icon: Icons.Database },
         { to: `/console/realms/${currentRealm}/authorization-policies`, label: 'Authorization', icon: Icons.Roles },
-        { to: `/console/realms/${currentRealm}/theme-builder`, label: 'Theme Builder', icon: Icons.Sun },
+        // Unfinished (see features.ts): hidden unless the console is built with it.
+        ...(THEME_BUILDER_ENABLED
+          ? [{ to: `/console/realms/${currentRealm}/theme-builder`, label: 'Theme Builder', icon: Icons.Sun }]
+          : []),
         { to: `/console/realms/${currentRealm}/nhi`, label: 'Non-Human Identity', icon: Icons.Server },
         // Imports run through /admin/migration, a server-wide (super-admin) API.
         ...(permissions.canManageServer

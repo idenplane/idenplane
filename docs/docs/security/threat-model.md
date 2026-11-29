@@ -31,7 +31,7 @@ It complements the [OWASP ASVS self-assessment](./asvs-assessment.md), which goe
 |---|---|---|
 | **User credentials**: password hashes, TOTP secrets, recovery codes, passkey public keys, phone numbers | PostgreSQL (`users`, `user_credentials`, `recovery_codes`, `webauthn_credentials`) | Account takeover, credential stuffing elsewhere. Passwords are argon2id; TOTP secrets and phone numbers are encrypted at rest. |
 | **Tokens**: access, ID, refresh and offline tokens, authorization codes, device codes, magic-link and reset tokens | Access and ID tokens are signed JWTs held by clients; refresh tokens, codes and one-time tokens are stored as SHA-256 hashes | Session hijacking, impersonation of users towards relying parties. |
-| **Signing keys** (per realm, RSA) | `realm_signing_keys`, private key encrypted at rest | Forging any token for any user of the realm. |
+| **Signing keys** (per realm, RSA) | `realm_signing_keys`, private key encrypted at rest | Forging any token for any user of the realm, until the key is retired: an admin can rotate it and retire the old one at once (`POST /admin/realms/{realm}/keys/rotate` with `retirePrevious`). |
 | **Encryption keys** (AES-256-GCM key ring) | Environment (`ENCRYPTION_KEY` or `WEBHOOK_SECRET_KEY`, previous key for rotation) | Decrypting every secret stored at rest. |
 | **Sessions**: SSO sessions, OAuth sessions, admin sessions | `login_sessions`, `sessions` (hashed tokens); browser cookies; admin access token in console memory, refresh in an HttpOnly cookie | Acting as the user or admin without credentials. |
 | **Admin access**: super-admin, realm-admin, view-only accounts; `ADMIN_API_KEY` | Master realm users; environment | Full control of every realm. |

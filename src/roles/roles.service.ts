@@ -106,6 +106,14 @@ export class RolesService {
       realm,
       clientIdOrUuid,
     );
+    const existing = await this.prisma.role.findFirst({
+      where: { realmId: realm.id, clientId: client.id, name },
+    });
+    if (existing) {
+      throw new ConflictException(
+        `Role '${name}' already exists on client '${client.clientId}'`,
+      );
+    }
     return this.prisma.role.create({
       data: { realmId: realm.id, clientId: client.id, name, description },
     });
@@ -120,6 +128,79 @@ export class RolesService {
       where: { realmId: realm.id, clientId: client.id },
       orderBy: { name: 'asc' },
     });
+  }
+
+  /** One role of a client, by name. */
+  async findClientRoleByName(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+  ) {
+    const { role } = await this.clientRole(realm, clientIdOrUuid, roleName);
+    return role;
+  }
+
+  /** Renames a client role or changes its description. */
+  async updateClientRole(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+    data: { name?: string; description?: string },
+  ) {
+    const { client, role } = await this.clientRole(
+      realm,
+      clientIdOrUuid,
+      roleName,
+    );
+    if (data.name && data.name !== roleName) {
+      const existing = await this.prisma.role.findFirst({
+        where: { realmId: realm.id, clientId: client.id, name: data.name },
+      });
+      if (existing) {
+        throw new ConflictException(
+          `Role '${data.name}' already exists on client '${client.clientId}'`,
+        );
+      }
+    }
+    return this.prisma.role.update({
+      where: { id: role.id },
+      data: {
+        ...(data.name !== undefined && { name: data.name }),
+        ...(data.description !== undefined && {
+          description: data.description,
+        }),
+      },
+    });
+  }
+
+  /** Deletes a client role (and, through the database, its assignments). */
+  async deleteClientRole(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+  ) {
+    const { role } = await this.clientRole(realm, clientIdOrUuid, roleName);
+    await this.prisma.role.delete({ where: { id: role.id } });
+  }
+
+  private async clientRole(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+  ) {
+    const client = await this.clientsService.findByClientId(
+      realm,
+      clientIdOrUuid,
+    );
+    const role = await this.prisma.role.findFirst({
+      where: { realmId: realm.id, clientId: client.id, name: roleName },
+    });
+    if (!role) {
+      throw new NotFoundException(
+        `Role '${roleName}' not found on client '${client.clientId}'`,
+      );
+    }
+    return { client, role };
   }
 
   // ─── Role Assignment ───────────────────────────────────
