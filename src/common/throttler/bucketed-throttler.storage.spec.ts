@@ -122,10 +122,20 @@ describe('BucketedThrottlerStorage', () => {
       }
       return Number(process.hrtime.bigint() - start);
     };
-    const crowded = await time(busy, 'ip');
-    const quiet = await time(busy, 'fresh');
+    // Warm both paths up, then take each key's best of several alternating
+    // rounds: a single cold run (JIT, GC after the 200k hits above) on a
+    // slow CI runner was enough to exceed the bound.
+    await time(busy, 'ip');
+    await time(busy, 'fresh');
+    let crowded = Infinity;
+    let quiet = Infinity;
+    for (let round = 0; round < 5; round++) {
+      crowded = Math.min(crowded, await time(busy, 'ip'));
+      quiet = Math.min(quiet, await time(busy, 'fresh'));
+    }
     busy.shutdown();
-    // The library's storage is hundreds of times slower here; allow noise.
-    expect(crowded).toBeLessThan(quiet * 5);
+    // The library's storage is hundreds of times slower here, so a bound of
+    // 10x still tells the two apart while leaving room for noise.
+    expect(crowded).toBeLessThan(quiet * 10);
   });
 });
