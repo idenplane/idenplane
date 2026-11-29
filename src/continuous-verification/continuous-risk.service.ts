@@ -15,6 +15,7 @@ import {
   evaluateBehavioralBiometrics,
   aggregateContinuousSignals,
   determineContinuousAction,
+  typingErrorRate,
 } from './continuous-risk-signals.js';
 
 // ─── Public API types ─────────────────────────────────────────────────────────
@@ -464,7 +465,7 @@ export class ContinuousRiskAssessmentService {
         avgMouseSpeed: 0,
         avgMouseVariance: 0,
         avgClickFrequency: 0,
-        avgErrorRate: 0,
+        avgErrorRate: null,
         avgSessionDuration: 0,
         avgIdleTime: 0,
         sampleCount: 0,
@@ -477,7 +478,7 @@ export class ContinuousRiskAssessmentService {
       avgMouseSpeed: profile.avgPointerSpeed,
       avgMouseVariance: profile.typingVariance,
       avgClickFrequency: profile.interactionFrequency,
-      avgErrorRate: 0,
+      avgErrorRate: profile.avgErrorRate ?? null,
       avgSessionDuration: profile.avgSessionDuration / 60, // seconds to minutes
       avgIdleTime: 0,
       sampleCount: profile.sampleCount,
@@ -538,7 +539,7 @@ export class ContinuousRiskAssessmentService {
       mouseMovementVariance: null,
       scrollSpeedAvg: null,
       clickFrequency: null,
-      errorRateTyping: null,
+      errorRateTyping: typingErrorRate(typingSamples),
       sessionDuration: null,
       idleTimeAvg: null,
     };

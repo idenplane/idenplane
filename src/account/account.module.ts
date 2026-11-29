@@ -6,10 +6,15 @@ import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { DataExportService } from './data-export.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
+import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
 
 @Module({
   imports: [LoginCoreModule, ThemeModule, WebAuthnCoreModule, SessionsModule],
   controllers: [AccountController],
-  providers: [DataExportService, AccountDeletionService],
+  providers: [
+    DataExportService,
+    AccountDeletionService,
+    AccountDeletionScheduler,
+  ],
 })
 export class AccountModule {}

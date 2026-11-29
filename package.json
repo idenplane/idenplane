@@ -1,6 +1,6 @@
 {
   "name": "idenplane",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "",
   "author": "",
   "private": true,
@@ -60,6 +60,7 @@
     "ioredis": "^6.0.0",
     "jose": "^6.2.10",
     "ldapts": "^9.2.0",
+    "maxmind": "^5.1.0",
     "nestjs-pino": "^5.3.2",
     "nodemailer": "^10.5.0",
     "otpauth": "^9.6.0",

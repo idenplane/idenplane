@@ -1,3 +1,4 @@
+import { decodeProtectedHeader } from 'jose';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { loadUserGrants } from '../auth/user-grants.js';
 import {
@@ -15,7 +16,10 @@ import { ScopesService } from '../scopes/scopes.service.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
 import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
 import { TokenBlacklistService } from './token-blacklist.service.js';
-import { BackchannelLogoutService } from './backchannel-logout.service.js';
+import {
+  BackchannelLogoutService,
+  LOGOUT_TOKEN_TYPE,
+} from './backchannel-logout.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
@@ -587,6 +591,21 @@ export class TokensService {
   }
 
   async handleBackchannelLogout(realm: Realm, logoutToken: string) {
+    // A logout token (Back-Channel Logout 1.0 §2.4) and nothing else: its
+    // explicit type, so an access or ID token signed by the same key is
+    // refused before anything else is looked at.
+    let typ: string | undefined;
+    try {
+      typ = decodeProtectedHeader(logoutToken).typ;
+    } catch {
+      throw new BadRequestException('Invalid logout token');
+    }
+    if (typ !== LOGOUT_TOKEN_TYPE) {
+      throw new BadRequestException(
+        `Invalid logout token: typ must be ${LOGOUT_TOKEN_TYPE}`,
+      );
+    }
+
     const signingKey = await this.lookups.verificationKey(
       realm.id,
       logoutToken,
@@ -602,6 +621,43 @@ export class TokensService {
       signingKey.publicKey,
     );
     const p = payload as Record<string, unknown>;
+
+    // Issued by this realm, to one of its clients, never with a nonce (§2.4,
+    // §2.6), and with a jti that has not been seen: the clients this server
+    // sends logout tokens to must not be able to replay one here.
+    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    if (p['iss'] !== `${baseUrl}/realms/${realm.name}`) {
+      throw new BadRequestException('Invalid logout token: wrong issuer');
+    }
+    if ('nonce' in p) {
+      throw new BadRequestException('Invalid logout token: nonce present');
+    }
+    const aud = Array.isArray(p['aud']) ? p['aud'] : [p['aud']];
+    const audiences = aud.filter((a): a is string => typeof a === 'string');
+    const audienceClient =
+      audiences.length > 0
+        ? await this.prisma.client.findFirst({
+            where: { realmId: realm.id, clientId: { in: audiences } },
+            select: { id: true },
+          })
+        : null;
+    if (!audienceClient) {
+      throw new BadRequestException(
+        'Invalid logout token: aud is not a client of this realm',
+      );
+    }
+    const jti = p['jti'];
+    const exp = p['exp'];
+    if (typeof jti !== 'string' || !jti || typeof exp !== 'number') {
+      throw new BadRequestException(
+        'Invalid logout token: jti and exp required',
+      );
+    }
+    const replayKey = `backchannel-logout:${jti}`;
+    if (await this.blacklist.isBlacklisted(replayKey)) {
+      throw new BadRequestException('Invalid logout token: already used');
+    }
+    await this.blacklist.blacklistToken(replayKey, exp);
 
     const events = p['events'] as Record<string, unknown> | undefined;
     if (

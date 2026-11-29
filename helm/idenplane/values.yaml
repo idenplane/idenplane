@@ -276,8 +276,8 @@ env:
   THROTTLE_LIMIT: "100"
 
   # ── Session Store ─────────────────────────────────────────────────────────
-  # Backend used to store sessions: "database" (default) or "redis".
-  # Switch to "redis" when redis.enabled is true for horizontal scalability.
+  # Ignored: sessions are always stored in PostgreSQL. Kept so values files
+  # that set it still validate.
   SESSION_STORE: "database"
 
   # ── Instance usage ────────────────────────────────────────────────────────
@@ -320,8 +320,9 @@ secrets:
   # explicit value only when connecting to an external database.
   DATABASE_URL: ""
 
-  # Redis connection string. Required when redis.enabled is true or when
-  # SESSION_STORE is "redis". Leave empty to disable Redis.
+  # Redis connection string, set for you when redis.enabled is true. Shares
+  # the cache, revoked tokens and rate limits between replicas. Leave empty
+  # to run without Redis.
   REDIS_URL: ""
 
   # Redis Sentinel — comma-separated host:port pairs.
@@ -404,7 +405,7 @@ postgresql:
       memory: 512Mi
 
 # ── Bundled Redis ─────────────────────────────────────────────────────────────
-# Optional single Redis pod (official image) for caching and SESSION_STORE=redis.
+# Optional single Redis pod (official image), shared by the replicas.
 redis:
   enabled: false
   image:

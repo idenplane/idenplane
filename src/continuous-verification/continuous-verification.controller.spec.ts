@@ -1,7 +1,7 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import {
   ContinuousVerificationController,
-  typingDurationMs,
+  typingFields,
 } from './continuous-verification.controller.js';
 
 const NOW = new Date('2026-06-30T12:00:00.000Z');
@@ -670,9 +670,11 @@ describe('ContinuousVerificationController', () => {
         sessionId: 's-1',
         samples: [
           {
+            // as the SDK documents it: a 1.8 s burst of 12 key presses
             interactionType: 'typing',
-            burstLength: 12,
-            latency: 900,
+            burstLength: 1800,
+            eventCount: 12,
+            latency: 150,
             hasErrors: true,
             collectedAt: '2026-06-30T11:00:00.000Z',
           },
@@ -697,10 +699,9 @@ describe('ContinuousVerificationController', () => {
         realmId: 'realm-1',
         interactionType: 'typing',
         timestamp: new Date('2026-06-30T11:00:00.000Z'),
-        duration: 10_800, // 12 keys x 900 ms between them
-        burstLength: 12,
+        duration: 1800, // the SDK's burstLength is the burst's duration
+        burstLength: 12, // stored as characters: the SDK's eventCount
         velocity: undefined,
-        acceleration: undefined,
         errorCount: 1,
       });
       expect(behavioralBiometrics.recordSample).toHaveBeenNthCalledWith(2, {
@@ -709,12 +710,11 @@ describe('ContinuousVerificationController', () => {
         realmId: 'realm-1',
         interactionType: 'pointer',
         timestamp: NOW, // no collectedAt -> server time
-        duration: undefined,
-        burstLength: undefined,
-        velocity: 300,
-        acceleration: 7, // SDK "variance" is stored as acceleration
-        errorCount: undefined,
+        velocity: 300, // the SDK's pointer variance is not stored
       });
+      const pointer = behavioralBiometrics.recordSample.mock.calls[1][0];
+      expect(pointer).not.toHaveProperty('acceleration');
+      expect(pointer).not.toHaveProperty('errorCount');
     });
 
     it('accepts an empty batch', async () => {
@@ -790,24 +790,71 @@ describe('ContinuousVerificationController', () => {
   });
 });
 
-describe('typingDurationMs', () => {
+describe('typingFields: the SDK field meanings', () => {
   it.each([
-    [{ interactionType: 'typing', burstLength: 12, latency: 900 }, 10_800],
-    [{ interactionType: 'keystroke', burstLength: 3, latency: 120.4 }, 361],
-    [{ interactionType: 'typing', burstLength: 1e9, latency: 1e9 }, 86_400_000],
-  ])('%j -> %p ms', (sample, ms) => {
-    expect(typingDurationMs(sample)).toBe(ms);
-  });
-
-  it.each([
-    { interactionType: 'pointer', burstLength: 12, latency: 900 },
-    { interactionType: 'typing', burstLength: 12 },
-    { interactionType: 'typing', latency: 900 },
-    { interactionType: 'typing', burstLength: 0, latency: 900 },
-    { interactionType: 'typing', burstLength: 12, latency: -1 },
-    { interactionType: 'typing', burstLength: 12, latency: null },
-    { interactionType: 'typing', burstLength: Number.NaN, latency: 900 },
-  ])('%j -> undefined', (sample) => {
-    expect(typingDurationMs(sample)).toBeUndefined();
+    [
+      'duration from burstLength, characters from eventCount, errors from hasErrors',
+      {
+        interactionType: 'typing',
+        burstLength: 1800,
+        eventCount: 12,
+        latency: 150,
+        hasErrors: true,
+      },
+      { duration: 1800, burstLength: 12, errorCount: 1 },
+    ],
+    [
+      'hasErrors false is a reported zero',
+      {
+        interactionType: 'keystroke',
+        burstLength: 900,
+        eventCount: 6,
+        hasErrors: false,
+      },
+      { duration: 900, burstLength: 6, errorCount: 0 },
+    ],
+    [
+      'no eventCount: characters estimated from duration and latency',
+      { interactionType: 'typing', burstLength: 1800, latency: 150 },
+      { duration: 1800, burstLength: 12 },
+    ],
+    [
+      'no duration: only the key count',
+      { interactionType: 'typing', eventCount: 7 },
+      { burstLength: 7 },
+    ],
+    [
+      'bogus values are capped',
+      { interactionType: 'typing', burstLength: 1e12, eventCount: 1e12 },
+      { duration: 86_400_000, burstLength: 1_000_000 },
+    ],
+    [
+      'non-positive and non-finite values are ignored',
+      {
+        interactionType: 'typing',
+        burstLength: -5,
+        eventCount: 0,
+        latency: Number.NaN,
+        hasErrors: undefined,
+      },
+      {},
+    ],
+    [
+      'a scroll keeps burstLength as sent and nothing else',
+      {
+        interactionType: 'scroll',
+        burstLength: 640,
+        eventCount: 9,
+        hasErrors: true,
+      },
+      { burstLength: 640 },
+    ],
+    [
+      'a pointer sample has no typing fields',
+      { interactionType: 'pointer', burstLength: null, latency: 900 },
+      {},
+    ],
+  ])('%s', (_label, sample, expected) => {
+    expect(typingFields(sample)).toEqual(expected);
   });
 });

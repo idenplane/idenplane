@@ -52,7 +52,6 @@ services:
       BACKUP_DIR: /var/lib/idenplane/backups
       # Uncomment to enable Redis cache (requires the redis service above):
       # REDIS_URL: redis://redis:6379
-      # SESSION_STORE: ${SESSION_STORE:-database}
     volumes:
       - backups:/var/lib/idenplane/backups
     depends_on:

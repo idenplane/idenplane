@@ -9,6 +9,8 @@ import {
   evaluateDevicePosture,
   evaluateNetworkContext,
   NetworkContextData,
+  errorRateElevated,
+  typingErrorRate,
 } from './continuous-risk-signals.js';
 
 const NOW = new Date('2026-01-15T12:00:00.000Z');
@@ -841,5 +843,43 @@ describe('continuous-risk-signals', () => {
         }),
       ).toBe('TERMINATE');
     });
+  });
+});
+
+describe('typingErrorRate', () => {
+  it('counts only samples that reported their errors', () => {
+    expect(
+      typingErrorRate([
+        { burstLength: 10, errorCount: 1 },
+        { burstLength: 10, errorCount: 0 },
+        { burstLength: 50, errorCount: null }, // not reported: not counted
+      ]),
+    ).toBeCloseTo(0.05);
+  });
+
+  it('is unknown, not zero, when no sample reported errors', () => {
+    expect(
+      typingErrorRate([
+        { burstLength: 10 },
+        { burstLength: 10, errorCount: null },
+      ]),
+    ).toBeNull();
+    expect(typingErrorRate([])).toBeNull();
+    expect(typingErrorRate([{ burstLength: 0, errorCount: 1 }])).toBeNull();
+  });
+});
+
+describe('errorRateElevated', () => {
+  it.each([
+    [0.1, 0.01, true], // 10x and 9 points above
+    [0.05, 0.01, false], // 5x but only 4 points above
+    [0.3, 0.2, false], // 10 points above but under double
+    [0.41, 0.2, true],
+    [0.06, 0, true], // a known zero: 6 points is enough
+    [0.04, 0, false],
+    [0.5, null, false], // unknown baseline
+    [null, 0.01, false], // unknown current rate
+  ])('current %p vs baseline %p -> %p', (current, baseline, want) => {
+    expect(errorRateElevated(current, baseline)).toBe(want);
   });
 });

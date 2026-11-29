@@ -246,8 +246,9 @@ export class AccountDeletionService {
   }
 
   /**
-   * Process scheduled deletions (called by a scheduled job/cron).
-   * This deletes users whose grace period has expired.
+   * Deletes the users whose grace period has passed, oldest first. Called by
+   * AccountDeletionScheduler on the elected leader; each row is claimed with
+   * a conditional update, so two callers never delete the same user.
    */
   async processScheduledDeletions(
     batchSize: number = 10,
@@ -284,11 +285,12 @@ export class AccountDeletionService {
 
     for (const deletion of pendingDeletions) {
       try {
-        // Update status to processing
-        await this.prisma.pendingDeletion.update({
-          where: { id: deletion.id },
+        // Claim it: only one caller moves it from pending to processing.
+        const claimed = await this.prisma.pendingDeletion.updateMany({
+          where: { id: deletion.id, status: 'pending' },
           data: { status: 'processing' },
         });
+        if (claimed.count === 0) continue;
 
         // Delete the user (this will cascade to related records due to FK constraints)
         await this.prisma.user.delete({

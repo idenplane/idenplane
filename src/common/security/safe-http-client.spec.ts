@@ -5,6 +5,8 @@ import type { AddressInfo } from 'node:net';
 import { lookup } from 'node:dns/promises';
 import {
   assertNotLinkLocalTarget,
+  resolveSafeHost,
+  resolveSafeTarget,
   safeGet,
   safePost,
   SsrfBlockedError,
@@ -142,4 +144,124 @@ describe('assertNotLinkLocalTarget', () => {
       );
     },
   );
+});
+
+describe('resolveSafeHost / resolveSafeTarget: the outbound-address policy', () => {
+  const previous = process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'];
+  beforeEach(() => mockLookup.mockReset());
+  afterEach(() => {
+    if (previous === undefined)
+      delete process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'];
+    else process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = previous;
+  });
+
+  describe('by default (public addresses only)', () => {
+    beforeEach(() => delete process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS']);
+
+    it.each(['10.0.0.5', '127.0.0.1', '169.254.169.254', 'localhost', '[::1]'])(
+      'refuses %s without a DNS lookup',
+      async (host) => {
+        await expect(resolveSafeHost(host)).rejects.toBeInstanceOf(
+          SsrfBlockedError,
+        );
+        expect(mockLookup).not.toHaveBeenCalled();
+      },
+    );
+
+    it('pins a public literal without a lookup', async () => {
+      await expect(resolveSafeHost('203.0.114.10')).resolves.toEqual({
+        address: '203.0.114.10',
+        family: 4,
+      });
+      expect(mockLookup).not.toHaveBeenCalled();
+    });
+
+    it('pins the first public address a name resolves to', async () => {
+      mockLookup.mockResolvedValue([
+        { address: '10.0.0.1', family: 4 },
+        { address: '2001:db8:1::5', family: 6 },
+        { address: '93.184.216.34', family: 4 },
+      ]);
+      // 2001:db8::/32 is documentation space (blocked), so the IPv4 one wins
+      await expect(resolveSafeHost('logs.example.com')).resolves.toEqual({
+        address: '93.184.216.34',
+        family: 4,
+      });
+    });
+  });
+
+  describe('with WEBHOOK_ALLOW_PRIVATE_TARGETS=true', () => {
+    beforeEach(() => (process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] = 'true'));
+
+    it.each([
+      ['10.0.0.5', 4],
+      ['127.0.0.1', 4],
+      ['[::1]', 6],
+      ['192.168.1.20', 4],
+    ])('allows the private address %s', async (host, family) => {
+      await expect(resolveSafeHost(host)).resolves.toEqual({
+        address: host.replace(/^\[|\]$/g, ''),
+        family,
+      });
+    });
+
+    it.each([
+      '169.254.169.254',
+      '169.254.170.2',
+      'fd00:ec2::254',
+      '[fe80::1]',
+      '::ffff:169.254.169.254',
+      '100.100.100.200',
+    ])('still refuses the link-local or metadata address %s', async (host) => {
+      await expect(resolveSafeHost(host)).rejects.toBeInstanceOf(
+        SsrfBlockedError,
+      );
+      expect(mockLookup).not.toHaveBeenCalled();
+    });
+
+    it('refuses a name that resolves only to a metadata address', async () => {
+      mockLookup.mockResolvedValue([{ address: '169.254.169.254', family: 4 }]);
+      await expect(
+        resolveSafeHost('metadata.google.internal'),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+    });
+
+    it('pins the internal address, not the metadata one, of a name that has both', async () => {
+      mockLookup.mockResolvedValue([
+        { address: '169.254.169.254', family: 4 },
+        { address: '10.0.0.7', family: 4 },
+      ]);
+      await expect(resolveSafeHost('idp.internal')).resolves.toEqual({
+        address: '10.0.0.7',
+        family: 4,
+      });
+    });
+
+    it('refuses a metadata URL for HTTP delivery too', async () => {
+      await expect(
+        resolveSafeTarget('http://169.254.169.254/latest/meta-data/'),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+    });
+
+    it('still delivers to an internal URL', async () => {
+      const t = await resolveSafeTarget('http://10.0.0.5:8080/hook');
+      expect(t.pinnedAddress).toBe('10.0.0.5');
+      expect(t.url.port).toBe('8080');
+    });
+  });
+
+  it('refuses an empty host', async () => {
+    await expect(resolveSafeHost('  ')).rejects.toBeInstanceOf(
+      SsrfBlockedError,
+    );
+  });
+
+  it('surfaces a DNS failure as a plain error, not a policy refusal', async () => {
+    mockLookup.mockRejectedValue(new Error('ENOTFOUND'));
+    const err = await resolveSafeHost('nowhere.example').catch(
+      (e: unknown) => e,
+    );
+    expect(err).toBeInstanceOf(Error);
+    expect(err).not.toBeInstanceOf(SsrfBlockedError);
+  });
 });

@@ -109,14 +109,7 @@ REDIS_SENTINEL_NAME=mymaster
 
 ### Session Storage
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `SESSION_STORE` | `database` | Session backend: `database` or `redis` |
-
-```bash
-# Use Redis for session storage
-SESSION_STORE=redis
-```
+Sessions are always stored in PostgreSQL. `SESSION_STORE`, documented in earlier releases, was never read by the server and is ignored.
 
 ---
 
@@ -191,7 +184,6 @@ WEBHOOK_ENCRYPTION_SALT=your_encryption_salt_here
 
 # ─── Redis ─────────────────────────────────────────────────────────────────────
 REDIS_URL=redis://redis.example.com:6379
-SESSION_STORE=redis
 
 # ─── Rate Limiting ─────────────────────────────────────────────────────────────
 THROTTLE_TTL=60000
@@ -221,7 +213,6 @@ TRUSTED_PROXIES=10.0.0.1,172.16.0.0/12
 | `REDIS_URL` | — | No | Redis connection string |
 | `REDIS_SENTINEL_HOSTS` | — | No | Comma-separated Sentinel nodes |
 | `REDIS_SENTINEL_NAME` | `mymaster` | No | Sentinel master name |
-| `SESSION_STORE` | `database` | No | `database` or `redis` |
 | `THROTTLE_TTL` | `60000` | No | Rate limit window (ms) |
 | `THROTTLE_LIMIT` | `100` | No | Max requests per window |
 | `TRUSTED_PROXIES` | — | No | Trusted proxy IPs/CIDR |

@@ -108,7 +108,6 @@ services:
       BACKUP_DIR: /var/lib/idenplane/backups
       # Uncomment to enable Redis cache (requires the redis service above):
       # REDIS_URL: redis://redis:6379
-      # SESSION_STORE: ${SESSION_STORE:-database}
     volumes:
       - backups:/var/lib/idenplane/backups
     depends_on:
@@ -184,7 +183,7 @@ docker compose -f docker-compose.production.yml up -d
 What it sets up beyond the basic production example:
 
 - **Traefik** terminates TLS on `:443` (redirecting `:80` to it) and requests/renews a Let's Encrypt certificate for `$DOMAIN` automatically — no manual certbot steps.
-- **Redis** is enabled out of the box (`REDIS_URL`, `SESSION_STORE=redis` are already set on the `app` service — you don't need to uncomment anything).
+- **Redis** is enabled out of the box (`REDIS_URL` is already set on the `app` service — you don't need to uncomment anything).
 - `db` and `redis` have no published ports — only the `app` and `traefik` containers can reach them, reducing the attack surface versus the basic example's `127.0.0.1:5432` binding.
 - `TRUSTED_PROXIES=*` is set on `app` since Traefik is the only thing that can reach it directly within the compose network — safe here, but don't copy this value into a setup where the app is also directly reachable from elsewhere.
 
@@ -295,7 +294,6 @@ services:
       BASE_URL: ${BASE_URL:-http://localhost:3000}
       # Uncomment to enable Redis cache (requires the redis service above):
       # REDIS_URL: redis://redis:6379
-      # SESSION_STORE: ${SESSION_STORE:-database}
     depends_on:
       db:
         condition: service_healthy
@@ -340,10 +338,9 @@ Redis is optional and can be enabled for session caching:
 
 1. Uncomment the Redis service in your compose file
 
-2. Uncomment the REDIS_URL and SESSION_STORE environment variables:
+2. Uncomment the REDIS_URL environment variable:
    ```yaml
    REDIS_URL: redis://redis:6379
-   SESSION_STORE: ${SESSION_STORE:-database}
    ```
 
 3. Uncomment the Redis health check dependency:

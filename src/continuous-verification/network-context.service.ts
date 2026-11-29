@@ -6,7 +6,7 @@ import type {
   NetworkContextData,
   ContinuousRiskSignal,
 } from './continuous-risk-signals.js';
-import { ipApiUrl } from '../common/geoip/ip-api.js';
+import { geoLookup } from '../common/geoip/geo-lookup.js';
 
 export interface NetworkContextRecord {
   id: string;
@@ -332,23 +332,13 @@ export class NetworkContextService {
       return this.ipCache.get(ip) ?? this.privateIpResult(ip);
     }
 
-    const url = ipApiUrl(
-      ip,
-      'status,message,country,countryCode,city,lat,lon,asn,isp,org,hosting,proxy,vpn,tor',
-    );
-    // No provider chosen (GEOIP_PROVIDER): nothing is sent, nothing is known.
-    if (!url) return this.unknownResult(ip);
-
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(3_000) });
-
-      if (!response.ok) {
-        const result = this.unknownResult(ip);
-        this.cacheIp(ip, result);
-        return result;
-      }
-
-      const data = (await response.json()) as IpApiResponse;
+      const data: IpApiResponse | null = await geoLookup(
+        ip,
+        'status,message,country,countryCode,city,lat,lon,asn,isp,org,hosting,proxy,vpn,tor',
+      );
+      // No provider chosen (GEOIP_PROVIDER): nothing is sent, nothing is known.
+      if (!data) return this.unknownResult(ip);
 
       if (data.status === 'fail') {
         const result = this.unknownResult(ip);

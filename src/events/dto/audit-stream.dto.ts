@@ -1,3 +1,4 @@
+import { IsSafeTargetHost } from '../../common/security/is-safe-webhook-url.validator.js';
 import {
   IsString,
   IsOptional,
@@ -53,6 +54,7 @@ export class CreateAuditStreamDto {
   @ApiPropertyOptional({ example: 'syslog.corp.example.com' })
   @ValidateIf((o: CreateAuditStreamDto) => o.streamType === 'syslog')
   @IsString()
+  @IsSafeTargetHost()
   syslogHost?: string;
 
   @ApiPropertyOptional({ example: 514 })
@@ -104,6 +106,7 @@ export class UpdateAuditStreamDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
+  @IsSafeTargetHost()
   syslogHost?: string;
 
   @ApiPropertyOptional()

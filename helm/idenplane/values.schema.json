@@ -655,7 +655,7 @@
           "type": "string",
           "enum": ["database", "redis"],
           "default": "database",
-          "description": "Session store backend."
+          "description": "Ignored: sessions are always stored in PostgreSQL."
         },
         "USAGE_ACTIVITY_RETENTION_MONTHS": {
           "type": "string",

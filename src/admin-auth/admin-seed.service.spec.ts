@@ -150,11 +150,13 @@ describe('AdminSeedService', () => {
 
       expect(prisma.realm.create).toHaveBeenCalledTimes(1);
       // A fresh install's master realm has brute-force protection on, with a
-      // temporary lockout only (a permanent one could lock admins out).
+      // temporary lockout only (a permanent one could lock admins out), and
+      // no self-registration: the admin realm's users come from admins.
       expect(prisma.realm.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             name: 'master',
+            registrationAllowed: false,
             bruteForceEnabled: true,
             permanentLockoutAfter: 0,
             adminEventsEnabled: true,

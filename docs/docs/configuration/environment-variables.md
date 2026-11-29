@@ -13,27 +13,28 @@ Idenplane's server settings come from environment variables; realm settings are 
 
 ## Quick Reference
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `DATABASE_URL` | — | Yes | PostgreSQL connection string |
-| `DATABASE_MIGRATION_URL` | — | No | URL the Docker image uses for `prisma migrate deploy` only. Defaults to `DATABASE_URL`, with `sslmode=verify-full`/`verify-ca` and `sslrootcert` translated to Prisma's `sslmode=require&sslcert=…&sslaccept=strict` so migrations verify the database certificate too |
-| `PORT` | `3000` | No | Server port |
-| `NODE_ENV` | unset (non-production); `production` in the Docker image | No | Environment: `development`, `production` |
-| `BASE_URL` | `http://localhost:3000` | No | Public URL for redirects and emails |
-| `ADMIN_API_KEY` | — | Yes (prod) | API key for admin endpoints; see [API Authentication](#api-authentication) |
-| `WEBHOOK_SECRET_KEY` | — | Yes (prod) | AES-256-GCM key for every secret stored encrypted (not only webhooks) |
-| `WEBHOOK_ENCRYPTION_SALT` | — | Yes (prod) | Salt for webhook key derivation |
-| `REDIS_URL` | — | No | Redis connection string |
-| `SESSION_STORE` | `database` | No | Session backend: `database` or `redis` |
-| `THROTTLE_TTL` | `60000` | No | Rate limit window (ms) |
-| `THROTTLE_LIMIT` | `100` | No | Max requests per window |
-| `TRUSTED_PROXIES` | — | No | Trusted proxy IPs or CIDR blocks |
-| `GEOIP_PROVIDER` | `none` | No | Where geo-IP lookups (impossible travel, network context, sign-in locations) send the user's IP: `none` (no lookups), `ip-api-pro` (`https://pro.ip-api.com`, needs `GEOIP_API_KEY`), or `ip-api` (the free endpoint, **plain HTTP**: the address and answer travel unencrypted) |
-| `GEOIP_API_KEY` | — | With `ip-api-pro` | ip-api Pro key. Without it, `ip-api-pro` makes no lookups |
-| `SWAGGER_ENABLED` | on outside production, off in production | No | `true` publishes Swagger UI (`/api`) and the OpenAPI document (`/api-json`) in production too; `false` turns them off everywhere |
-| `MTLS_ENABLED` | `false` | No | Client certificates (RFC 8705); see [Client Certificates](#client-certificates-mtls) |
-| `BOOTSTRAP_FILE` | — | No | Path of a bootstrap document: at the first start of a fresh instance, its realms are created and the setup wizard is closed; see [Unattended Bootstrap](../deployment/unattended-bootstrap.md) |
-| `BOOTSTRAP_JSON` | — | No | The bootstrap document itself, instead of `BOOTSTRAP_FILE` (not both). Treat it as a secret if it holds any |
+| Variable                  | Default                                                  | Required          | Description                                                                                                                                                                                                                                                                                                                                                |
+| ------------------------- | -------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`            | —                                                        | Yes               | PostgreSQL connection string                                                                                                                                                                                                                                                                                                                               |
+| `DATABASE_MIGRATION_URL`  | —                                                        | No                | URL the Docker image uses for `prisma migrate deploy` only. Defaults to `DATABASE_URL`, with `sslmode=verify-full`/`verify-ca` and `sslrootcert` translated to Prisma's `sslmode=require&sslcert=…&sslaccept=strict` so migrations verify the database certificate too                                                                                     |
+| `PORT`                    | `3000`                                                   | No                | Server port                                                                                                                                                                                                                                                                                                                                                |
+| `NODE_ENV`                | unset (non-production); `production` in the Docker image | No                | Environment: `development`, `production`                                                                                                                                                                                                                                                                                                                   |
+| `BASE_URL`                | `http://localhost:3000`                                  | No                | Public URL for redirects and emails                                                                                                                                                                                                                                                                                                                        |
+| `ADMIN_API_KEY`           | —                                                        | Yes (prod)        | API key for admin endpoints; see [API Authentication](#api-authentication)                                                                                                                                                                                                                                                                                 |
+| `WEBHOOK_SECRET_KEY`      | —                                                        | Yes (prod)        | AES-256-GCM key for every secret stored encrypted (not only webhooks)                                                                                                                                                                                                                                                                                      |
+| `WEBHOOK_ENCRYPTION_SALT` | —                                                        | Yes (prod)        | Salt for webhook key derivation                                                                                                                                                                                                                                                                                                                            |
+| `REDIS_URL`               | —                                                        | No                | Redis connection string                                                                                                                                                                                                                                                                                                                                    |
+| `THROTTLE_TTL`            | `60000`                                                  | No                | Rate limit window (ms)                                                                                                                                                                                                                                                                                                                                     |
+| `THROTTLE_LIMIT`          | `100`                                                    | No                | Max requests per window                                                                                                                                                                                                                                                                                                                                    |
+| `TRUSTED_PROXIES`         | —                                                        | No                | Trusted proxy IPs or CIDR blocks                                                                                                                                                                                                                                                                                                                           |
+| `GEOIP_PROVIDER`          | `none`                                                   | No                | Where geo-IP lookups (impossible travel, network context, sign-in locations) send the user's IP: `none` (no lookups), `maxmind` (local MaxMind databases: the address never leaves the server), `ip-api-pro` (`https://pro.ip-api.com`, needs `GEOIP_API_KEY`), or `ip-api` (the free endpoint, **plain HTTP**: the address and answer travel unencrypted) |
+| `GEOIP_MAXMIND_CITY_DB`   | —                                                        | With `maxmind`    | Path to a MaxMind City database (`GeoLite2-City.mmdb` or `GeoIP2-City.mmdb`): country, city and coordinates. GeoLite2 is free with a MaxMind account and licence key; run `geoipupdate` to keep it current, and a replaced file is picked up without a restart                                                                                             |
+| `GEOIP_MAXMIND_ASN_DB`    | —                                                        | No                | Path to a MaxMind ASN database (`GeoLite2-ASN.mmdb`): the network's AS number and organisation. MaxMind's databases say nothing about VPNs, proxies, Tor or hosting, so those signals stay unknown with `maxmind`                                                                                                                                          |
+| `GEOIP_API_KEY`           | —                                                        | With `ip-api-pro` | ip-api Pro key. Without it, `ip-api-pro` makes no lookups                                                                                                                                                                                                                                                                                                  |
+| `SWAGGER_ENABLED`         | on outside production, off in production                 | No                | `true` publishes Swagger UI (`/api`) and the OpenAPI document (`/api-json`) in production too; `false` turns them off everywhere                                                                                                                                                                                                                           |
+| `MTLS_ENABLED`            | `false`                                                  | No                | Client certificates (RFC 8705); see [Client Certificates](#client-certificates-mtls)                                                                                                                                                                                                                                                                       |
+| `BOOTSTRAP_FILE`          | —                                                        | No                | Path of a bootstrap document: at the first start of a fresh instance, its realms are created and the setup wizard is closed; see [Unattended Bootstrap](../deployment/unattended-bootstrap.md)                                                                                                                                                             |
+| `BOOTSTRAP_JSON`          | —                                                        | No                | The bootstrap document itself, instead of `BOOTSTRAP_FILE` (not both). Treat it as a secret if it holds any                                                                                                                                                                                                                                                |
 
 ---
 
@@ -53,13 +54,13 @@ In production, connect over TLS and verify the server certificate (`sslmode=veri
 
 Control the server's network and runtime settings.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `PORT` | `3000` | No | Port the server listens on |
-| `NODE_ENV` | unset | No | Environment: `development`, `production`, `test`. Unset counts as non-production; the Docker image sets `production` |
-| `BASE_URL` | `http://localhost:3000` | No | Public URL used for redirects, emails, and OAuth callbacks |
-| `LOG_LEVEL` | `info` in production, `debug` otherwise | No | Lowest level written to the log: `fatal`, `error`, `warn`, `info`, `debug`, `trace` |
-| `LOG_ACCESS` | `errors` | No | Which HTTP requests get an access-log line: `errors` (failed requests only: 4xx as `warn`, 5xx as `error`), `all` (every request, successful ones at `info`), or `off` |
+| Variable     | Default                                 | Required | Description                                                                                                                                                            |
+| ------------ | --------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PORT`       | `3000`                                  | No       | Port the server listens on                                                                                                                                             |
+| `NODE_ENV`   | unset                                   | No       | Environment: `development`, `production`, `test`. Unset counts as non-production; the Docker image sets `production`                                                   |
+| `BASE_URL`   | `http://localhost:3000`                 | No       | Public URL used for redirects, emails, and OAuth callbacks                                                                                                             |
+| `LOG_LEVEL`  | `info` in production, `debug` otherwise | No       | Lowest level written to the log: `fatal`, `error`, `warn`, `info`, `debug`, `trace`                                                                                    |
+| `LOG_ACCESS` | `errors`                                | No       | Which HTTP requests get an access-log line: `errors` (failed requests only: 4xx as `warn`, 5xx as `error`), `all` (every request, successful ones at `info`), or `off` |
 
 ### Examples
 
@@ -87,15 +88,15 @@ The following variables are **required in production**. Idenplane will refuse to
 
 ### API Authentication
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `ADMIN_API_KEY` | — | Yes (prod) | Secret API key for admin endpoints. In production it must be at least 32 characters and not a placeholder, or the server exits at startup. The Docker image refuses to start in production without it; run from source, an unset key only disables API-key authentication |
-| `ADMIN_USER` | `admin` | No | Initial admin username (only used on first run) |
-| `ADMIN_PASSWORD` | None: generated outside production | Production, first start | Initial admin password (only used on first run). There is no default password. Outside production, an unset value gets a random password that is printed once in the log of the first start. `admin` and the documented placeholders are refused (outside production, `ALLOW_INSECURE_ADMIN_PASSWORD=true` accepts them for a throwaway local instance). With `NODE_ENV=production` the first start refuses a missing, default or shorter-than-12-character value |
-| `ALLOW_INSECURE_ADMIN_PASSWORD` | `false` | No | Outside production only: accept `admin` or a documented placeholder as `ADMIN_PASSWORD`. Never set it on an instance anyone else can reach |
-| `ADMIN_MFA_REQUIRED` | unset | No | `true` requires a second factor (authenticator app or passkey) for every admin, and the console cannot turn it off. `false` turns the requirement off whatever is stored; use it only to recover. Unset: the **Require a second factor for every admin** setting decides, which is on for installs created with 0.11.0 or later and off after an upgrade. See [Admin console MFA](/security/admin-mfa) |
-| `ADMIN_WEBAUTHN_RP_ID` | master realm's WebAuthn RP ID, else the host of `BASE_URL` | No | Relying-party ID of the admin console's passkeys |
-| `ADMIN_WEBAUTHN_ORIGINS` | origin of `BASE_URL` | No | Comma-separated origins the console is served from, for its passkeys. Set it when the console is reached on another host name |
+| Variable                        | Default                                                    | Required                | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------- | ---------------------------------------------------------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_API_KEY`                 | —                                                          | Yes (prod)              | Secret API key for admin endpoints. In production it must be at least 32 characters and not a placeholder, or the server exits at startup. The Docker image refuses to start in production without it; run from source, an unset key only disables API-key authentication                                                                                                                                                                                         |
+| `ADMIN_USER`                    | `admin`                                                    | No                      | Initial admin username (only used on first run)                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| `ADMIN_PASSWORD`                | None: generated outside production                         | Production, first start | Initial admin password (only used on first run). There is no default password. Outside production, an unset value gets a random password that is printed once in the log of the first start. `admin` and the documented placeholders are refused (outside production, `ALLOW_INSECURE_ADMIN_PASSWORD=true` accepts them for a throwaway local instance). With `NODE_ENV=production` the first start refuses a missing, default or shorter-than-12-character value |
+| `ALLOW_INSECURE_ADMIN_PASSWORD` | `false`                                                    | No                      | Outside production only: accept `admin` or a documented placeholder as `ADMIN_PASSWORD`. Never set it on an instance anyone else can reach                                                                                                                                                                                                                                                                                                                        |
+| `ADMIN_MFA_REQUIRED`            | unset                                                      | No                      | `true` requires a second factor (authenticator app or passkey) for every admin, and the console cannot turn it off. `false` turns the requirement off whatever is stored; use it only to recover. Unset: the **Require a second factor for every admin** setting decides, which is on for installs created with 0.11.0 or later and off after an upgrade. See [Admin console MFA](/security/admin-mfa)                                                            |
+| `ADMIN_WEBAUTHN_RP_ID`          | master realm's WebAuthn RP ID, else the host of `BASE_URL` | No                      | Relying-party ID of the admin console's passkeys                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `ADMIN_WEBAUTHN_ORIGINS`        | origin of `BASE_URL`                                       | No                      | Comma-separated origins the console is served from, for its passkeys. Set it when the console is reached on another host name                                                                                                                                                                                                                                                                                                                                     |
 
 Generate a secure key:
 
@@ -124,14 +125,14 @@ The first start creates the `master` realm and its admin (`ADMIN_USER`, default 
 
 ### Webhook Encryption
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `WEBHOOK_SECRET_KEY` | — | Yes (prod) | 32-byte (or longer) key from which the AES-256-GCM key for every secret stored encrypted is derived: webhook, identity provider, LDAP, SMTP and provider secrets, audit stream headers, SSO connection secrets, signing keys and TOTP seeds. See [Production → Encryption at rest](../deployment/production.md#encryption-at-rest) |
-| `WEBHOOK_ENCRYPTION_SALT` | — | Yes (prod) | 16-byte salt used when deriving the AES key via scrypt |
-| `WEBHOOK_SECRET_KEY_PREVIOUS` | — | No | Only while [rotating the encryption key](../deployment/production.md#rotating-the-encryption-key): the old `WEBHOOK_SECRET_KEY`. Decrypts only; on start, every value under it is re-encrypted with the current key. Defaults to `WEBHOOK_SECRET_KEY` when only the salt changes. Remove it once the log reports `Key rotation complete`. Never generated |
-| `WEBHOOK_ENCRYPTION_SALT_PREVIOUS` | — | No | Only while rotating: the old `WEBHOOK_ENCRYPTION_SALT`. Defaults to `WEBHOOK_ENCRYPTION_SALT` when only the key changes |
-| `STORED_SECRETS_ACCEPT_KEY` | — | No | `true` for one start only: accept the configured key when the first start of encryption at rest finds stored values that look encrypted but do not decrypt (plaintext that merely looks like ciphertext). Never set it to get past a wrong key |
-| `STORED_SECRETS_ACCEPT_UNREADABLE` | — | No | `true` for one start only: start although some stored secrets decrypt with no configured key (with neither key during a rotation). They are left as they are and logged; set each again. Without it, such a value stops the start and nothing is rewritten |
+| Variable                           | Default | Required   | Description                                                                                                                                                                                                                                                                                                                                               |
+| ---------------------------------- | ------- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WEBHOOK_SECRET_KEY`               | —       | Yes (prod) | 32-byte (or longer) key from which the AES-256-GCM key for every secret stored encrypted is derived: webhook, identity provider, LDAP, SMTP and provider secrets, audit stream headers, SSO connection secrets, signing keys and TOTP seeds. See [Production → Encryption at rest](../deployment/production.md#encryption-at-rest)                        |
+| `WEBHOOK_ENCRYPTION_SALT`          | —       | Yes (prod) | 16-byte salt used when deriving the AES key via scrypt                                                                                                                                                                                                                                                                                                    |
+| `WEBHOOK_SECRET_KEY_PREVIOUS`      | —       | No         | Only while [rotating the encryption key](../deployment/production.md#rotating-the-encryption-key): the old `WEBHOOK_SECRET_KEY`. Decrypts only; on start, every value under it is re-encrypted with the current key. Defaults to `WEBHOOK_SECRET_KEY` when only the salt changes. Remove it once the log reports `Key rotation complete`. Never generated |
+| `WEBHOOK_ENCRYPTION_SALT_PREVIOUS` | —       | No         | Only while rotating: the old `WEBHOOK_ENCRYPTION_SALT`. Defaults to `WEBHOOK_ENCRYPTION_SALT` when only the key changes                                                                                                                                                                                                                                   |
+| `STORED_SECRETS_ACCEPT_KEY`        | —       | No         | `true` for one start only: accept the configured key when the first start of encryption at rest finds stored values that look encrypted but do not decrypt (plaintext that merely looks like ciphertext). Never set it to get past a wrong key                                                                                                            |
+| `STORED_SECRETS_ACCEPT_UNREADABLE` | —       | No         | `true` for one start only: start although some stored secrets decrypt with no configured key (with neither key during a rotation). They are left as they are and logged; set each again. Without it, such a value stops the start and nothing is rewritten                                                                                                |
 
 ```bash
 # Generate webhook encryption key
@@ -155,25 +156,25 @@ WEBHOOK_ENCRYPTION_SALT=REPLACE_ME_WITH_A_UNIQUE_RANDOM_SALT
 
 ### Sign-in
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `AUTH_FLOW_RUNTIME_ENABLED` | off | No | `true` lets realms run bound custom auth flows at login (see [Custom Auth Flows](/guides/auth-flows)). Off: every realm uses the built-in login. |
-| `RECAPTCHA_SECRET_KEY` | — | No | reCAPTCHA v3 secret used for a realm whose CAPTCHA provider is `recaptcha` but that has no `recaptchaSecretKey` of its own. A realm's own secret always wins. See [Self-Registration and CAPTCHA](/guides/registration-captcha). |
-| `HCAPTCHA_SECRET_KEY` | — | No | The same fallback for realms using `hcaptcha`. |
-| `ENFORCE_ACR_ON_FRESH_LOGIN` | off | No | `true` makes a fresh sign-in honour what the authorization request asks of `acr`: the login form carries `acr_values` and `claims`, and an `acr` requested as an Essential Claim (OIDC `claims` parameter) is mandatory. A sign-in that cannot meet it ends with `unmet_authentication_requirements` instead of a code at a weaker level. `acr_values` stays voluntary. Custom login themes should add the hidden fields `acr_values` and `claims` (see the built-in `login.hbs`). |
+| Variable                     | Default | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ---------------------------- | ------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AUTH_FLOW_RUNTIME_ENABLED`  | off     | No       | `true` lets realms run bound custom auth flows at login (see [Custom Auth Flows](/guides/auth-flows)). Off: every realm uses the built-in login.                                                                                                                                                                                                                                                                                                                                   |
+| `RECAPTCHA_SECRET_KEY`       | —       | No       | reCAPTCHA v3 secret used for a realm whose CAPTCHA provider is `recaptcha` but that has no `recaptchaSecretKey` of its own. A realm's own secret always wins. See [Self-Registration and CAPTCHA](/guides/registration-captcha).                                                                                                                                                                                                                                                   |
+| `HCAPTCHA_SECRET_KEY`        | —       | No       | The same fallback for realms using `hcaptcha`.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| `ENFORCE_ACR_ON_FRESH_LOGIN` | off     | No       | `true` makes a fresh sign-in honour what the authorization request asks of `acr`: the login form carries `acr_values` and `claims`, and an `acr` requested as an Essential Claim (OIDC `claims` parameter) is mandatory. A sign-in that cannot meet it ends with `unmet_authentication_requirements` instead of a code at a weaker level. `acr_values` stays voluntary. Custom login themes should add the hidden fields `acr_values` and `claims` (see the built-in `login.hbs`). |
 
 ### Back-channel logout
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `BACKCHANNEL_LOGOUT_ALLOW_LINK_LOCAL` | off | No | Since 0.13.0. `true` lets logout tokens go to a `backchannelLogoutUri` that is, or resolves to, a link-local or cloud-metadata address (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`). Off: such deliveries are refused and logged. Private and loopback addresses are always allowed. See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
+| Variable                              | Default | Required | Description                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `BACKCHANNEL_LOGOUT_ALLOW_LINK_LOCAL` | off     | No       | Since 0.13.0. `true` lets logout tokens go to a `backchannelLogoutUri` that is, or resolves to, a link-local or cloud-metadata address (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`, `100.100.100.200`, `192.0.0.192`). Off: such deliveries are refused and logged. Private and loopback addresses are always allowed. See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
 
 ### SAML identity provider
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `SAML_REQUEST_MAX_AGE_SECONDS` | `300` | No | How old an AuthnRequest may be when it arrives, from its `IssueInstant`. 0 to 3600. Older requests are refused. See [Troubleshooting → SAML SSO](../troubleshooting.mdx#saml-sso). |
-| `SAML_CLOCK_SKEW_SECONDS` | `180` | No | How far apart a service provider's clock and Idenplane's may be. 0 to 900. A request may be this far in the future, or this much older than the maximum age. |
+| Variable                       | Default | Required | Description                                                                                                                                                                        |
+| ------------------------------ | ------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SAML_REQUEST_MAX_AGE_SECONDS` | `300`   | No       | How old an AuthnRequest may be when it arrives, from its `IssueInstant`. 0 to 3600. Older requests are refused. See [Troubleshooting → SAML SSO](../troubleshooting.mdx#saml-sso). |
+| `SAML_CLOCK_SKEW_SECONDS`      | `180`   | No       | How far apart a service provider's clock and Idenplane's may be. 0 to 900. A request may be this far in the future, or this much older than the maximum age.                       |
 
 An invalid value falls back to the default. Each accepted AuthnRequest ID is remembered for its service provider for the maximum age plus the skew, so a request can be accepted once. Fix clock drift with NTP rather than by raising the skew.
 
@@ -190,9 +191,9 @@ Issuing a client-credentials token, verifying one, or reading discovery and JWKS
 
 The database keeps those copies current. Triggers on the tables behind them (realms, clients, signing keys, users, roles, groups and their memberships, custom attributes, client scopes and mappers, revoked tokens, sessions) send a PostgreSQL notification whenever something the cache holds changes, and each process drops what changed as soon as it hears it. This works however the change was made (Admin API, import, SQL by hand), and on every replica. Each process holds one extra database connection for this. If that connection drops, the process reads from the database until it is back, and then starts with an empty cache. A missed notification therefore never leaves stale data behind.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `CACHE_L1` | on | No | Set to `off` to disable the in-process cache. |
+| Variable   | Default | Required | Description                                   |
+| ---------- | ------- | -------- | --------------------------------------------- |
+| `CACHE_L1` | on      | No       | Set to `off` to disable the in-process cache. |
 
 Set `CACHE_L1=off` when Idenplane reaches PostgreSQL through a connection pooler in **transaction** mode, such as PgBouncer with `pool_mode = transaction`. `LISTEN` appears to work there, but notifications are never delivered. Session mode, or a direct connection, is fine. The cache is also off when the database is not PostgreSQL.
 
@@ -202,9 +203,9 @@ With Redis configured, the same notifications also delete the shared Redis entri
 
 By default an Idenplane container runs one Node.js process, which uses about one CPU however many the container has. To use them all, set `WEB_CONCURRENCY`. The container then starts a small primary process, which runs one worker per CPU. The workers share the port, and everything they must agree on goes through PostgreSQL: caches, scheduled jobs, live session events and plugin state. The primary restarts a worker that crashes. If workers keep failing at startup, it stops the container with the workers' error, rather than retrying for ever.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `WEB_CONCURRENCY` | `1` | No | `auto` for one worker per usable CPU, or a number of workers. |
+| Variable          | Default | Required | Description                                                   |
+| ----------------- | ------- | -------- | ------------------------------------------------------------- |
+| `WEB_CONCURRENCY` | `1`     | No       | `auto` for one worker per usable CPU, or a number of workers. |
 
 "Usable" means the CPUs the container may actually use: its cpuset (`--cpuset-cpus`) and its CPU quota (`--cpus`, or a Kubernetes `resources.limits.cpu`), whichever is smaller. A pod limited to 2 CPUs on a 64-core node runs 2 workers, not 64.
 
@@ -214,7 +215,7 @@ Each worker is a full process: it needs roughly another 150–200 MiB of memory.
 - **Database pool:** about `2 × CPUs + 1` connections in total, but at least 5 per worker.
 - **Global throttle:** `THROTTLE_LIMIT` per container.
 
-Each process also keeps two connections of its own, the cache-invalidation listener and the leader lock. A container with *N* workers therefore uses up to its pool plus 2 × *N* connections. Size PostgreSQL's `max_connections` for all your containers together.
+Each process also keeps two connections of its own, the cache-invalidation listener and the leader lock. A container with _N_ workers therefore uses up to its pool plus 2 × _N_ connections. Size PostgreSQL's `max_connections` for all your containers together.
 
 ### Scheduled jobs with several instances
 
@@ -222,29 +223,29 @@ Some scheduled jobs must run once per tick across all instances, not once per in
 
 Live session events (`/realms/{realm}/session-events` WebSockets) are fanned out through PostgreSQL `NOTIFY`, so a client gets them whichever instance it is connected to.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `LEADER_ELECTION` | on | No | Set to `off` to make every instance run every job (a single instance, or a connection pooler in transaction mode, which cannot hold the lock). |
+| Variable          | Default | Required | Description                                                                                                                                    |
+| ----------------- | ------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `LEADER_ELECTION` | on      | No       | Set to `off` to make every instance run every job (a single instance, or a connection pooler in transaction mode, which cannot hold the lock). |
 
 ### Instance usage
 
 The [Instance Usage API](/api/usage) records one row per active user and month (month, realm id, user id). It keeps them for a limited time, so the ids of deleted users are not kept for ever.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `USAGE_ACTIVITY_RETENTION_MONTHS` | `13` | No | Whole months of monthly activity kept before the current month; older months are deleted every hour by the scheduled-job leader, in small batches. `1` to `1200`, or `off` to keep every month. The current and the previous month are never deleted. Any other value stops the server at startup. The default keeps the last closed month and the same month a year earlier. A pruned month is reported with `period.pruned: true`. |
+| Variable                          | Default | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| --------------------------------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `USAGE_ACTIVITY_RETENTION_MONTHS` | `13`    | No       | Whole months of monthly activity kept before the current month; older months are deleted every hour by the scheduled-job leader, in small batches. `1` to `1200`, or `off` to keep every month. The current and the previous month are never deleted. Any other value stops the server at startup. The default keeps the last closed month and the same month a year earlier. A pruned month is reported with `period.pruned: true`. |
 
 ---
 
 ## Redis (Optional)
 
-Redis is optional but recommended for production deployments with multiple instances or when you need shared session storage.
+Redis is optional. With more than one instance it shares the cache, the revoked-token list and the rate-limit counters between them. Sessions are always stored in PostgreSQL.
 
 ### Basic Configuration
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `REDIS_URL` | — | No | Redis connection string. If not set, Idenplane runs without Redis. |
+| Variable    | Default | Required | Description                                                        |
+| ----------- | ------- | -------- | ------------------------------------------------------------------ |
+| `REDIS_URL` | —       | No       | Redis connection string. If not set, Idenplane runs without Redis. |
 
 ```bash
 # Basic Redis connection
@@ -261,10 +262,10 @@ REDIS_URL=rediss://localhost:6379
 
 For Redis Sentinel deployments:
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `REDIS_SENTINEL_HOSTS` | — | No | Comma-separated list of Sentinel host:port pairs (e.g., `sentinel1:26379,sentinel2:26379`) |
-| `REDIS_SENTINEL_NAME` | `mymaster` | No | Name of the Sentinel master to monitor |
+| Variable               | Default    | Required | Description                                                                                |
+| ---------------------- | ---------- | -------- | ------------------------------------------------------------------------------------------ |
+| `REDIS_SENTINEL_HOSTS` | —          | No       | Comma-separated list of Sentinel host:port pairs (e.g., `sentinel1:26379,sentinel2:26379`) |
+| `REDIS_SENTINEL_NAME`  | `mymaster` | No       | Name of the Sentinel master to monitor                                                     |
 
 ```bash
 # Redis Sentinel configuration
@@ -275,17 +276,7 @@ REDIS_SENTINEL_NAME=mymaster
 
 ### Session Storage
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `SESSION_STORE` | `database` | No | Backend for session storage: `database` or `redis` |
-
-```bash
-# Use Redis for session storage (requires REDIS_URL)
-SESSION_STORE=redis
-
-# Use database for sessions (default)
-SESSION_STORE=database
-```
+Sessions are always stored in PostgreSQL. `SESSION_STORE`, documented in earlier releases, was never read by the server and is ignored.
 
 ---
 
@@ -295,10 +286,10 @@ Protect your API from abuse with configurable throttling.
 
 This is a coarse flood guard, per client IP and **per container** (split between the container's workers, if any): with three containers a client can make up to three times `THROTTLE_LIMIT` requests per window. It is kept in memory so it costs nothing per request. The limits that matter for abuse are shared by every instance through the database: the realm's rate limits (`rateLimitEnabled`, per IP, client and user), brute-force lockout, and the per-address limits on mail that a request can trigger. A verification resend or a password reset sends at most one email a minute to an account, and a magic link at most `magicLinkRateLimitPerEmail` every 15 minutes.
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `THROTTLE_TTL` | `60000` | No | Time window for rate limiting in milliseconds |
-| `THROTTLE_LIMIT` | `100` | No | Maximum requests allowed per window |
+| Variable         | Default | Required | Description                                   |
+| ---------------- | ------- | -------- | --------------------------------------------- |
+| `THROTTLE_TTL`   | `60000` | No       | Time window for rate limiting in milliseconds |
+| `THROTTLE_LIMIT` | `100`   | No       | Maximum requests allowed per window           |
 
 ```bash
 # 1 minute window, 100 requests max (default)
@@ -316,23 +307,23 @@ THROTTLE_LIMIT=500
 
 The admin API has its own per-IP limits:
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `ADMIN_API_KEY_RL_PER_MINUTE` | `60` | No | Requests authenticated with the admin API key, per client IP per minute |
-| `ADMIN_API_KEY_RL_PER_HOUR` | `1000` | No | The same, per hour |
-| `ADMIN_IP_RL_PER_MINUTE` | `5` | No | Admin console sign-in attempts per client IP per minute |
-| `ADMIN_IP_RL_PER_HOUR` | `50` | No | The same, per hour |
+| Variable                      | Default | Required | Description                                                             |
+| ----------------------------- | ------- | -------- | ----------------------------------------------------------------------- |
+| `ADMIN_API_KEY_RL_PER_MINUTE` | `60`    | No       | Requests authenticated with the admin API key, per client IP per minute |
+| `ADMIN_API_KEY_RL_PER_HOUR`   | `1000`  | No       | The same, per hour                                                      |
+| `ADMIN_IP_RL_PER_MINUTE`      | `5`     | No       | Admin console sign-in attempts per client IP per minute                 |
+| `ADMIN_IP_RL_PER_HOUR`        | `50`    | No       | The same, per hour                                                      |
 
 ---
 
 ## Performance Tuning
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `DATABASE_POOL_MAX` | `max(5, ceil(2 × CPUs / workers) + 1)` | No | Maximum PostgreSQL connections per process. With several workers or instances, the total is the sum; keep it under PostgreSQL's `max_connections` |
-| `DATABASE_POOL_MIN` | `2` | No | Connections kept open per process |
-| `DATABASE_POOL_IDLE_TIMEOUT_MS` | `30000` | No | Idle time before a pooled connection is closed |
-| `ARGON2_MAX_CONCURRENCY` | CPUs ÷ workers (at least 1) | No | Password hashes computed at the same time per process; more wait in a queue |
+| Variable                        | Default                                | Required | Description                                                                                                                                       |
+| ------------------------------- | -------------------------------------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_POOL_MAX`             | `max(5, ceil(2 × CPUs / workers) + 1)` | No       | Maximum PostgreSQL connections per process. With several workers or instances, the total is the sum; keep it under PostgreSQL's `max_connections` |
+| `DATABASE_POOL_MIN`             | `2`                                    | No       | Connections kept open per process                                                                                                                 |
+| `DATABASE_POOL_IDLE_TIMEOUT_MS` | `30000`                                | No       | Idle time before a pooled connection is closed                                                                                                    |
+| `ARGON2_MAX_CONCURRENCY`        | CPUs ÷ workers (at least 1)            | No       | Password hashes computed at the same time per process; more wait in a queue                                                                       |
 
 ---
 
@@ -340,12 +331,12 @@ The admin API has its own per-IP limits:
 
 A realm's SMS settings (admin console, **SMS** tab) take precedence. When a realm leaves a provider credential empty, the server falls back to these:
 
-| Variable | Provider |
-|----------|----------|
-| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER` | Twilio |
-| `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_PHONE_NUMBER` | Vonage |
-| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_SNS_FROM_NUMBER` | AWS SNS |
-| `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_HEADERS`, `SMS_WEBHOOK_TIMEOUT_MS` | Generic webhook |
+| Variable                                                                          | Provider        |
+| --------------------------------------------------------------------------------- | --------------- |
+| `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_PHONE_NUMBER`                  | Twilio          |
+| `VONAGE_API_KEY`, `VONAGE_API_SECRET`, `VONAGE_PHONE_NUMBER`                      | Vonage          |
+| `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION`, `AWS_SNS_FROM_NUMBER` | AWS SNS         |
+| `SMS_WEBHOOK_URL`, `SMS_WEBHOOK_HEADERS`, `SMS_WEBHOOK_TIMEOUT_MS`                | Generic webhook |
 
 ---
 
@@ -355,9 +346,9 @@ Idenplane sits behind a reverse proxy (nginx, Cloudflare, load balancer) to impr
 
 ### Configuration
 
-| Variable | Default | Required | Description |
-|----------|---------|----------|-------------|
-| `TRUSTED_PROXIES` | — | No | Comma-separated list of trusted proxy IPs or CIDR blocks |
+| Variable          | Default | Required | Description                                              |
+| ----------------- | ------- | -------- | -------------------------------------------------------- |
+| `TRUSTED_PROXIES` | —       | No       | Comma-separated list of trusted proxy IPs or CIDR blocks |
 
 ### Examples
 
@@ -387,26 +378,26 @@ OAuth client authentication with TLS client certificates ([RFC 8705](https://www
 
 The server checks these settings at startup. An unsafe or incomplete setting stops the process with an error that names the variable, even while `MTLS_ENABLED` is `false`.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MTLS_ENABLED` | `false` | Master switch. While it is off, the listener does not start and certificate headers are ignored. |
-| `MTLS_LISTEN_PORT` | — | Port of an extra HTTPS listener that asks every client for a certificate. Requires `MTLS_TLS_CERT_FILE` and `MTLS_TLS_KEY_FILE`. |
-| `MTLS_LISTEN_HOST` | all interfaces | Address the listener binds to. |
-| `MTLS_TLS_CERT_FILE` | — | Server certificate (PEM) for the listener. |
-| `MTLS_TLS_KEY_FILE` | — | Private key (PEM) for the listener. |
-| `MTLS_TLS_KEY_PASSPHRASE_FILE` | — | File that holds the key's passphrase. |
-| `MTLS_TLS_MIN_VERSION` | `TLSv1.2` | `TLSv1.2` or `TLSv1.3`. |
-| `MTLS_HANDSHAKE_CA_FILE` | — | CA certificates named in the TLS CertificateRequest, so clients pick the right certificate. This is only a hint: the listener accepts any certificate at the handshake, and trust is decided for each realm. |
-| `MTLS_GLOBAL_TRUST_ANCHORS_FILE` | — | PEM bundle of CA certificates that realms with `mtlsTrustGlobalAnchors` trust for `tls_client_auth`, besides their own anchors. Read at startup; a missing file or a certificate that is not a CA stops the server. |
-| `MTLS_BASE_URL` | — | `https` origin of the certificate listener (or the proxy that asks for certificates). Discovery publishes `mtls_endpoint_aliases` under it for realms with certificate authentication on. It must be `https`. |
-| `MTLS_PROXY_CERT_HEADER` | — | Header in which a TLS-terminating proxy forwards the client certificate. Requires `MTLS_TRUSTED_PROXY_CIDRS`. |
-| `MTLS_PROXY_CERT_FORMAT` | `pem-urlencoded` | `pem-urlencoded` (one URL-encoded PEM `CERTIFICATE` block, like nginx `$ssl_client_escaped_cert`) or `rfc9440` (`:base64-DER:`, the `Client-Cert` header of RFC 9440). |
-| `MTLS_PROXY_CERT_CHAIN_HEADER` | — | Optional header with the intermediates, in the same format (several PEM blocks, or a comma-separated RFC 9440 list). |
-| `MTLS_TRUSTED_PROXY_CIDRS` | — | Comma-separated IPv4/IPv6 addresses and CIDR blocks of the proxies allowed to send the certificate headers. It is matched against the TCP peer only, never against `X-Forwarded-For`. `*`, `0.0.0.0/0` and `::/0` are refused. |
-| `MTLS_PROXY_UNTRUSTED_HEADER_ACTION` | `reject` | What happens when a certificate header comes from any other peer: `reject` answers `400 invalid_request`, `strip` removes the header and continues. Either way the event is logged, at most once a minute per peer. |
-| `MTLS_MAX_CERT_HEADER_BYTES` | `16384` | Largest accepted certificate header. A larger one, a repeated one, or one with more than one certificate is rejected. |
-| `MTLS_MAX_CHAIN_DEPTH` | `5` | Most intermediates read from the handshake or the chain header, and the longest `tls_client_auth` path accepted, leaf included and trust anchor excluded (1–10). |
-| `MTLS_AUTH_FAILURE_LIMIT_PER_MINUTE` | `20` | Failed certificate authentications allowed per realm and certificate (`x5t#S256`) each minute. Further attempts with that certificate get `429 slow_down` with `Retry-After` until the minute ends. Counted in Redis, or in the database without it. |
+| Variable                             | Default          | Description                                                                                                                                                                                                                                          |
+| ------------------------------------ | ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `MTLS_ENABLED`                       | `false`          | Master switch. While it is off, the listener does not start and certificate headers are ignored.                                                                                                                                                     |
+| `MTLS_LISTEN_PORT`                   | —                | Port of an extra HTTPS listener that asks every client for a certificate. Requires `MTLS_TLS_CERT_FILE` and `MTLS_TLS_KEY_FILE`.                                                                                                                     |
+| `MTLS_LISTEN_HOST`                   | all interfaces   | Address the listener binds to.                                                                                                                                                                                                                       |
+| `MTLS_TLS_CERT_FILE`                 | —                | Server certificate (PEM) for the listener.                                                                                                                                                                                                           |
+| `MTLS_TLS_KEY_FILE`                  | —                | Private key (PEM) for the listener.                                                                                                                                                                                                                  |
+| `MTLS_TLS_KEY_PASSPHRASE_FILE`       | —                | File that holds the key's passphrase.                                                                                                                                                                                                                |
+| `MTLS_TLS_MIN_VERSION`               | `TLSv1.2`        | `TLSv1.2` or `TLSv1.3`.                                                                                                                                                                                                                              |
+| `MTLS_HANDSHAKE_CA_FILE`             | —                | CA certificates named in the TLS CertificateRequest, so clients pick the right certificate. This is only a hint: the listener accepts any certificate at the handshake, and trust is decided for each realm.                                         |
+| `MTLS_GLOBAL_TRUST_ANCHORS_FILE`     | —                | PEM bundle of CA certificates that realms with `mtlsTrustGlobalAnchors` trust for `tls_client_auth`, besides their own anchors. Read at startup; a missing file or a certificate that is not a CA stops the server.                                  |
+| `MTLS_BASE_URL`                      | —                | `https` origin of the certificate listener (or the proxy that asks for certificates). Discovery publishes `mtls_endpoint_aliases` under it for realms with certificate authentication on. It must be `https`.                                        |
+| `MTLS_PROXY_CERT_HEADER`             | —                | Header in which a TLS-terminating proxy forwards the client certificate. Requires `MTLS_TRUSTED_PROXY_CIDRS`.                                                                                                                                        |
+| `MTLS_PROXY_CERT_FORMAT`             | `pem-urlencoded` | `pem-urlencoded` (one URL-encoded PEM `CERTIFICATE` block, like nginx `$ssl_client_escaped_cert`) or `rfc9440` (`:base64-DER:`, the `Client-Cert` header of RFC 9440).                                                                               |
+| `MTLS_PROXY_CERT_CHAIN_HEADER`       | —                | Optional header with the intermediates, in the same format (several PEM blocks, or a comma-separated RFC 9440 list).                                                                                                                                 |
+| `MTLS_TRUSTED_PROXY_CIDRS`           | —                | Comma-separated IPv4/IPv6 addresses and CIDR blocks of the proxies allowed to send the certificate headers. It is matched against the TCP peer only, never against `X-Forwarded-For`. `*`, `0.0.0.0/0` and `::/0` are refused.                       |
+| `MTLS_PROXY_UNTRUSTED_HEADER_ACTION` | `reject`         | What happens when a certificate header comes from any other peer: `reject` answers `400 invalid_request`, `strip` removes the header and continues. Either way the event is logged, at most once a minute per peer.                                  |
+| `MTLS_MAX_CERT_HEADER_BYTES`         | `16384`          | Largest accepted certificate header. A larger one, a repeated one, or one with more than one certificate is rejected.                                                                                                                                |
+| `MTLS_MAX_CHAIN_DEPTH`               | `5`              | Most intermediates read from the handshake or the chain header, and the longest `tls_client_auth` path accepted, leaf included and trust anchor excluded (1–10).                                                                                     |
+| `MTLS_AUTH_FAILURE_LIMIT_PER_MINUTE` | `20`             | Failed certificate authentications allowed per realm and certificate (`x5t#S256`) each minute. Further attempts with that certificate get `429 slow_down` with `Retry-After` until the minute ends. Counted in Redis, or in the database without it. |
 
 The listener serves only the endpoints a client needs: discovery (`/realms/{realm}/.well-known/openid-configuration`), `token`, `token/introspect`, `revoke`, `userinfo`, `auth/device` and `certs` under `/realms/{realm}/protocol/openid-connect/`. Every other path returns 404.
 
@@ -478,9 +469,6 @@ THROTTLE_LIMIT=100
 # Redis Sentinel support (comma-separated host:port pairs)
 # REDIS_SENTINEL_HOSTS=sentinel1:26379,sentinel2:26379,sentinel3:26379
 # REDIS_SENTINEL_NAME=mymaster
-
-# Session store backend: "database" (default) or "redis"
-# SESSION_STORE=database
 
 # ─── Reverse proxy / trusted proxies ──────────────────────────────────────────
 # TRUSTED_PROXIES=10.0.0.1,172.16.0.0/12

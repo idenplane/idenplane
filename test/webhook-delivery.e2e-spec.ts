@@ -3,6 +3,8 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createHmac } from 'crypto';
 import { WebhooksService } from '../src/webhooks/webhooks.service';
+import { EventsService } from '../src/events/events.service';
+import { LoginEventType } from '../src/events/event-types';
 import {
   createTestApp,
   TEST_ADMIN_API_KEY,
@@ -75,18 +77,18 @@ describe('Webhook Delivery (e2e)', () => {
       webhookId = res.body.id;
 
       // Cleanup
-      await ctx.prisma.webhook.delete({ where: { id: webhookId } }).catch(() => {});
+      await ctx.prisma.webhook
+        .delete({ where: { id: webhookId } })
+        .catch(() => {});
     });
 
     it('POST .../webhooks — should reject a webhook with no eventTypes', async () => {
       const res = await withKey(
-        request(app.getHttpServer())
-          .post(WEBHOOKS_BASE)
-          .send({
-            url: WEBHOOK_URL,
-            secret: WEBHOOK_SECRET,
-            eventTypes: [], // empty — must be rejected
-          }),
+        request(app.getHttpServer()).post(WEBHOOKS_BASE).send({
+          url: WEBHOOK_URL,
+          secret: WEBHOOK_SECRET,
+          eventTypes: [], // empty — must be rejected
+        }),
       );
       expect([400, 422]).toContain(res.status);
     });
@@ -138,7 +140,9 @@ describe('Webhook Delivery (e2e)', () => {
     });
 
     afterAll(async () => {
-      await ctx.prisma.webhook.delete({ where: { id: webhookId } }).catch(() => {});
+      await ctx.prisma.webhook
+        .delete({ where: { id: webhookId } })
+        .catch(() => {});
     });
 
     it('GET .../webhooks — should return the created webhook', async () => {
@@ -164,12 +168,10 @@ describe('Webhook Delivery (e2e)', () => {
 
     it('PUT .../webhooks/:id — should update the description and disable the webhook', async () => {
       const res = await withKey(
-        request(app.getHttpServer())
-          .put(`${WEBHOOKS_BASE}/${webhookId}`)
-          .send({
-            description: 'Updated description',
-            enabled: false,
-          }),
+        request(app.getHttpServer()).put(`${WEBHOOKS_BASE}/${webhookId}`).send({
+          description: 'Updated description',
+          enabled: false,
+        }),
       ).expect(200);
 
       expect(res.body).toHaveProperty('enabled', false);
@@ -225,7 +227,9 @@ describe('Webhook Delivery (e2e)', () => {
       expect(res.body.eventTypes).toContain('user.deleted');
       expect(res.body.eventTypes).not.toContain('user.login');
 
-      await ctx.prisma.webhook.delete({ where: { id: res.body.id } }).catch(() => {});
+      await ctx.prisma.webhook
+        .delete({ where: { id: res.body.id } })
+        .catch(() => {});
     });
 
     it('should allow updating eventTypes via PUT', async () => {
@@ -274,7 +278,9 @@ describe('Webhook Delivery (e2e)', () => {
     });
 
     afterAll(async () => {
-      await ctx.prisma.webhook.delete({ where: { id: webhookId } }).catch(() => {});
+      await ctx.prisma.webhook
+        .delete({ where: { id: webhookId } })
+        .catch(() => {});
     });
 
     it('POST .../webhooks/:id/test — should attempt delivery and return a response', async () => {
@@ -358,6 +364,49 @@ describe('Webhook Delivery (e2e)', () => {
       );
 
       expect(sig1).not.toBe(sig2);
+    });
+  });
+
+  // ─── 6. LOGIN EVENTS REACH WEBHOOKS ──────────────────────────────────
+
+  describe('Login events', () => {
+    it('a recorded login event is queued for the webhooks subscribed to it', async () => {
+      // In the real application, with its real dependency injection: the
+      // webhook service was never injected into EventsService before.
+      await ctx.prisma.realm.update({
+        where: { id: seeded.realm.id },
+        data: { eventsEnabled: true },
+      });
+      await ctx.prisma.webhook.create({
+        data: {
+          realmId: seeded.realm.id,
+          url: WEBHOOK_URL,
+          secret: WEBHOOK_SECRET,
+          eventTypes: ['user.login'],
+          enabled: true,
+        },
+      });
+      const before = new Date();
+
+      await app.get(EventsService).recordLoginEvent({
+        realmId: seeded.realm.id,
+        userId: seeded.user.id,
+        type: LoginEventType.LOGIN,
+        clientId: 'test-client',
+      });
+
+      let queued = 0;
+      for (let i = 0; i < 20 && queued === 0; i++) {
+        queued = await ctx.prisma.webhookEvent.count({
+          where: {
+            realmId: seeded.realm.id,
+            eventType: 'user.login',
+            createdAt: { gte: before },
+          },
+        });
+        if (queued === 0) await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(queued).toBeGreaterThan(0);
     });
   });
 });
