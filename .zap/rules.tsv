@@ -107,6 +107,11 @@
 # second is refused as a duplicate, so the pages differ. src/registration
 # has no raw SQL; every value is bound by Prisma.
 #@accept	40018	/realms/[^/]+/registration/register	False positive: the second of the paired registrations is a duplicate of the first, so the responses differ; registration uses only Prisma-bound queries (no raw SQL in src/registration).
+# Admin API-key login: the key is compared in memory with ADMIN_API_KEY
+# (timingSafeEqual) and never reaches the database. Every wrong key gets the
+# same 401 "Invalid API key"; the bodies differ only in their timestamp,
+# which the boolean pair (John Doe AND 1=1 -- / AND 1=2 --) read as a change.
+#@accept	40018	/admin/auth/login-with-api-key$	False positive: the API key is compared in memory (timingSafeEqual) with ADMIN_API_KEY and never reaches the database; every wrong key gets the same 401, whose body differs only in its timestamp.
 
 # ZAP 90035 can find the computed number inside a DIFFERENT unevaluated
 # Django-addition probe in the same realm export. The gate's special matcher
