@@ -933,6 +933,21 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/identity-providers   -H
 
 `alias` identifies the provider within the realm and appears in its callback URL, so pick it once and keep it.
 
+### How the sign-in at the provider is protected
+
+- **PKCE (S256)** on every `oidc` and `oauth2` provider. The code verifier never leaves the server unencrypted: it travels in the signed state, encrypted with the server's key, so a code taken from the callback URL cannot be redeemed. A provider that does not support PKCE ignores the parameters.
+- **A nonce** on every `oidc` provider.
+- **The ID token is verified** when an `oidc` provider has a `jwksUrl` and an `issuer`. The checks are:
+  - the signature, with the provider's published keys (fetched through the SSRF guard and cached for 10 minutes; fetched again for an unknown key);
+  - the issuer;
+  - the audience (this provider's `clientId`, and `azp` when there are several audiences);
+  - the expiry, with 60 seconds of clock skew;
+  - this sign-in's nonce.
+
+  The userinfo answer must be about the same `sub`. With `openid` in `defaultScopes`, a token response without an ID token is refused. For Microsoft's multi-tenant issuers (`/common/v2.0`, `/organizations/v2.0`, `/consumers/v2.0`), the issuer is matched against the token's `tid`.
+
+A provider without `jwksUrl` or `issuer` still signs in from its userinfo answer, as before. Set both for every OIDC provider: without them its ID token is not checked.
+
 ### Options that change behaviour
 
 | Field | Effect |

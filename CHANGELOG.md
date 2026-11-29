@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Security
+
+- **Sign-in through an external OIDC or OAuth 2.0 provider uses PKCE, a nonce and a verified ID token.** The broker exchanged the provider's code without PKCE, sent no nonce and never looked at the ID token, so a code taken from the callback could be redeemed by someone else. Now:
+  - **PKCE (S256)** is used on every `oidc` and `oauth2` provider, with the verifier kept encrypted in the signed state.
+  - **A nonce** is sent to every `oidc` provider.
+  - **The ID token is checked** when the provider has a `jwksUrl` and an `issuer`: the signature with its published keys, the issuer, the audience and `azp`, the expiry, and the nonce.
+  - **The userinfo answer** must be about the same `sub` as the ID token.
+
+### Before you upgrade
+
+- **OIDC identity providers:** set `jwksUrl` and `issuer` on each one. Without them its ID token is not verified; it signs in from userinfo as before. With them, a provider whose `defaultScopes` include `openid` must return an ID token. A sign-in started before the upgrade and finished after it (within 10 minutes) completes without PKCE.
+
 ## [0.16.0] - 2026-11-29
 
 Features that were built but never ran now run: login events reach webhooks, plugins and audit streams; scheduled account deletions are carried out; and the login risk score can reach the step-up and block thresholds. Security fixes bind a device code to its client, accept only real logout tokens at the back-channel logout endpoint, install plugins disabled, and keep webhooks and syslog streams away from cloud-metadata addresses. Geo-IP can come from local MaxMind databases. A database migration runs at startup, and risk-based authentication starts acting: read *Before you upgrade*.
