@@ -73,7 +73,6 @@ services:
       THROTTLE_LIMIT: ${THROTTLE_LIMIT:-100}
       BASE_URL: https://${DOMAIN:?Set DOMAIN to your public hostname}
       REDIS_URL: redis://redis:6379
-      SESSION_STORE: redis
       # Traefik is the only thing forwarding requests here — trust its
       # X-Forwarded-For unconditionally within this compose network.
       TRUSTED_PROXIES: "*"

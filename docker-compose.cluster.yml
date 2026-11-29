@@ -24,7 +24,6 @@ x-app: &app
     WEBHOOK_SECRET_KEY: ${WEBHOOK_SECRET_KEY:?Set WEBHOOK_SECRET_KEY (openssl rand -hex 32)}
     WEBHOOK_ENCRYPTION_SALT: ${WEBHOOK_ENCRYPTION_SALT:?Set WEBHOOK_ENCRYPTION_SALT (openssl rand -hex 16)}
     REDIS_URL: redis://redis:6379
-    SESSION_STORE: redis
     # nginx is the one proxy in front: the client address is the hop it saw.
     TRUSTED_PROXIES: "*"
   depends_on:

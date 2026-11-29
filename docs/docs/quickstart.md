@@ -160,7 +160,7 @@ curl http://localhost:3000/health/ready
 
 ## Horizontal Scaling
 
-Idenplane is fully stateless — all state is stored in PostgreSQL (and optionally Redis). Scale horizontally:
+Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. The global request throttle counts per instance, and uploaded themes and backups are on the local disk: give the instances a shared volume for them. Scale horizontally:
 
 ```bash
 # Two instances + Nginx LB + Redis, built from your checkout.
@@ -168,10 +168,9 @@ Idenplane is fully stateless — all state is stored in PostgreSQL (and optional
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, enable Redis for shared session storage:
+For production clusters, add Redis so the instances share the cache, the revoked-token list and the rate-limit counters (sessions stay in PostgreSQL):
 
 ```bash
-SESSION_STORE=redis
 REDIS_URL=redis://your-redis:6379
 ```
 

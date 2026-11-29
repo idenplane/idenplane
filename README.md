@@ -52,13 +52,13 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | Feature | Description |
 |---------|-------------|
 | **OAuth 2.0 / OpenID Connect** | Authorization Code (with PKCE), Client Credentials, Password, Refresh Token, and Device Authorization grants |
-| **SAML 2.0** | Identity Provider for SAML service providers: SP-initiated SSO, signed assertions and metadata. Idenplane is not a SAML service provider |
+| **SAML 2.0** | Identity Provider for SAML service providers: SP-initiated SSO, signed assertions and metadata. Users can also sign in through upstream SAML identity providers (see Social Login) |
 | **WebAuthn / Passkeys** | FIDO2 passwordless authentication with credential registration, biometric support, and platform authenticators |
-| **Multi-Factor Authentication** | TOTP-based 2FA with QR provisioning, recovery codes, and brute-force protection |
+| **Multi-Factor Authentication** | TOTP (with QR provisioning) and SMS one-time codes, WebAuthn as a second factor, recovery codes, and brute-force protection |
 | **Step-Up Authentication** | ACR levels (password, MFA, WebAuthn) requiring re-authentication for sensitive operations |
 | **Adaptive / Risk-Based Auth** | Impossible travel detection, IP reputation scoring, device fingerprinting, and risk-based step-up or block |
 | **Social Login** | Sign in through external OIDC, OAuth 2.0 or [SAML identity providers](docs/docs/guides/saml-identity-providers.mdx), including Microsoft Entra ID and Okta |
-| **LDAP User Federation** | Sync users from LDAP/Active Directory with on-demand or scheduled sync |
+| **LDAP User Federation** | Sign users in with their LDAP/Active Directory password and sync them on demand. A provider's `syncPeriod` is stored but not yet run on a schedule |
 | **Custom Auth Flows (experimental)** | Configurable login flows; they run at sign-in only when the server sets `AUTH_FLOW_RUNTIME_ENABLED=true` and the realm binds a flow |
 | **Single Sign-On** | Browser-based SSO across all clients in a realm |
 | **SCIM 2.0** | Complete Identity provisioning with Users, Groups, and Service Providers |
@@ -68,12 +68,12 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | Feature | Description |
 |---------|-------------|
 | **Multi-Tenancy (Realms)** | Isolated tenants with independent users, clients, roles, and configurations |
-| **Organizations (B2B)** | Organizations with member roles, SSO connections, and domain verification via DNS TXT |
+| **Organizations (B2B)** | Organizations with member roles and domain verification via DNS TXT. SSO connections can be configured per organization but are not yet used at sign-in |
 | **Role-Based Access Control** | Realm-level and client-level roles with user and group assignments |
 | **Policy-Based Authorization** | Attribute-Based Access Control (ABAC) for fine-grained permissions |
 | **Groups** | Hierarchical groups with role inheritance |
 | **Custom User Attributes** | Flexible schema (text, email, date, select, multiselect) with OIDC claim mapping |
-| **Service Accounts & API Keys** | Stateless backend-to-backend authentication with key rotation and usage tracking |
+| **Service Accounts & API Keys** | Service accounts authenticate with the client credentials grant. API keys can be created, rotated and tracked, but no endpoint accepts them yet |
 | **Password Policies** | Minimum length, complexity requirements, history tracking, and expiry |
 | **Brute Force Protection** | Automatic account lockout with configurable thresholds and duration |
 | **Email Verification & Password Reset** | Configurable email flows via SMTP with themed templates |
@@ -109,8 +109,8 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Health Checks** | `/health/live` and `/health/ready` for load balancers and orchestrators |
 | **Structured Logging** | JSON logging with Pino for log aggregation |
 | **Rate Limiting** | Configurable request throttling per endpoint, per client, per user, and per IP |
-| **Horizontal Scaling** | Stateless design — run multiple instances behind a load balancer |
-| **Redis Support** | Optional Redis for session storage and caching (Sentinel support for HA) |
+| **Horizontal Scaling** | Run multiple instances behind a load balancer; state is in PostgreSQL (see [Horizontal Scaling](#horizontal-scaling) for what is per instance) |
+| **Redis Support** | Optional Redis shared by instances for the cache, revoked tokens and rate limits (Sentinel support for HA) |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
 | **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://docs.idenplane.com/deployment/upgrading) |
 | **API Deprecation Headers** | `Deprecation` and `Sunset` headers (RFC 8594) on the admin API. There is no versioned `/api/v1` admin API yet; use `/admin/...` ([details](docs/docs/project/versioning-and-support.md)) |
@@ -487,10 +487,9 @@ sequenceDiagram
 | `ADMIN_PASSWORD` | *(none; generated outside production)* | Initial admin password. Never defaults to `admin`: unset outside production, a random one is printed once in the first start's log; `admin` and placeholders are refused |
 | `WEBHOOK_SECRET_KEY` | *(required in production)* | 32-byte AES-256-GCM key (`openssl rand -hex 32`) |
 | `WEBHOOK_ENCRYPTION_SALT` | *(required in production)* | 16-byte salt (`openssl rand -hex 16`) |
-| `REDIS_URL` | *(optional)* | Redis connection string for cache and session store |
+| `REDIS_URL` | *(optional)* | Redis connection string for the shared cache, revoked tokens and rate limits |
 | `REDIS_SENTINEL_HOSTS` | *(optional)* | Comma-separated Sentinel nodes for HA |
 | `REDIS_SENTINEL_NAME` | `mymaster` | Sentinel master name |
-| `SESSION_STORE` | `database` | Session backend: `database` or `redis` |
 | `THROTTLE_TTL` | `60000` | Rate limit window (ms) |
 | `THROTTLE_LIMIT` | `100` | Max requests per window |
 | `TRUSTED_PROXIES` | *(optional)* | Comma-separated IPs/CIDR for X-Forwarded-For trust |
@@ -683,7 +682,12 @@ Your checkout is mounted into the container and rebuilt on every change. The API
 
 ### Horizontal Scaling
 
-Idenplane is fully stateless — all state is stored in PostgreSQL (and optionally Redis). Scale horizontally:
+Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. Two things are per instance:
+
+- the global request throttle (`THROTTLE_TTL`, `THROTTLE_LIMIT`) counts each instance's requests separately;
+- uploaded themes and backups are written to the local disk, so give the instances a shared volume for them.
+
+Scale horizontally:
 
 ```bash
 # Two instances + Nginx LB + Redis, built from your checkout.
@@ -691,10 +695,9 @@ Idenplane is fully stateless — all state is stored in PostgreSQL (and optional
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, enable Redis for shared session storage:
+For production clusters, add Redis so the instances share the cache, the revoked-token list and the rate-limit counters (sessions stay in PostgreSQL):
 
 ```bash
-SESSION_STORE=redis
 REDIS_URL=redis://your-redis:6379
 ```
 

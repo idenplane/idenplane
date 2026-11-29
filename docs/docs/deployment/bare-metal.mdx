@@ -70,7 +70,7 @@ For other distributions, see the [PostgreSQL installation guide](https://www.pos
 
 ### 3. Install Redis (Optional)
 
-Redis is optional but recommended for session caching and improved performance:
+Redis is optional. With more than one instance it shares the cache, the revoked-token list and the rate-limit counters between them. Sessions are always stored in PostgreSQL. To install it:
 
 ```bash
 # Ubuntu/Debian
@@ -126,7 +126,6 @@ WEBHOOK_ENCRYPTION_SALT=your-salt        # Generate with: openssl rand -hex 16
 
 # Redis (optional)
 REDIS_URL=redis://localhost:6379
-SESSION_STORE=redis
 ```
 
 A first start in production also needs `ADMIN_PASSWORD` for the initial `admin` user; the server refuses to create it without one. In production `ADMIN_API_KEY` must be at least 32 characters, or the server exits at startup. `node scripts/setup-env.cjs` writes a `.env` with all of these generated.
@@ -614,7 +613,6 @@ If you also want Fail2Ban, write the filter against the JSON log lines the serve
    ```bash
    # In .env
    REDIS_URL=redis://localhost:6379
-   SESSION_STORE=redis
    ```
 
 3. Restart after changes:

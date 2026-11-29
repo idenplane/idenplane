@@ -23,6 +23,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
   - samples that did not report errors, and profiles built before this release, are not compared.
 - **The SDK's pointer `variance` is no longer stored as `acceleration`**, a different quantity. The server works out pointer variance from the velocities itself.
 
+### Removed
+
+- **`SESSION_STORE` and the Redis session store.** `RedisSessionService` was not registered in any module, so `SESSION_STORE=redis` never did anything: sessions have always been stored in PostgreSQL. The class is removed. The docs, compose files and Helm values no longer tell you to set the variable. The Helm chart still accepts the key, so existing values files validate.
+
+### Documentation
+
+- **The README says what the server does.** It now says:
+  - users can sign in through upstream SAML identity providers;
+  - MFA includes SMS codes and WebAuthn;
+  - LDAP sync is on demand only;
+  - organization SSO connections are not yet used at sign-in;
+  - API keys are not accepted by any endpoint yet;
+  - two things are per instance: the global throttle, and themes and backups on the local disk.
+
 ### Security
 
 - **A new installation's `master` realm does not allow self-registration.** Every realm was created with `registrationAllowed` on, the admin realm included, so anyone could open `/realms/master/register` and create an account there. That account gets no admin access, because the console needs an admin role, but the admin realm has no use for visitors' accounts. Existing installations keep their setting: turn it off under **Realm settings → Registration** for `master` (auth.idenplane.com already has). Other realms still default to on.
