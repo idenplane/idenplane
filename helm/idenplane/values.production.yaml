@@ -68,7 +68,6 @@ ingress:
 env:
   NODE_ENV: "production"
   BASE_URL: "https://auth.example.com"
-  SESSION_STORE: "database"
   THROTTLE_TTL: "60000"
   THROTTLE_LIMIT: "100"
 

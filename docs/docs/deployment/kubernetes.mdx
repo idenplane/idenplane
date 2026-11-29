@@ -84,7 +84,6 @@ ingress:
 env:
   NODE_ENV: "production"
   BASE_URL: "https://auth.example.com"
-  SESSION_STORE: "database"
   THROTTLE_TTL: "60000"
   THROTTLE_LIMIT: "100"
 
@@ -323,7 +322,7 @@ secrets:
 
 ### Redis (Optional)
 
-Enable Redis for session caching and improved performance:
+Redis is optional. With more than one instance it shares the cache, the revoked-token list and the rate-limit counters between them. Sessions are always stored in PostgreSQL. Enable the bundled Redis:
 
 ```yaml
 redis:
@@ -331,10 +330,9 @@ redis:
   auth:
     enabled: true
     password: ""   # generated when empty
-
-env:
-  SESSION_STORE: "redis"   # REDIS_URL is wired to the bundled Redis
 ```
+
+`REDIS_URL` is wired to the bundled Redis.
 
 ---
 

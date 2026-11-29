@@ -24,7 +24,6 @@ Idenplane's server settings come from environment variables; realm settings are 
 | `WEBHOOK_SECRET_KEY`      | —                                                        | Yes (prod)        | AES-256-GCM key for every secret stored encrypted (not only webhooks)                                                                                                                                                                                                                                                                                      |
 | `WEBHOOK_ENCRYPTION_SALT` | —                                                        | Yes (prod)        | Salt for webhook key derivation                                                                                                                                                                                                                                                                                                                            |
 | `REDIS_URL`               | —                                                        | No                | Redis connection string                                                                                                                                                                                                                                                                                                                                    |
-| `SESSION_STORE`           | `database`                                               | No                | Session backend: `database` or `redis`                                                                                                                                                                                                                                                                                                                     |
 | `THROTTLE_TTL`            | `60000`                                                  | No                | Rate limit window (ms)                                                                                                                                                                                                                                                                                                                                     |
 | `THROTTLE_LIMIT`          | `100`                                                    | No                | Max requests per window                                                                                                                                                                                                                                                                                                                                    |
 | `TRUSTED_PROXIES`         | —                                                        | No                | Trusted proxy IPs or CIDR blocks                                                                                                                                                                                                                                                                                                                           |
@@ -240,7 +239,7 @@ The [Instance Usage API](/api/usage) records one row per active user and month (
 
 ## Redis (Optional)
 
-Redis is optional but recommended for production deployments with multiple instances or when you need shared session storage.
+Redis is optional. With more than one instance it shares the cache, the revoked-token list and the rate-limit counters between them. Sessions are always stored in PostgreSQL.
 
 ### Basic Configuration
 
@@ -277,17 +276,7 @@ REDIS_SENTINEL_NAME=mymaster
 
 ### Session Storage
 
-| Variable        | Default    | Required | Description                                        |
-| --------------- | ---------- | -------- | -------------------------------------------------- |
-| `SESSION_STORE` | `database` | No       | Backend for session storage: `database` or `redis` |
-
-```bash
-# Use Redis for session storage (requires REDIS_URL)
-SESSION_STORE=redis
-
-# Use database for sessions (default)
-SESSION_STORE=database
-```
+Sessions are always stored in PostgreSQL. `SESSION_STORE`, documented in earlier releases, was never read by the server and is ignored.
 
 ---
 
@@ -480,9 +469,6 @@ THROTTLE_LIMIT=100
 # Redis Sentinel support (comma-separated host:port pairs)
 # REDIS_SENTINEL_HOSTS=sentinel1:26379,sentinel2:26379,sentinel3:26379
 # REDIS_SENTINEL_NAME=mymaster
-
-# Session store backend: "database" (default) or "redis"
-# SESSION_STORE=database
 
 # ─── Reverse proxy / trusted proxies ──────────────────────────────────────────
 # TRUSTED_PROXIES=10.0.0.1,172.16.0.0/12

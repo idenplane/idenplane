@@ -77,8 +77,8 @@ Idenplane fills that gap with a complete, self-hosted solution with Docker Compo
 | **Health Checks** | `/health/live` and `/health/ready` |
 | **Structured Logging** | JSON logging with Pino |
 | **Rate Limiting** | Configurable throttling per endpoint/client/user |
-| **Horizontal Scaling** | Stateless design for multi-instance deployment |
-| **Redis Support** | Optional shared session storage |
+| **Horizontal Scaling** | Multi-instance deployment; state is in PostgreSQL |
+| **Redis Support** | Optional cache, revoked-token list and rate limits shared by instances |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
 
 ## Architecture Overview

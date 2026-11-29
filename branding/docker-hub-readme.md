@@ -97,10 +97,9 @@ The server is stateless — all state lives in PostgreSQL (and optionally Redis 
 docker compose up -d --scale app=3
 ```
 
-For production clusters, enable shared session storage:
+For production clusters, add Redis so the instances share the cache, the revoked-token list and the rate-limit counters (sessions stay in PostgreSQL):
 
 ```bash
-SESSION_STORE=redis
 REDIS_URL=redis://your-redis:6379
 ```
 
