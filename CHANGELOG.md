@@ -28,6 +28,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **OAuth sessions record their realm and client.** `sessions.realm_id` and `sessions.client_id` were added for continuous verification, but no grant wrote them: every session had an empty realm and no client. Every token grant that creates a session (authorization code, password, MFA, device code) now records the realm and the OAuth `client_id` it was issued to, and an impersonation session records its realm. A migration fills in the existing sessions: the realm from the session's user, and the client from its refresh tokens where they name exactly one client. Sessions whose tokens name no client (issued before refresh tokens recorded one) keep an empty client. The admin session lists, sign-out, back-channel logout, session clean-up and statistics never read these columns (they go by the user's realm and the refresh tokens' clients), so they were not affected. Continuous verification read them: its risk events and the step-up and termination audit events were filed under an empty realm, so they did not show on the realm's risk dashboard, and the termination e-mail was never sent.
+
 - **"Remember me" keeps the user signed in.** Ticking "remember me" on the login page gave the SSO cookie a 30-day `Max-Age`, but the session behind it still expired after `refreshTokenLifespan` (30 minutes by default). After that the browser sent a cookie for a session that no longer existed, and the user had to sign in again. A remembered session now has its own lifetime, set by two realm settings with Keycloak's names:
   - `ssoSessionMaxLifespanRememberMe`: how long a remembered session lives, in seconds, and its cookie with it. Default `2592000` (30 days), never less than `refreshTokenLifespan`. `0` turns remember-me off: the session lasts as without it, and the cookie ends with the browser session.
   - `ssoSessionIdleTimeoutRememberMe`: the idle timeout of a remembered session. `0` (the default) means `ssoSessionIdleTimeout` applies, as in Keycloak.
@@ -46,6 +48,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **OIDC identity providers:** set `jwksUrl` and `issuer` on each one. Without them its ID token is not verified; it signs in from userinfo as before. With them, a provider whose `defaultScopes` include `openid` must return an ID token. A sign-in started before the upgrade and finished after it (within 10 minutes) completes without PKCE.
 - **Remember me:** a database migration adds three columns: `realms.sso_session_max_lifespan_remember_me`, `realms.sso_session_idle_timeout_remember_me` and `login_sessions.remember_me`. Sessions created before the upgrade are not remembered and end at their old expiry. A sign-in with "remember me" after the upgrade really lasts 30 days by default, where before it lasted `refreshTokenLifespan`. A realm that does not want that sets `ssoSessionMaxLifespanRememberMe` to `0`.
+- **Session realm and client:** a database migration fills in `sessions.realm_id` and `sessions.client_id` for the existing sessions (two `UPDATE`s over `sessions`, joined to `users` and `refresh_tokens`). No columns change.
 
 ## [0.16.0] - 2026-11-29
 
