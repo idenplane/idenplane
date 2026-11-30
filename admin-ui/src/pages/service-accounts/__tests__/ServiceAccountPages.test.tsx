@@ -163,7 +163,7 @@ describe('ServiceAccountDetailPage', () => {
     server.use(
       http.post(`${BASE}/:id/api-keys`, () =>
         HttpResponse.json(
-          { statusCode: 400, message: ['allowedIpRanges must contain only IPv4 or IPv6 addresses or CIDR blocks'] },
+          { statusCode: 400, message: ['allowedIpRanges[0]: not an IPv4 or IPv6 address or CIDR block'] },
           { status: 400 },
         ),
       ),
@@ -172,7 +172,7 @@ describe('ServiceAccountDetailPage', () => {
     renderDetail();
     await user.click(await screen.findByRole('button', { name: /generate api key/i }));
     await user.click(screen.getByRole('button', { name: /^generate$/i }));
-    expect(await screen.findByText(/allowedIpRanges must contain only/)).toBeInTheDocument();
+    expect(await screen.findByText(/allowedIpRanges\[0\]: not an IPv4/)).toBeInTheDocument();
   });
 
   it("changes a key's IP ranges, keeping its other settings", async () => {

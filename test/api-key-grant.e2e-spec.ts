@@ -213,7 +213,8 @@ describe('API key grant (e2e)', () => {
       .set('x-admin-api-key', TEST_ADMIN_API_KEY)
       .send({ requireIpRestriction: true, allowedIpRanges: ['10.0.0.0/33'] })
       .expect(400);
-    expect(JSON.stringify(res.body.message)).toContain('10.0.0.0/33');
+    expect(JSON.stringify(res.body.message)).toContain('allowedIpRanges[0]');
+    expect(JSON.stringify(res.body)).not.toContain('10.0.0.0');
   });
 
   it("changes a key's IP ranges and limits, and the exchange follows", async () => {

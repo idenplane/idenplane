@@ -95,15 +95,17 @@ describe('API key DTOs', () => {
   });
 
   it.each([CreateApiKeyDto, UpdateApiKeyDto])(
-    '%p refuses an invalid range with 400, naming it',
+    '%p refuses an invalid range with 400, naming its position',
     async (metatype) => {
       const messages = await refusal(metatype, {
         allowedIpRanges: ['10.0.0.0/8', '10.0.0.0/33', 'office'],
       });
-      expect(messages.join(' ')).toMatch(/allowedIpRanges/);
-      expect(messages.join(' ')).toContain('"10.0.0.0/33"');
-      expect(messages.join(' ')).toContain('"office"');
-      expect(messages.join(' ')).not.toContain('"10.0.0.0/8"');
+      const text = messages.join(' ');
+      expect(text).toContain('allowedIpRanges[1], allowedIpRanges[2]:');
+      expect(text).not.toContain('allowedIpRanges[0]');
+      // The input is not echoed: no reflected value, no internal address.
+      expect(text).not.toContain('office');
+      expect(text).not.toMatch(/10\.0\.0\.0/);
     },
   );
 

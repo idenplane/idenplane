@@ -64,7 +64,7 @@ export class CreateApiKeyDto {
   requireIpRestriction?: boolean;
 
   @ApiPropertyOptional({
-    example: ['10.0.0.0/8', '192.168.1.1', '2001:db8::/32'],
+    example: ['203.0.113.0/24', '198.51.100.7', '2001:db8::/32'],
     description:
       'Allowed IP ranges: IPv4 or IPv6 addresses or CIDR blocks. Enforced only when requireIpRestriction is true. An invalid entry is refused (400).',
   })
