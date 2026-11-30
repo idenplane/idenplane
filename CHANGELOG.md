@@ -11,6 +11,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Changed
 
+- **The global request throttle is shared by all instances when Redis is configured.** `THROTTLE_LIMIT` was counted in each process's memory, so with three replicas a client could make three times as many requests, and a restart reset the counts. With `REDIS_URL` set, the counts are now kept in Redis, on the connection the server already has, and the limit holds for all replicas and workers together; it costs one Redis round trip per request. If Redis becomes unreachable, each replica counts in memory until it is back and logs a warning, so requests are not refused because the throttle cannot count them. Without Redis nothing changes: the limit is per container. The server logs at startup which storage it uses.
+
 - **The Python SDK (`idenplane` 0.4.0) needs Python 3.10 or newer.** Python 3.9 reached end of life in October 2025, and the fixed releases of `requests`, `urllib3`, `cryptography` and `pytest` no longer install on it. CI tested 3.9 with older, vulnerable versions of them (11 advisories reported by Scorecard). CI now tests 3.10 and 3.13 with current versions. The SDK code uses the 3.10 syntax (`X | None`, built-in generics), and its version number is read from the package metadata instead of being repeated in four places. Stay on 0.3.0 if you need Python 3.9.
 
 ### Added
