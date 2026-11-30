@@ -83,7 +83,7 @@ describe('login page passkey autofill', () => {
 
     it('every inline script carries the page nonce', async () => {
       const html = await render(theme, { webAuthnEnabled: true });
-      const scripts = html.match(/<script\b[^>]*>/g) ?? [];
+      const scripts = html.match(/<script\b[^>]*>/gi) ?? [];
       expect(scripts.length).toBeGreaterThan(0);
       for (const tag of scripts) {
         expect(tag).toContain(`nonce="${NONCE}"`);
