@@ -672,9 +672,11 @@ const cookieConfig = {
   secure: true,                 // Never sent over plain HTTP
   sameSite: 'lax',              // Sent on top-level navigations from other sites (SSO, logout)
   path: '/realms/{realm}',      // Scoped to one realm
-  maxAge: undefined,            // Browser session; 30 days with "remember me"
+  maxAge: undefined,            // Browser session; with "remember me", the remembered session's lifetime
 };
 ```
+
+With "remember me" the session and its cookie last for the realm's `ssoSessionMaxLifespanRememberMe` (30 days by default), and the session ends after `ssoSessionIdleTimeoutRememberMe` unused, or `ssoSessionIdleTimeout` when that is `0`. Before 0.17.0 the cookie lasted 30 days but the session behind it ended after `refreshTokenLifespan`. This is about the browser SSO session only: OAuth sessions and refresh tokens are not affected. See [Remember me](../configuration/options.md#remember-me).
 
 ### Logout
 

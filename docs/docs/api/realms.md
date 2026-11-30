@@ -91,6 +91,8 @@ Creates a new realm. Requires `super-admin` role.
 | `offlineTokenLifespan` | integer | No | Lifetime of an offline session and its `offline_access` refresh tokens, counted from sign-in (default `2592000`, 30 days). There is no separate offline idle timeout. |
 | `maxSessionsPerUser` | integer | No | Concurrent sessions per user (default `10`, `0` = no limit). The oldest is ended when a new one would go over. Offline sessions don't count and are never ended by it. |
 | `ssoSessionIdleTimeout` | integer | No | Idle timeout in seconds (default `0`, off). A browser SSO session not used for this long ends, and a normal refresh token not used for this long expires; offline tokens are not affected. `0` or at least `60`; make it longer than `accessTokenLifespan`. See [Idle timeout](../configuration/options.md#idle-timeout). |
+| `ssoSessionMaxLifespanRememberMe` | integer | No | Lifetime in seconds of a browser SSO session created with "remember me", and of its cookie (default `2592000`, 30 days). Never less than `refreshTokenLifespan`. `0` turns remember-me off; at most `31536000`. OAuth sessions are not affected. See [Remember me](../configuration/options.md#remember-me). |
+| `ssoSessionIdleTimeoutRememberMe` | integer | No | Idle timeout in seconds of a remembered browser SSO session (default `0`: `ssoSessionIdleTimeout` applies). `0` or `60` to `31536000`. Refresh tokens are not affected. |
 | `bruteForceEnabled` | boolean | No | Temporary lockout after repeated failed sign-ins. Defaults to `true` for a new realm. |
 | `maxLoginFailures` | integer | No | Failures within `failureResetTime` that lock the account (default `10`) |
 | `lockoutDuration` | integer | No | Lockout length in seconds (default `300`) |
@@ -644,6 +646,8 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "offlineTokenLifespan": "integer (seconds)",
   "maxSessionsPerUser": "integer",
   "ssoSessionIdleTimeout": "integer (seconds, 0 = off)",
+  "ssoSessionMaxLifespanRememberMe": "integer (seconds, 0 = remember me off)",
+  "ssoSessionIdleTimeoutRememberMe": "integer (seconds, 0 = ssoSessionIdleTimeout)",
   "bruteForceEnabled": "boolean",
   "maxLoginFailures": "integer",
   "lockoutDuration": "integer (seconds)",
