@@ -97,3 +97,49 @@ describe('UpdateRealmDto ssoSessionIdleTimeout', () => {
     expect(await errors(value)).toHaveLength(1);
   });
 });
+
+describe('UpdateRealmDto remember-me settings', () => {
+  const errors = async (property: string, value: unknown) => {
+    const dto = plainToInstance(UpdateRealmDto, { [property]: value });
+    return (await validate(dto)).filter((e) => e.property === property);
+  };
+
+  it('accepts a lifespan from 0 (off) to a year, and leaving it out', async () => {
+    for (const value of [0, 1, 1800, 2592000, 31536000]) {
+      expect(
+        await errors('ssoSessionMaxLifespanRememberMe', value),
+      ).toHaveLength(0);
+    }
+    expect(
+      (await validate(plainToInstance(UpdateRealmDto, {}))).filter((e) =>
+        e.property.endsWith('RememberMe'),
+      ),
+    ).toHaveLength(0);
+  });
+
+  it.each([-1, 31536001, 1.5, '2592000'])(
+    'refuses %p as the lifespan',
+    async (value) => {
+      expect(
+        await errors('ssoSessionMaxLifespanRememberMe', value),
+      ).toHaveLength(1);
+    },
+  );
+
+  it('accepts an idle timeout of 0 (the realm one) or 60 to a year', async () => {
+    for (const value of [0, 60, 86400, 31536000]) {
+      expect(
+        await errors('ssoSessionIdleTimeoutRememberMe', value),
+      ).toHaveLength(0);
+    }
+  });
+
+  it.each([1, 59, -1, 31536001, 1.5, '86400'])(
+    'refuses %p as the idle timeout',
+    async (value) => {
+      expect(
+        await errors('ssoSessionIdleTimeoutRememberMe', value),
+      ).toHaveLength(1);
+    },
+  );
+});

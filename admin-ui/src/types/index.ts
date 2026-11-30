@@ -88,6 +88,8 @@ export interface Realm {
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
+  ssoSessionMaxLifespanRememberMe?: number;
+  ssoSessionIdleTimeoutRememberMe?: number;
   adaptiveAuthEnabled?: boolean;
   riskThresholdStepUp?: number;
   riskThresholdBlock?: number;

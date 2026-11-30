@@ -30,6 +30,53 @@ describe('TokenSettingsForm', () => {
     expect(screen.queryByText('Off')).not.toBeInTheDocument();
   });
 
+  it('shows the remember-me settings, with what 0 means', () => {
+    const { unmount } = render(<TokenSettingsForm realm={makeRealm({})} />);
+    expect(screen.getByLabelText('Remember Me Session Lifespan')).toHaveValue(2592000);
+    expect(screen.getByLabelText('Remember Me Idle Timeout')).toHaveValue(0);
+    expect(screen.getByText('Same as idle timeout')).toBeInTheDocument();
+    unmount();
+
+    render(
+      <TokenSettingsForm
+        realm={makeRealm({ ssoSessionMaxLifespanRememberMe: 0, ssoSessionIdleTimeoutRememberMe: 86400 })}
+      />,
+    );
+    expect(screen.getByLabelText('Remember Me Session Lifespan')).toHaveValue(0);
+    expect(screen.getByText('Remember me off')).toBeInTheDocument();
+    expect(screen.getByLabelText('Remember Me Idle Timeout')).toHaveValue(86400);
+    expect(screen.queryByText('Same as idle timeout')).not.toBeInTheDocument();
+  });
+
+  it('submits changed remember-me settings', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TokenSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
+
+    const lifespan = screen.getByLabelText('Remember Me Session Lifespan');
+    await user.clear(lifespan);
+    await user.type(lifespan, '1209600');
+    const idle = screen.getByLabelText('Remember Me Idle Timeout');
+    await user.clear(idle);
+    await user.type(idle, '86400');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Token settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toEqual(
+      expect.objectContaining({
+        ssoSessionMaxLifespanRememberMe: 1209600,
+        ssoSessionIdleTimeoutRememberMe: 86400,
+      }),
+    );
+  });
+
   it('submits only the token fields and shows a success banner', async () => {
     let capturedBody: Record<string, unknown> | null = null;
     server.use(
@@ -48,6 +95,8 @@ describe('TokenSettingsForm', () => {
           refreshTokenLifespan: 3600,
           offlineTokenLifespan: 86400,
           ssoSessionIdleTimeout: 1800,
+          ssoSessionMaxLifespanRememberMe: 1209600,
+          ssoSessionIdleTimeoutRememberMe: 0,
         })}
       />,
     );
@@ -60,6 +109,8 @@ describe('TokenSettingsForm', () => {
       refreshTokenLifespan: 3600,
       offlineTokenLifespan: 86400,
       ssoSessionIdleTimeout: 1800,
+      ssoSessionMaxLifespanRememberMe: 1209600,
+      ssoSessionIdleTimeoutRememberMe: 0,
     });
   });
 });

@@ -80,6 +80,72 @@ describe('SessionIssuer', () => {
     },
   );
 
+  describe('the cookie', () => {
+    const rmRealm = (settings: object = {}) =>
+      ({
+        id: 'realm-1',
+        name: 'acme',
+        refreshTokenLifespan: 1800,
+        ssoSessionMaxLifespanRememberMe: 2592000,
+        ...settings,
+      }) as never;
+    const cookie = () =>
+      res.cookie.mock.calls[0][2] as { maxAge?: number; path: string };
+
+    beforeEach(() => delete process.env[ENV]);
+
+    it('lasts as long as a remembered session', async () => {
+      await issuer.issue(rmRealm(), user, {}, req, res as never, {
+        rememberMe: true,
+      });
+      expect(cookie().maxAge).toBe(2592000 * 1000);
+      expect(cookie().path).toBe('/realms/acme');
+      expect(login.createLoginSession.mock.calls[0][6]).toEqual({
+        rememberMe: true,
+      });
+    });
+
+    it('never lasts less than a normal session', async () => {
+      await issuer.issue(
+        rmRealm({
+          refreshTokenLifespan: 36000,
+          ssoSessionMaxLifespanRememberMe: 3600,
+        }),
+        user,
+        {},
+        req,
+        res as never,
+        { rememberMe: true },
+      );
+      expect(cookie().maxAge).toBe(36000 * 1000);
+    });
+
+    it('ends with the browser session without "remember me"', async () => {
+      await issuer.issue(rmRealm(), user, {}, req, res as never, {
+        rememberMe: false,
+      });
+      expect(cookie().maxAge).toBeUndefined();
+      res.cookie.mockClear();
+      await issuer.issue(rmRealm(), user, {}, req, res as never);
+      expect(cookie().maxAge).toBeUndefined();
+      expect(login.createLoginSession.mock.calls[1][6]).toEqual({
+        rememberMe: false,
+      });
+    });
+
+    it('ends with the browser session where the realm turns remember me off', async () => {
+      await issuer.issue(
+        rmRealm({ ssoSessionMaxLifespanRememberMe: 0 }),
+        user,
+        {},
+        req,
+        res as never,
+        { rememberMe: true },
+      );
+      expect(cookie().maxAge).toBeUndefined();
+    });
+  });
+
   describe('flow proof', () => {
     beforeEach(() => {
       process.env[ENV] = 'true';
