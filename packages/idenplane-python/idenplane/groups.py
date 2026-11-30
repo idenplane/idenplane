@@ -7,7 +7,7 @@ nesting via ``parentId``. Mirrors the Go SDK's ``GroupService``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import requests
@@ -106,8 +106,8 @@ class GroupService:
         method: str,
         url: str,
         *,
-        json: Optional[Any] = None,
-        params: Optional[dict[str, str]] = None,
+        json: Any | None = None,
+        params: dict[str, str] | None = None,
     ) -> requests.Response:
         """Build, authenticate, and dispatch an admin API request.
 
@@ -117,7 +117,7 @@ class GroupService:
         return self._client._do_request(method, url, json=json, params=params)
 
     @staticmethod
-    def _parse_group_body(resp: requests.Response) -> Optional[Group]:
+    def _parse_group_body(resp: requests.Response) -> Group | None:
         """Decode a JSON group body or return ``None`` if absent/invalid."""
         if not resp.content:
             return None

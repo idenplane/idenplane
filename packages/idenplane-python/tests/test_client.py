@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from idenplane import Client, Config
+from idenplane import Client, Config, __version__
 
 
 class TestConfig:
@@ -17,7 +17,7 @@ class TestConfig:
         assert cfg.realm == "r1"
         assert cfg.admin_token is None
         assert cfg.timeout_seconds == 30.0
-        assert cfg.user_agent == "idenplane-python/0.3.0"
+        assert cfg.user_agent == f"idenplane-python/{__version__}"
 
     def test_is_frozen(self) -> None:
         cfg = Config(base_url="https://a", realm="r")
@@ -87,15 +87,17 @@ class TestConfig:
 
     def test_from_env_missing_base_url_raises(self) -> None:
         env = {"IDENPLANE_REALM": "r"}
-        with mock.patch.dict(os.environ, env, clear=True), pytest.raises(
-            ValueError, match="IDENPLANE_BASE_URL"
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            pytest.raises(ValueError, match="IDENPLANE_BASE_URL"),
         ):
             Config.from_env()
 
     def test_from_env_missing_realm_raises(self) -> None:
         env = {"IDENPLANE_BASE_URL": "https://a"}
-        with mock.patch.dict(os.environ, env, clear=True), pytest.raises(
-            ValueError, match="IDENPLANE_REALM"
+        with (
+            mock.patch.dict(os.environ, env, clear=True),
+            pytest.raises(ValueError, match="IDENPLANE_REALM"),
         ):
             Config.from_env()
 
@@ -147,7 +149,7 @@ class TestClient:
         with Client(Config(base_url="https://a", realm="r")) as client:
             headers = client.default_headers()
             assert headers["Accept"] == "application/json"
-            assert headers["User-Agent"] == "idenplane-python/0.3.0"
+            assert headers["User-Agent"] == f"idenplane-python/{__version__}"
 
     def test_default_headers_merges_extra_headers(self) -> None:
         cfg = Config(
@@ -159,3 +161,9 @@ class TestClient:
             headers = client.default_headers()
             assert headers["X-Trace"] == "abc"
             assert headers["Accept"] == "application/json"
+
+
+def test_version_is_the_installed_package_version() -> None:
+    from importlib.metadata import version
+
+    assert __version__ == version("idenplane")

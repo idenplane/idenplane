@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **The Python SDK (`idenplane` 0.4.0) needs Python 3.10 or newer.** Python 3.9 reached end of life in October 2025, and the fixed releases of `requests`, `urllib3`, `cryptography` and `pytest` no longer install on it. CI tested 3.9 with older, vulnerable versions of them (11 advisories reported by Scorecard). CI now tests 3.10 and 3.13 with current versions. The SDK code uses the 3.10 syntax (`X | None`, built-in generics), and its version number is read from the package metadata instead of being repeated in four places. Stay on 0.3.0 if you need Python 3.9.
+
 ### Added
 
 - **Sign in with the account's e-mail address.** The login page, the password grant, the device verification page and the admin console looked accounts up by username only. They now also accept the e-mail address:

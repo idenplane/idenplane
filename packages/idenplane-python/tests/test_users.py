@@ -278,11 +278,7 @@ class TestList:
             USERS_URL,
             json=[],
             status=200,
-            match=[
-                matchers.query_param_matcher(
-                    {"page": "1", "limit": "20", "enabled": "false"}
-                )
-            ],
+            match=[matchers.query_param_matcher({"page": "1", "limit": "20", "enabled": "false"})],
         )
         with _client() as client:
             client.users.list(ListUsersOptions(enabled=False))
@@ -417,9 +413,7 @@ class TestResetPassword:
             f"{USERS_URL}/u-1/reset-password",
             status=204,
             match=[
-                matchers.json_params_matcher(
-                    {"type": "password", "value": "x", "temporary": True}
-                )
+                matchers.json_params_matcher({"type": "password", "value": "x", "temporary": True})
             ],
         )
         with _client() as client:
