@@ -1,6 +1,8 @@
 import {
   activityWriteDue,
   isIdleExpired,
+  loginSessionIdleTimeoutSeconds,
+  loginSessionLifetime,
   notIdleWhere,
   refreshTokenExpiresAt,
   sessionExpiresAt,
@@ -122,6 +124,129 @@ describe('session lifetime', () => {
       expect(activityWriteDue({}, at(59), t0)).toBe(false);
       expect(activityWriteDue({}, at(60), t0)).toBe(true);
       expect(activityWriteDue(r, null, t0)).toBe(true);
+    });
+  });
+
+  describe('remember me', () => {
+    const at = (s: number) => new Date(t0.getTime() - s * 1000);
+    const rm = {
+      refreshTokenLifespan: 1800,
+      ssoSessionMaxLifespanRememberMe: 2592000,
+    };
+
+    it('gives a remembered browser session its own lifetime', () => {
+      expect(loginSessionLifetime(rm, true)).toEqual({
+        rememberMe: true,
+        seconds: 2592000,
+      });
+      expect(loginSessionLifetime(rm, false)).toEqual({
+        rememberMe: false,
+        seconds: 1800,
+      });
+    });
+
+    it('never makes a remembered session shorter than a normal one', () => {
+      expect(
+        loginSessionLifetime(
+          {
+            refreshTokenLifespan: 36000,
+            ssoSessionMaxLifespanRememberMe: 3600,
+          },
+          true,
+        ),
+      ).toEqual({ rememberMe: true, seconds: 36000 });
+    });
+
+    it('remembers nothing where the realm turns it off (0 or absent)', () => {
+      for (const off of [
+        { refreshTokenLifespan: 1800, ssoSessionMaxLifespanRememberMe: 0 },
+        { refreshTokenLifespan: 1800 },
+      ]) {
+        expect(loginSessionLifetime(off, true)).toEqual({
+          rememberMe: false,
+          seconds: 1800,
+        });
+      }
+    });
+
+    it("judges a remembered session by the realm's idle timeout when its own is 0", () => {
+      const r = {
+        ssoSessionIdleTimeout: 600,
+        ssoSessionIdleTimeoutRememberMe: 0,
+      };
+      expect(loginSessionIdleTimeoutSeconds(r, true)).toBe(600);
+      expect(isIdleExpired(r, at(599), t0, true)).toBe(false);
+      expect(isIdleExpired(r, at(601), t0, true)).toBe(true);
+      expect(notIdleWhere(r, t0)).toEqual({
+        lastActivityAt: { gte: at(600) },
+      });
+    });
+
+    it('judges a remembered session by its own idle timeout when set', () => {
+      const r = {
+        ssoSessionIdleTimeout: 600,
+        ssoSessionIdleTimeoutRememberMe: 86400,
+      };
+      expect(loginSessionIdleTimeoutSeconds(r, true)).toBe(86400);
+      expect(loginSessionIdleTimeoutSeconds(r, false)).toBe(600);
+      expect(isIdleExpired(r, at(601), t0, true)).toBe(false);
+      expect(isIdleExpired(r, at(86401), t0, true)).toBe(true);
+      expect(isIdleExpired(r, at(601), t0, false)).toBe(true);
+      expect(isIdleExpired(r, at(601), t0)).toBe(true);
+      expect(notIdleWhere(r, t0)).toEqual({
+        AND: [
+          {
+            OR: [
+              { rememberMe: false, lastActivityAt: { gte: at(600) } },
+              { rememberMe: true, lastActivityAt: { gte: at(86400) } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it('applies its own idle timeout even where the realm has none', () => {
+      const r = {
+        ssoSessionIdleTimeout: 0,
+        ssoSessionIdleTimeoutRememberMe: 86400,
+      };
+      expect(isIdleExpired(r, at(86401), t0, true)).toBe(true);
+      expect(isIdleExpired(r, at(86401), t0, false)).toBe(false);
+      expect(notIdleWhere(r, t0)).toEqual({
+        AND: [
+          {
+            OR: [
+              { rememberMe: false },
+              { rememberMe: true, lastActivityAt: { gte: at(86400) } },
+            ],
+          },
+        ],
+      });
+    });
+
+    it("writes a remembered session's activity by its own idle timeout", () => {
+      const r = {
+        ssoSessionIdleTimeout: 1800,
+        ssoSessionIdleTimeoutRememberMe: 120,
+      };
+      expect(activityWriteDue(r, at(30), t0, true)).toBe(true);
+      expect(activityWriteDue(r, at(30), t0, false)).toBe(false);
+    });
+
+    it('leaves refresh tokens alone', () => {
+      const r = {
+        refreshTokenLifespan: 36000,
+        offlineTokenLifespan: 2592000,
+        ssoSessionIdleTimeout: 900,
+        ssoSessionIdleTimeoutRememberMe: 86400,
+        ssoSessionMaxLifespanRememberMe: 2592000,
+      };
+      expect(refreshTokenExpiresAt(r, false, null, t0).toISOString()).toBe(
+        '2026-11-16T10:15:00.000Z',
+      );
+      expect(sessionExpiresAt(r, false, t0).toISOString()).toBe(
+        '2026-11-16T20:00:00.000Z',
+      );
     });
   });
 });

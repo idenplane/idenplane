@@ -469,14 +469,14 @@ jobs:
   python-sdk:
     # packages/idenplane-python has 126 tests that no job ran. The oldest and
     # newest Python it supports (pyproject.toml requires-python). In the
-    # official image: setup-python has no 3.9 for the Ubuntu 26.04 runners.
+    # official image: setup-python lacks older Pythons on the Ubuntu 26.04 runners.
     name: Python SDK — ${{ matrix.python }}
     runs-on: ubuntu-latest
     container: python:${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.13']
+        python: ['3.10', '3.13']
     defaults:
       run:
         working-directory: packages/idenplane-python

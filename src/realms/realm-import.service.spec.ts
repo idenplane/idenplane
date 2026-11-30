@@ -319,6 +319,37 @@ describe('RealmImportService', () => {
       );
     });
 
+    it('carries the remember-me settings, with the defaults when absent', async () => {
+      await service.importRealm({
+        ...validPayload,
+        realm: {
+          ...validPayload.realm,
+          ssoSessionMaxLifespanRememberMe: 0,
+          ssoSessionIdleTimeoutRememberMe: 86400,
+        },
+      });
+      expect(prisma.realm.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            ssoSessionMaxLifespanRememberMe: 0,
+            ssoSessionIdleTimeoutRememberMe: 86400,
+          }),
+        }),
+      );
+    });
+
+    it('gives remember-me its defaults when the file does not set it', async () => {
+      await service.importRealm(validPayload);
+      expect(prisma.realm.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            ssoSessionMaxLifespanRememberMe: 2592000,
+            ssoSessionIdleTimeoutRememberMe: 0,
+          }),
+        }),
+      );
+    });
+
     it('should import client scopes with protocol mappers', async () => {
       await service.importRealm(validPayload);
 
