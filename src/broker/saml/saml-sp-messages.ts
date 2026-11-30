@@ -256,9 +256,14 @@ export function parseIdpMetadata(xml: string): IdpMetadataFields {
   };
   let doc: Document;
   try {
-    doc = new DOMParser({
-      errorHandler: { warning: fail, error: fail, fatalError: fail },
-    }).parseFromString(xml, 'text/xml');
+    // Any warning or error is fatal: `fail` throws, so xmldom never
+    // recovers into a partial document.
+    const parser = new DOMParser({
+      onError: (_level, message) => fail(message),
+    });
+    // xmldom's Document type lacks the HTML members of the DOM library's
+    // Document. Only DOM Core members are read, and xmldom implements them.
+    doc = parser.parseFromString(xml, 'text/xml') as unknown as Document;
   } catch (err) {
     if (err instanceof IdpMetadataError) throw err;
     throw new IdpMetadataError('The metadata is not well-formed XML.');
