@@ -78,6 +78,30 @@ const saveContainerLogs = () => {
     );
   }
 };
+/**
+ * Keeps what the browser showed when a run failed: a screenshot of the page
+ * and its URL. A locator timeout alone does not say whether the page was
+ * still loading, showed an error, or was somewhere else.
+ */
+const saveFailedPage = async () => {
+  const page = browser?.contexts()[0]?.pages()[0];
+  if (!page) return;
+  try {
+    fs.writeFileSync(
+      dir + '/failure-page.txt',
+      page
+        .url()
+        .replace(/id_token_hint=[^&\s"\\]+/g, 'id_token_hint=REDACTED') + '\n',
+    );
+    await page.screenshot({
+      path: dir + '/failure-page.png',
+      fullPage: true,
+      timeout: 10000,
+    });
+  } catch {
+    // Evidence only: never hide the failure that brought us here.
+  }
+};
 const save = (error) =>
   fs.writeFileSync(
     dir + '/runtime-results.json',
@@ -686,7 +710,10 @@ async function ready(url) {
     record('database_outage_never_reports_successful_logout');
     failed = false;
   } finally {
-    if (failed) saveContainerLogs();
+    if (failed) {
+      saveContainerLogs();
+      await saveFailedPage();
+    }
     if (browser) await browser.close();
     await sessionPool?.end();
     await rootPool?.end();
