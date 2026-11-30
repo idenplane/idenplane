@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createServiceAccount } from '../../api/serviceAccounts';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function ServiceAccountCreatePage() {
   const { name } = useParams<{ name: string }>();
@@ -11,7 +12,6 @@ export default function ServiceAccountCreatePage() {
   const [form, setForm] = useState({
     name: '',
     description: '',
-    allowedIps: '',
   });
 
   const mutation = useMutation({
@@ -19,9 +19,6 @@ export default function ServiceAccountCreatePage() {
       createServiceAccount(name!, {
         name: form.name,
         description: form.description || undefined,
-        allowedIps: form.allowedIps
-          ? form.allowedIps.split('\n').map((s) => s.trim()).filter(Boolean)
-          : undefined,
       }),
     onSuccess: (account) => {
       queryClient.invalidateQueries({ queryKey: ['service-accounts', name] });
@@ -66,22 +63,15 @@ export default function ServiceAccountCreatePage() {
             />
           </div>
 
-          <div>
-            <label htmlFor="field-sa-allowedIps" className="mb-1.5 block text-sm font-medium text-muted">Allowed IPs</label>
-            <textarea
-              id="field-sa-allowedIps"
-              rows={4}
-              value={form.allowedIps}
-              onChange={(e) => set('allowedIps', e.target.value)}
-              placeholder="One IP or CIDR per line"
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
+          <p className="text-sm text-subtle">
+            Allowed IP ranges, rate limits, quotas, scopes and expiry are set on each API key, after the
+            service account is created.
+          </p>
         </div>
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create service account.'}
+            {getErrorMessage(mutation.error, 'Failed to create service account.')}
           </div>
         )}
 

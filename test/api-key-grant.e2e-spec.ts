@@ -207,6 +207,61 @@ describe('API key grant (e2e)', () => {
     await exchange({ api_key: local.plainKey }).expect(200);
   });
 
+  it('refuses an invalid IP range with 400 instead of storing it', async () => {
+    const res = await http()
+      .post(`${ADMIN}/${serviceAccountId}/api-keys`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ requireIpRestriction: true, allowedIpRanges: ['10.0.0.0/33'] })
+      .expect(400);
+    expect(JSON.stringify(res.body.message)).toContain('10.0.0.0/33');
+  });
+
+  it("changes a key's IP ranges and limits, and the exchange follows", async () => {
+    const key = await createKey({
+      requireIpRestriction: true,
+      allowedIpRanges: ['203.0.113.0/24'],
+    });
+    await exchange({ api_key: key.plainKey }).expect(400);
+
+    const updated = await http()
+      .put(`${ADMIN}/${serviceAccountId}/api-keys/${key.id}`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ allowedIpRanges: ['127.0.0.0/8', '::1'], rateLimitPerMinute: 50 })
+      .expect(200);
+    expect(updated.body).toMatchObject({
+      requireIpRestriction: true,
+      allowedIpRanges: ['127.0.0.0/8', '::1'],
+      rateLimitPerMinute: 50,
+      scopes: ['orders:read', 'orders:write'],
+    });
+    expect(updated.body).not.toHaveProperty('keyHash');
+
+    // The list shows what was saved.
+    const list = await http()
+      .get(`${ADMIN}/${serviceAccountId}/api-keys`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .expect(200);
+    expect(
+      (list.body as { id: string }[]).find((k) => k.id === key.id),
+    ).toMatchObject({ allowedIpRanges: ['127.0.0.0/8', '::1'] });
+
+    await exchange({ api_key: key.plainKey }).expect(200);
+
+    await http()
+      .put(`${ADMIN}/${serviceAccountId}/api-keys/${key.id}`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ allowedIpRanges: ['office'] })
+      .expect(400);
+  });
+
+  it('refuses allowedIps on a service account: ranges belong to keys', async () => {
+    await http()
+      .put(`${ADMIN}/${serviceAccountId}`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .send({ name: 'billing-sync', allowedIps: ['10.0.0.0/8'] })
+      .expect(400);
+  });
+
   it('requires api_key', async () => {
     const res = await exchange({}).expect(400);
     expect(res.body.error).toBe('invalid_request');
