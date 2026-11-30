@@ -120,6 +120,32 @@ describe('SessionsCleanupService', () => {
       expect(sql).toContain('"last_activity_at"');
     });
 
+    it('judges a remembered SSO session by the remember-me idle timeout, when set', async () => {
+      prisma.session.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.loginSession.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.refreshToken.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.authorizationCode.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.impersonationSession.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.proxySession.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.$executeRaw.mockResolvedValue(2);
+
+      await service.cleanupExpiredSessions();
+
+      const sql = (prisma.$executeRaw.mock.calls[0][0] as string[]).join('?');
+      // A normal session, or a remembered one where the realm sets no
+      // remember-me idle timeout: the realm's idle timeout.
+      expect(sql).toMatch(
+        /\(NOT ls\."remember_me"\s+OR r\."sso_session_idle_timeout_remember_me" = 0\)\s+AND r\."sso_session_idle_timeout" > 0/,
+      );
+      // A remembered session where the realm sets one: its own.
+      expect(sql).toMatch(
+        /ls\."remember_me"\s+AND r\."sso_session_idle_timeout_remember_me" > 0/,
+      );
+      expect(sql).toMatch(
+        /make_interval\(\s*secs => r\."sso_session_idle_timeout_remember_me"\)/,
+      );
+    });
+
     it('should delete expired records across all session-related tables', async () => {
       prisma.session.deleteMany.mockResolvedValue({ count: 3 });
       prisma.loginSession.deleteMany.mockResolvedValue({

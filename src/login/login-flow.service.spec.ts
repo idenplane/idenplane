@@ -152,6 +152,7 @@ describe('LoginFlowService', () => {
         'jest',
         undefined,
         context,
+        { rememberMe: false },
       );
       expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
         realm,
@@ -231,9 +232,21 @@ describe('LoginFlowService', () => {
     });
 
     it('records the login and keeps the session cookie for "remember me"', async () => {
-      await flow.completeLogin(realm, user, oauthParams, req, res as any, mfa, {
-        rememberMe: true,
-      });
+      // The cookie lasts as long as the remembered session (30 days here).
+      const rememberRealm = {
+        ...realm,
+        refreshTokenLifespan: 1800,
+        ssoSessionMaxLifespanRememberMe: 30 * 24 * 60 * 60,
+      } as Realm;
+      await flow.completeLogin(
+        rememberRealm,
+        user,
+        oauthParams,
+        req,
+        res as any,
+        mfa,
+        { rememberMe: true },
+      );
 
       expect(eventsService.recordLoginEvent).toHaveBeenCalledWith(
         expect.objectContaining({ userId: 'user-1', clientId: 'app' }),

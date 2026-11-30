@@ -160,6 +160,8 @@ export const EXPORT_MODELS = {
       supportedLocales: 'String[] @default',
       maxSessionsPerUser: 'Int @default',
       ssoSessionIdleTimeout: 'Int @default',
+      ssoSessionMaxLifespanRememberMe: 'Int @default',
+      ssoSessionIdleTimeoutRememberMe: 'Int @default',
       adaptiveAuthEnabled: 'Boolean @default',
       riskThresholdStepUp: 'Int @default',
       riskThresholdBlock: 'Int @default',

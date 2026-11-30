@@ -9,7 +9,7 @@ SDK's ``UserService``.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import requests
@@ -80,12 +80,12 @@ class ListUsersOptions:
 
     page: int = 1
     limit: int = 20
-    username: Optional[str] = None
-    email: Optional[str] = None
-    first_name: Optional[str] = None
-    last_name: Optional[str] = None
-    search: Optional[str] = None
-    enabled: Optional[bool] = None
+    username: str | None = None
+    email: str | None = None
+    first_name: str | None = None
+    last_name: str | None = None
+    search: str | None = None
+    enabled: bool | None = None
 
     def to_query(self) -> dict[str, str]:
         """Render options as a flat query-parameter mapping."""
@@ -145,8 +145,8 @@ class UserService:
         method: str,
         url: str,
         *,
-        json: Optional[Any] = None,
-        params: Optional[dict[str, str]] = None,
+        json: Any | None = None,
+        params: dict[str, str] | None = None,
     ) -> requests.Response:
         """Build, authenticate, and dispatch an admin API request.
 
@@ -174,7 +174,7 @@ class UserService:
         return cleaned[idx + 1 :]
 
     @staticmethod
-    def _parse_user_body(resp: requests.Response) -> Optional[User]:
+    def _parse_user_body(resp: requests.Response) -> User | None:
         """Decode a JSON user body or return ``None`` if absent/invalid."""
         if not resp.content:
             return None
@@ -235,7 +235,7 @@ class UserService:
             )
         return body
 
-    def list(self, opts: Optional[ListUsersOptions] = None) -> ListUsersResult:
+    def list(self, opts: ListUsersOptions | None = None) -> ListUsersResult:
         """List users with optional filters/pagination.
 
         The Idenplane admin API returns a JSON array. We wrap that into a
