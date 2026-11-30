@@ -487,11 +487,11 @@ sequenceDiagram
 | `ADMIN_PASSWORD` | *(none; generated outside production)* | Initial admin password. Never defaults to `admin`: unset outside production, a random one is printed once in the first start's log; `admin` and placeholders are refused |
 | `WEBHOOK_SECRET_KEY` | *(required in production)* | 32-byte AES-256-GCM key (`openssl rand -hex 32`) |
 | `WEBHOOK_ENCRYPTION_SALT` | *(required in production)* | 16-byte salt (`openssl rand -hex 16`) |
-| `REDIS_URL` | *(optional)* | Redis connection string for the shared cache, revoked tokens and rate limits |
+| `REDIS_URL` | *(optional)* | Redis connection string for the shared cache, revoked tokens, rate limits and request throttle |
 | `REDIS_SENTINEL_HOSTS` | *(optional)* | Comma-separated Sentinel nodes for HA |
 | `REDIS_SENTINEL_NAME` | `mymaster` | Sentinel master name |
 | `THROTTLE_TTL` | `60000` | Rate limit window (ms) |
-| `THROTTLE_LIMIT` | `100` | Max requests per window |
+| `THROTTLE_LIMIT` | `100` | Max requests per window per client: for all instances together with Redis, else per instance |
 | `TRUSTED_PROXIES` | *(optional)* | Comma-separated IPs/CIDR for X-Forwarded-For trust |
 
 These are the main variables. The full list is in [Environment Variables](docs/docs/configuration/environment-variables.md). SMTP settings are configured per realm in the Admin Console (Realm > Email tab).
@@ -682,10 +682,10 @@ Your checkout is mounted into the container and rebuilt on every change. The API
 
 ### Horizontal Scaling
 
-Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. Two things are per instance:
+Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. With several instances:
 
-- the global request throttle (`THROTTLE_TTL`, `THROTTLE_LIMIT`) counts each instance's requests separately;
-- uploaded themes and backups are written to the local disk, so give the instances a shared volume for them.
+- uploaded themes and backups are written to the local disk, so give the instances a shared volume for them;
+- the global request throttle (`THROTTLE_TTL`, `THROTTLE_LIMIT`) is counted in Redis when `REDIS_URL` is set, so the limit holds for all instances together. Without Redis each instance counts its own requests.
 
 Scale horizontally:
 
@@ -695,7 +695,7 @@ Scale horizontally:
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, add Redis so the instances share the cache, the revoked-token list and the rate-limit counters (sessions stay in PostgreSQL):
+For production clusters, add Redis so the instances share the cache, the revoked-token list, the rate-limit counters and the global request throttle (sessions stay in PostgreSQL). The per-minute limit and daily quota of service-account API keys are enforced only with Redis:
 
 ```bash
 REDIS_URL=redis://your-redis:6379

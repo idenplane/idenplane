@@ -139,6 +139,11 @@ describe('ImpersonationService', () => {
       expect(payload.impersonated).toBe(true);
       expect(payload.act).toEqual({ sub: 'admin-1' });
       expect(payload.sub).toBe('target-1');
+
+      // The session records its realm; it is issued to no client.
+      const { data } = prisma.session.create.mock.calls[0][0];
+      expect(data).toMatchObject({ userId: 'target-1', realmId: realm.id });
+      expect(data.clientId).toBeUndefined();
     });
 
     it('throws ForbiddenException when impersonation is disabled on realm', async () => {

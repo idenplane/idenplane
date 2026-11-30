@@ -774,11 +774,15 @@ describe('AuthService', () => {
       // OIDC Session Management: a session_state is now emitted.
       expect(result).toHaveProperty('session_state');
 
-      // Verify session was created with ip and user agent
+      // Verify session was created with ip and user agent, and with its
+      // realm and the OAuth client_id it was issued to (before 0.17.0 the
+      // grants left realm_id '' and client_id null).
       expect(prisma.session.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             userId: dbUser.id,
+            realmId: realm.id,
+            clientId: 'my-client',
             ipAddress: '127.0.0.1',
             userAgent: 'jest-agent',
           }),
@@ -2042,6 +2046,8 @@ describe('AuthService', () => {
           data: expect.objectContaining({
             satisfiedAcr: ACR_MFA,
             amr: ['pwd', 'otp'],
+            realmId: realm.id,
+            clientId: 'my-client',
           }),
         }),
       );
@@ -2457,6 +2463,13 @@ describe('AuthService', () => {
           data: expect.objectContaining({ lastPolledAt: expect.any(Date) }),
         }),
       );
+      // The session records its realm and the device client.
+      expect(prisma.session.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: realm.id,
+          clientId: deviceClientId,
+        }),
+      });
     });
 
     it.each([
