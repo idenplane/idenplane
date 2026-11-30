@@ -7,6 +7,10 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 
+/** A fallback counter's key: `apikey:<counter>:<key id>:<period>`. */
+const counterKey = (...parts: string[]): string =>
+  ['apikey', ...parts].join(':');
+
 describe('ServiceAccountsService', () => {
   let service: ServiceAccountsService;
   let prisma: MockPrismaService;
@@ -491,7 +495,9 @@ describe('ServiceAccountsService', () => {
         expect(err.reason).toBe('daily_quota_exceeded');
         expect(err.headers['X-RateLimit-Reset']).toBe('daily');
         expect(
-          counters.get('apikey:daily_quota_exceeded:key-uuid-1:2026-11-30'),
+          counters.get(
+            counterKey('daily_quota_exceeded', 'key-uuid-1', '2026-11-30'),
+          ),
         ).toBe(3);
 
         jest.setSystemTime(new Date('2026-12-01T00:00:01.000Z'));
@@ -508,7 +514,9 @@ describe('ServiceAccountsService', () => {
         expect(err.reason).toBe('monthly_quota_exceeded');
         expect(err.headers['X-RateLimit-Reset']).toBe('monthly');
         expect(
-          counters.get('apikey:monthly_quota_exceeded:key-uuid-1:2026-11'),
+          counters.get(
+            counterKey('monthly_quota_exceeded', 'key-uuid-1', '2026-11'),
+          ),
         ).toBe(2);
       });
 

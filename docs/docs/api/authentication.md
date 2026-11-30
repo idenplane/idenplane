@@ -101,7 +101,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 
 ```json
 {
-  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "access_token": "eyJ…",
   "expires_in": 300,
   "token_type": "Bearer",
   "scope": "orders:read"
