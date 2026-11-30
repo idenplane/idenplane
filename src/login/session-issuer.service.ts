@@ -16,9 +16,7 @@ import {
   type ResolverClient,
 } from '../auth-flow/flow-binding.resolver.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
-
-/** How long a "remember me" SSO cookie lasts. */
-const REMEMBER_ME_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+import { loginSessionLifetime } from '../sessions/session-lifetime.js';
 
 /**
  * The one place an SSO session is created and its cookie set. Every sign-in
@@ -79,7 +77,10 @@ export class SessionIssuer {
       // Recorded on the session so silent SSO later reports the real acr/amr
       // (and an MFA-required realm accepts the session).
       authContext,
+      { rememberMe: options.rememberMe ?? false },
     );
+    // The same rule createLoginSession used for the session's expiry.
+    const lifetime = loginSessionLifetime(realm, options.rememberMe ?? false);
 
     // Every interactive sign-in ends here: the user is active this month.
     // At most one write per user per month; never throws.
@@ -93,8 +94,10 @@ export class SessionIssuer {
       // would not come along, so single sign-on and sign-out would not see
       // the session. Every state-changing form still carries a CSRF token.
       sameSite: 'lax',
-      // Without "remember me" the cookie lasts as long as the browser session.
-      maxAge: options.rememberMe ? REMEMBER_ME_MAX_AGE_MS : undefined,
+      // A remembered session's cookie lasts as long as the session. Without
+      // "remember me", or where the realm has it off, the cookie lasts as
+      // long as the browser session.
+      maxAge: lifetime.rememberMe ? lifetime.seconds * 1000 : undefined,
       path: `/realms/${realm.name}`,
     });
 

@@ -218,12 +218,22 @@ model Realm {
   supportedLocales String[] @default(["en"]) @map("supported_locales")
 
   // Session management
-  maxSessionsPerUser    Int @default(10) @map("max_sessions_per_user")
+  maxSessionsPerUser              Int @default(10) @map("max_sessions_per_user")
   /// SSO session idle timeout in seconds (Keycloak `ssoSessionIdleTimeout`):
   /// a browser SSO session not used for this long ends, and a normal (not
   /// offline) refresh token not used for this long expires. 0 turns it off
   /// (the default); sessions then end only at their maximum lifetime.
-  ssoSessionIdleTimeout Int @default(0) @map("sso_session_idle_timeout")
+  ssoSessionIdleTimeout           Int @default(0) @map("sso_session_idle_timeout")
+  /// How long a "remember me" browser SSO session lives, in seconds (Keycloak
+  /// `ssoSessionMaxLifespanRememberMe`), and its cookie with it. Never less
+  /// than `refreshTokenLifespan`. 0 turns remember-me off: the session lasts
+  /// as without it and the cookie ends with the browser session. OAuth
+  /// sessions and refresh tokens are not affected.
+  ssoSessionMaxLifespanRememberMe Int @default(2592000) @map("sso_session_max_lifespan_remember_me")
+  /// Idle timeout of a "remember me" browser SSO session, in seconds (Keycloak
+  /// `ssoSessionIdleTimeoutRememberMe`). 0 (the default) means the realm's
+  /// `ssoSessionIdleTimeout` applies to it too.
+  ssoSessionIdleTimeoutRememberMe Int @default(0) @map("sso_session_idle_timeout_remember_me")
 
   // Adaptive authentication / risk assessment
   adaptiveAuthEnabled Boolean @default(false) @map("adaptive_auth_enabled")
@@ -679,6 +689,11 @@ model LoginSession {
   /// hosted page reading the cookie), for the realm's SSO idle timeout.
   /// Written at most once a minute per session (sessions/session-lifetime.ts).
   lastActivityAt DateTime @default(now()) @map("last_activity_at")
+  /// Whether the session was created with "remember me" in a realm that has
+  /// it on. A remembered session lives for the realm's
+  /// `ssoSessionMaxLifespanRememberMe` and goes idle after its
+  /// `ssoSessionIdleTimeoutRememberMe` (sessions/session-lifetime.ts).
+  rememberMe     Boolean  @default(false) @map("remember_me")
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)

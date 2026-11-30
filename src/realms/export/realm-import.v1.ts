@@ -154,6 +154,10 @@ export async function importV1(
         (realmData['offlineTokenLifespan'] as number) ?? 2592000,
       ssoSessionIdleTimeout:
         (realmData['ssoSessionIdleTimeout'] as number) ?? 0,
+      ssoSessionMaxLifespanRememberMe:
+        (realmData['ssoSessionMaxLifespanRememberMe'] as number) ?? 2592000,
+      ssoSessionIdleTimeoutRememberMe:
+        (realmData['ssoSessionIdleTimeoutRememberMe'] as number) ?? 0,
       smtpHost: (realmData['smtpHost'] as string) ?? null,
       smtpPort: (realmData['smtpPort'] as number) ?? 587,
       smtpUser: (realmData['smtpUser'] as string) ?? null,
