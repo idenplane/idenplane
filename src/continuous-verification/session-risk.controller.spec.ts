@@ -27,6 +27,7 @@ describe('SessionRiskController', () => {
         groupBy: jest.fn().mockResolvedValue([]),
       },
       continuousRiskEvent: { findMany: jest.fn().mockResolvedValue([]) },
+      session: { findFirst: jest.fn().mockResolvedValue(null) },
     };
     evaluator = {
       evaluateSessionNow: jest.fn().mockResolvedValue({ riskScore: 12 }),
@@ -222,17 +223,20 @@ describe('SessionRiskController', () => {
   });
 
   describe('triggerReevaluation', () => {
-    it('refuses a session without a profile in the realm', async () => {
+    it('refuses a session that is not in the realm', async () => {
       await expect(
         controller.triggerReevaluation('acme', 's-other'),
-      ).rejects.toThrow(NotFoundException);
+      ).rejects.toThrow(new NotFoundException("Session 's-other' not found"));
+      // A session's realm is its user's (sessions.realm_id is left empty).
+      expect(prisma.session.findFirst).toHaveBeenCalledWith({
+        where: { id: 's-other', user: { realmId: 'realm-1' } },
+        select: { id: true },
+      });
       expect(evaluator.evaluateSessionNow).not.toHaveBeenCalled();
     });
 
-    it('re-evaluates the session and returns the evaluator result', async () => {
-      prisma.sessionRiskProfile.findFirst.mockResolvedValue({
-        sessionId: 's-1',
-      });
+    it('re-evaluates a session of the realm and returns the evaluator result', async () => {
+      prisma.session.findFirst.mockResolvedValue({ id: 's-1' });
 
       await expect(
         controller.triggerReevaluation('acme', 's-1'),
@@ -241,6 +245,16 @@ describe('SessionRiskController', () => {
         's-1',
         'Manual re-evaluation triggered via admin API',
       );
+    });
+
+    it('evaluates a session that has no risk profile yet (the evaluator creates it)', async () => {
+      prisma.session.findFirst.mockResolvedValue({ id: 's-1' });
+      prisma.sessionRiskProfile.findFirst.mockResolvedValue(null);
+
+      await expect(
+        controller.triggerReevaluation('acme', 's-1'),
+      ).resolves.toEqual({ riskScore: 12 });
+      expect(evaluator.evaluateSessionNow).toHaveBeenCalled();
     });
   });
 });

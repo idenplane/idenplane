@@ -6,6 +6,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { UserFederationModule } from '../user-federation/user-federation.module.js';
 import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js';
+import { SessionRiskEnrollmentModule } from '../continuous-verification/session-risk-enrollment.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js'
     StepUpCoreModule,
     UserFederationModule,
     BackchannelLogoutModule,
+    SessionRiskEnrollmentModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],

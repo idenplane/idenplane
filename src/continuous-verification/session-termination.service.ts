@@ -137,6 +137,12 @@ export class SessionTerminationService {
   private async terminateSession(
     profile: {
       sessionId: string;
+      // The realm and client are the profile's: the token grants leave
+      // sessions.realm_id empty and sessions.client_id null, so the
+      // session's would file the audit event under no realm and find no
+      // realm for the email.
+      realmId: string;
+      clientId: string | null;
       riskScore: number;
       riskLevel: string;
       terminationReason: string | null;
@@ -203,9 +209,9 @@ export class SessionTerminationService {
     await this.prisma.continuousRiskEvent.create({
       data: {
         sessionId: profile.sessionId,
-        realmId: session.realmId,
+        realmId: profile.realmId,
         userId: session.userId,
-        clientId: session.clientId,
+        clientId: profile.clientId ?? session.clientId,
         evaluationType: 'EVENT_DRIVEN',
         triggerReason: terminationReason,
         riskScoreBefore: profile.riskScore,
@@ -234,7 +240,7 @@ export class SessionTerminationService {
     // Notify the user by email, if they have one on file.
     if (session.user?.email) {
       await this.sendTerminationEmail(
-        session.realmId,
+        profile.realmId,
         session.user.email,
         session.user.username,
         terminationReason,

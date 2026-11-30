@@ -14,6 +14,7 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 import { ACR_PASSWORD, ACR_MFA } from '../step-up/step-up.service.js';
+import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
 
 /**
  * Assert that the given promise rejects with an {@link OAuthTokenError}
@@ -167,6 +168,7 @@ describe('AuthService', () => {
   let userFederationService: { authenticateViaFederation: jest.Mock };
   let backchannel: { notifySessionsEnded: jest.Mock };
   let usage: { record: jest.Mock };
+  let networkContext: { captureNetworkContext: jest.Mock };
   /** The id lists of every `DELETE FROM "sessions"` the service ran. */
   const deletedSessions = () =>
     prisma.$queryRaw.mock.calls
@@ -225,6 +227,14 @@ describe('AuthService', () => {
 
     backchannel = { notifySessionsEnded: jest.fn() };
     usage = { record: jest.fn().mockResolvedValue(undefined) };
+    // Continuous verification's enrollment is the real one; its writes go
+    // to the Prisma mock and its geo-IP capture is mocked.
+    (prisma as any).sessionRiskProfile = {
+      create: jest.fn().mockResolvedValue({}),
+    };
+    networkContext = {
+      captureNetworkContext: jest.fn().mockResolvedValue({}),
+    };
     const lookups = lookupsBackedBy(prisma as any) as any;
     service = new AuthService(
       lookups,
@@ -269,6 +279,7 @@ describe('AuthService', () => {
       undefined,
       undefined,
       backchannel as any,
+      new SessionRiskEnrollment(prisma as any, networkContext as any),
     );
   });
 
@@ -907,6 +918,90 @@ describe('AuthService', () => {
   // -----------------------------------------------------------------------
   // client_credentials grant
   // -----------------------------------------------------------------------
+
+  // A new session goes under continuous verification where the realm has
+  // adaptive authentication on. Every grant that creates a session does it
+  // in issueTokens; the password grant stands for them here.
+  describe('continuous verification of a new session', () => {
+    const signIn = (signInRealm: Realm) => {
+      setupForTokenIssuance();
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      return service.handleTokenRequest(
+        signInRealm,
+        {
+          grant_type: 'password',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          username: 'testuser',
+          password: 'pass',
+          scope: 'openid',
+        },
+        '203.0.113.5',
+        'jest-agent',
+      );
+    };
+    const profileCreate = () =>
+      (prisma as any).sessionRiskProfile.create as jest.Mock;
+
+    it('creates the risk profile of the session in a realm with adaptive authentication on', async () => {
+      const result = await signIn({ ...realm, adaptiveAuthEnabled: true });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(profileCreate()).toHaveBeenCalledWith({
+        data: {
+          sessionId: result.session_state,
+          realmId: realm.id,
+          userId: dbUser.id,
+          clientId: 'my-client',
+        },
+      });
+      // After the session is written: the profile references it.
+      expect(prisma.session.create.mock.invocationCallOrder[0]).toBeLessThan(
+        profileCreate().mock.invocationCallOrder[0],
+      );
+      expect(networkContext.captureNetworkContext).toHaveBeenCalledWith(
+        result.session_state,
+        realm.id,
+        dbUser.id,
+        '203.0.113.5',
+      );
+    });
+
+    it('creates none in a realm with adaptive authentication off', async () => {
+      await signIn({ ...realm, adaptiveAuthEnabled: false });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(prisma.session.create).toHaveBeenCalled();
+      expect(profileCreate()).not.toHaveBeenCalled();
+      expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the sign-in when the profile cannot be created', async () => {
+      profileCreate().mockRejectedValue(new Error('database unavailable'));
+
+      const result = await signIn({ ...realm, adaptiveAuthEnabled: true });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          access_token: FAKE_ACCESS_TOKEN,
+          refresh_token: FAKE_REFRESH_TOKEN_RAW,
+        }),
+      );
+      expect(profileCreate()).toHaveBeenCalled();
+    });
+
+    it('does not make the sign-in wait for the geo-IP capture', async () => {
+      // A lookup that never answers.
+      networkContext.captureNetworkContext.mockReturnValue(
+        new Promise(() => {}),
+      );
+
+      await expect(
+        signIn({ ...realm, adaptiveAuthEnabled: true }),
+      ).resolves.toHaveProperty('access_token', FAKE_ACCESS_TOKEN);
+    });
+  });
 
   describe('client_credentials grant', () => {
     it('should return a token without refresh_token for valid client credentials', async () => {

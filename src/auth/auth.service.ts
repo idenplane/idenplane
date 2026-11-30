@@ -56,6 +56,7 @@ import { deleteSessionsReturning } from '../sessions/delete-sessions.js';
 import { BackchannelLogoutService } from '../tokens/backchannel-logout.service.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
 import { findUserByLoginName } from '../login/login-identifier.js';
+import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -267,6 +268,7 @@ export class AuthService {
     @Optional() private readonly pluginManager?: PluginManagerService,
     @Optional() private readonly smsOtp?: SmsOtpService,
     @Optional() private readonly backchannelLogout?: BackchannelLogoutService,
+    @Optional() private readonly sessionRiskEnrollment?: SessionRiskEnrollment,
   ) {}
 
   /**
@@ -1781,6 +1783,17 @@ export class AuthService {
         },
       });
       await this.enforceSessionLimit(realm, session, isOffline);
+
+      // Continuous verification watches the new session from here on, where
+      // the realm has it on. Not awaited: it may wait on a geo-IP lookup, and
+      // the sign-in must neither wait for it nor fail with it (enroll logs
+      // and swallows its errors). The session is already committed.
+      void this.sessionRiskEnrollment?.enroll(realm, {
+        id: session.id,
+        userId: session.data.userId,
+        clientId,
+        ipAddress: session.data.ipAddress,
+      });
     }
 
     // A user's tokens were issued (a new session or a refresh of one): the

@@ -9,10 +9,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Changed
-
-- **The Python SDK (`idenplane` 0.4.0) needs Python 3.10 or newer.** Python 3.9 reached end of life in October 2025, and the fixed releases of `requests`, `urllib3`, `cryptography` and `pytest` no longer install on it. CI tested 3.9 with older, vulnerable versions of them (11 advisories reported by Scorecard). CI now tests 3.10 and 3.13 with current versions. The SDK code uses the 3.10 syntax (`X | None`, built-in generics), and its version number is read from the package metadata instead of being repeated in four places. Stay on 0.3.0 if you need Python 3.9.
-
 ### Added
 
 - **Sign in with the account's e-mail address.** The login page, the password grant, the device verification page and the admin console looked accounts up by username only. They now also accept the e-mail address:
@@ -22,7 +18,17 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
   The username field is labelled "Username or email" in both themes and all ten languages.
 
+### Changed
+
+- **The Python SDK (`idenplane` 0.4.0) needs Python 3.10 or newer.** Python 3.9 reached end of life in October 2025, and the fixed releases of `requests`, `urllib3`, `cryptography` and `pytest` no longer install on it. CI tested 3.9 with older, vulnerable versions of them (11 advisories reported by Scorecard). CI now tests 3.10 and 3.13 with current versions. The SDK code uses the 3.10 syntax (`X | None`, built-in generics), and its version number is read from the package metadata instead of being repeated in four places. Stay on 0.3.0 if you need Python 3.9.
+
 ### Fixed
+
+- **Continuous verification watches sessions.** The scheduler re-evaluates only sessions that have a risk profile, and nothing created one: the admin endpoint that evaluates a session (`POST /admin/realms/{realm}/session-risk/{sessionId}/evaluate`) answered 404 for a session without a profile. So no session was ever re-evaluated, stepped up or ended for risk. Now:
+  - **Every new OAuth session gets a profile** in a realm with adaptive authentication on (`adaptiveAuthEnabled`), whichever way the user signed in (password, second factor, passkey, magic link, external identity provider, device code). The scheduler evaluates it at its next run (every 5 minutes), then on its own schedule. The profile is created after the session is written and the sign-in does not wait for it; if it cannot be created, the sign-in still succeeds and a warning is logged. Turning adaptive authentication off stops the re-evaluation of the realm's sessions.
+  - **The evaluate endpoint creates a missing profile** and answers 404 only for a session that is not in the realm.
+  - **The scheduled evaluation scores VPN, proxy, Tor and hosting addresses.** It had them hard-coded to `false`. It now uses the session's network context (the same geo-IP lookup as the session's network-context records), captured at sign-in and reused, so the address is not sent to the geo-IP provider again on every run. These flags come from `ip-api`/`ip-api-pro`; MaxMind databases and `GEOIP_PROVIDER=none` do not have them.
+  - **Risk events, step-up announcements and termination e-mails are filed under the session's realm.** They read the realm from the session row, which the token endpoint leaves empty, so the events were invisible on the realm's risk dashboard and the termination e-mail was never sent.
 
 - **"Remember me" keeps the user signed in.** Ticking "remember me" on the login page gave the SSO cookie a 30-day `Max-Age`, but the session behind it still expired after `refreshTokenLifespan` (30 minutes by default). After that the browser sent a cookie for a session that no longer existed, and the user had to sign in again. A remembered session now has its own lifetime, set by two realm settings with Keycloak's names:
   - `ssoSessionMaxLifespanRememberMe`: how long a remembered session lives, in seconds, and its cookie with it. Default `2592000` (30 days), never less than `refreshTokenLifespan`. `0` turns remember-me off: the session lasts as without it, and the cookie ends with the browser session.
@@ -42,6 +48,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **OIDC identity providers:** set `jwksUrl` and `issuer` on each one. Without them its ID token is not verified; it signs in from userinfo as before. With them, a provider whose `defaultScopes` include `openid` must return an ID token. A sign-in started before the upgrade and finished after it (within 10 minutes) completes without PKCE.
 - **Remember me:** a database migration adds three columns: `realms.sso_session_max_lifespan_remember_me`, `realms.sso_session_idle_timeout_remember_me` and `login_sessions.remember_me`. Sessions created before the upgrade are not remembered and end at their old expiry. A sign-in with "remember me" after the upgrade really lasts 30 days by default, where before it lasted `refreshTokenLifespan`. A realm that does not want that sets `ssoSessionMaxLifespanRememberMe` to `0`.
+- **Continuous verification starts running.** In a realm with adaptive authentication on, sessions signed in after the upgrade are re-evaluated: first within 5 minutes, then every 5 to 60 minutes depending on their risk. One whose score reaches `riskThresholdStepUp` (50 by default) must step up at its next authorization request, and one that reaches `riskThresholdBlock` (80 by default) is ended. The built-in signals alone rarely get there (they are averaged), so check the realm's continuous risk policies, whose scores are added: a policy on `device_posture` fires for every session whose device reports no posture (no disk encryption is known), which is every browser session without the SDK. Sessions from before the upgrade are not watched until the user signs in again or an admin evaluates them. No migration.
 
 ## [0.16.0] - 2026-11-29
 

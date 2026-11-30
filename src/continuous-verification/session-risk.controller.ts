@@ -220,6 +220,11 @@ export class SessionRiskController {
   @Post(':sessionId/evaluate')
   @ApiOperation({
     summary: 'Trigger immediate risk re-evaluation for a session',
+    description:
+      'Evaluates an OAuth session of the realm now. A session without a ' +
+      'risk profile (signed in before continuous verification was on) gets ' +
+      'one, and the scheduler re-evaluates it from then on while the realm ' +
+      'has adaptive authentication on.',
   })
   @ApiResponse({ status: 200, description: 'Risk re-evaluation result' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -230,15 +235,18 @@ export class SessionRiskController {
   ) {
     const realm = await this.requireRealm(realmName);
 
-    // Verify session exists in this realm
-    const profile = await this.prisma.sessionRiskProfile.findFirst({
-      where: { sessionId, realmId: realm.id },
+    // The session must exist in this realm; its risk profile need not. This
+    // asked for the profile before, but nothing created profiles, so it
+    // answered 404 for every session. The evaluator creates a missing one.
+    // A session's realm is its user's: the token grants leave
+    // sessions.realm_id empty.
+    const session = await this.prisma.session.findFirst({
+      where: { id: sessionId, user: { realmId: realm.id } },
+      select: { id: true },
     });
 
-    if (!profile) {
-      throw new NotFoundException(
-        `Session risk profile for session '${sessionId}' not found`,
-      );
+    if (!session) {
+      throw new NotFoundException(`Session '${sessionId}' not found`);
     }
 
     const result = await this.sessionRiskEvaluator.evaluateSessionNow(
