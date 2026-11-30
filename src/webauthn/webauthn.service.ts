@@ -54,6 +54,15 @@ export class PasskeyUserMismatchError extends ForbiddenException {
   }
 }
 
+/**
+ * Whether an assertion's userHandle (base64url) is the handle the credential
+ * was registered with: the bytes of its owner's user id (see
+ * generateRegistrationOptions).
+ */
+function userHandleMatches(userHandle: string, userId: string): boolean {
+  return Buffer.from(userHandle, 'base64url').equals(Buffer.from(userId));
+}
+
 @Injectable()
 export class WebAuthnService {
   private readonly logger = new Logger(WebAuthnService.name);
@@ -318,14 +327,17 @@ export class WebAuthnService {
 
     if (expectedUserId !== undefined && credential.userId !== expectedUserId) {
       // Spend the challenge anyway: it was issued for this sign-in only.
-      if (binding) {
-        await this.consumeWebAuthnChallenge(
-          `login:${binding}`,
-          realm.id,
-          'authentication',
-        );
-      }
+      await this.spendBoundChallenge(realm, binding);
       throw new PasskeyUserMismatchError();
+    }
+
+    // A discoverable credential (usernameless sign-in, passkey autofill)
+    // names its account in userHandle. WebAuthn §7.2 step 6: it must be the
+    // account that owns the credential found by its id.
+    const userHandle = response.response?.userHandle;
+    if (userHandle && !userHandleMatches(userHandle, credential.userId)) {
+      await this.spendBoundChallenge(realm, binding);
+      throw new ForbiddenException('Passkey does not belong to this account');
     }
 
     // A bound sign-in uses only its own challenge. Otherwise try the
@@ -408,6 +420,19 @@ export class WebAuthnService {
     });
 
     return { user: credential.user, credential };
+  }
+
+  /** Spends a browser-bound sign-in challenge: it was for this attempt only. */
+  private async spendBoundChallenge(
+    realm: Realm,
+    binding: string | undefined,
+  ): Promise<void> {
+    if (!binding) return;
+    await this.consumeWebAuthnChallenge(
+      `login:${binding}`,
+      realm.id,
+      'authentication',
+    );
   }
 
   // ─── Credential management ────────────────────────────────────────────

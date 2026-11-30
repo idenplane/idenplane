@@ -112,7 +112,7 @@ describe('WebAuthn passwordless login (e2e)', () => {
     });
     await ctx.prisma.user.update({
       where: { id: seeded.user.id },
-      data: { emailVerified: true },
+      data: { emailVerified: true, enabled: true },
     });
   });
 
@@ -335,5 +335,119 @@ describe('WebAuthn passwordless login (e2e)', () => {
     );
     expect(page.text).toContain("['prompt', 'acr_values', 'claims'].forEach");
     expect(page.text).toContain("body.rememberMe = 'true'");
+  });
+
+  // ─── Passkey autofill (conditional mediation) ───────────────────────────
+
+  it('the login page offers the passkeys in the username field, under the page CSP', async () => {
+    const page = await new Browser(app).get(`/realms/${REALM}/login`);
+
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('autocomplete="username webauthn"');
+    expect(page.text).toContain("mediation: 'conditional'");
+    const nonce = /script-src 'self' 'nonce-([^']+)'/.exec(
+      page.headers['content-security-policy'] as string,
+    )?.[1];
+    expect(nonce).toBeTruthy();
+    // The attribute is HTML-escaped (`=` as `&#x3D;`); the browser reads
+    // the CSP nonce.
+    const attr = /<script nonce="([^"]+)" data-passkey-autofill>/.exec(
+      page.text,
+    )?.[1];
+    expect(attr?.replace(/&#x3D;/g, '=')).toBe(nonce);
+  });
+
+  it('without passkeys, the login page has no autofill request', async () => {
+    await ctx.prisma.realm.update({
+      where: { id: seeded.realm.id },
+      data: { webAuthnEnabled: false },
+    });
+    try {
+      const page = await new Browser(app).get(`/realms/${REALM}/login`);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('autocomplete="username"');
+      expect(page.text).not.toContain('username webauthn');
+      expect(page.text).not.toContain('data-passkey-autofill');
+    } finally {
+      await ctx.prisma.realm.update({
+        where: { id: seeded.realm.id },
+        data: { webAuthnEnabled: true },
+      });
+    }
+  });
+
+  it('refuses a disabled account without creating a session', async () => {
+    await ctx.prisma.user.update({
+      where: { id: seeded.user.id },
+      data: { enabled: false },
+    });
+    const browser = new Browser(app);
+
+    const res = await passkeySignIn(browser);
+
+    expect(res.status).toBe(403);
+    expect((res.body as { message: string }).message).toBe(
+      'This account is disabled.',
+    );
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+  });
+
+  it('refuses an assertion whose userHandle names another account', async () => {
+    const browser = new Browser(app);
+    const options = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/options`,
+      {},
+    );
+    const response = authenticator.assert(options.body as RequestOptions);
+    const forged = {
+      ...response,
+      response: {
+        ...response.response,
+        userHandle: Buffer.from('someone-else').toString('base64url'),
+      },
+    };
+
+    const res = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/verify`,
+      { response: forged, ...oauthBody },
+    );
+
+    expect(res.status).toBe(403);
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    // The challenge was spent: the genuine assertion cannot use it now.
+    const retry = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/verify`,
+      { response: authenticator.assert(options.body as RequestOptions) },
+    );
+    expect(retry.status).toBe(400);
+  });
+
+  it("a newer options request replaces the browser's pending autofill challenge", async () => {
+    // The page asks for options for the autofill request, then again when
+    // the passkey button is used: only the newest challenge is accepted.
+    const browser = new Browser(app);
+    const autofill = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/options`,
+      {},
+    );
+    const button = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/options`,
+      {},
+    );
+
+    const stale = await browser.postJson(
+      `/realms/${REALM}/webauthn/authenticate/verify`,
+      {
+        response: authenticator.assert(autofill.body as RequestOptions),
+        ...oauthBody,
+      },
+    );
+    expect(button.status).toBe(200);
+    expect(stale.status).toBe(400);
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+
+    // A fresh request (as the page makes after a failure) signs in.
+    const res = await passkeySignIn(browser);
+    expect(res.status).toBe(200);
   });
 });

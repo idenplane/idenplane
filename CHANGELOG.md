@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Passkey autofill on the login page.** With passkeys on for the realm (`webAuthnEnabled`), the username field now lists the user's passkeys in the browser's autofill suggestions (WebAuthn conditional mediation), so signing in with a passkey no longer needs the "Sign in with a passkey" button. Picking one signs in at once.
+  - On load, if the browser supports it (`PublicKeyCredential.isConditionalMediationAvailable()`), the page asks for usernameless options (no `allowCredentials`, user verification as the realm requires) and keeps a conditional `navigator.credentials.get()` pending. The assertion goes to the same endpoint as the passkey button and is checked the same way: challenge, origin, RP ID, signature counter, user verification, the account, and the realm's custom flow and the gates that follow a passkey sign-in today.
+  - The challenge is single-use, bound to the browser by the existing cookie, and lives 5 minutes as before; the page renews the pending request shortly before it expires. Using the passkey button or submitting the password form aborts the pending request.
+  - Both built-in themes (`idenplane` and `midnight`). The script is inline with the page nonce, under the existing CSP. No new text, so nothing to translate. No new setting: autofill follows `webAuthnEnabled`.
+  - The verification now also checks the assertion's `userHandle`: when the authenticator sends one, it must be the account that owns the passkey (WebAuthn §7.2), or the sign-in is refused and its challenge spent.
+
+### Security
+
+- **A disabled account can no longer sign in with a passkey.** The usernameless passkey sign-in outside a custom flow checked only email verification, so a disabled account with a passkey got a session and an authorization code; it now refuses a disabled account with 403, before the sign-in counts as a use of the passkey, as a custom-flow passkey step already did.
+
 ## [0.17.0] - 2026-11-30
 
 Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.
