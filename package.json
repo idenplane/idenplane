@@ -81,14 +81,14 @@
   "devDependencies": {
     "@eslint/eslintrc": "^3.3.7",
     "@eslint/js": "10.0.1",
-    "@nestjs/cli": "^12.0.13",
-    "@nestjs/schematics": "^12.0.12",
-    "@nestjs/testing": "^12.5.1",
+    "@nestjs/cli": "^12.0.15",
+    "@nestjs/schematics": "^12.0.17",
+    "@nestjs/testing": "^12.6.3",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
     "@types/ioredis": "^5.0.0",
     "@types/jest": "^30.0.0",
-    "@types/node": "^26.6.5",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "8.23.1",
     "@types/qrcode": "^1.5.6",
@@ -98,7 +98,7 @@
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.0.1",
     "eslint-plugin-prettier": "^5.5.7",
-    "fast-check": "^4.10.3",
+    "fast-check": "^4.11.0",
     "globals": "^17.13.0",
     "jest": "^30.5.2",
     "prettier": "^3.10.1",
@@ -109,7 +109,7 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.73.0"
+    "typescript-eslint": "^8.74.0"
   },
   "overrides": {
     "hono": "^4.12.7",
