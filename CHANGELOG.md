@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-30
+
+Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.
+
 ### Changed
 
 - **The global request throttle is shared by all instances when Redis is configured.** `THROTTLE_LIMIT` was counted in each process's memory, so with three replicas a client could make three times as many requests, and a restart reset the counts. With `REDIS_URL` set, the counts are now kept in Redis, on the connection the server already has, and the limit holds for all replicas and workers together; it costs one Redis round trip per request. If Redis becomes unreachable, each replica counts in memory until it is back and logs a warning, so requests are not refused because the throttle cannot count them. Without Redis nothing changes: the limit is per container. The server logs at startup which storage it uses.
@@ -78,6 +82,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **OIDC identity providers:** set `jwksUrl` and `issuer` on each one. Without them its ID token is not verified; it signs in from userinfo as before. With them, a provider whose `defaultScopes` include `openid` must return an ID token. A sign-in started before the upgrade and finished after it (within 10 minutes) completes without PKCE.
 - **Remember me:** a database migration adds three columns: `realms.sso_session_max_lifespan_remember_me`, `realms.sso_session_idle_timeout_remember_me` and `login_sessions.remember_me`. Sessions created before the upgrade are not remembered and end at their old expiry. A sign-in with "remember me" after the upgrade really lasts 30 days by default, where before it lasted `refreshTokenLifespan`. A realm that does not want that sets `ssoSessionMaxLifespanRememberMe` to `0`.
 - **Continuous verification starts running.** In a realm with adaptive authentication on, sessions signed in after the upgrade are re-evaluated: first within 5 minutes, then every 5 to 60 minutes depending on their risk. One whose score reaches `riskThresholdStepUp` (50 by default) must step up at its next authorization request, and one that reaches `riskThresholdBlock` (80 by default) is ended. The built-in signals alone rarely get there (they are averaged), so check the realm's continuous risk policies, whose scores are added: a policy on `device_posture` fires for every session whose device reports no posture (no disk encryption is known), which is every browser session without the SDK. Sessions from before the upgrade are not watched until the user signs in again or an admin evaluates them. No migration.
+- **Breached passwords and per-IP lockout:** a database migration adds six columns to `realms` and an index on `login_failures` (realm, IP address, time). The breach check is off in every realm until an admin turns it on; when it is on, the server must reach `api.pwnedpasswords.com` over HTTPS, or set `PWNED_PASSWORDS_API_URL` to a mirror. The per-IP lockout is off in the realms that exist at the upgrade and on in new ones.
+- **Request throttle with Redis:** with `REDIS_URL` set, `THROTTLE_LIMIT` now counts for the whole deployment, not each container. If you raised it to allow for several replicas, lower it back (see _Changed_).
 - **Session realm and client:** a database migration fills in `sessions.realm_id` and `sessions.client_id` for the existing sessions (two `UPDATE`s over `sessions`, joined to `users` and `refresh_tokens`). No columns change.
 
 ## [0.16.0] - 2026-11-29
@@ -1236,7 +1242,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.16.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/idenplane/idenplane/releases/tag/v0.17.0
 [0.16.0]: https://github.com/idenplane/idenplane/releases/tag/v0.16.0
 [0.15.0]: https://github.com/idenplane/idenplane/releases/tag/v0.15.0
 [0.14.2]: https://github.com/idenplane/idenplane/releases/tag/v0.14.2
