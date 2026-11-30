@@ -1,8 +1,7 @@
 import { Module } from '@nestjs/common';
-import { workerCount } from './common/utils/cpu-count.util.js';
 import { ConfigModule } from '@nestjs/config';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
-import { BucketedThrottlerStorage } from './common/throttler/bucketed-throttler.storage.js';
+import { throttlerOptions } from './common/throttler/throttler-options.js';
 import { ServeStaticModule } from '@nestjs/serve-static';
 import { ScheduleModule } from '@nestjs/schedule';
 import { LoggerModule } from 'nestjs-pino';
@@ -52,6 +51,7 @@ import { ImpersonationModule } from './impersonation/impersonation.module.js';
 import { StatsModule } from './stats/stats.module.js';
 import { UsageModule } from './usage/usage.module.js';
 import { RedisModule } from './redis/redis.module.js';
+import { RedisService } from './redis/redis.service.js';
 import { CacheModule } from './cache/cache.module.js';
 import { WebAuthnModule } from './webauthn/webauthn.module.js';
 import { AuthorizationModule } from './authorization/authorization.module.js';
@@ -96,23 +96,10 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     WebAuthnModule,
     ConfigModule.forRoot({ isGlobal: true }),
     LoggerModule.forRoot(loggerParams()),
-    ThrottlerModule.forRoot({
-      throttlers: [
-        {
-          ttl: parseInt(process.env['THROTTLE_TTL'] ?? '60000', 10),
-          // THROTTLE_LIMIT is per container: split between cluster workers,
-          // since each counts only the requests it serves.
-          limit: Math.max(
-            1,
-            Math.ceil(
-              parseInt(process.env['THROTTLE_LIMIT'] ?? '100', 10) /
-                workerCount(),
-            ),
-          ),
-        },
-      ],
-      // Constant cost per request however busy a client is; see the class.
-      storage: new BucketedThrottlerStorage(),
+    // Counted in Redis when REDIS_URL is set, else in memory; see the function.
+    ThrottlerModule.forRootAsync({
+      inject: [RedisService],
+      useFactory: throttlerOptions,
     }),
     ScheduleModule.forRoot(),
     ServeStaticModule.forRoot({

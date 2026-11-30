@@ -1,6 +1,7 @@
 # Two Idenplane instances behind nginx, sharing one database and one Redis:
 # a local model of a multi-replica deployment (sessions, caches, leader
-# election and the cache-invalidation bus across processes).
+# election, the cache-invalidation bus and the request throttle across
+# processes).
 #
 #   docker compose -f docker-compose.cluster.yml up -d --build
 #   curl http://localhost:8081/health/ready
