@@ -163,6 +163,8 @@ describe('AuthService', () => {
   let scopesService: ReturnType<typeof createMockScopesService>;
   let bruteForceService: {
     checkLocked: jest.Mock;
+    checkIpLocked: jest.Mock;
+    recordIpFailure: jest.Mock;
     recordFailure: jest.Mock;
     resetFailures: jest.Mock;
   };
@@ -189,6 +191,8 @@ describe('AuthService', () => {
 
     bruteForceService = {
       checkLocked: jest.fn().mockReturnValue({ locked: false }),
+      checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
+      recordIpFailure: jest.fn().mockResolvedValue(undefined),
       recordFailure: jest.fn().mockResolvedValue(undefined),
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
@@ -924,6 +928,61 @@ describe('AuthService', () => {
       );
       // A failed sign-in does not count as activity.
       expect(usage.record).not.toHaveBeenCalled();
+    });
+
+    it('refuses a blocked IP with the generic invalid_grant, before the account is looked up', async () => {
+      prisma.client.findUnique.mockResolvedValue(dbClient);
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      crypto.verifyPassword.mockResolvedValue(true);
+      bruteForceService.checkIpLocked.mockResolvedValue({ locked: true });
+
+      await expectOAuthError(
+        service.handleTokenRequest(
+          realm,
+          {
+            grant_type: 'password',
+            client_id: 'my-client',
+            client_secret: 'correct-secret',
+            username: 'testuser',
+            password: 'correct-password',
+          },
+          '203.0.113.9',
+        ),
+        'invalid_grant',
+        400,
+      );
+      expect(bruteForceService.checkIpLocked).toHaveBeenCalledWith(
+        realm,
+        '203.0.113.9',
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('counts an unknown username towards the per-IP lockout', async () => {
+      prisma.client.findUnique.mockResolvedValue(dbClient);
+      prisma.user.findUnique.mockResolvedValue(null);
+      crypto.verifyPassword.mockResolvedValue(true);
+
+      await expectOAuthError(
+        service.handleTokenRequest(
+          realm,
+          {
+            grant_type: 'password',
+            client_id: 'my-client',
+            client_secret: 'correct-secret',
+            username: 'nobody',
+            password: 'whatever',
+          },
+          '203.0.113.9',
+        ),
+        'invalid_grant',
+        400,
+      );
+      expect(bruteForceService.recordIpFailure).toHaveBeenCalledWith(
+        realm,
+        '203.0.113.9',
+      );
     });
   });
 

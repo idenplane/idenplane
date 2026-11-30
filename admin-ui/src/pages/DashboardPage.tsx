@@ -8,6 +8,7 @@ import { getErrorMessage } from '../utils/getErrorMessage';
 import { Card, Badge, Icons } from '../components/ui';
 import FailedLoginHeatmap from '../components/dashboard/FailedLoginHeatmap';
 import LockedUsersPanel from '../components/dashboard/LockedUsersPanel';
+import BlockedIpsPanel from '../components/dashboard/BlockedIpsPanel';
 import { CanWrite, SuperAdminOnly } from '../components/PermissionGate';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
@@ -221,6 +222,9 @@ function RealmStatsSection({ realmName }: { realmName: string }) {
 
       {/* Currently locked-out accounts */}
       <LockedUsersPanel realmName={realmName} />
+
+      {/* IP addresses blocked by the per-IP lockout */}
+      <BlockedIpsPanel realmName={realmName} />
 
       {/* Recent events feed */}
       <div>

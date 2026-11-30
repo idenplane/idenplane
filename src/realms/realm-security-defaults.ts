@@ -34,6 +34,20 @@
  * - While an account is locked the password is not checked at all, and the
  *   response is the same whether the password was right or wrong, so a locked
  *   account cannot be used to test passwords.
+ *
+ * The per-account lockout does nothing against password spraying: one
+ * client trying a common password against many usernames, a few guesses
+ * each. The per-IP lockout counts the failures of one client IP across all
+ * usernames, unknown ones included:
+ *
+ * - 50 failures (`ipLockoutMaxFailures`) within 15 minutes
+ *   (`ipLockoutWindow`) block sign-in from that IP for 15 minutes
+ *   (`ipLockoutDuration`). Fifty is far above what the users behind one
+ *   office NAT mistype in a quarter of an hour, and far below a spraying
+ *   run. No account is locked, so it cannot be used to lock a user out
+ *   from elsewhere.
+ * - The cost is that everyone behind the blocked IP is refused for the
+ *   duration, which is why it is a separate switch (`ipLockoutEnabled`).
  */
 export const REALM_BRUTE_FORCE_DEFAULTS = {
   bruteForceEnabled: true,
@@ -41,6 +55,10 @@ export const REALM_BRUTE_FORCE_DEFAULTS = {
   lockoutDuration: 300,
   failureResetTime: 900,
   permanentLockoutAfter: 0,
+  ipLockoutEnabled: true,
+  ipLockoutMaxFailures: 50,
+  ipLockoutWindow: 900,
+  ipLockoutDuration: 900,
 } as const;
 
 /**

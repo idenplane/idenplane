@@ -163,6 +163,14 @@ WEBHOOK_ENCRYPTION_SALT=REPLACE_ME_WITH_A_UNIQUE_RANDOM_SALT
 | `HCAPTCHA_SECRET_KEY`        | —       | No       | The same fallback for realms using `hcaptcha`.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `ENFORCE_ACR_ON_FRESH_LOGIN` | off     | No       | `true` makes a fresh sign-in honour what the authorization request asks of `acr`: the login form carries `acr_values` and `claims`, and an `acr` requested as an Essential Claim (OIDC `claims` parameter) is mandatory. A sign-in that cannot meet it ends with `unmet_authentication_requirements` instead of a code at a weaker level. `acr_values` stays voluntary. Custom login themes should add the hidden fields `acr_values` and `claims` (see the built-in `login.hbs`). |
 
+### Breached passwords
+
+| Variable                  | Default                          | Required | Description |
+| ------------------------- | -------------------------------- | -------- | ----------- |
+| `PWNED_PASSWORDS_API_URL` | `https://api.pwnedpasswords.com` | No       | Since 0.17.0. Base URL of the Pwned Passwords range API used by a realm's `passwordBreachCheck`; Idenplane requests `{base}/range/{5-character prefix}`. Set it to a self-hosted mirror (for example one filled with Have I Been Pwned's PwnedPasswordsDownloader). Must be `https`; plain `http` only for `localhost`, `127.0.0.1` or `[::1]`. No credentials, query or fragment. An invalid value stops the server at startup. |
+
+A mirror you configure here is trusted to be on your own network: it may be, or resolve to, a private or loopback address, which the outbound client otherwise refuses (as with `WEBHOOK_ALLOW_PRIVATE_TARGETS`, but for this one URL only). Link-local and cloud-metadata addresses are still refused, the address is pinned for the connection, and redirects are not followed. The public default keeps the strict policy. When the mirror cannot be reached, the check fails open like the public API: the password is accepted and a warning is logged. See [Breached passwords](./options.md#breached-passwords).
+
 ### Back-channel logout
 
 | Variable                              | Default | Required | Description                                                                                                                                                                                                                                                                                                                                                                                            |

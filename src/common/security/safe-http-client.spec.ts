@@ -250,6 +250,25 @@ describe('resolveSafeHost / resolveSafeTarget: the outbound-address policy', () 
     });
   });
 
+  describe('allowPrivate for one operator-configured URL', () => {
+    beforeEach(() => delete process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS']);
+
+    it('allows a private address for that call only', async () => {
+      const t = await resolveSafeTarget('https://10.0.0.9/range/ABCDE', true);
+      expect(t.pinnedAddress).toBe('10.0.0.9');
+      // Other callers keep the default policy.
+      await expect(
+        resolveSafeTarget('https://10.0.0.9/range/ABCDE'),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+    });
+
+    it('still refuses a metadata address', async () => {
+      await expect(
+        resolveSafeTarget('http://169.254.169.254/latest/', true),
+      ).rejects.toBeInstanceOf(SsrfBlockedError);
+    });
+  });
+
   it('refuses an empty host', async () => {
     await expect(resolveSafeHost('  ')).rejects.toBeInstanceOf(
       SsrfBlockedError,

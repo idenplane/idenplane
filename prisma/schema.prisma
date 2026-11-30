@@ -129,6 +129,13 @@ model Realm {
   passwordRequireSpecialChars Boolean @default(false) @map("password_require_special_chars")
   passwordHistoryCount        Int     @default(0) @map("password_history_count")
   passwordMaxAgeDays          Int     @default(0) @map("password_max_age_days")
+  /// Refuse a new password found in the Pwned Passwords breach corpus
+  /// (password-policy/breached-password.service.ts). Off by default: it sends
+  /// the first 5 hex characters of the password's SHA-1 to
+  /// api.pwnedpasswords.com, and is skipped (fail-open) when that is down.
+  passwordBreachCheck         Boolean @default(false) @map("password_breach_check")
+  /// How many times a password must appear in the corpus to be refused.
+  passwordBreachMinCount      Int     @default(1) @map("password_breach_min_count")
 
   // Brute force protection. On for new realms since 0.10.0; the defaults
   // and their trade-offs are in src/realms/realm-security-defaults.ts.
@@ -137,6 +144,15 @@ model Realm {
   lockoutDuration       Int     @default(300) @map("lockout_duration")
   failureResetTime      Int     @default(900) @map("failure_reset_time")
   permanentLockoutAfter Int     @default(0) @map("permanent_lockout_after")
+  /// Per-IP lockout, part of brute-force protection (only while
+  /// `bruteForceEnabled`): `ipLockoutMaxFailures` failed sign-ins from one
+  /// client IP within `ipLockoutWindow` seconds, for any usernames, block
+  /// sign-in from that IP for `ipLockoutDuration` seconds. No account is
+  /// locked by it. Counted from `login_failures`.
+  ipLockoutEnabled      Boolean @default(true) @map("ip_lockout_enabled")
+  ipLockoutMaxFailures  Int     @default(50) @map("ip_lockout_max_failures")
+  ipLockoutWindow       Int     @default(900) @map("ip_lockout_window")
+  ipLockoutDuration     Int     @default(900) @map("ip_lockout_duration")
 
   // Registration
   registrationAllowed          Boolean  @default(true) @map("registration_allowed")
@@ -864,6 +880,8 @@ model PasswordHistory {
 model LoginFailure {
   id        String   @id @default(uuid())
   realmId   String   @map("realm_id")
+  /// Null for a failure against an unknown, disabled or password-less
+  /// account, recorded only for the per-IP lockout.
   userId    String?  @map("user_id")
   ipAddress String?  @map("ip_address")
   failedAt  DateTime @default(now()) @map("failed_at")
@@ -872,6 +890,7 @@ model LoginFailure {
   user  User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([realmId, userId, failedAt])
+  @@index([realmId, ipAddress, failedAt])
   @@map("login_failures")
 }
 

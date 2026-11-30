@@ -35,6 +35,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
   The username field is labelled "Username or email" in both themes and all ten languages.
 
+- **Refuse breached passwords (Have I Been Pwned).** A new realm setting, `passwordBreachCheck` (off by default), checks every new password against the Pwned Passwords breach list: registration, reset by email, the account console, the expired-password page, an admin setting it, and SCIM. `passwordBreachMinCount` (default `1`) sets how many times a password must appear in the list to be refused.
+  - Only the first 5 hex characters of the password's SHA-1 are sent to `api.pwnedpasswords.com` (k-anonymity, with response padding); the match is done locally. Neither the password nor its full hash is sent or logged.
+  - **Fail-open:** when the service cannot be reached within 3 seconds or answers with an error, the password is accepted and a warning is logged. An outage of the service never blocks registrations or resets.
+  - **Self-hosted mirror:** `PWNED_PASSWORDS_API_URL` (default `https://api.pwnedpasswords.com`) points the check at a mirror. It must be `https` (plain `http` only on localhost); an invalid value stops the server at startup. A configured mirror may be on a private network: private and loopback addresses are allowed for that URL only, never link-local or cloud-metadata ones.
+- **Per-IP lockout against password spraying.** The account lockout counts failures per account, so one client trying a common password against many usernames was only held back by the request rate limits. Failed sign-ins are now also counted per client IP across all usernames of the realm, unknown ones included. `ipLockoutMaxFailures` (default `50`) failures within `ipLockoutWindow` (default `900` seconds) block sign-in from that IP for `ipLockoutDuration` (default `900` seconds) on the login page, the password grant, device approval and the admin console.
+  - No account is locked, and a blocked attempt gets the usual "Invalid credentials" answer, so nothing is revealed about accounts. Each block is logged at `warn` level.
+  - It is part of brute-force protection and can be turned off with `ipLockoutEnabled`. It is on for new realms; **realms that exist at the upgrade have it off**, like every new security default, until an admin turns it on.
+  - State is kept in the database with the account failures, so it holds across replicas.
+  - Admins see the blocked IPs on the realm dashboard (**Blocked IP Addresses**) and can lift a block early (`GET .../brute-force/blocked-ips`, `POST .../brute-force/blocked-ips/{ip}/unblock`). Unblocking needs a recent second factor, like unlocking a user, and is logged and recorded as an admin event.
+
+  All six settings are in the admin API, the admin console (realm security settings), and realm export and import.
+
 ### Fixed
 
 - **Continuous verification watches sessions.** The scheduler re-evaluates only sessions that have a risk profile, and nothing created one: the admin endpoint that evaluates a session (`POST /admin/realms/{realm}/session-risk/{sessionId}/evaluate`) answered 404 for a session without a profile. So no session was ever re-evaluated, stepped up or ended for risk. Now:

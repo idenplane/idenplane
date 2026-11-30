@@ -116,7 +116,10 @@ export class RegistrationService {
     }
 
     // Validate password against realm policy
-    const validation = this.passwordPolicyService.validate(realm, dto.password);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      dto.password,
+    );
     if (!validation.valid) {
       throw new BadRequestException(validation.errors.join('. '));
     }

@@ -182,6 +182,8 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
       scopesService as any,
       {
         checkLocked: jest.fn().mockReturnValue({ locked: false }),
+        checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
+        recordIpFailure: jest.fn().mockResolvedValue(undefined),
         resetFailures: jest.fn(),
       } as any,
       { isExpired: jest.fn().mockReturnValue(false) } as any,

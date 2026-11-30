@@ -86,6 +86,8 @@ Creates a new realm. Requires `super-admin` role.
 | `passwordRequireUppercase`, `passwordRequireLowercase`, `passwordRequireDigits`, `passwordRequireSpecialChars` | boolean | No | Character class requirements (default `false`) |
 | `passwordHistoryCount` | integer | No | Recent passwords that cannot be reused (default `0`). The current password always counts, including a password imported from another IdP; see [Password history](#password-history) |
 | `passwordMaxAgeDays` | integer | No | Password expiry in days (default `0`, never) |
+| `passwordBreachCheck` | boolean | No | Refuse a new password found in the Pwned Passwords breach list (default `false`). Only a 5-character SHA-1 prefix is sent; when the service cannot be reached the password is accepted. See [Breached passwords](../configuration/options.md#breached-passwords) |
+| `passwordBreachMinCount` | integer | No | Times a password must appear in the list to be refused (default `1`) |
 | `accessTokenLifespan` | integer | No | Access token lifetime in seconds (default `300`) |
 | `refreshTokenLifespan` | integer | No | Refresh token lifetime in seconds (default `1800`) |
 | `offlineTokenLifespan` | integer | No | Lifetime of an offline session and its `offline_access` refresh tokens, counted from sign-in (default `2592000`, 30 days). There is no separate offline idle timeout. |
@@ -98,6 +100,10 @@ Creates a new realm. Requires `super-admin` role.
 | `lockoutDuration` | integer | No | Lockout length in seconds (default `300`) |
 | `failureResetTime` | integer | No | Window in seconds in which failures are counted (default `900`) |
 | `permanentLockoutAfter` | integer | No | Lockouts after which the account is disabled; `0` (default) never disables it |
+| `ipLockoutEnabled` | boolean | No | Per-IP lockout across usernames, with `bruteForceEnabled`. Defaults to `true` for a new realm. See [Per-IP lockout](../configuration/options.md#per-ip-lockout) |
+| `ipLockoutMaxFailures` | integer | No | Failed sign-ins from one IP within `ipLockoutWindow` that block it (default `50`) |
+| `ipLockoutWindow` | integer | No | Window in seconds in which an IP's failures are counted (default `900`, at most `43200`) |
+| `ipLockoutDuration` | integer | No | How long in seconds sign-in from the IP stays blocked (default `900`, at most `43200`) |
 | `smtpHost`, `smtpPort`, `smtpUser`, `smtpPassword`, `smtpFrom`, `smtpSecure` | | No | SMTP settings (`smtpPort` default `587`) |
 | `emailProvider`, `emailProviderConfig` | | No | `smtp`, `resend`, `sendgrid`, `mailgun` or `postmark`, and its settings |
 | `themeName`, `loginTheme`, `accountTheme`, `emailTheme`, `theme` | | No | Theme selection and color overrides |
@@ -641,6 +647,8 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "passwordRequireSpecialChars": "boolean",
   "passwordHistoryCount": "integer",
   "passwordMaxAgeDays": "integer",
+  "passwordBreachCheck": "boolean",
+  "passwordBreachMinCount": "integer",
   "accessTokenLifespan": "integer (seconds)",
   "refreshTokenLifespan": "integer (seconds)",
   "offlineTokenLifespan": "integer (seconds)",
@@ -653,6 +661,10 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "lockoutDuration": "integer (seconds)",
   "failureResetTime": "integer (seconds)",
   "permanentLockoutAfter": "integer",
+  "ipLockoutEnabled": "boolean",
+  "ipLockoutMaxFailures": "integer",
+  "ipLockoutWindow": "integer (seconds)",
+  "ipLockoutDuration": "integer (seconds)",
   "smtpHost": "string",
   "smtpPort": "integer",
   "smtpFrom": "string",
@@ -689,5 +701,7 @@ The password policy is a set of realm fields, not a policy string:
 | `passwordRequireSpecialChars` | `false` | At least one special character |
 | `passwordHistoryCount` | `0` | Previous passwords that cannot be reused |
 | `passwordMaxAgeDays` | `0` | Days until a password expires; `0` never |
+| `passwordBreachCheck` | `false` | Refuse passwords found in the Pwned Passwords breach list (fail-open) |
+| `passwordBreachMinCount` | `1` | Times a password must appear in the list to be refused |
 
 Passwords are hashed with Argon2id.
