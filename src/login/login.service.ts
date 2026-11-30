@@ -11,8 +11,10 @@ import {
   activityWriteDue,
   activityWriteThreshold,
   isIdleExpired,
+  loginSessionLifetime,
   notIdleWhere,
 } from '../sessions/session-lifetime.js';
+import { findUserByLoginName } from './login-identifier.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
 export type LoginSessionAuthContext = AuthContext;
@@ -33,9 +35,13 @@ export class LoginService {
     password: string,
     ip?: string,
   ): Promise<User> {
-    const user = await this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: realm.id, username } },
-    });
+    // Per-IP lockout: refused before the account is even looked up, with
+    // the answer any failed sign-in gets.
+    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const user = await findUserByLoginName(this.prisma, realm.id, username);
 
     // If user exists with a federation link, authenticate via LDAP
     if (user && user.federationLink && this.federationService) {
@@ -50,9 +56,11 @@ export class LoginService {
         );
       }
 
+      // The directory knows the account by its username, not the address
+      // the user may have typed.
       const result = await this.federationService.authenticateViaFederation(
         realm.id,
-        username,
+        user.username,
         password,
       );
 
@@ -106,8 +114,10 @@ export class LoginService {
     }
 
     // Unknown, disabled or password-less: take as long as a wrong password,
-    // so the response time doesn't reveal which usernames exist.
+    // so the response time doesn't reveal which usernames exist. Counted
+    // towards the per-IP lockout, which a username sprayer runs into.
     await this.passwords.equalizeTiming(password);
+    await this.bruteForceService.recordIpFailure(realm, ip);
     throw new UnauthorizedException('Invalid credentials');
   }
 
@@ -118,6 +128,13 @@ export class LoginService {
     userAgent?: string,
     existingSessionToken?: string,
     authContext: LoginSessionAuthContext = {},
+    options: {
+      /**
+       * The user ticked "remember me". The session is remembered only if the
+       * realm has remember-me on (`ssoSessionMaxLifespanRememberMe` > 0).
+       */
+      rememberMe?: boolean;
+    } = {},
   ): Promise<string> {
     // Session-fixation prevention: invalidate the pre-existing session cookie
     // before issuing a new one so an attacker cannot pre-plant a known token.
@@ -132,6 +149,8 @@ export class LoginService {
 
     const token = this.crypto.generateSecret(32);
     const tokenHash = this.crypto.sha256(token);
+    // Fixed here for the life of the session: nothing moves expiresAt later.
+    const lifetime = loginSessionLifetime(realm, options.rememberMe ?? false);
 
     const created = await this.prisma.loginSession.create({
       data: {
@@ -142,7 +161,8 @@ export class LoginService {
         userAgent,
         satisfiedAcr: authContext.acr ?? null,
         amr: authContext.amr ?? [],
-        expiresAt: new Date(Date.now() + realm.refreshTokenLifespan * 1000),
+        rememberMe: lifetime.rememberMe,
+        expiresAt: new Date(Date.now() + lifetime.seconds * 1000),
       },
       select: { id: true, createdAt: true },
     });
@@ -199,7 +219,7 @@ export class LoginService {
     // SSO idle timeout: a session unused for too long has ended. It is
     // deleted now rather than at the next clean-up, so that it stays ended
     // even if the realm's timeout is raised or turned off meanwhile.
-    if (isIdleExpired(realm, session.lastActivityAt, now)) {
+    if (isIdleExpired(realm, session.lastActivityAt, now, session.rememberMe)) {
       await this.prisma.loginSession
         .deleteMany({ where: { id: session.id } })
         .catch(() => {
@@ -229,15 +249,20 @@ export class LoginService {
    */
   private async recordActivity(
     realm: Realm,
-    session: { id: string; lastActivityAt: Date | null },
+    session: { id: string; lastActivityAt: Date | null; rememberMe?: boolean },
     now: Date,
   ): Promise<void> {
-    if (!activityWriteDue(realm, session.lastActivityAt, now)) return;
+    const remembered = session.rememberMe ?? false;
+    if (!activityWriteDue(realm, session.lastActivityAt, now, remembered)) {
+      return;
+    }
     await this.prisma.loginSession
       .updateMany({
         where: {
           id: session.id,
-          lastActivityAt: { lt: activityWriteThreshold(realm, now) },
+          lastActivityAt: {
+            lt: activityWriteThreshold(realm, now, remembered),
+          },
         },
         data: { lastActivityAt: now },
       })
@@ -283,12 +308,11 @@ export class LoginService {
     return this.prisma.user.findUnique({ where: { id: userId } });
   }
 
+  /** By username, or by e-mail address (see findUserByLoginName). */
   async findUserByUsername(
     realm: Realm,
     username: string,
   ): Promise<User | null> {
-    return this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: realm.id, username } },
-    });
+    return findUserByLoginName(this.prisma, realm.id, username);
   }
 }

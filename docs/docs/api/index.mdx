@@ -56,7 +56,7 @@ Every Admin API endpoint (`/admin/...`) needs one of these:
   ```
 
 :::note
-`X-Api-Key` is a different header. It carries a service account's API key, not the admin key, and the Admin API does not accept it.
+A service account's API key is not an admin credential, and the Admin API does not accept it. The service account exchanges it for an access token at its realm's token endpoint; see [Service Account API Keys](../guides/service-account-api-keys.mdx).
 :::
 
 ## API Endpoints Overview
@@ -136,7 +136,7 @@ Every Admin API endpoint (`/admin/...`) needs one of these:
 
 Several limits apply:
 
-- **Every request**: a global throttle of `THROTTLE_LIMIT` requests (default 100) per `THROTTLE_TTL` milliseconds (default 60000) per client, in each server process.
+- **Every request**: a global throttle of `THROTTLE_LIMIT` requests (default 100) per `THROTTLE_TTL` milliseconds (default 60000) per client: across all instances when Redis is configured (`REDIS_URL`), else per instance.
 - **Admin API key**: 60 requests per minute and 1000 per hour per client IP (`ADMIN_API_KEY_RL_PER_MINUTE`, `ADMIN_API_KEY_RL_PER_HOUR`).
 - **Token endpoint**: per-IP (20 per minute, 200 per hour) and per-client (60 per minute, 1000 per hour) limits, only when the realm's `rateLimitEnabled` is on. It is off by default; the numbers are realm settings.
 

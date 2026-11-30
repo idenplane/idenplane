@@ -33,6 +33,7 @@ import {
   adminUserRevocationKey,
   issuedBeforeRevocation,
 } from './admin-token-revocation.js';
+import { findUserByLoginName } from '../login/login-identifier.js';
 
 export { ADMIN_TOKEN_TTL_SECONDS };
 
@@ -160,13 +161,21 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Admin system not initialized');
     }
 
-    const user = await this.prisma.user.findUnique({
-      where: { realmId_username: { realmId: masterRealm.id, username } },
-    });
+    // The master realm's per-IP lockout, before the account is looked up.
+    if ((await this.bruteForceService.checkIpLocked(masterRealm, ip)).locked) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
+    const user = await findUserByLoginName(
+      this.prisma,
+      masterRealm.id,
+      username,
+    );
 
     if (!user || !user.enabled || !user.passwordHash) {
       // As long as a wrong password, so timing doesn't reveal admin usernames.
       await this.passwords.equalizeTiming(password);
+      await this.bruteForceService.recordIpFailure(masterRealm, ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 

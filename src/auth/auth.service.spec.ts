@@ -6,6 +6,7 @@ jest.mock('../crypto/jwk.service.js', () => ({
 
 import { AuthService } from './auth.service.js';
 import { OAuthTokenError } from './oauth-token-error.js';
+import { ApiKeyRejectedError } from '../service-accounts/api-key-access.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateResolverRegistry } from '../client-auth/client-certificate-resolver.js';
 import {
@@ -14,6 +15,7 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 import { ACR_PASSWORD, ACR_MFA } from '../step-up/step-up.service.js';
+import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
 
 /**
  * Assert that the given promise rejects with an {@link OAuthTokenError}
@@ -161,12 +163,18 @@ describe('AuthService', () => {
   let scopesService: ReturnType<typeof createMockScopesService>;
   let bruteForceService: {
     checkLocked: jest.Mock;
+    checkIpLocked: jest.Mock;
+    recordIpFailure: jest.Mock;
     recordFailure: jest.Mock;
     resetFailures: jest.Mock;
   };
   let userFederationService: { authenticateViaFederation: jest.Mock };
   let backchannel: { notifySessionsEnded: jest.Mock };
   let usage: { record: jest.Mock };
+  let networkContext: { captureNetworkContext: jest.Mock };
+  let serviceAccounts: { authorizeApiKey: jest.Mock };
+  let events: { recordLoginEvent: jest.Mock };
+  let metrics: { authTokenIssuedTotal: { inc: jest.Mock } };
   /** The id lists of every `DELETE FROM "sessions"` the service ran. */
   const deletedSessions = () =>
     prisma.$queryRaw.mock.calls
@@ -183,6 +191,8 @@ describe('AuthService', () => {
 
     bruteForceService = {
       checkLocked: jest.fn().mockReturnValue({ locked: false }),
+      checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
+      recordIpFailure: jest.fn().mockResolvedValue(undefined),
       recordFailure: jest.fn().mockResolvedValue(undefined),
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
@@ -225,6 +235,17 @@ describe('AuthService', () => {
 
     backchannel = { notifySessionsEnded: jest.fn() };
     usage = { record: jest.fn().mockResolvedValue(undefined) };
+    // Continuous verification's enrollment is the real one; its writes go
+    // to the Prisma mock and its geo-IP capture is mocked.
+    (prisma as any).sessionRiskProfile = {
+      create: jest.fn().mockResolvedValue({}),
+    };
+    networkContext = {
+      captureNetworkContext: jest.fn().mockResolvedValue({}),
+    };
+    serviceAccounts = { authorizeApiKey: jest.fn() };
+    events = eventsService;
+    metrics = metricsService;
     const lookups = lookupsBackedBy(prisma as any) as any;
     service = new AuthService(
       lookups,
@@ -265,10 +286,12 @@ describe('AuthService', () => {
         equalizeTiming: async () => {},
       } as any,
       usage as any,
+      serviceAccounts as any,
       undefined,
       undefined,
       undefined,
       backchannel as any,
+      new SessionRiskEnrollment(prisma as any, networkContext as any),
     );
   });
 
@@ -527,6 +550,43 @@ describe('AuthService', () => {
         '127.0.0.1',
       );
 
+    describe('by e-mail address', () => {
+      it('finds an LDAP-backed account by its address and binds with its username', async () => {
+        const ldapUser = {
+          ...dbUser,
+          username: 'ldap.alice',
+          email: 'alice@example.com',
+          passwordHash: null,
+          federationLink: 'ldap-demo',
+        };
+        setupValidClient();
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([ldapUser]);
+        bruteForceService.checkLocked.mockReturnValue({ locked: false });
+        userFederationService.authenticateViaFederation.mockResolvedValue({
+          authenticated: false,
+        });
+
+        await service
+          .handleTokenRequest(
+            realm,
+            {
+              grant_type: 'password',
+              client_id: 'my-client',
+              client_secret: 'correct-secret',
+              username: 'Alice@Example.com',
+              password: 'placeholder-pw',
+            },
+            '127.0.0.1',
+          )
+          .catch(() => undefined);
+
+        expect(
+          userFederationService.authenticateViaFederation,
+        ).toHaveBeenCalledWith(realm.id, 'ldap.alice', 'placeholder-pw');
+      });
+    });
+
     describe('a locked account', () => {
       const ldapUser = {
         ...dbUser,
@@ -729,11 +789,15 @@ describe('AuthService', () => {
       // OIDC Session Management: a session_state is now emitted.
       expect(result).toHaveProperty('session_state');
 
-      // Verify session was created with ip and user agent
+      // Verify session was created with ip and user agent, and with its
+      // realm and the OAuth client_id it was issued to (before 0.17.0 the
+      // grants left realm_id '' and client_id null).
       expect(prisma.session.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             userId: dbUser.id,
+            realmId: realm.id,
+            clientId: 'my-client',
             ipAddress: '127.0.0.1',
             userAgent: 'jest-agent',
           }),
@@ -865,11 +929,368 @@ describe('AuthService', () => {
       // A failed sign-in does not count as activity.
       expect(usage.record).not.toHaveBeenCalled();
     });
+
+    it('refuses a blocked IP with the generic invalid_grant, before the account is looked up', async () => {
+      prisma.client.findUnique.mockResolvedValue(dbClient);
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      crypto.verifyPassword.mockResolvedValue(true);
+      bruteForceService.checkIpLocked.mockResolvedValue({ locked: true });
+
+      await expectOAuthError(
+        service.handleTokenRequest(
+          realm,
+          {
+            grant_type: 'password',
+            client_id: 'my-client',
+            client_secret: 'correct-secret',
+            username: 'testuser',
+            password: 'correct-password',
+          },
+          '203.0.113.9',
+        ),
+        'invalid_grant',
+        400,
+      );
+      expect(bruteForceService.checkIpLocked).toHaveBeenCalledWith(
+        realm,
+        '203.0.113.9',
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
+    });
+
+    it('counts an unknown username towards the per-IP lockout', async () => {
+      prisma.client.findUnique.mockResolvedValue(dbClient);
+      prisma.user.findUnique.mockResolvedValue(null);
+      crypto.verifyPassword.mockResolvedValue(true);
+
+      await expectOAuthError(
+        service.handleTokenRequest(
+          realm,
+          {
+            grant_type: 'password',
+            client_id: 'my-client',
+            client_secret: 'correct-secret',
+            username: 'nobody',
+            password: 'whatever',
+          },
+          '203.0.113.9',
+        ),
+        'invalid_grant',
+        400,
+      );
+      expect(bruteForceService.recordIpFailure).toHaveBeenCalledWith(
+        realm,
+        '203.0.113.9',
+      );
+    });
   });
 
   // -----------------------------------------------------------------------
   // client_credentials grant
   // -----------------------------------------------------------------------
+
+  // A new session goes under continuous verification where the realm has
+  // adaptive authentication on. Every grant that creates a session does it
+  // in issueTokens; the password grant stands for them here.
+  describe('continuous verification of a new session', () => {
+    const signIn = (signInRealm: Realm) => {
+      setupForTokenIssuance();
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      return service.handleTokenRequest(
+        signInRealm,
+        {
+          grant_type: 'password',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          username: 'testuser',
+          password: 'pass',
+          scope: 'openid',
+        },
+        '203.0.113.5',
+        'jest-agent',
+      );
+    };
+    const profileCreate = () =>
+      (prisma as any).sessionRiskProfile.create as jest.Mock;
+
+    it('creates the risk profile of the session in a realm with adaptive authentication on', async () => {
+      const result = await signIn({ ...realm, adaptiveAuthEnabled: true });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(profileCreate()).toHaveBeenCalledWith({
+        data: {
+          sessionId: result.session_state,
+          realmId: realm.id,
+          userId: dbUser.id,
+          clientId: 'my-client',
+        },
+      });
+      // After the session is written: the profile references it.
+      expect(prisma.session.create.mock.invocationCallOrder[0]).toBeLessThan(
+        profileCreate().mock.invocationCallOrder[0],
+      );
+      expect(networkContext.captureNetworkContext).toHaveBeenCalledWith(
+        result.session_state,
+        realm.id,
+        dbUser.id,
+        '203.0.113.5',
+      );
+    });
+
+    it('creates none in a realm with adaptive authentication off', async () => {
+      await signIn({ ...realm, adaptiveAuthEnabled: false });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(prisma.session.create).toHaveBeenCalled();
+      expect(profileCreate()).not.toHaveBeenCalled();
+      expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
+    });
+
+    it('does not fail the sign-in when the profile cannot be created', async () => {
+      profileCreate().mockRejectedValue(new Error('database unavailable'));
+
+      const result = await signIn({ ...realm, adaptiveAuthEnabled: true });
+      await new Promise((resolve) => setImmediate(resolve));
+
+      expect(result).toEqual(
+        expect.objectContaining({
+          access_token: FAKE_ACCESS_TOKEN,
+          refresh_token: FAKE_REFRESH_TOKEN_RAW,
+        }),
+      );
+      expect(profileCreate()).toHaveBeenCalled();
+    });
+
+    it('does not make the sign-in wait for the geo-IP capture', async () => {
+      // A lookup that never answers.
+      networkContext.captureNetworkContext.mockReturnValue(
+        new Promise(() => {}),
+      );
+
+      await expect(
+        signIn({ ...realm, adaptiveAuthEnabled: true }),
+      ).resolves.toHaveProperty('access_token', FAKE_ACCESS_TOKEN);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // API key grant (urn:idenplane:params:oauth:grant-type:api-key)
+  // -----------------------------------------------------------------------
+
+  describe('API key grant', () => {
+    const GRANT = 'urn:idenplane:params:oauth:grant-type:api-key';
+    const apiKey = {
+      id: 'key-1',
+      serviceAccountId: 'sa-1',
+      scopes: ['read:orders', 'write:orders'],
+      expiresAt: null as Date | null,
+      serviceAccount: { id: 'sa-1', name: 'billing-sync', enabled: true },
+    };
+    const exchange = (extra: Record<string, string> = {}) =>
+      service.handleTokenRequest(
+        realm,
+        { grant_type: GRANT, api_key: 'abcd1234secret', ...extra },
+        '10.0.0.7',
+      );
+    const claims = () =>
+      jwkService.signJwt.mock.calls[0][0] as Record<string, unknown>;
+
+    beforeEach(() => {
+      setupSigningKey();
+      serviceAccounts.authorizeApiKey.mockResolvedValue(apiKey);
+    });
+
+    it("issues an access token for the service account with the key's scopes", async () => {
+      const result = await exchange();
+
+      expect(serviceAccounts.authorizeApiKey).toHaveBeenCalledWith(
+        realm.id,
+        'abcd1234secret',
+        '10.0.0.7',
+      );
+      expect(result).toEqual({
+        access_token: FAKE_ACCESS_TOKEN,
+        token_type: 'Bearer',
+        expires_in: realm.accessTokenLifespan,
+        scope: 'read:orders write:orders',
+      });
+      expect(claims()).toEqual({
+        iss: expect.stringMatching(/\/realms\/test-realm$/),
+        sub: 'service-account:sa-1',
+        aud: 'service-account:sa-1',
+        azp: 'service-account:sa-1',
+        client_id: 'service-account:sa-1',
+        typ: 'Bearer',
+        scope: 'read:orders write:orders',
+        api_key_id: 'key-1',
+      });
+      // Signed with the realm's active key, for the realm's lifespan.
+      expect(jwkService.signJwt.mock.calls[0].slice(1)).toEqual([
+        signingKey.privateKey,
+        signingKey.kid,
+        realm.accessTokenLifespan,
+      ]);
+    });
+
+    it('issues no refresh token, no ID token and writes no session', async () => {
+      const result = await exchange({ scope: 'read:orders' });
+
+      expect(result.refresh_token).toBeUndefined();
+      expect(result.id_token).toBeUndefined();
+      expect(jwkService.signJwt).toHaveBeenCalledTimes(1);
+      expect(prisma.session.create).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('narrows the scopes to the requested ones', async () => {
+      const result = await exchange({ scope: 'read:orders' });
+
+      expect(result.scope).toBe('read:orders');
+      expect(claims()['scope']).toBe('read:orders');
+    });
+
+    it('never widens them: a scope the key lacks is invalid_scope', async () => {
+      await expectOAuthError(
+        exchange({ scope: 'read:orders admin' }),
+        'invalid_scope',
+        400,
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('leaves scope out for a key without scopes', async () => {
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        scopes: [],
+      });
+
+      const result = await exchange();
+
+      expect(result.scope).toBeUndefined();
+      expect(claims()).not.toHaveProperty('scope');
+    });
+
+    it('never outlives the key', async () => {
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        expiresAt: new Date(Date.now() + 120_000),
+      });
+
+      const result = await exchange();
+
+      expect(result.expires_in).toBeGreaterThan(110);
+      expect(result.expires_in).toBeLessThanOrEqual(120);
+      expect(jwkService.signJwt.mock.calls[0][3]).toBe(result.expires_in);
+    });
+
+    it('records a CLIENT_LOGIN event and counts the token', async () => {
+      await exchange();
+
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: 'CLIENT_LOGIN',
+        clientId: 'service-account:sa-1',
+        ipAddress: '10.0.0.7',
+        details: {
+          grant_type: GRANT,
+          service_account_id: 'sa-1',
+          service_account_name: 'billing-sync',
+          api_key_id: 'key-1',
+        },
+      });
+      expect(metrics.authTokenIssuedTotal.inc).toHaveBeenCalledWith({
+        realm: realm.name,
+        grant_type: 'api_key',
+      });
+    });
+
+    it('requires api_key', async () => {
+      await expectOAuthError(
+        service.handleTokenRequest(realm, { grant_type: GRANT }),
+        'invalid_request',
+        400,
+      );
+      expect(serviceAccounts.authorizeApiKey).not.toHaveBeenCalled();
+    });
+
+    it('answers a refused key with invalid_grant and records the failure', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('invalid_key', 'Invalid or expired API key'),
+      );
+
+      await expectOAuthError(exchange(), 'invalid_grant', 400);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: 'CLIENT_LOGIN_ERROR',
+        ipAddress: '10.0.0.7',
+        error: 'invalid_key',
+        details: { grant_type: GRANT },
+      });
+    });
+
+    it('answers a disallowed IP with invalid_grant', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('ip_not_allowed', 'not allowed'),
+      );
+
+      await expectOAuthError(exchange(), 'invalid_grant', 400);
+    });
+
+    it('answers a rate-limited key with 429, Retry-After and rate-limit headers', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('rate_limited', 'Rate limit exceeded', {
+          max: 5,
+          retryAfterSeconds: 60,
+        }),
+      );
+
+      const err = (await exchange().catch(
+        (e: unknown) => e,
+      )) as OAuthTokenError;
+
+      expect(err).toBeInstanceOf(OAuthTokenError);
+      expect(err.code).toBe('invalid_grant');
+      expect(err.httpStatus).toBe(429);
+      expect(err.retryAfterSeconds).toBe(60);
+      expect(err.headers).toEqual({
+        'X-RateLimit-Limit': '5',
+        'X-RateLimit-Remaining': '0',
+      });
+    });
+
+    it('answers an exhausted quota with 429 and the reset period', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError(
+          'daily_quota_exceeded',
+          'Daily quota exceeded',
+          {
+            max: 100,
+            reset: 'daily',
+          },
+        ),
+      );
+
+      const err = (await exchange().catch(
+        (e: unknown) => e,
+      )) as OAuthTokenError;
+
+      expect(err.httpStatus).toBe(429);
+      expect(err.retryAfterSeconds).toBeUndefined();
+      expect(err.headers).toEqual({
+        'X-RateLimit-Limit': '100',
+        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset': 'daily',
+      });
+    });
+
+    it('rethrows anything else', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(new Error('db down'));
+
+      await expect(exchange()).rejects.toThrow('db down');
+    });
+  });
 
   describe('client_credentials grant', () => {
     it('should return a token without refresh_token for valid client credentials', async () => {
@@ -1779,6 +2200,8 @@ describe('AuthService', () => {
           data: expect.objectContaining({
             satisfiedAcr: ACR_MFA,
             amr: ['pwd', 'otp'],
+            realmId: realm.id,
+            clientId: 'my-client',
           }),
         }),
       );
@@ -2194,6 +2617,13 @@ describe('AuthService', () => {
           data: expect.objectContaining({ lastPolledAt: expect.any(Date) }),
         }),
       );
+      // The session records its realm and the device client.
+      expect(prisma.session.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: realm.id,
+          clientId: deviceClientId,
+        }),
+      });
     });
 
     it.each([

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING
 
 from typing_extensions import TypedDict
 
@@ -77,7 +77,7 @@ class DiscoveryCache:
         """The TTL applied to entries on insertion."""
         return self._ttl_seconds
 
-    def get_cached(self, realm: str) -> Optional[OpenIDConfiguration]:
+    def get_cached(self, realm: str) -> OpenIDConfiguration | None:
         """Return the cached config for ``realm`` if present and not expired.
 
         Returns ``None`` on cache miss or expiry. Does NOT trigger a network
@@ -100,7 +100,7 @@ class DiscoveryCache:
                 expires_at=time.monotonic() + self._ttl_seconds,
             )
 
-    def invalidate(self, realm: Optional[str] = None) -> None:
+    def invalidate(self, realm: str | None = None) -> None:
         """Invalidate a single realm or the entire cache.
 
         When ``realm`` is ``None`` all entries are removed.
@@ -128,7 +128,7 @@ class DiscoveryService:
         self,
         client: Client,
         *,
-        cache: Optional[DiscoveryCache] = None,
+        cache: DiscoveryCache | None = None,
     ) -> None:
         self._client = client
         self._cache = cache if cache is not None else DiscoveryCache()
@@ -144,7 +144,7 @@ class DiscoveryService:
             f"/realms/{realm}/.well-known/openid-configuration"
         )
 
-    def get(self, realm: Optional[str] = None) -> OpenIDConfiguration:
+    def get(self, realm: str | None = None) -> OpenIDConfiguration:
         """Return the OIDC discovery document for ``realm``.
 
         When ``realm`` is omitted the client's configured realm is used.
@@ -164,13 +164,13 @@ class DiscoveryService:
 
         return self._fetch(target_realm)
 
-    def refresh(self, realm: Optional[str] = None) -> OpenIDConfiguration:
+    def refresh(self, realm: str | None = None) -> OpenIDConfiguration:
         """Force a network fetch, bypassing and refreshing the cache."""
         target_realm = realm if realm is not None else self._client.config.realm
         self._cache.invalidate(target_realm)
         return self._fetch(target_realm)
 
-    def invalidate(self, realm: Optional[str] = None) -> None:
+    def invalidate(self, realm: str | None = None) -> None:
         """Invalidate one realm or all realms in the cache."""
         self._cache.invalidate(realm)
 

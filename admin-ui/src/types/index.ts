@@ -48,11 +48,17 @@ export interface Realm {
   passwordRequireSpecialChars: boolean;
   passwordHistoryCount: number;
   passwordMaxAgeDays: number;
+  passwordBreachCheck?: boolean;
+  passwordBreachMinCount?: number;
   bruteForceEnabled: boolean;
   maxLoginFailures: number;
   lockoutDuration: number;
   failureResetTime: number;
   permanentLockoutAfter: number;
+  ipLockoutEnabled?: boolean;
+  ipLockoutMaxFailures?: number;
+  ipLockoutWindow?: number;
+  ipLockoutDuration?: number;
   registrationAllowed: boolean;
   registrationApprovalRequired: boolean;
   requireEmailVerification: boolean;
@@ -88,6 +94,8 @@ export interface Realm {
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
+  ssoSessionMaxLifespanRememberMe?: number;
+  ssoSessionIdleTimeoutRememberMe?: number;
   adaptiveAuthEnabled?: boolean;
   riskThresholdStepUp?: number;
   riskThresholdBlock?: number;

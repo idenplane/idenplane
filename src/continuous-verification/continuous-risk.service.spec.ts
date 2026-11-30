@@ -2,15 +2,48 @@ import {
   ContinuousRiskAssessmentService,
   ContinuousSessionContext,
 } from './continuous-risk.service.js';
+import {
+  NetworkContextService,
+  type NetworkContextRecord,
+} from './network-context.service.js';
 
 const NOW = new Date('2026-01-15T12:00:00.000Z');
 const HOUR_MS = 60 * 60 * 1000;
 const MIN_MS = 60 * 1000;
 
+/** A captured network context with nothing remarkable about it. */
+const networkRecord = (
+  overrides: Partial<NetworkContextRecord> = {},
+): NetworkContextRecord => ({
+  id: 'net-1',
+  ipAddress: '203.0.113.5',
+  geoCountry: null,
+  geoCity: null,
+  geoLatitude: null,
+  geoLongitude: null,
+  asn: null,
+  isp: null,
+  networkType: null,
+  ispCategory: null,
+  isVpn: false,
+  isProxy: false,
+  isTor: false,
+  connectionType: null,
+  ipReputation: 'UNKNOWN',
+  geoVelocity: null,
+  isDatacenter: false,
+  geoChanged: false,
+  capturedAt: NOW,
+  ...overrides,
+});
+
 describe('ContinuousRiskAssessmentService', () => {
   let service: ContinuousRiskAssessmentService;
   let prisma: any;
-  let travelService: { lookupLocation: jest.Mock; lookupCoords: jest.Mock };
+  let networkContext: {
+    getLastNetworkContext: jest.Mock;
+    captureNetworkContext: jest.Mock;
+  };
 
   const existingProfile = {
     id: 'prof-1',
@@ -87,12 +120,23 @@ describe('ContinuousRiskAssessmentService', () => {
       continuousRiskPolicy: { findMany: jest.fn().mockResolvedValue([]) },
       continuousRiskEvent: { create: jest.fn().mockResolvedValue({}) },
     };
-    travelService = {
-      lookupLocation: jest.fn().mockResolvedValue(null),
-      lookupCoords: jest.fn().mockResolvedValue(null),
+    // The real mapping to NetworkContextData (toNetworkContextData); the
+    // database reads and the geo-IP capture are mocked.
+    const realNetworkContext = new NetworkContextService({} as any);
+    networkContext = {
+      getLastNetworkContext: jest.fn().mockResolvedValue(null),
+      captureNetworkContext: jest
+        .fn()
+        .mockImplementation(async (_s: string, _r: string, _u: string, ip) =>
+          networkRecord({ ipAddress: ip }),
+        ),
     };
 
-    service = new ContinuousRiskAssessmentService(prisma, travelService as any);
+    service = new ContinuousRiskAssessmentService(prisma, {
+      ...networkContext,
+      toNetworkContextData: (record: NetworkContextRecord) =>
+        realNetworkContext.toNetworkContextData(record),
+    } as any);
   });
 
   afterEach(() => {
@@ -346,9 +390,9 @@ describe('ContinuousRiskAssessmentService', () => {
   });
 
   describe('network context', () => {
-    it('does not call geo lookups when there is no IP', async () => {
+    it('captures nothing when there is no IP and nothing was captured', async () => {
       await service.assessContinuousRisk(ctx());
-      expect(travelService.lookupLocation).not.toHaveBeenCalled();
+      expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
       expect(updateData().networkContext).toMatchObject({
         ipAddress: null,
         asnReputation: 'NEUTRAL',
@@ -356,36 +400,78 @@ describe('ContinuousRiskAssessmentService', () => {
       });
     });
 
-    it('splits "City, Country" and records coordinates for an IP', async () => {
-      travelService.lookupLocation.mockResolvedValue('Berlin, Germany');
-      travelService.lookupCoords.mockResolvedValue({ lat: 52.5, lon: 13.4 });
+    it('reuses the context captured at sign-in, without a new lookup', async () => {
+      networkContext.getLastNetworkContext.mockResolvedValue(
+        networkRecord({
+          geoCountry: 'Germany',
+          geoCity: 'Berlin',
+          geoLatitude: 52.5,
+          geoLongitude: 13.4,
+          isp: 'Example ISP',
+          asn: 'AS64500',
+          ipReputation: 'GOOD',
+        }),
+      );
 
       const result = await service.assessContinuousRisk(
         ctx({ ipAddress: '203.0.113.5' }),
       );
 
-      expect(travelService.lookupLocation).toHaveBeenCalledWith('203.0.113.5');
-      expect(travelService.lookupCoords).toHaveBeenCalledWith('203.0.113.5');
+      expect(networkContext.getLastNetworkContext).toHaveBeenCalledWith(
+        'sess-1',
+      );
+      expect(networkContext.captureNetworkContext).not.toHaveBeenCalled();
       expect(updateData().networkContext).toEqual({
         ipAddress: '203.0.113.5',
-        isp: null,
-        asn: null,
+        isp: 'Example ISP',
+        asn: 'AS64500',
         vpnDetected: false,
         proxyDetected: false,
         torExitNode: false,
         datacenter: false,
-        asnReputation: 'NEUTRAL',
+        asnReputation: 'TRUSTED',
         country: 'Germany',
         city: 'Berlin',
         latitude: 52.5,
         longitude: 13.4,
       });
-      // No risk indicators are ever populated → network signal is neutral
       expect(result.networkContextSignal.score).toBe(0);
     });
 
-    it('leaves city/country/coords null when the lookups fail', async () => {
+    it('scores the VPN, proxy and Tor flags of the capture (no longer always false)', async () => {
+      networkContext.getLastNetworkContext.mockResolvedValue(
+        networkRecord({
+          isTor: true,
+          isProxy: true,
+          isVpn: true,
+          ipReputation: 'SUSPICIOUS',
+        }),
+      );
+
+      const result = await service.assessContinuousRisk(
+        ctx({ ipAddress: '203.0.113.5' }),
+      );
+
+      expect(updateData().networkContext).toMatchObject({
+        vpnDetected: true,
+        proxyDetected: true,
+        torExitNode: true,
+        asnReputation: 'SUSPICIOUS',
+      });
+      expect(result.networkContextSignal.triggered).toBe(true);
+      expect(result.networkContextSignal.score).toBeGreaterThan(0);
+      expect(result.networkContextSignal.reason).toContain('TOR exit node');
+    });
+
+    it('captures the context of a session that has none yet', async () => {
       await service.assessContinuousRisk(ctx({ ipAddress: '10.0.0.1' }));
+
+      expect(networkContext.captureNetworkContext).toHaveBeenCalledWith(
+        'sess-1',
+        'realm-1',
+        'user-1',
+        '10.0.0.1',
+      );
       expect(updateData().networkContext).toMatchObject({
         ipAddress: '10.0.0.1',
         country: null,

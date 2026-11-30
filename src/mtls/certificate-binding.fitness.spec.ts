@@ -33,6 +33,7 @@ const EXPECTED: Record<string, readonly ('enforced' | 'exempt')[]> = {
   'admin-auth/admin-auth.service.ts': ['enforced'], // validateAdminToken
   'realtime/session-events.gateway.ts': ['enforced'], // WebSocket upgrade
   'broker/broker.service.ts': ['exempt'], // broker state JWT
+  'broker/upstream-oidc.ts': ['exempt'], // an external provider's ID token
   'crypto/jwk.service.ts': ['exempt'], // the verifyJwt helper itself
 };
 

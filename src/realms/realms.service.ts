@@ -121,6 +121,8 @@ export class RealmsService {
         passwordRequireSpecialChars: dto.passwordRequireSpecialChars,
         passwordHistoryCount: dto.passwordHistoryCount,
         passwordMaxAgeDays: dto.passwordMaxAgeDays,
+        passwordBreachCheck: dto.passwordBreachCheck,
+        passwordBreachMinCount: dto.passwordBreachMinCount,
         // Secure by default: an omitted field gets the documented default
         // (realm-security-defaults.ts), never whatever the column says.
         bruteForceEnabled: dto.bruteForceEnabled ?? SECURE.bruteForceEnabled,
@@ -129,6 +131,11 @@ export class RealmsService {
         failureResetTime: dto.failureResetTime ?? SECURE.failureResetTime,
         permanentLockoutAfter:
           dto.permanentLockoutAfter ?? SECURE.permanentLockoutAfter,
+        ipLockoutEnabled: dto.ipLockoutEnabled ?? SECURE.ipLockoutEnabled,
+        ipLockoutMaxFailures:
+          dto.ipLockoutMaxFailures ?? SECURE.ipLockoutMaxFailures,
+        ipLockoutWindow: dto.ipLockoutWindow ?? SECURE.ipLockoutWindow,
+        ipLockoutDuration: dto.ipLockoutDuration ?? SECURE.ipLockoutDuration,
         registrationAllowed: dto.registrationAllowed,
         requireEmailVerification: dto.requireEmailVerification,
         mfaRequired: dto.mfaRequired,
@@ -147,6 +154,8 @@ export class RealmsService {
         // Session management
         maxSessionsPerUser: dto.maxSessionsPerUser,
         ssoSessionIdleTimeout: dto.ssoSessionIdleTimeout,
+        ssoSessionMaxLifespanRememberMe: dto.ssoSessionMaxLifespanRememberMe,
+        ssoSessionIdleTimeoutRememberMe: dto.ssoSessionIdleTimeoutRememberMe,
         // Theming
         themeName: dto.themeName,
         theme:
@@ -347,11 +356,17 @@ export class RealmsService {
       passwordRequireSpecialChars: dto.passwordRequireSpecialChars,
       passwordHistoryCount: dto.passwordHistoryCount,
       passwordMaxAgeDays: dto.passwordMaxAgeDays,
+      passwordBreachCheck: dto.passwordBreachCheck,
+      passwordBreachMinCount: dto.passwordBreachMinCount,
       bruteForceEnabled: dto.bruteForceEnabled,
       maxLoginFailures: dto.maxLoginFailures,
       lockoutDuration: dto.lockoutDuration,
       failureResetTime: dto.failureResetTime,
       permanentLockoutAfter: dto.permanentLockoutAfter,
+      ipLockoutEnabled: dto.ipLockoutEnabled,
+      ipLockoutMaxFailures: dto.ipLockoutMaxFailures,
+      ipLockoutWindow: dto.ipLockoutWindow,
+      ipLockoutDuration: dto.ipLockoutDuration,
       registrationAllowed: dto.registrationAllowed,
       requireEmailVerification: dto.requireEmailVerification,
       mfaRequired: dto.mfaRequired,
@@ -370,6 +385,8 @@ export class RealmsService {
       // Session management
       maxSessionsPerUser: dto.maxSessionsPerUser,
       ssoSessionIdleTimeout: dto.ssoSessionIdleTimeout,
+      ssoSessionMaxLifespanRememberMe: dto.ssoSessionMaxLifespanRememberMe,
+      ssoSessionIdleTimeoutRememberMe: dto.ssoSessionIdleTimeoutRememberMe,
       // Theming
       themeName: dto.themeName,
       theme: dto.theme,

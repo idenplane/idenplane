@@ -83,7 +83,9 @@ function createMockCryptoService() {
 function createMockBruteForceService() {
   return {
     checkLocked: jest.fn().mockReturnValue({ locked: false }),
+    checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
     recordFailure: jest.fn().mockResolvedValue(undefined),
+    recordIpFailure: jest.fn().mockResolvedValue(undefined),
     resetFailures: jest.fn().mockResolvedValue(undefined),
   };
 }
@@ -150,6 +152,39 @@ describe('LoginService', () => {
         );
 
         expect(result).toEqual(dbUser);
+      });
+
+      it('signs a local user in by e-mail address', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([dbUser]);
+        crypto.verifyPassword.mockResolvedValue(true);
+
+        const result = await service.validateCredentials(
+          realm,
+          'TEST@example.com',
+          'correct-password',
+        );
+
+        expect(result).toEqual(dbUser);
+      });
+
+      it('refuses an address two accounts share in different case', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([
+          dbUser,
+          { ...dbUser, id: 'user-2' },
+        ]);
+        federation.authenticateViaFederation.mockResolvedValue({
+          authenticated: false,
+        });
+
+        await expect(
+          service.validateCredentials(
+            realm,
+            'test@example.com',
+            'correct-password',
+          ),
+        ).rejects.toThrow('Invalid credentials');
       });
 
       it('should look up the user by realmId and username', async () => {
@@ -320,6 +355,27 @@ describe('LoginService', () => {
     // -----------------------------------------------------------------------
 
     describe('federation user (user.federationLink exists)', () => {
+      it('signs a federated user in by e-mail address, binding with their username', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([federatedUser]);
+        federation.authenticateViaFederation.mockResolvedValue({
+          authenticated: true,
+          userId: federatedUser.id,
+        });
+
+        await service.validateCredentials(
+          realm,
+          'ldap.user@example.com',
+          'ldap-password',
+        );
+
+        expect(federation.authenticateViaFederation).toHaveBeenCalledWith(
+          realm.id,
+          federatedUser.username,
+          'ldap-password',
+        );
+      });
+
       it('should authenticate via federation service when user has a federationLink', async () => {
         prisma.user.findUnique.mockResolvedValue(federatedUser);
         federation.authenticateViaFederation.mockResolvedValue({
@@ -585,6 +641,65 @@ describe('LoginService', () => {
 
         expect(federation.authenticateViaFederation).not.toHaveBeenCalled();
       });
+
+      it('counts the failure towards the per-IP lockout', async () => {
+        const serviceNoFed = new LoginService(
+          prisma as any,
+          crypto as any,
+          bruteForce as any,
+          passwordsBackedBy(crypto) as any,
+          undefined,
+        );
+        prisma.user.findUnique.mockResolvedValue(null);
+
+        await expect(
+          serviceNoFed.validateCredentials(
+            realm,
+            'nobody',
+            'pw',
+            '203.0.113.9',
+          ),
+        ).rejects.toThrow('Invalid credentials');
+
+        expect(bruteForce.recordIpFailure).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+      });
+    });
+
+    // -----------------------------------------------------------------------
+    // validateCredentials — per-IP lockout
+    // -----------------------------------------------------------------------
+
+    describe('blocked IP', () => {
+      it('refuses with the generic answer before looking at the account or password', async () => {
+        bruteForce.checkIpLocked.mockResolvedValue({
+          locked: true,
+          lockedUntil: new Date(Date.now() + 60_000),
+        });
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        crypto.verifyPassword.mockResolvedValue(true);
+
+        await expect(
+          service.validateCredentials(
+            realm,
+            'testuser',
+            'correct-password',
+            '203.0.113.9',
+          ),
+        ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+
+        expect(bruteForce.checkIpLocked).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+        expect(prisma.user.findUnique).not.toHaveBeenCalled();
+        expect(crypto.verifyPassword).not.toHaveBeenCalled();
+        // The account itself is neither counted nor locked.
+        expect(bruteForce.recordFailure).not.toHaveBeenCalled();
+        expect(bruteForce.recordIpFailure).not.toHaveBeenCalled();
+      });
     });
 
     // -----------------------------------------------------------------------
@@ -727,6 +842,70 @@ describe('LoginService', () => {
 
       expect(expiresAt.getTime()).toBeGreaterThanOrEqual(expectedMin);
       expect(expiresAt.getTime()).toBeLessThanOrEqual(expectedMax);
+    });
+
+    describe('with "remember me"', () => {
+      const rmRealm = {
+        ...realm,
+        refreshTokenLifespan: 1800,
+        ssoSessionMaxLifespanRememberMe: 2592000,
+      } as Realm;
+
+      const create = async (r: Realm, rememberMe?: boolean) => {
+        prisma.loginSession.create.mockResolvedValue({ id: 'session-1' });
+        const before = Date.now();
+        await service.createLoginSession(
+          r,
+          dbUser,
+          undefined,
+          undefined,
+          undefined,
+          {},
+          rememberMe === undefined ? undefined : { rememberMe },
+        );
+        const data = prisma.loginSession.create.mock.calls.at(-1)[0].data;
+        const seconds = Math.round(
+          ((data.expiresAt as Date).getTime() - before) / 1000,
+        );
+        return { rememberMe: data.rememberMe as boolean, seconds };
+      };
+
+      it('gives a remembered session the remember-me lifespan', async () => {
+        await expect(create(rmRealm, true)).resolves.toEqual({
+          rememberMe: true,
+          seconds: 2592000,
+        });
+      });
+
+      it('gives a session without it the refresh token lifespan', async () => {
+        await expect(create(rmRealm, false)).resolves.toEqual({
+          rememberMe: false,
+          seconds: 1800,
+        });
+        await expect(create(rmRealm)).resolves.toEqual({
+          rememberMe: false,
+          seconds: 1800,
+        });
+      });
+
+      it('remembers nothing where the realm sets the lifespan to 0', async () => {
+        await expect(
+          create({ ...rmRealm, ssoSessionMaxLifespanRememberMe: 0 }, true),
+        ).resolves.toEqual({ rememberMe: false, seconds: 1800 });
+      });
+
+      it('never gives a remembered session less than a normal one', async () => {
+        await expect(
+          create(
+            {
+              ...rmRealm,
+              refreshTokenLifespan: 36000,
+              ssoSessionMaxLifespanRememberMe: 3600,
+            },
+            true,
+          ),
+        ).resolves.toEqual({ rememberMe: true, seconds: 36000 });
+      });
     });
 
     it('should allow undefined ip and userAgent', async () => {
@@ -881,6 +1060,44 @@ describe('LoginService', () => {
             'raw-session-token',
           ),
         ).resolves.toEqual(dbUser);
+      });
+
+      it("judges a remembered session by the realm's remember-me idle timeout", async () => {
+        const rmRealm = {
+          ...idleRealm,
+          ssoSessionIdleTimeoutRememberMe: 86400,
+        } as Realm;
+
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: true,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(rmRealm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: false,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(rmRealm, 'raw-session-token'),
+        ).resolves.toBeNull();
+
+        // 0: a remembered session goes by the realm's idle timeout.
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          rememberMe: true,
+          lastActivityAt: minutesAgo(60),
+        });
+        await expect(
+          service.validateLoginSession(
+            { ...idleRealm, ssoSessionIdleTimeoutRememberMe: 0 } as Realm,
+            'raw-session-token',
+          ),
+        ).resolves.toBeNull();
       });
 
       it('records the use, at most once a minute, with a conditional write', async () => {

@@ -85,6 +85,8 @@ describe('AdminAuthService', () => {
   };
   let bruteForceService: {
     checkLocked: jest.Mock;
+    checkIpLocked: jest.Mock;
+    recordIpFailure: jest.Mock;
     recordFailure: jest.Mock;
     resetFailures: jest.Mock;
   };
@@ -117,6 +119,8 @@ describe('AdminAuthService', () => {
     };
     bruteForceService = {
       checkLocked: jest.fn().mockReturnValue({ locked: false }),
+      checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
+      recordIpFailure: jest.fn().mockResolvedValue(undefined),
       recordFailure: jest.fn().mockResolvedValue(undefined),
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
@@ -278,6 +282,26 @@ describe('AdminAuthService', () => {
       await expect(
         service.login('unknown', 'password', '127.0.0.1'),
       ).rejects.toThrow(UnauthorizedException);
+      expect(bruteForceService.recordIpFailure).toHaveBeenCalledWith(
+        masterRealm,
+        '127.0.0.1',
+      );
+    });
+
+    it('refuses a blocked IP with the generic answer, before the account is looked up', async () => {
+      prisma.realm.findUnique.mockResolvedValue(masterRealm);
+      prisma.user.findUnique.mockResolvedValue(adminUser);
+      bruteForceService.checkIpLocked.mockResolvedValue({ locked: true });
+
+      await expect(
+        service.login('admin', 'password', '203.0.113.9'),
+      ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+      expect(bruteForceService.checkIpLocked).toHaveBeenCalledWith(
+        masterRealm,
+        '203.0.113.9',
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
     });
 
     it('should throw if user is disabled', async () => {

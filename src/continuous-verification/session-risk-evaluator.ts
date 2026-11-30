@@ -43,6 +43,30 @@ export interface SessionRiskEvaluationResult {
   nextEvaluationAt: Date | null;
 }
 
+/** What an evaluation reads of a session. */
+const SESSION_FOR_EVALUATION = {
+  id: true,
+  userId: true,
+  realmId: true,
+  clientId: true,
+  ipAddress: true,
+  userAgent: true,
+  user: { select: { realmId: true } },
+} satisfies Prisma.SessionSelect;
+
+/**
+ * The realm of a session. The token grants leave `sessions.realm_id` empty
+ * (its default), so the user's realm is the one to trust; an evaluation under
+ * an empty realm finds no thresholds or policies, and creating a profile
+ * under it fails its foreign key.
+ */
+function sessionRealmId(session: {
+  realmId: string;
+  user?: { realmId: string } | null;
+}): string {
+  return session.user?.realmId ?? session.realmId;
+}
+
 // ─── Service ──────────────────────────────────────────────────────────────────
 
 @Injectable()
@@ -196,14 +220,7 @@ export class SessionRiskEvaluator {
         // Fetch session details
         const session = await this.prisma.session.findUnique({
           where: { id: sessionId },
-          select: {
-            id: true,
-            userId: true,
-            realmId: true,
-            clientId: true,
-            ipAddress: true,
-            userAgent: true,
-          },
+          select: SESSION_FOR_EVALUATION,
         });
 
         if (!session) {
@@ -214,7 +231,7 @@ export class SessionRiskEvaluator {
         const job: SessionEvaluationJob = {
           sessionId: session.id,
           userId: session.userId,
-          realmId: session.realmId,
+          realmId: sessionRealmId(session),
           clientId: session.clientId,
           ipAddress: session.ipAddress,
           userAgent: session.userAgent,
@@ -250,14 +267,7 @@ export class SessionRiskEvaluator {
   ): Promise<SessionRiskEvaluationResult> {
     const session = await this.prisma.session.findUnique({
       where: { id: sessionId },
-      select: {
-        id: true,
-        userId: true,
-        realmId: true,
-        clientId: true,
-        ipAddress: true,
-        userAgent: true,
-      },
+      select: SESSION_FOR_EVALUATION,
     });
 
     if (!session) {
@@ -267,7 +277,7 @@ export class SessionRiskEvaluator {
     const job: SessionEvaluationJob = {
       sessionId: session.id,
       userId: session.userId,
-      realmId: session.realmId,
+      realmId: sessionRealmId(session),
       clientId: session.clientId,
       ipAddress: session.ipAddress,
       userAgent: session.userAgent,

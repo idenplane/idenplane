@@ -104,7 +104,11 @@ jobs:
             ${{ runner.temp }}/session-evidence/nextjs-build.log
             ${{ runner.temp }}/session-evidence/operations-build.log
             ${{ runner.temp }}/session-evidence/server-session-mobile.png
+            ${{ runner.temp }}/session-evidence/container-*.log
+            ${{ runner.temp }}/session-evidence/failure-page.*
             ${{ runner.temp }}/session-evidence/https/*results.json
             ${{ runner.temp }}/session-evidence/https/nextjs-build.log
             ${{ runner.temp }}/session-evidence/https/server-session-mobile.png
+            ${{ runner.temp }}/session-evidence/https/container-*.log
+            ${{ runner.temp }}/session-evidence/https/failure-page.*
           retention-days: 14

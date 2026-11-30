@@ -63,6 +63,8 @@ const RECENT_MFA_ROUTES = [
   'DELETE /admin/auth/mfa/passkeys/:id',
   'POST /admin/auth/mfa/recovery-codes',
   'DELETE /admin/admin-accounts/:userId/mfa',
+  // Lifting a per-IP sign-in block (brute-force.controller.ts).
+  'POST /admin/realms/:realmName/brute-force/blocked-ips/:ip/unblock',
 ];
 
 const key = (e: AdminRouteEntry) => `${e.method} ${e.paths.join(', ')}`;

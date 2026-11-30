@@ -30,6 +30,10 @@ The values live in one place, `src/realms/realm-security-defaults.ts`. They are 
 | `failureResetTime` (seconds) | `900` (15 minutes) | `600` |
 | `lockoutDuration` (seconds) | `300` (5 minutes) | `900` |
 | `permanentLockoutAfter` | `0` (never) | `0` |
+| `ipLockoutEnabled` | `true` | `false` (realms created before 0.17.0) |
+| `ipLockoutMaxFailures` | `50` | |
+| `ipLockoutWindow` (seconds) | `900` (15 minutes) | |
+| `ipLockoutDuration` (seconds) | `900` (15 minutes) | |
 
 ### How the lockout works
 
@@ -40,6 +44,16 @@ The values live in one place, `src/realms/realm-security-defaults.ts`. They are 
 - The lock ends by itself. A successful sign-in afterwards clears the failures.
 - **The lockout is progressive.** The failures stay counted for the whole `failureResetTime` window. If the next attempt after a lock is wrong, the account locks again at once. After the first 10 guesses an attacker gets about one guess every 5 minutes per account (roughly 300 a day), not another 10.
 - Every lockout is written to the server log at `warn` level. The user gets an email if the realm can send email.
+
+### Per-IP lockout (password spraying)
+
+The account lockout limits guesses per account, so it does nothing against password spraying: one client trying a few common passwords against many usernames. Since 0.17.0 the failures of each client IP are also counted across all usernames of the realm, unknown usernames included. 50 failures from one IP within 15 minutes block sign-in from that IP for 15 minutes.
+
+- **No account is locked**, so a sprayer cannot use it to lock users out from somewhere else. A blocked attempt gets the usual "Invalid credentials", before the username is looked up.
+- **The cost:** everyone behind the blocked IP (an office NAT, a carrier-grade NAT) is refused until the block ends. 50 failures in 15 minutes is far more than users mistype behind one address, and far fewer than a spraying run needs. Raise it, or turn `ipLockoutEnabled` off, for a realm where many users share one address.
+- **Existing realms keep it off** after the upgrade, like every new default. Turn it on in the realm's **Security** settings (**Block an IP address after repeated failures**) or with `PATCH /admin/realms/{realm}` and `{"ipLockoutEnabled": true}`.
+- **Lifting a block.** An admin can unblock an IP early from the realm dashboard (**Blocked IP Addresses**) or with `POST /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock`. Like unlocking a user, this needs a recent second factor and is refused to the admin API key.
+- The IP is the trusted client IP (`X-Forwarded-For` only from `TRUSTED_PROXIES`). Each block is logged at `warn` level. See [Per-IP lockout](../configuration/options.md#per-ip-lockout).
 
 ### The trade-off: lockout as a denial of service
 
@@ -128,6 +142,7 @@ Each default below was reviewed against the rule: change it only when it is clea
 | `offlineTokenLifespan` | 30 days; the lifetime of an offline session, counted from sign-in (since 0.11.0; before, offline sessions got `refreshTokenLifespan`) | Kept. Offline tokens are still ended by sign-out everywhere, a password reset or change, an admin or a SCIM client setting the password, an admin removing second factors, disabling or deleting the user, SCIM deactivation and the admin "sign out all sessions". |
 | `maxSessionsPerUser` | 10; offline sessions don't count (since 0.12.0) | Kept. |
 | `ssoSessionIdleTimeout` | `0` (off), since 0.12.0 | **Recommended when you raise `refreshTokenLifespan`, not changed.** With the default 30-minute maximum lifetime it adds little; on by default it would sign out users of realms configured for long sessions at the upgrade. See [Idle timeout](../configuration/options.md#idle-timeout). |
+| `ssoSessionMaxLifespanRememberMe` | 30 days, only for a sign-in with "remember me" (since 0.17.0; before, the cookie lasted 30 days but the session ended after `refreshTokenLifespan`) | Kept. Set `0` where users must sign in again in each browser session, for example on shared computers. `ssoSessionIdleTimeoutRememberMe` (default `0`: the realm idle timeout applies) ends an unused remembered session. See [Remember me](../configuration/options.md#remember-me). |
 | `rateLimitEnabled` | Off | **Recommended on, not changed.** The default per-IP limit (20 per minute) can block many users behind one NAT or a misconfigured `TRUSTED_PROXIES`. Turn it on after checking `TRUSTED_PROXIES` and the limits. |
 | `requireEmailVerification` | Off | **Recommended on where email is configured, not changed.** It needs working SMTP; on by default it would block every sign-up on a new realm without email. |
 | `mfaRequired` | Off | **Recommended for realms with sensitive data, not changed.** It forces every user to enrol on first sign-in. |
@@ -137,6 +152,6 @@ Each default below was reviewed against the rule: change it only when it is clea
 | `requireConsent` (client) | Off | Recommended on for third-party clients. |
 | `webAuthnUserVerificationRequired` | Off | Recommended on when passkeys are the only factor. |
 | `smtpSecure` | Off (STARTTLS when the server offers it) | Recommended: use port 465 with `smtpSecure`, or a server that always offers STARTTLS. |
-| `adaptiveAuthEnabled` | Off | Keep off unless needed: its geo-IP lookup sends user IPs to ip-api.com over plain HTTP (ASVS 5.0 V12.3.1). |
+| `adaptiveAuthEnabled` | Off | Keep off unless needed: its geo-IP lookup sends user IPs to ip-api.com over plain HTTP (ASVS 5.0 V12.3.1). Since 0.17.0 it also puts every new session under continuous verification: the session is re-evaluated for risk, stepped up or ended at `riskThresholdStepUp` and `riskThresholdBlock`. |
 | `impersonationEnabled` | Off | Kept. |
 | `permanentLockoutAfter` | `0` | Kept: see the trade-off above. |

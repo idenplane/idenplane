@@ -5,6 +5,7 @@ import {
   type StoredPassword,
 } from '../crypto/password-verification.service.js';
 import type { Realm, User } from '@prisma/client';
+import { BreachedPasswordService } from './breached-password.service.js';
 
 export interface PasswordValidationResult {
   valid: boolean;
@@ -16,9 +17,43 @@ export class PasswordPolicyService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwords: PasswordVerificationService,
+    private readonly breached: BreachedPasswordService,
   ) {}
 
-  validate(realm: Realm, password: string): PasswordValidationResult {
+  /**
+   * Checks a new password against the realm's policy. Every way a password
+   * is set goes through here: registration, reset by email, the account
+   * console, the expired-password page, an admin setting it, SCIM.
+   */
+  async validate(
+    realm: Realm,
+    password: string,
+  ): Promise<PasswordValidationResult> {
+    const errors = this.checkRules(realm, password);
+
+    // Asked last, and only for a password the rules accept: no external
+    // call for a password that is refused anyway.
+    if (errors.length === 0 && realm.passwordBreachCheck) {
+      const count = await this.breached.breachCount(password);
+      // Fail-open, deliberately: when Pwned Passwords cannot be reached
+      // (count null) the password is accepted, and BreachedPasswordService
+      // logs a warning. Failing closed would let an outage of a third-party
+      // service stop every registration and password reset in the realm.
+      // The other rules still apply.
+      if (
+        count !== null &&
+        count >= Math.max(realm.passwordBreachMinCount, 1)
+      ) {
+        errors.push(
+          'Password has appeared in a data breach and cannot be used',
+        );
+      }
+    }
+
+    return { valid: errors.length === 0, errors };
+  }
+
+  private checkRules(realm: Realm, password: string): string[] {
     const errors: string[] = [];
 
     if (password.length < realm.passwordMinLength) {
@@ -43,7 +78,7 @@ export class PasswordPolicyService {
       errors.push('Password must contain at least one special character');
     }
 
-    return { valid: errors.length === 0, errors };
+    return errors;
   }
 
   /**

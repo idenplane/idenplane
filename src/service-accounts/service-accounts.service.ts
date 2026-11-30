@@ -2,7 +2,6 @@ import {
   Injectable,
   ConflictException,
   NotFoundException,
-  UnauthorizedException,
 } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -11,6 +10,7 @@ import { RedisService } from '../redis/redis.service.js';
 import { CreateServiceAccountDto } from './dto/create-service-account.dto.js';
 import { UpdateServiceAccountDto } from './dto/update-service-account.dto.js';
 import { CreateApiKeyDto } from './dto/create-api-key.dto.js';
+import { ApiKeyRejectedError, ipInRanges } from './api-key-access.js';
 
 const SERVICE_ACCOUNT_SELECT = {
   id: true,
@@ -46,6 +46,12 @@ const ROTATION_GRACE_SECONDS = 3600;
 
 @Injectable()
 export class ServiceAccountsService {
+  /** API key use counters when Redis is not available: see countUse. */
+  private readonly localCounters = new Map<
+    string,
+    { count: number; expiresAt: number }
+  >();
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
@@ -213,6 +219,13 @@ export class ServiceAccountsService {
         name: oldKey.name ? `${oldKey.name} (rotated)` : undefined,
         scopes: oldKey.scopes,
         expiresAt: oldKey.expiresAt,
+        // The new key replaces the old one, restrictions included: a rotation
+        // must not drop the key's IP ranges or quotas.
+        maxRequestsPerDay: oldKey.maxRequestsPerDay,
+        maxRequestsPerMonth: oldKey.maxRequestsPerMonth,
+        rateLimitPerMinute: oldKey.rateLimitPerMinute,
+        requireIpRestriction: oldKey.requireIpRestriction,
+        allowedIpRanges: oldKey.allowedIpRanges,
       },
       select: API_KEY_SELECT,
     });
@@ -235,9 +248,139 @@ export class ServiceAccountsService {
     };
   }
 
-  async validateApiKey(keyPrefix: string, plainKey: string) {
+  /**
+   * Authorizes one use of an API key: the API key grant calls it for every
+   * token it issues for a key. Checks, in order:
+   *
+   * 1. the key: it exists in `realmId`, is not revoked or expired, and its
+   *    service account is enabled (any failure is `invalid_key`, so a caller
+   *    cannot tell which one, nor that the key exists in another realm);
+   * 2. the client IP, when the key requires it to be in `allowedIpRanges`;
+   * 3. the per-minute rate limit, then the daily and monthly quotas (UTC
+   *    minute, day and month), counted by {@link countUse}: in Redis when it
+   *    is configured, in memory otherwise.
+   *
+   * Only an accepted use updates `lastUsedAt` and `requestCount`. The
+   * monthly quota is counted per month: it used to compare the lifetime
+   * `requestCount`, which never resets.
+   *
+   * Throws {@link ApiKeyRejectedError}; returns the key with its service
+   * account.
+   */
+  async authorizeApiKey(
+    realmId: string,
+    plainKey: string,
+    clientIp: string | undefined,
+  ) {
+    const apiKey = await this.findValidKey(realmId, plainKey);
+    if (!apiKey) {
+      throw new ApiKeyRejectedError(
+        'invalid_key',
+        'Invalid or expired API key',
+      );
+    }
+
+    // With no ranges configured, nothing is allowed: the key asked for a
+    // restriction, and an empty list must not turn it off.
+    if (
+      apiKey.requireIpRestriction &&
+      !ipInRanges(clientIp, apiKey.allowedIpRanges)
+    ) {
+      throw new ApiKeyRejectedError(
+        'ip_not_allowed',
+        'The client IP address is not allowed to use this API key',
+      );
+    }
+
+    // Fixed windows: the UTC minute, day and month. Each use counts against
+    // every limit the key has, checked in that order.
+    const now = new Date();
+    const stamp = now.toISOString();
+    const limits = [
+      {
+        max: apiKey.rateLimitPerMinute,
+        reason: 'rate_limited',
+        label: 'Rate limit',
+        window: stamp.slice(0, 16),
+        endsAt: Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate(),
+          now.getUTCHours(),
+          now.getUTCMinutes() + 1,
+        ),
+      },
+      {
+        max: apiKey.maxRequestsPerDay,
+        reason: 'daily_quota_exceeded',
+        label: 'Daily quota',
+        reset: 'daily',
+        window: stamp.slice(0, 10),
+        endsAt: Date.UTC(
+          now.getUTCFullYear(),
+          now.getUTCMonth(),
+          now.getUTCDate() + 1,
+        ),
+      },
+      {
+        max: apiKey.maxRequestsPerMonth,
+        reason: 'monthly_quota_exceeded',
+        label: 'Monthly quota',
+        reset: 'monthly',
+        window: stamp.slice(0, 7),
+        endsAt: Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1),
+      },
+    ] as const;
+    for (const limit of limits) {
+      if (limit.max == null || limit.max <= 0) continue;
+      const secondsLeft = Math.max(
+        1,
+        Math.ceil((limit.endsAt - now.getTime()) / 1000),
+      );
+      const count = await this.countUse(
+        `apikey:${limit.reason}:${apiKey.id}:${limit.window}`,
+        secondsLeft,
+      );
+      if (count > limit.max) {
+        throw new ApiKeyRejectedError(
+          limit.reason,
+          `${limit.label} exceeded (${limit.max} requests)`,
+          {
+            max: limit.max,
+            ...('reset' in limit
+              ? { reset: limit.reset }
+              : { retryAfterSeconds: secondsLeft }),
+          },
+        );
+      }
+    }
+
+    // Usage statistics: fire-and-forget, a failed write must not fail the use.
+    this.prisma.apiKey
+      .update({
+        where: { id: apiKey.id },
+        data: { lastUsedAt: new Date(), requestCount: { increment: 1 } },
+      })
+      .catch(() => {
+        // Non-critical — ignore failures
+      });
+
+    return apiKey;
+  }
+
+  /**
+   * The realm's live key whose hash matches `plainKey`, or null. The first 8
+   * characters are the stored lookup prefix; the full value is verified
+   * against the stored hash.
+   */
+  private async findValidKey(realmId: string, plainKey: string) {
+    if (plainKey.length < 8) return null;
     const candidates = await this.prisma.apiKey.findMany({
-      where: { keyPrefix, revoked: false },
+      where: {
+        keyPrefix: plainKey.slice(0, 8),
+        revoked: false,
+        serviceAccount: { realmId },
+      },
       include: { serviceAccount: true },
     });
 
@@ -264,138 +407,43 @@ export class ServiceAccountsService {
             // Retried on the next request.
           }
         }
-        // Update usage statistics (fire-and-forget — don't block the request)
-        this.prisma.apiKey
-          .update({
-            where: { id: candidate.id },
-            data: {
-              lastUsedAt: new Date(),
-              requestCount: { increment: 1 },
-            },
-          })
-          .catch(() => {
-            // Non-critical — ignore failures
-          });
-
         return candidate;
       }
     }
-
-    throw new UnauthorizedException('Invalid or expired API key');
-  }
-
-  /**
-   * Check if an API key has exceeded its usage quotas.
-   * Returns null if within limits, or an object with quota exceeded details.
-   */
-  checkQuotas(apiKey: {
-    id: string;
-    maxRequestsPerDay: number | null;
-    maxRequestsPerMonth: number | null;
-    rateLimitPerMinute: number | null;
-    requestCount: number;
-  }): { exceeded: boolean; reason?: string } | null {
-    // Check monthly quota if configured
-    if (
-      apiKey.maxRequestsPerMonth != null &&
-      apiKey.requestCount >= apiKey.maxRequestsPerMonth
-    ) {
-      return {
-        exceeded: true,
-        reason: `Monthly quota exceeded (${apiKey.requestCount}/${apiKey.maxRequestsPerMonth} requests)`,
-      };
-    }
-
     return null;
   }
 
   /**
-   * Check rate limit for an API key using Redis.
-   * Returns null if within limits, or an object with rate limit exceeded details.
+   * Counts one use in a window and returns the count so far. In Redis when
+   * it is configured, so every replica shares the count. Without Redis (or
+   * while it fails), in this process's memory: exact for a single replica;
+   * with several replicas and no Redis each counts its own share, so a key
+   * can get up to its limit once per replica.
    */
-  async checkRateLimit(
-    apiKeyId: string,
-    rateLimitPerMinute: number,
-  ): Promise<{
-    exceeded: boolean;
-    reason?: string;
-    retryAfterSeconds?: number;
-  } | null> {
-    if (rateLimitPerMinute <= 0) {
-      return null;
+  private async countUse(key: string, ttlSeconds: number): Promise<number> {
+    if (this.redis.isAvailable()) {
+      try {
+        return await this.redis.incr(key, ttlSeconds);
+      } catch {
+        // Count in memory until Redis is back.
+      }
     }
 
-    const client = this.redis.getClient();
-    if (!client) {
-      // If Redis is unavailable, allow the request (fail open)
-      return null;
-    }
-
-    const key = `ratelimit:apikey:${apiKeyId}`;
     const now = Date.now();
-    const windowMs = 60 * 1000; // 1 minute window
-    const windowStart = now - windowMs;
-
-    try {
-      // Remove old entries outside the window
-      await client.zremrangebyscore(key, 0, windowStart);
-      // Count requests in current window
-      const requestCount = await client.zcard(key);
-
-      if (requestCount >= rateLimitPerMinute) {
-        const retryAfter = Math.ceil(windowMs / 1000);
-        return {
-          exceeded: true,
-          reason: `Rate limit exceeded (${requestCount}/${rateLimitPerMinute} per minute)`,
-          retryAfterSeconds: retryAfter,
-        };
+    if (this.localCounters.size >= 10_000) {
+      for (const [k, v] of this.localCounters) {
+        if (v.expiresAt <= now) this.localCounters.delete(k);
       }
-
-      // Add current request
-      await client.zadd(key, now, `${now}-${Math.random()}`);
-      // Set expiry on the key
-      await client.expire(key, Math.ceil(windowMs / 1000) + 1);
-
-      return null;
-    } catch {
-      // If Redis fails, allow the request (fail open)
-      return null;
     }
-  }
-
-  /**
-   * Increment and check daily quota.
-   * Returns null if within limits, or an object with quota exceeded details.
-   */
-  async checkAndIncrementDailyQuota(
-    apiKeyId: string,
-    maxRequestsPerDay: number,
-  ): Promise<{ exceeded: boolean; reason?: string } | null> {
-    if (maxRequestsPerDay <= 0) {
-      return null;
+    const entry = this.localCounters.get(key);
+    if (!entry || entry.expiresAt <= now) {
+      this.localCounters.set(key, {
+        count: 1,
+        expiresAt: now + ttlSeconds * 1000,
+      });
+      return 1;
     }
-
-    if (!this.redis.isAvailable()) {
-      // If Redis unavailable, allow the request (fail open)
-      return null;
-    }
-
-    const key = `dailyquota:apikey:${apiKeyId}:${new Date().toISOString().split('T')[0]}`;
-
-    try {
-      const currentCount = await this.redis.incr(key, 25 * 60 * 60); // 25 hour TTL
-
-      if (currentCount > maxRequestsPerDay) {
-        return {
-          exceeded: true,
-          reason: `Daily quota exceeded (${currentCount}/${maxRequestsPerDay} requests)`,
-        };
-      }
-
-      return null;
-    } catch {
-      return null;
-    }
+    return ++entry.count;
   }
 
   async getUsageMetrics(realm: Realm, serviceAccountId: string) {

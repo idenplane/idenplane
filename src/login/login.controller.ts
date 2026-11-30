@@ -867,7 +867,10 @@ export class LoginController {
     }
 
     // Validate new password against policy
-    const validation = this.passwordPolicyService.validate(realm, newPassword);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      newPassword,
+    );
     if (!validation.valid) {
       return res.redirect(
         `${redirectBase}&error=${encodeURIComponent(validation.errors.join('. '))}`,
@@ -1247,7 +1250,10 @@ export class LoginController {
     }
 
     // Validate against password policy
-    const validation = this.passwordPolicyService.validate(realm, password);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      password,
+    );
     if (!validation.valid) {
       return res.redirect(
         `/realms/${realm.name}/register?error=${encodeURIComponent(validation.errors.join('. '))}${preserveFields}`,
@@ -1667,7 +1673,10 @@ export class LoginController {
     }
 
     // Validate against password policy
-    const validation = this.passwordPolicyService.validate(realm, password);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      password,
+    );
     if (!validation.valid) {
       return res.redirect(
         `/realms/${realm.name}/reset-password?token=${token}&error=${encodeURIComponent(validation.errors.join('. '))}`,

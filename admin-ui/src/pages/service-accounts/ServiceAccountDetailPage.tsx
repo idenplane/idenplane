@@ -286,6 +286,12 @@ export default function ServiceAccountDetailPage() {
             </button>
           )}
         </div>
+        <p className="text-sm text-muted">
+          The service account exchanges a key for a short-lived access token at this realm&apos;s token
+          endpoint (<code className="font-mono text-xs">grant_type=urn:idenplane:params:oauth:grant-type:api-key</code>,
+          the key in <code className="font-mono text-xs">api_key</code>), then calls your APIs with that token. The token
+          carries the key&apos;s scopes. Rate limits and quotas count token requests.
+        </p>
 
         {showKeyForm && (
           <form

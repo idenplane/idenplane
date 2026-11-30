@@ -163,6 +163,14 @@ WEBHOOK_ENCRYPTION_SALT=REPLACE_ME_WITH_A_UNIQUE_RANDOM_SALT
 | `HCAPTCHA_SECRET_KEY`        | —       | No       | The same fallback for realms using `hcaptcha`.                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `ENFORCE_ACR_ON_FRESH_LOGIN` | off     | No       | `true` makes a fresh sign-in honour what the authorization request asks of `acr`: the login form carries `acr_values` and `claims`, and an `acr` requested as an Essential Claim (OIDC `claims` parameter) is mandatory. A sign-in that cannot meet it ends with `unmet_authentication_requirements` instead of a code at a weaker level. `acr_values` stays voluntary. Custom login themes should add the hidden fields `acr_values` and `claims` (see the built-in `login.hbs`). |
 
+### Breached passwords
+
+| Variable                  | Default                          | Required | Description |
+| ------------------------- | -------------------------------- | -------- | ----------- |
+| `PWNED_PASSWORDS_API_URL` | `https://api.pwnedpasswords.com` | No       | Since 0.17.0. Base URL of the Pwned Passwords range API used by a realm's `passwordBreachCheck`; Idenplane requests `{base}/range/{5-character prefix}`. Set it to a self-hosted mirror (for example one filled with Have I Been Pwned's PwnedPasswordsDownloader). Must be `https`; plain `http` only for `localhost`, `127.0.0.1` or `[::1]`. No credentials, query or fragment. An invalid value stops the server at startup. |
+
+A mirror you configure here is trusted to be on your own network: it may be, or resolve to, a private or loopback address, which the outbound client otherwise refuses (as with `WEBHOOK_ALLOW_PRIVATE_TARGETS`, but for this one URL only). Link-local and cloud-metadata addresses are still refused, the address is pinned for the connection, and redirects are not followed. The public default keeps the strict policy. When the mirror cannot be reached, the check fails open like the public API: the password is accepted and a warning is logged. See [Breached passwords](./options.md#breached-passwords).
+
 ### Back-channel logout
 
 | Variable                              | Default | Required | Description                                                                                                                                                                                                                                                                                                                                                                                            |
@@ -213,7 +221,7 @@ Each worker is a full process: it needs roughly another 150–200 MiB of memory.
 
 - **Argon2 concurrency:** one hash at a time per usable CPU, across all workers.
 - **Database pool:** about `2 × CPUs + 1` connections in total, but at least 5 per worker.
-- **Global throttle:** `THROTTLE_LIMIT` per container.
+- **Global throttle:** `THROTTLE_LIMIT` per container without Redis. With `REDIS_URL` set, all workers and containers count together.
 
 Each process also keeps two connections of its own, the cache-invalidation listener and the leader lock. A container with _N_ workers therefore uses up to its pool plus 2 × _N_ connections. Size PostgreSQL's `max_connections` for all your containers together.
 
@@ -284,7 +292,12 @@ Sessions are always stored in PostgreSQL. `SESSION_STORE`, documented in earlier
 
 Protect your API from abuse with configurable throttling.
 
-This is a coarse flood guard, per client IP and **per container** (split between the container's workers, if any): with three containers a client can make up to three times `THROTTLE_LIMIT` requests per window. It is kept in memory so it costs nothing per request. The limits that matter for abuse are shared by every instance through the database: the realm's rate limits (`rateLimitEnabled`, per IP, client and user), brute-force lockout, and the per-address limits on mail that a request can trigger. A verification resend or a password reset sends at most one email a minute to an account, and a magic link at most `magicLinkRateLimitPerEmail` every 15 minutes.
+This is a coarse flood guard, per client IP.
+
+- **With Redis** (`REDIS_URL` set), it is counted in Redis: the limit holds for all containers and workers together, and the counts survive restarts. It costs one Redis round trip per request. The window is fixed: it starts with a client's first request and lasts `THROTTLE_TTL`. If Redis becomes unreachable, each container counts in memory, as without Redis, until it is back, and logs a warning: the throttle fails open rather than refusing requests it cannot count.
+- **Without Redis**, it is kept in memory **per container** (split between the container's workers, if any): with three containers a client can make up to three times `THROTTLE_LIMIT` requests per window. It costs nothing per request.
+
+The server logs at startup which of the two it uses. The limits that matter for abuse are shared by every instance through the database: the realm's rate limits (`rateLimitEnabled`, per IP, client and user), brute-force lockout, and the per-address limits on mail that a request can trigger. A verification resend or a password reset sends at most one email a minute to an account, and a magic link at most `magicLinkRateLimitPerEmail` every 15 minutes.
 
 | Variable         | Default | Required | Description                                   |
 | ---------------- | ------- | -------- | --------------------------------------------- |

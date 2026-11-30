@@ -129,6 +129,13 @@ model Realm {
   passwordRequireSpecialChars Boolean @default(false) @map("password_require_special_chars")
   passwordHistoryCount        Int     @default(0) @map("password_history_count")
   passwordMaxAgeDays          Int     @default(0) @map("password_max_age_days")
+  /// Refuse a new password found in the Pwned Passwords breach corpus
+  /// (password-policy/breached-password.service.ts). Off by default: it sends
+  /// the first 5 hex characters of the password's SHA-1 to
+  /// api.pwnedpasswords.com, and is skipped (fail-open) when that is down.
+  passwordBreachCheck         Boolean @default(false) @map("password_breach_check")
+  /// How many times a password must appear in the corpus to be refused.
+  passwordBreachMinCount      Int     @default(1) @map("password_breach_min_count")
 
   // Brute force protection. On for new realms since 0.10.0; the defaults
   // and their trade-offs are in src/realms/realm-security-defaults.ts.
@@ -137,6 +144,15 @@ model Realm {
   lockoutDuration       Int     @default(300) @map("lockout_duration")
   failureResetTime      Int     @default(900) @map("failure_reset_time")
   permanentLockoutAfter Int     @default(0) @map("permanent_lockout_after")
+  /// Per-IP lockout, part of brute-force protection (only while
+  /// `bruteForceEnabled`): `ipLockoutMaxFailures` failed sign-ins from one
+  /// client IP within `ipLockoutWindow` seconds, for any usernames, block
+  /// sign-in from that IP for `ipLockoutDuration` seconds. No account is
+  /// locked by it. Counted from `login_failures`.
+  ipLockoutEnabled      Boolean @default(true) @map("ip_lockout_enabled")
+  ipLockoutMaxFailures  Int     @default(50) @map("ip_lockout_max_failures")
+  ipLockoutWindow       Int     @default(900) @map("ip_lockout_window")
+  ipLockoutDuration     Int     @default(900) @map("ip_lockout_duration")
 
   // Registration
   registrationAllowed          Boolean  @default(true) @map("registration_allowed")
@@ -218,12 +234,22 @@ model Realm {
   supportedLocales String[] @default(["en"]) @map("supported_locales")
 
   // Session management
-  maxSessionsPerUser    Int @default(10) @map("max_sessions_per_user")
+  maxSessionsPerUser              Int @default(10) @map("max_sessions_per_user")
   /// SSO session idle timeout in seconds (Keycloak `ssoSessionIdleTimeout`):
   /// a browser SSO session not used for this long ends, and a normal (not
   /// offline) refresh token not used for this long expires. 0 turns it off
   /// (the default); sessions then end only at their maximum lifetime.
-  ssoSessionIdleTimeout Int @default(0) @map("sso_session_idle_timeout")
+  ssoSessionIdleTimeout           Int @default(0) @map("sso_session_idle_timeout")
+  /// How long a "remember me" browser SSO session lives, in seconds (Keycloak
+  /// `ssoSessionMaxLifespanRememberMe`), and its cookie with it. Never less
+  /// than `refreshTokenLifespan`. 0 turns remember-me off: the session lasts
+  /// as without it and the cookie ends with the browser session. OAuth
+  /// sessions and refresh tokens are not affected.
+  ssoSessionMaxLifespanRememberMe Int @default(2592000) @map("sso_session_max_lifespan_remember_me")
+  /// Idle timeout of a "remember me" browser SSO session, in seconds (Keycloak
+  /// `ssoSessionIdleTimeoutRememberMe`). 0 (the default) means the realm's
+  /// `ssoSessionIdleTimeout` applies to it too.
+  ssoSessionIdleTimeoutRememberMe Int @default(0) @map("sso_session_idle_timeout_remember_me")
 
   // Adaptive authentication / risk assessment
   adaptiveAuthEnabled Boolean @default(false) @map("adaptive_auth_enabled")
@@ -552,7 +578,12 @@ model UserRole {
 model Session {
   id           String    @id @default(uuid())
   userId       String    @map("user_id")
+  /// The user's realm. Written since 0.17.0 (backfilled from users.realm_id);
+  /// before, it stayed ''.
   realmId      String    @default("") @map("realm_id")
+  /// The OAuth client_id the session was issued to, as on its refresh tokens.
+  /// Null for an impersonation session, and for sessions created before
+  /// 0.17.0 whose refresh tokens name no single client.
   clientId     String?   @map("client_id")
   ipAddress    String?   @map("ip_address")
   userAgent    String?   @map("user_agent")
@@ -679,6 +710,11 @@ model LoginSession {
   /// hosted page reading the cookie), for the realm's SSO idle timeout.
   /// Written at most once a minute per session (sessions/session-lifetime.ts).
   lastActivityAt DateTime @default(now()) @map("last_activity_at")
+  /// Whether the session was created with "remember me" in a realm that has
+  /// it on. A remembered session lives for the realm's
+  /// `ssoSessionMaxLifespanRememberMe` and goes idle after its
+  /// `ssoSessionIdleTimeoutRememberMe` (sessions/session-lifetime.ts).
+  rememberMe     Boolean  @default(false) @map("remember_me")
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
@@ -844,6 +880,8 @@ model PasswordHistory {
 model LoginFailure {
   id        String   @id @default(uuid())
   realmId   String   @map("realm_id")
+  /// Null for a failure against an unknown, disabled or password-less
+  /// account, recorded only for the per-IP lockout.
   userId    String?  @map("user_id")
   ipAddress String?  @map("ip_address")
   failedAt  DateTime @default(now()) @map("failed_at")
@@ -852,6 +890,7 @@ model LoginFailure {
   user  User? @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([realmId, userId, failedAt])
+  @@index([realmId, ipAddress, failedAt])
   @@map("login_failures")
 }
 

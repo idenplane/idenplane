@@ -7,6 +7,7 @@ export enum GrantTypeEnum {
   REFRESH_TOKEN = 'refresh_token',
   AUTHORIZATION_CODE = 'authorization_code',
   DEVICE_CODE = 'urn:ietf:params:oauth:grant-type:device_code',
+  API_KEY = 'urn:idenplane:params:oauth:grant-type:api-key',
 }
 
 export class TokenRequestDto {
@@ -18,6 +19,7 @@ export class TokenRequestDto {
       'refresh_token',
       'authorization_code',
       'urn:ietf:params:oauth:grant-type:device_code',
+      'urn:idenplane:params:oauth:grant-type:api-key',
     ],
     example: 'client_credentials',
   })
@@ -73,6 +75,12 @@ export class TokenRequestDto {
     description: 'Device code (for device_code grant)',
   })
   device_code?: string;
+
+  @ApiPropertyOptional({
+    description:
+      "A service account's API key (for the urn:idenplane:params:oauth:grant-type:api-key grant)",
+  })
+  api_key?: string;
 
   @ApiPropertyOptional({
     description: 'Requested scopes (space-separated)',

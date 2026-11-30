@@ -146,6 +146,210 @@ export class BruteForceService {
         outcome === 'permanent',
       );
     }
+    // The failure row above carries the IP, so it counts towards the
+    // per-IP lockout as well.
+    await this.logIpLockout(realm, ipAddress);
+  }
+
+  // ─── Per-IP lockout ──────────────────────────────────────────────────────
+  //
+  // The per-account lockout above does not stop password spraying: one
+  // client trying a common password against many usernames, a few guesses
+  // each. The per-IP lockout counts the failed sign-ins of one client IP in
+  // the realm across all usernames (unknown ones too) and, after
+  // `ipLockoutMaxFailures` of them within `ipLockoutWindow` seconds, refuses
+  // sign-in from that IP for `ipLockoutDuration` seconds.
+  //
+  // - State is the `login_failures` table the per-account lockout uses, so
+  //   every replica sees the same count. No lock row is written: the lock
+  //   is derived from the failures, and ends by itself.
+  // - No account is locked, so a sprayer cannot lock users out from
+  //   elsewhere. Callers answer a blocked IP with their usual generic
+  //   "Invalid credentials", so the block reveals nothing about accounts.
+  // - It is part of brute-force protection: off when `bruteForceEnabled` is.
+  // - The IP is the trusted client IP (resolveClientIp: X-Forwarded-For only
+  //   from trusted proxies, IPv4-mapped IPv6 normalized).
+
+  private ipLockoutActive(
+    realm: Realm,
+    ip: string | null | undefined,
+  ): ip is string {
+    return (
+      realm.bruteForceEnabled &&
+      realm.ipLockoutEnabled &&
+      !!ip &&
+      // resolveClientIp's answer when the socket has no address.
+      ip !== 'unknown'
+    );
+  }
+
+  /**
+   * The most recent failures from `ip`, newest first: `extra` more than the
+   * threshold, and none older than a window plus a lock, which is the
+   * furthest back a lock still in force can reach.
+   */
+  private async recentIpFailures(
+    realm: Realm,
+    ip: string,
+    extra: number,
+  ): Promise<Date[]> {
+    const { max, windowMs, durationMs } = this.ipLockoutLimits(realm);
+    const rows = await this.prisma.loginFailure.findMany({
+      where: {
+        realmId: realm.id,
+        ipAddress: ip,
+        failedAt: { gte: new Date(Date.now() - windowMs - durationMs) },
+      },
+      orderBy: { failedAt: 'desc' },
+      take: max + extra,
+      select: { failedAt: true },
+    });
+    return rows.map((r) => r.failedAt);
+  }
+
+  private ipLockoutLimits(realm: Realm) {
+    return {
+      max: Math.max(realm.ipLockoutMaxFailures, 1),
+      windowMs: Math.max(realm.ipLockoutWindow, 1) * 1000,
+      durationMs: Math.max(realm.ipLockoutDuration, 1) * 1000,
+    };
+  }
+
+  /**
+   * When the lock set off by the newest of `failures` (newest first) ends:
+   * `max` failures within one window lock the IP for the duration from the
+   * last of them. `null` when the newest `max` do not fit in one window.
+   * While an IP is locked its attempts are refused before they can fail,
+   * so the newest failure is the one that set the lock off.
+   */
+  private ipLockedUntil(realm: Realm, failures: Date[]): Date | null {
+    const { max, windowMs, durationMs } = this.ipLockoutLimits(realm);
+    if (failures.length < max) return null;
+    const newest = failures[0].getTime();
+    if (newest - failures[max - 1].getTime() > windowMs) return null;
+    return new Date(newest + durationMs);
+  }
+
+  /**
+   * Whether sign-in from `ip` is currently blocked by the realm's per-IP
+   * lockout. Check it before looking at the username or the password.
+   */
+  async checkIpLocked(
+    realm: Realm,
+    ip: string | null | undefined,
+  ): Promise<{ locked: boolean; lockedUntil?: Date }> {
+    if (!this.ipLockoutActive(realm, ip)) return { locked: false };
+    const lockedUntil = this.ipLockedUntil(
+      realm,
+      await this.recentIpFailures(realm, ip, 0),
+    );
+    return lockedUntil && lockedUntil > new Date()
+      ? { locked: true, lockedUntil }
+      : { locked: false };
+  }
+
+  /**
+   * The IPs currently blocked in the realm, the block that ends last first.
+   * Only an IP with at least `ipLockoutMaxFailures` recent failures can be
+   * blocked, so the database narrows the candidates down before each one is
+   * checked like a sign-in would be.
+   */
+  async getBlockedIps(
+    realm: Realm,
+  ): Promise<Array<{ ipAddress: string; lockedUntil: Date }>> {
+    if (!realm.bruteForceEnabled || !realm.ipLockoutEnabled) return [];
+    const { max, windowMs, durationMs } = this.ipLockoutLimits(realm);
+    const groups = await this.prisma.loginFailure.groupBy({
+      by: ['ipAddress'],
+      where: {
+        realmId: realm.id,
+        ipAddress: { not: null },
+        failedAt: { gte: new Date(Date.now() - windowMs - durationMs) },
+      },
+      _count: { _all: true },
+      having: { ipAddress: { _count: { gte: max } } },
+    });
+    const blocked: Array<{ ipAddress: string; lockedUntil: Date }> = [];
+    for (const group of groups) {
+      if (!group.ipAddress || group._count._all < max) continue;
+      const status = await this.checkIpLocked(realm, group.ipAddress);
+      if (status.locked && status.lockedUntil) {
+        blocked.push({
+          ipAddress: group.ipAddress,
+          lockedUntil: status.lockedUntil,
+        });
+      }
+    }
+    return blocked.sort(
+      (a, b) => b.lockedUntil.getTime() - a.lockedUntil.getTime(),
+    );
+  }
+
+  /**
+   * Lifts the block on `ip` before it ends by itself (an admin action).
+   *
+   * The lock is derived from the IP's failures, so lifting it means taking
+   * the IP off the failures recorded so far. They are not deleted: a
+   * failure against an account still counts towards that account's own
+   * lockout, which an IP unblock must not reset. The login events keep the
+   * IP for the record. Failures from now on count again from zero.
+   *
+   * Returns whether the IP was blocked.
+   */
+  async unblockIp(realm: Realm, ip: string): Promise<boolean> {
+    const { locked } = await this.checkIpLocked(realm, ip);
+    await this.prisma.loginFailure.updateMany({
+      where: {
+        realmId: realm.id,
+        ipAddress: ip,
+        failedAt: { lte: new Date() },
+      },
+      data: { ipAddress: null },
+    });
+    // A security event, logged like the lock itself (the admin event of the
+    // request records who did it).
+    this.logger.warn(
+      `Sign-in from IP ${ip} in realm ${realm.id} unblocked by an admin${locked ? '' : ' (it was not blocked)'}`,
+    );
+    return locked;
+  }
+
+  /**
+   * Counts a failed sign-in that has no account to count it against (an
+   * unknown username, a disabled or password-less account) towards the
+   * per-IP lockout only. Without it, spraying usernames that do not exist
+   * would never be counted.
+   */
+  async recordIpFailure(
+    realm: Realm,
+    ip: string | null | undefined,
+  ): Promise<void> {
+    if (!this.ipLockoutActive(realm, ip)) return;
+    await this.prisma.loginFailure.create({
+      data: { realmId: realm.id, userId: null, ipAddress: ip },
+    });
+    await this.logIpLockout(realm, ip);
+  }
+
+  /**
+   * Logs, once, the failure that locks an IP: a security event, at `warn`
+   * like the account lockouts above (ASVS V16.3.3).
+   */
+  private async logIpLockout(
+    realm: Realm,
+    ip: string | null | undefined,
+  ): Promise<void> {
+    if (!this.ipLockoutActive(realm, ip)) return;
+    const failures = await this.recentIpFailures(realm, ip, 1);
+    const lockedUntil = this.ipLockedUntil(realm, failures);
+    if (!lockedUntil) return;
+    // Already locked before this failure (a request that was in flight when
+    // the lock began): logged then.
+    const before = this.ipLockedUntil(realm, failures.slice(1));
+    if (before && before > failures[0]) return;
+    this.logger.warn(
+      `Sign-in from IP ${ip} in realm ${realm.id} blocked until ${lockedUntil.toISOString()} after ${realm.ipLockoutMaxFailures} failed sign-ins within ${realm.ipLockoutWindow}s`,
+    );
   }
 
   /** Reruns `fn` when PostgreSQL aborts it as a serialization conflict. */

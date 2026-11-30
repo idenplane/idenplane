@@ -10,6 +10,7 @@ import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { ACR_VALUES_SUPPORTED } from '../authn-core/acr.js';
 import { MTLS_CONFIG, type MtlsConfig } from '../mtls/mtls-config.js';
+import { API_KEY_GRANT_TYPE } from '../service-accounts/api-key-access.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -95,6 +96,8 @@ export class WellKnownController {
         'password',
         'refresh_token',
         'urn:ietf:params:oauth:grant-type:device_code',
+        // A service account's API key for an access token (RFC 6749 §4.5).
+        API_KEY_GRANT_TYPE,
       ],
       subject_types_supported: ['public'],
       id_token_signing_alg_values_supported: ['RS256'],

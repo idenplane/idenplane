@@ -273,22 +273,7 @@ export class NetworkContextService {
       blockedASNs: null,
     },
   ): ContinuousRiskSignal {
-    const data: NetworkContextData = {
-      ipAddress: context.ipAddress,
-      isp: context.isp,
-      asn: context.asn,
-      vpnDetected: context.isVpn,
-      proxyDetected: context.isProxy,
-      torExitNode: context.isTor,
-      datacenter: context.isDatacenter,
-      asnReputation: this.parseReputation(context.ipReputation),
-      country: context.geoCountry,
-      city: context.geoCity,
-      latitude: context.geoLatitude ?? null,
-      longitude: context.geoLongitude ?? null,
-    };
-
-    return evaluateNetworkContext(data, policies);
+    return evaluateNetworkContext(this.toNetworkContextData(context), policies);
   }
 
   /**
@@ -299,8 +284,14 @@ export class NetworkContextService {
     sessionId: string,
   ): Promise<NetworkContextData | null> {
     const record = await this.getLastNetworkContext(sessionId);
-    if (!record) return null;
+    return record ? this.toNetworkContextData(record) : null;
+  }
 
+  /**
+   * A captured network context in the shape the continuous risk signals
+   * read (`evaluateNetworkContext`).
+   */
+  toNetworkContextData(record: NetworkContextRecord): NetworkContextData {
     return {
       ipAddress: record.ipAddress,
       isp: record.isp,

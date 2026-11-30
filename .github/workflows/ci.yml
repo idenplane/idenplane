@@ -23,6 +23,17 @@ jobs:
   lint-and-unit-tests:
     name: Lint & Unit Tests
     runs-on: ubuntu-latest
+    # A real Redis for the specs that skip themselves without REDIS_TEST_URL
+    # (the shared request throttle). Pinned by digest: 7-alpine.
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -42,6 +53,8 @@ jobs:
         run: npm run lint:cycles
 
       - name: Unit Tests
+        env:
+          REDIS_TEST_URL: redis://localhost:6379
         run: npm test -- --coverage --no-cache
 
       - name: Upload coverage
@@ -469,14 +482,14 @@ jobs:
   python-sdk:
     # packages/idenplane-python has 126 tests that no job ran. The oldest and
     # newest Python it supports (pyproject.toml requires-python). In the
-    # official image: setup-python has no 3.9 for the Ubuntu 26.04 runners.
+    # official image: setup-python lacks older Pythons on the Ubuntu 26.04 runners.
     name: Python SDK — ${{ matrix.python }}
     runs-on: ubuntu-latest
     container: python:${{ matrix.python }}
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.9', '3.13']
+        python: ['3.10', '3.13']
     defaults:
       run:
         working-directory: packages/idenplane-python
@@ -484,14 +497,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Test
+        # Every package from PyPI is pinned by hash (requirements-ci.txt,
+        # generated from requirements-ci.in). The SDK itself is installed
+        # without dependencies or build isolation, so pip downloads nothing
+        # else, not even the build backend.
         run: |
-          python -m pip install -e ".[dev]"
+          python -m pip install --require-hashes -r requirements-ci.txt
+          python -m pip install --no-deps --no-build-isolation -e .
           python -m pytest -q
 
       - name: Build
+        # build, twine and the build backend pinned by hash; no isolated
+        # build environment, so nothing unpinned is downloaded.
         run: |
-          python -m pip install build twine
-          python -m build
+          python -m pip install --require-hashes -r requirements-build.txt
+          python -m build --no-isolation
           python -m twine check --strict dist/*
 
   android-sdk:

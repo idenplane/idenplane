@@ -25,6 +25,7 @@ describe('PasswordPolicyService', () => {
     sha256: jest.Mock;
     argon2HashNeedsUpgrade: jest.Mock;
   };
+  let breached: { breachCount: jest.Mock };
 
   const baseRealm: Realm = {
     id: 'realm-1',
@@ -53,17 +54,19 @@ describe('PasswordPolicyService', () => {
       sha256: jest.fn(),
       argon2HashNeedsUpgrade: jest.fn().mockReturnValue(false),
     };
+    breached = { breachCount: jest.fn().mockResolvedValue(0) };
     // The real format dispatcher over a mocked Argon2 check.
     service = new PasswordPolicyService(
       prisma as any,
       new PasswordVerificationService(crypto as any, prisma as any),
+      breached as any,
     );
   });
 
   // ─── validate ───────────────────────────────────────────────
 
   describe('validate', () => {
-    it('should accept a password that meets all requirements', () => {
+    it('should accept a password that meets all requirements', async () => {
       const realm = {
         ...baseRealm,
         passwordMinLength: 8,
@@ -73,15 +76,15 @@ describe('PasswordPolicyService', () => {
         passwordRequireSpecialChars: true,
       } as Realm;
 
-      const result = service.validate(realm, 'Abcdef1!');
+      const result = await service.validate(realm, 'Abcdef1!');
 
       expect(result).toEqual({ valid: true, errors: [] });
     });
 
-    it('should reject a password shorter than minimum length', () => {
+    it('should reject a password shorter than minimum length', async () => {
       const realm = { ...baseRealm, passwordMinLength: 10 };
 
-      const result = service.validate(realm, 'short');
+      const result = await service.validate(realm, 'short');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
@@ -89,21 +92,21 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should accept a password that exactly meets minimum length', () => {
+    it('should accept a password that exactly meets minimum length', async () => {
       const realm = { ...baseRealm, passwordMinLength: 5 };
 
-      const result = service.validate(realm, 'abcde');
+      const result = await service.validate(realm, 'abcde');
 
       expect(result).toEqual({ valid: true, errors: [] });
     });
 
-    it('should reject when uppercase is required but missing', () => {
+    it('should reject when uppercase is required but missing', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireUppercase: true,
       } as Realm;
 
-      const result = service.validate(realm, 'alllowercase');
+      const result = await service.validate(realm, 'alllowercase');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
@@ -111,24 +114,24 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should accept when uppercase is required and present', () => {
+    it('should accept when uppercase is required and present', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireUppercase: true,
       } as Realm;
 
-      const result = service.validate(realm, 'hasUpperA');
+      const result = await service.validate(realm, 'hasUpperA');
 
       expect(result).toEqual({ valid: true, errors: [] });
     });
 
-    it('should reject when lowercase is required but missing', () => {
+    it('should reject when lowercase is required but missing', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireLowercase: true,
       } as Realm;
 
-      const result = service.validate(realm, 'ALLUPPERCASE');
+      const result = await service.validate(realm, 'ALLUPPERCASE');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
@@ -136,13 +139,13 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should reject when digits are required but missing', () => {
+    it('should reject when digits are required but missing', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireDigits: true,
       } as Realm;
 
-      const result = service.validate(realm, 'NoDigitsHere');
+      const result = await service.validate(realm, 'NoDigitsHere');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
@@ -150,24 +153,24 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should accept when digits are required and present', () => {
+    it('should accept when digits are required and present', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireDigits: true,
       } as Realm;
 
-      const result = service.validate(realm, 'HasDigit9');
+      const result = await service.validate(realm, 'HasDigit9');
 
       expect(result).toEqual({ valid: true, errors: [] });
     });
 
-    it('should reject when special chars are required but missing', () => {
+    it('should reject when special chars are required but missing', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireSpecialChars: true,
       } as Realm;
 
-      const result = service.validate(realm, 'NoSpecial123');
+      const result = await service.validate(realm, 'NoSpecial123');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toContain(
@@ -175,18 +178,18 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should accept when special chars are required and present', () => {
+    it('should accept when special chars are required and present', async () => {
       const realm = {
         ...baseRealm,
         passwordRequireSpecialChars: true,
       } as Realm;
 
-      const result = service.validate(realm, 'Special@1');
+      const result = await service.validate(realm, 'Special@1');
 
       expect(result).toEqual({ valid: true, errors: [] });
     });
 
-    it('should return multiple errors when multiple requirements fail', () => {
+    it('should return multiple errors when multiple requirements fail', async () => {
       const realm = {
         ...baseRealm,
         passwordMinLength: 20,
@@ -195,7 +198,7 @@ describe('PasswordPolicyService', () => {
         passwordRequireSpecialChars: true,
       } as Realm;
 
-      const result = service.validate(realm, 'short');
+      const result = await service.validate(realm, 'short');
 
       expect(result.valid).toBe(false);
       expect(result.errors).toHaveLength(4);
@@ -213,12 +216,78 @@ describe('PasswordPolicyService', () => {
       );
     });
 
-    it('should pass when no policy constraints are enabled', () => {
+    it('should pass when no policy constraints are enabled', async () => {
       const realm = { ...baseRealm, passwordMinLength: 0 };
 
-      const result = service.validate(realm, '');
+      const result = await service.validate(realm, '');
 
       expect(result).toEqual({ valid: true, errors: [] });
+    });
+  });
+
+  // ─── breached-password check ────────────────────────────────
+
+  describe('validate with passwordBreachCheck', () => {
+    const breachRealm = {
+      ...baseRealm,
+      passwordBreachCheck: true,
+      passwordBreachMinCount: 1,
+    } as Realm;
+
+    it('does not ask Pwned Passwords when the check is off', async () => {
+      breached.breachCount.mockResolvedValue(1000);
+
+      const result = await service.validate(baseRealm, 'password123');
+
+      expect(result.valid).toBe(true);
+      expect(breached.breachCount).not.toHaveBeenCalled();
+    });
+
+    it('refuses a password found in the corpus', async () => {
+      breached.breachCount.mockResolvedValue(3);
+
+      const result = await service.validate(breachRealm, 'password123');
+
+      expect(breached.breachCount).toHaveBeenCalledWith('password123');
+      expect(result).toEqual({
+        valid: false,
+        errors: ['Password has appeared in a data breach and cannot be used'],
+      });
+    });
+
+    it('accepts a password that is not in the corpus', async () => {
+      breached.breachCount.mockResolvedValue(0);
+
+      const result = await service.validate(breachRealm, 'a-unique-one-x7');
+
+      expect(result).toEqual({ valid: true, errors: [] });
+    });
+
+    it('refuses only from passwordBreachMinCount occurrences', async () => {
+      const realm = { ...breachRealm, passwordBreachMinCount: 10 } as Realm;
+
+      breached.breachCount.mockResolvedValue(9);
+      expect((await service.validate(realm, 'password123')).valid).toBe(true);
+
+      breached.breachCount.mockResolvedValue(10);
+      expect((await service.validate(realm, 'password123')).valid).toBe(false);
+    });
+
+    it('accepts the password when the service cannot be reached (fail-open)', async () => {
+      breached.breachCount.mockResolvedValue(null);
+
+      const result = await service.validate(breachRealm, 'password123');
+
+      expect(result).toEqual({ valid: true, errors: [] });
+    });
+
+    it('does not ask about a password the other rules already refuse', async () => {
+      const realm = { ...breachRealm, passwordMinLength: 20 } as Realm;
+
+      const result = await service.validate(realm, 'short');
+
+      expect(result.valid).toBe(false);
+      expect(breached.breachCount).not.toHaveBeenCalled();
     });
   });
 
@@ -387,7 +456,11 @@ describe('PasswordPolicyService', () => {
     beforeEach(() => {
       const verifier = realPasswordVerifier();
       updateMany = verifier.updateMany;
-      real = new PasswordPolicyService(prisma as any, verifier.passwords);
+      real = new PasswordPolicyService(
+        prisma as any,
+        verifier.passwords,
+        breached as any,
+      );
     });
 
     const history = (...hashes: string[]) =>

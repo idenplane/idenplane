@@ -148,6 +148,25 @@ export class CreateRealmDto {
   @Min(0)
   passwordMaxAgeDays?: number;
 
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Refuse a new password that appears in the Have I Been Pwned "Pwned Passwords" breach corpus. Only the first 5 hex characters of the password\'s SHA-1 hash are sent (k-anonymity). When the service cannot be reached the password is accepted (fail-open) and a warning is logged.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  passwordBreachCheck?: boolean;
+
+  @ApiPropertyOptional({
+    default: 1,
+    description:
+      'With passwordBreachCheck: how many times a password must appear in the breach corpus to be refused. 1 refuses every breached password.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  passwordBreachMinCount?: number;
+
   // Brute force. Defaults: src/realms/realm-security-defaults.ts.
   @ApiPropertyOptional({
     default: true,
@@ -185,6 +204,38 @@ export class CreateRealmDto {
   @IsInt()
   @Min(0)
   permanentLockoutAfter?: number;
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'Per-IP lockout (with bruteForceEnabled): ipLockoutMaxFailures failed sign-ins from one client IP within ipLockoutWindow, for any usernames, block sign-in from that IP for ipLockoutDuration. No account is locked. On for new realms; realms created before 0.17.0 have it off.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  ipLockoutEnabled?: boolean;
+
+  @ApiPropertyOptional({ default: 50 })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  ipLockoutMaxFailures?: number;
+
+  // At most 12 hours each: failures are kept for 24 hours
+  // (BruteForceService.cleanupOldFailures), and a lock is read from the
+  // failures of the window before it.
+  @ApiPropertyOptional({ default: 900, description: 'Seconds, at most 43200' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(43200)
+  ipLockoutWindow?: number;
+
+  @ApiPropertyOptional({ default: 900, description: 'Seconds, at most 43200' })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(43200)
+  ipLockoutDuration?: number;
 
   // Registration
   @ApiPropertyOptional({
@@ -368,6 +419,33 @@ export class CreateRealmDto {
   @IsInt()
   @Min(60, { message: 'ssoSessionIdleTimeout must be 0 (off) or at least 60' })
   ssoSessionIdleTimeout?: number;
+
+  @ApiPropertyOptional({
+    default: 2592000,
+    description:
+      'How long a "remember me" SSO session lives, in seconds (Keycloak ssoSessionMaxLifespanRememberMe). When the user ticks "remember me", the browser SSO session and its cookie last this long from sign-in, and never less than refreshTokenLifespan. 0 turns remember-me off: the session lasts as without it and the cookie ends with the browser session. Default 2592000 (30 days), at most 31536000. OAuth sessions and refresh tokens are not affected.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(31536000)
+  ssoSessionMaxLifespanRememberMe?: number;
+
+  @ApiPropertyOptional({
+    default: 0,
+    description:
+      'Idle timeout of a "remember me" SSO session, in seconds (Keycloak ssoSessionIdleTimeoutRememberMe). A remembered browser SSO session not used for this long ends. 0 (the default) means ssoSessionIdleTimeout applies to remembered sessions too. Otherwise at least 60 and at most 31536000. Refresh tokens are not affected.',
+  })
+  @IsOptional()
+  // 0 (use ssoSessionIdleTimeout) needs no further check.
+  @ValidateIf((_, value) => value !== 0)
+  @IsInt()
+  @Min(60, {
+    message:
+      'ssoSessionIdleTimeoutRememberMe must be 0 (use ssoSessionIdleTimeout) or at least 60',
+  })
+  @Max(31536000)
+  ssoSessionIdleTimeoutRememberMe?: number;
 
   // Theming
   @ApiPropertyOptional({

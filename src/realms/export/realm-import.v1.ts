@@ -154,6 +154,10 @@ export async function importV1(
         (realmData['offlineTokenLifespan'] as number) ?? 2592000,
       ssoSessionIdleTimeout:
         (realmData['ssoSessionIdleTimeout'] as number) ?? 0,
+      ssoSessionMaxLifespanRememberMe:
+        (realmData['ssoSessionMaxLifespanRememberMe'] as number) ?? 2592000,
+      ssoSessionIdleTimeoutRememberMe:
+        (realmData['ssoSessionIdleTimeoutRememberMe'] as number) ?? 0,
       smtpHost: (realmData['smtpHost'] as string) ?? null,
       smtpPort: (realmData['smtpPort'] as number) ?? 587,
       smtpUser: (realmData['smtpUser'] as string) ?? null,
@@ -170,6 +174,10 @@ export async function importV1(
         (realmData['passwordRequireSpecialChars'] as boolean) ?? false,
       passwordHistoryCount: (realmData['passwordHistoryCount'] as number) ?? 0,
       passwordMaxAgeDays: (realmData['passwordMaxAgeDays'] as number) ?? 0,
+      passwordBreachCheck:
+        (realmData['passwordBreachCheck'] as boolean) ?? false,
+      passwordBreachMinCount:
+        (realmData['passwordBreachMinCount'] as number) ?? 1,
       // A field the export does not carry gets today's secure default; a
       // value the export does carry (even `false`) is kept as exported.
       bruteForceEnabled:
@@ -183,6 +191,15 @@ export async function importV1(
       permanentLockoutAfter:
         (realmData['permanentLockoutAfter'] as number) ??
         SECURE.permanentLockoutAfter,
+      ipLockoutEnabled:
+        (realmData['ipLockoutEnabled'] as boolean) ?? SECURE.ipLockoutEnabled,
+      ipLockoutMaxFailures:
+        (realmData['ipLockoutMaxFailures'] as number) ??
+        SECURE.ipLockoutMaxFailures,
+      ipLockoutWindow:
+        (realmData['ipLockoutWindow'] as number) ?? SECURE.ipLockoutWindow,
+      ipLockoutDuration:
+        (realmData['ipLockoutDuration'] as number) ?? SECURE.ipLockoutDuration,
       mfaRequired: (realmData['mfaRequired'] as boolean) ?? false,
       eventsEnabled:
         (realmData['eventsEnabled'] as boolean) ?? SECURE.eventsEnabled,

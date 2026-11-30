@@ -148,10 +148,12 @@ These are the realm settings that bound a session. All values are seconds.
 | `offlineTokenLifespan` | integer | `2592000` | Lifetime of an offline session: one created with `offline_access`. It is counted from sign-in, and each rotated offline token is valid until then. Refreshing does not extend it, and there is no separate offline idle timeout. |
 | `maxSessionsPerUser` | integer | `10` | Sessions per user; the oldest is ended when a new one would go over. Offline sessions don't count and are never ended by it (since 0.12.0). `0` means no limit. |
 | `ssoSessionIdleTimeout` | integer | `0` (off) | Idle timeout, since 0.12.0 (Keycloak's setting of the same name). A browser SSO session not used for this long ends, and a normal refresh token not used for this long expires. `0` turns it off; otherwise at least `60`. Offline sessions are not affected. See [Idle timeout](#idle-timeout). |
+| `ssoSessionMaxLifespanRememberMe` | integer | `2592000` | Lifetime of a browser SSO session created with "remember me", and of its cookie, since 0.17.0 (Keycloak's setting of the same name). Never less than `refreshTokenLifespan`. `0` turns remember-me off. At most `31536000`. See [Remember me](#remember-me). |
+| `ssoSessionIdleTimeoutRememberMe` | integer | `0` | Idle timeout of a remembered browser SSO session, since 0.17.0 (Keycloak's setting of the same name). `0` means `ssoSessionIdleTimeout` applies; otherwise at least `60`. Refresh tokens are not affected. See [Remember me](#remember-me). |
 
 A session ends at its expiry: the refresh grant and token introspection refuse a refresh token whose session has expired, and an hourly job deletes expired sessions. Before 0.11.0 an offline session got the `refreshTokenLifespan` expiry, so offline tokens stopped working after about an hour.
 
-The hosted-login SSO cookie lasts for the browser session, or 30 days with "remember me".
+The hosted-login SSO cookie lasts for the browser session. With "remember me" it lasts as long as the remembered session: see [Remember me](#remember-me).
 
 #### Idle timeout
 
@@ -168,6 +170,19 @@ The hosted-login SSO cookie lasts for the browser session, or 30 days with "reme
 **Precision.** The last use of a browser session is written at most once a minute (more often for a timeout under 4 minutes), so a session can end up to a minute before the exact timeout, never after it. Activity is recorded even while the timeout is off, so turning it on judges each session by its real last use. Sessions that existed when you upgraded to 0.12.0 count as used at the upgrade.
 
 **Changing the value.** A browser session is judged by the current value at each use. A refresh token keeps the expiry it was issued with, so a new value applies to an OAuth session from its next refresh.
+
+#### Remember me
+
+When the user ticks "remember me" on the hosted login page, the browser SSO session is remembered (since 0.17.0):
+
+- It lives for `ssoSessionMaxLifespanRememberMe` seconds from sign-in (30 days by default), or for `refreshTokenLifespan` if that is longer. The `IDENPLANE_SESSION` cookie gets a `Max-Age` of the same length, so it survives a browser restart.
+- Its idle timeout is `ssoSessionIdleTimeoutRememberMe` when that is above `0`, else `ssoSessionIdleTimeout`, as in Keycloak. For example, `ssoSessionIdleTimeout: 1800` with `ssoSessionIdleTimeoutRememberMe: 604800` ends a normal session after 30 minutes unused, and a remembered one after 7 days unused. With both at `0` a remembered session has no idle timeout.
+
+Without "remember me" the session lives for `refreshTokenLifespan` and the cookie lasts for the browser session. `ssoSessionMaxLifespanRememberMe: 0` turns remember-me off for the realm: ticking the box then changes nothing.
+
+Remember-me is about the browser SSO session only. OAuth sessions and their refresh tokens keep `refreshTokenLifespan` and `ssoSessionIdleTimeout`, and offline sessions keep `offlineTokenLifespan`. While the remembered SSO session lasts, an application whose refresh token has expired can send the user through the authorization endpoint again and get new tokens without a password prompt.
+
+A session's lifetime is fixed when it is created, so a new `ssoSessionMaxLifespanRememberMe` applies to the next sign-ins. The idle timeouts are read at each use. Sessions created before 0.17.0 are not remembered.
 
 ### API Endpoints
 
@@ -250,6 +265,17 @@ The password policy is a set of realm fields. Passwords are hashed with Argon2id
 | `passwordRequireSpecialChars` | boolean | `false` | At least one special character |
 | `passwordHistoryCount` | integer | `0` | Recent passwords that cannot be reused; the current one always counts, an imported one included |
 | `passwordMaxAgeDays` | integer | `0` | Days until a password expires; `0` never |
+| `passwordBreachCheck` | boolean | `false` | Refuse a new password found in the [Pwned Passwords](https://haveibeenpwned.com/Passwords) breach list |
+| `passwordBreachMinCount` | integer | `1` | With `passwordBreachCheck`: times a password must appear in the list to be refused |
+
+### Breached passwords
+
+With `passwordBreachCheck` on, every new password is looked up in Have I Been Pwned's Pwned Passwords list: at registration, a reset by email, a change in the account console or on the expired-password page, an admin setting it, and SCIM. A password that appears in the list at least `passwordBreachMinCount` times is refused with "Password has appeared in a data breach and cannot be used". NIST SP 800-63B asks for this check.
+
+- **Only a hash prefix leaves the server (k-anonymity).** Idenplane computes the SHA-1 of the password and sends only its first 5 hex characters to `https://api.pwnedpasswords.com/range/{prefix}`. The service answers with the several hundred hash suffixes in that range, and the match is done locally. The request asks for padding (`Add-Padding: true`), so the size of the answer does not reveal the range either. Neither the password nor its full hash is sent or logged.
+- **Fail-open.** If the service cannot be reached, answers with an error or takes longer than 3 seconds, the password is **accepted** and the server logs a warning (`Pwned Passwords lookup failed`). The other policy rules still apply. This is deliberate: failing closed would let an outage of a third-party service block every registration and password reset in the realm. If you need the check enforced at all times, watch for that warning.
+- The server needs outbound HTTPS to `api.pwnedpasswords.com`, or to a self-hosted mirror set with [`PWNED_PASSWORDS_API_URL`](./environment-variables.md#breached-passwords). The request goes through the same SSRF-safe client as webhooks, and redirects are not followed.
+- The check is only made for a password that passes the other rules, and only when a password is set: existing passwords are not checked at sign-in.
 
 ```bash
 curl -X PATCH http://localhost:3000/admin/realms/{realm} \
@@ -301,6 +327,10 @@ Brute-force protection locks an account for a while after repeated failed sign-i
 | `failureResetTime` | integer | `900` | Window, in seconds, in which failures are counted |
 | `lockoutDuration` | integer | `300` | How long, in seconds, the account stays locked |
 | `permanentLockoutAfter` | integer | `0` | Lockouts after which the account is disabled for good. `0` = never. Anyone who knows a username can trigger it, so leave it at `0` unless you accept that. |
+| `ipLockoutEnabled` | boolean | `true` | Per-IP lockout, see below. Realms created before 0.17.0 have it off. |
+| `ipLockoutMaxFailures` | integer | `50` | Failed sign-ins from one IP, for any usernames, within `ipLockoutWindow` that block the IP |
+| `ipLockoutWindow` | integer | `900` | Window, in seconds, in which an IP's failures are counted (at most `43200`) |
+| `ipLockoutDuration` | integer | `900` | How long, in seconds, sign-in from the IP stays blocked (at most `43200`) |
 
 ### Lockout Behavior
 
@@ -309,12 +339,26 @@ Brute-force protection locks an account for a while after repeated failed sign-i
 3. The lock ends by itself. Failures stay counted for the rest of the window, so a wrong password right after the lock locks it again (progressive lockout).
 4. A successful sign-in clears the failures.
 
+### Per-IP lockout
+
+The account lockout does not stop password spraying: one client trying a common password against many usernames, a few guesses each. The per-IP lockout counts the failed sign-ins of each client IP across all usernames of the realm, unknown usernames included:
+
+1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page, the password grant, device approval and (for `master`) the admin console.
+2. A blocked attempt gets the same "Invalid credentials" answer as any failed sign-in, before the username or password is looked at, so the block reveals nothing about accounts. It is not counted, so it does not extend the block.
+3. No account is locked. The cost is that everyone signing in from the blocked IP, for example behind one office NAT, is refused until the block ends. Raise `ipLockoutMaxFailures` for realms with many users behind one address, or turn the lockout off.
+4. The client IP is the one used for the rate limits: `X-Forwarded-For` counts only from a trusted proxy (`TRUSTED_PROXIES`).
+5. It is part of brute-force protection: with `bruteForceEnabled` off it is off too. The failures are kept in the database with the account failures, so all replicas share them.
+6. Each block is written to the server log at `warn` level (`Sign-in from IP … blocked until …`).
+7. An admin can lift a block early: on the realm dashboard (**Blocked IP Addresses**, **Unblock**) or with the API below. Like unlocking a user, it needs a second factor checked in the last 15 minutes and refuses the admin API key. The IP's failures so far stop counting for it (they still count for their accounts' own lockout); new failures count from zero. The unblock is logged at `warn` and recorded as an admin event.
+
 ### API Endpoints
 
 ```
 PATCH /admin/realms/{realm}                                   # change the settings
 GET   /admin/realms/{realm}/brute-force/locked-users          # list locked users
 POST  /admin/realms/{realm}/brute-force/users/{userId}/unlock # unlock (asks for MFA step-up)
+GET   /admin/realms/{realm}/brute-force/blocked-ips           # list IPs blocked by the per-IP lockout
+POST  /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock # lift a block (asks for MFA step-up; URL-encode an IPv6 address)
 ```
 
 ---
@@ -475,6 +519,8 @@ const defaultRealmConfig = {
   offlineTokenLifespan: 2592000,
   maxSessionsPerUser: 10,
   ssoSessionIdleTimeout: 0, // off; since 0.12.0
+  ssoSessionMaxLifespanRememberMe: 2592000, // "remember me": 30 days; 0 = off; since 0.17.0
+  ssoSessionIdleTimeoutRememberMe: 0, // 0 = ssoSessionIdleTimeout applies; since 0.17.0
 
   // Password policy
   passwordMinLength: 8,
