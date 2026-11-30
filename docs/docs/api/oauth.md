@@ -165,7 +165,7 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "end_session_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/logout",
   "response_types_supported": ["code"],
   "device_authorization_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/auth/device",
-  "grant_types_supported": ["authorization_code", "client_credentials", "password", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code"],
+  "grant_types_supported": ["authorization_code", "client_credentials", "password", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code", "urn:idenplane:params:oauth:grant-type:api-key"],
   "subject_types_supported": ["public"],
   "id_token_signing_alg_values_supported": ["RS256"],
   "scopes_supported": ["openid", "profile", "email", "roles", "offline_access"],

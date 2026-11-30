@@ -19,6 +19,15 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Added
 
+- **Service account API keys can be used: exchange one for an access token.** Keys could be created, rotated and tracked, but nothing accepted them. A service account now sends its key to its realm's token endpoint with the new extension grant `urn:idenplane:params:oauth:grant-type:api-key` (`api_key=<key>`, optional `scope`) and gets a short-lived access token, which your APIs verify with the realm's JWKS like any other. Admin API access with a key is not part of this.
+  - The token is signed with the realm's current key. `sub`, `client_id`, `azp` and `aud` are `service-account:<id>`, `scope` is the key's scopes (a requested `scope` can narrow them, never widen them: `invalid_scope`), and `api_key_id` names the key. It lives for the realm's access token lifespan, never past the key's expiry. No refresh token, no ID token.
+  - Refused with `invalid_grant`: an unknown, revoked or expired key, a disabled service account, a key of another realm, an IP address outside the key's allowed ranges (IPv4 and IPv6 CIDR). A used-up rate limit or quota is `invalid_grant` with status 429, `Retry-After` and `X-RateLimit-*` headers.
+  - Rate limits and quotas count token requests per UTC minute, day and month: in Redis when it is configured, in each replica's memory otherwise (they were not enforced at all without Redis). The monthly quota now resets every month; it compared the key's lifetime request count.
+  - Each exchange is a `CLIENT_LOGIN` (or `CLIENT_LOGIN_ERROR`) login event and updates the key's `lastUsedAt` and `requestCount`. The grant is listed in `grant_types_supported`.
+  - `ApiKeyGuard`, which checked an `X-Api-Key` header but guarded no route, is removed; its checks moved to `ServiceAccountsService.authorizeApiKey`.
+
+  See the new guide, [Service Account API Keys](https://docs.idenplane.com/guides/service-account-api-keys).
+
 - **Sign in with the account's e-mail address.** The login page, the password grant, the device verification page and the admin console looked accounts up by username only. They now also accept the e-mail address:
   - the username is tried first;
   - an identifier with an `@` that is nobody's username is matched against e-mail addresses, without case, and only when exactly one account of the realm has that address;
@@ -33,6 +42,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
   - **The evaluate endpoint creates a missing profile** and answers 404 only for a session that is not in the realm.
   - **The scheduled evaluation scores VPN, proxy, Tor and hosting addresses.** It had them hard-coded to `false`. It now uses the session's network context (the same geo-IP lookup as the session's network-context records), captured at sign-in and reused, so the address is not sent to the geo-IP provider again on every run. These flags come from `ip-api`/`ip-api-pro`; MaxMind databases and `GEOIP_PROVIDER=none` do not have them.
   - **Risk events, step-up announcements and termination e-mails are filed under the session's realm.** They read the realm from the session row, which the token endpoint leaves empty, so the events were invisible on the realm's risk dashboard and the termination e-mail was never sent.
+
+- **Rotating an API key keeps its restrictions.** The new key got the old key's scopes and expiry but not its IP ranges, rate limit or quotas, so a rotation silently lifted them. It now copies all of them.
 
 - **OAuth sessions record their realm and client.** `sessions.realm_id` and `sessions.client_id` were added for continuous verification, but no grant wrote them: every session had an empty realm and no client. Every token grant that creates a session (authorization code, password, MFA, device code) now records the realm and the OAuth `client_id` it was issued to, and an impersonation session records its realm. A migration fills in the existing sessions: the realm from the session's user, and the client from its refresh tokens where they name exactly one client. Sessions whose tokens name no client (issued before refresh tokens recorded one) keep an empty client. The admin session lists, sign-out, back-channel logout, session clean-up and statistics never read these columns (they go by the user's realm and the refresh tokens' clients), so they were not affected. Continuous verification read them: its risk events and the step-up and termination audit events were filed under an empty realm, so they did not show on the realm's risk dashboard, and the termination e-mail was never sent.
 

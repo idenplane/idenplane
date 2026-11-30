@@ -82,6 +82,9 @@ describe('WellKnownController', () => {
       expect(result.response_types_supported).toEqual(['code']);
       expect(result.grant_types_supported).toContain('authorization_code');
       expect(result.grant_types_supported).toContain('client_credentials');
+      expect(result.grant_types_supported).toContain(
+        'urn:idenplane:params:oauth:grant-type:api-key',
+      );
       expect(result.id_token_signing_alg_values_supported).toEqual(['RS256']);
     });
   });

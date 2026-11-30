@@ -57,6 +57,13 @@ import { BackchannelLogoutService } from '../tokens/backchannel-logout.service.j
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
 import { findUserByLoginName } from '../login/login-identifier.js';
 import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
+import { ServiceAccountsService } from '../service-accounts/service-accounts.service.js';
+import {
+  API_KEY_GRANT_TYPE,
+  ApiKeyRejectedError,
+  serviceAccountSubject,
+} from '../service-accounts/api-key-access.js';
+import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -264,6 +271,7 @@ export class AuthService {
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly passwords: PasswordVerificationService,
     private readonly usage: UsageActivityRecorder,
+    private readonly serviceAccounts: ServiceAccountsService,
     @Optional() private readonly stepUpService?: StepUpService,
     @Optional() private readonly pluginManager?: PluginManagerService,
     @Optional() private readonly smsOtp?: SmsOtpService,
@@ -345,6 +353,8 @@ export class AuthService {
         return this.handleMfaOtpGrant(realm, body, ip, userAgent, ctx);
       case 'urn:ietf:params:oauth:grant-type:device_code':
         return this.handleDeviceCodeGrant(realm, body, ip, userAgent, ctx);
+      case API_KEY_GRANT_TYPE:
+        return this.handleApiKeyGrant(realm, body, ip);
       default:
         throw new OAuthTokenError(
           'unsupported_grant_type',
@@ -819,6 +829,132 @@ export class AuthService {
       token_type: 'Bearer',
       expires_in: realm.accessTokenLifespan,
       scope: grantedScope,
+    };
+  }
+
+  /**
+   * The API key grant (`urn:idenplane:params:oauth:grant-type:api-key`, an
+   * RFC 6749 §4.5 extension grant): a service account exchanges one of its
+   * API keys, sent as `api_key`, for a short-lived access token. Resource
+   * servers verify that token with the realm's JWKS like any other, so the
+   * key itself is only ever sent here and is checked once per token, not
+   * once per API call.
+   *
+   * No OAuth client is involved: the key is the credential, and the token is
+   * issued to the service account itself (`sub` = `client_id` = `azp`, as
+   * for a client_credentials token, RFC 9068 §2.2). No refresh token and no
+   * ID token: the service account asks for a new token instead, and there is
+   * no end-user. The token's lifetime is the realm's access token lifespan,
+   * cut short so it never outlives the key.
+   */
+  private async handleApiKeyGrant(
+    realm: Realm,
+    body: Record<string, string>,
+    ip?: string,
+  ): Promise<TokenResponse> {
+    const plainKey = body['api_key'];
+    if (!plainKey) {
+      throw new OAuthTokenError('invalid_request', 'api_key is required');
+    }
+
+    let apiKey: Awaited<ReturnType<ServiceAccountsService['authorizeApiKey']>>;
+    try {
+      apiKey = await this.serviceAccounts.authorizeApiKey(
+        realm.id,
+        plainKey,
+        ip,
+      );
+    } catch (err) {
+      if (!(err instanceof ApiKeyRejectedError)) throw err;
+      void this.eventsService.recordLoginEvent({
+        realmId: realm.id,
+        type: LoginEventType.CLIENT_LOGIN_ERROR,
+        ipAddress: ip,
+        error: err.reason,
+        details: { grant_type: API_KEY_GRANT_TYPE },
+      });
+      // RFC 6749 §5.2 has no code for "valid, but used up": a throttled key
+      // is invalid_grant with the 429 and rate-limit headers the key's
+      // limits have always been reported with.
+      const error = new OAuthTokenError(
+        'invalid_grant',
+        err.message,
+        err.throttled ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_REQUEST,
+      );
+      error.retryAfterSeconds = err.limit?.retryAfterSeconds;
+      error.headers = err.headers;
+      throw error;
+    }
+
+    // The request's scope may narrow the key's scopes, never widen them
+    // (RFC 6749 §3.3). Without one, the token gets all of them.
+    let scopes = apiKey.scopes;
+    if (body['scope'] !== undefined) {
+      const requested = [...new Set(body['scope'].split(' ').filter(Boolean))];
+      const extra = requested.filter((s) => !apiKey.scopes.includes(s));
+      if (extra.length > 0) {
+        throw new OAuthTokenError(
+          'invalid_scope',
+          `The API key is not granted: ${extra.join(' ')}`,
+        );
+      }
+      scopes = requested;
+    }
+    const grantedScope = scopes.join(' ');
+
+    const expiresIn = apiKey.expiresAt
+      ? Math.min(
+          realm.accessTokenLifespan,
+          Math.floor((apiKey.expiresAt.getTime() - Date.now()) / 1000),
+        )
+      : realm.accessTokenLifespan;
+    if (expiresIn <= 0) {
+      // Expired between the check and now.
+      throw new OAuthTokenError('invalid_grant', 'Invalid or expired API key');
+    }
+
+    const subject = serviceAccountSubject(apiKey.serviceAccountId);
+    const signingKey = await this.getActiveSigningKey(realm.id);
+    const accessToken = await this.jwkService.signJwt(
+      {
+        iss: this.getIssuer(realm),
+        sub: subject,
+        aud: subject,
+        azp: subject,
+        client_id: subject,
+        typ: ACCESS_TOKEN_TYP,
+        ...(grantedScope ? { scope: grantedScope } : {}),
+        // Which key: for the resource server's audit log, and so an admin
+        // can trace a token back to the key to revoke.
+        api_key_id: apiKey.id,
+      },
+      signingKey.privateKey,
+      signingKey.kid,
+      expiresIn,
+    );
+
+    void this.eventsService.recordLoginEvent({
+      realmId: realm.id,
+      type: LoginEventType.CLIENT_LOGIN,
+      clientId: subject,
+      ipAddress: ip,
+      details: {
+        grant_type: API_KEY_GRANT_TYPE,
+        service_account_id: apiKey.serviceAccountId,
+        service_account_name: apiKey.serviceAccount.name,
+        api_key_id: apiKey.id,
+      },
+    });
+    this.metricsService.authTokenIssuedTotal.inc({
+      realm: realm.name,
+      grant_type: 'api_key',
+    });
+
+    return {
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: expiresIn,
+      ...(grantedScope ? { scope: grantedScope } : {}),
     };
   }
 
