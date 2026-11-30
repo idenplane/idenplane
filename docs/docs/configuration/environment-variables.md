@@ -213,7 +213,7 @@ Each worker is a full process: it needs roughly another 150–200 MiB of memory.
 
 - **Argon2 concurrency:** one hash at a time per usable CPU, across all workers.
 - **Database pool:** about `2 × CPUs + 1` connections in total, but at least 5 per worker.
-- **Global throttle:** `THROTTLE_LIMIT` per container.
+- **Global throttle:** `THROTTLE_LIMIT` per container without Redis. With `REDIS_URL` set, all workers and containers count together.
 
 Each process also keeps two connections of its own, the cache-invalidation listener and the leader lock. A container with _N_ workers therefore uses up to its pool plus 2 × _N_ connections. Size PostgreSQL's `max_connections` for all your containers together.
 
@@ -284,7 +284,12 @@ Sessions are always stored in PostgreSQL. `SESSION_STORE`, documented in earlier
 
 Protect your API from abuse with configurable throttling.
 
-This is a coarse flood guard, per client IP and **per container** (split between the container's workers, if any): with three containers a client can make up to three times `THROTTLE_LIMIT` requests per window. It is kept in memory so it costs nothing per request. The limits that matter for abuse are shared by every instance through the database: the realm's rate limits (`rateLimitEnabled`, per IP, client and user), brute-force lockout, and the per-address limits on mail that a request can trigger. A verification resend or a password reset sends at most one email a minute to an account, and a magic link at most `magicLinkRateLimitPerEmail` every 15 minutes.
+This is a coarse flood guard, per client IP.
+
+- **With Redis** (`REDIS_URL` set), it is counted in Redis: the limit holds for all containers and workers together, and the counts survive restarts. It costs one Redis round trip per request. The window is fixed: it starts with a client's first request and lasts `THROTTLE_TTL`. If Redis becomes unreachable, each container counts in memory, as without Redis, until it is back, and logs a warning: the throttle fails open rather than refusing requests it cannot count.
+- **Without Redis**, it is kept in memory **per container** (split between the container's workers, if any): with three containers a client can make up to three times `THROTTLE_LIMIT` requests per window. It costs nothing per request.
+
+The server logs at startup which of the two it uses. The limits that matter for abuse are shared by every instance through the database: the realm's rate limits (`rateLimitEnabled`, per IP, client and user), brute-force lockout, and the per-address limits on mail that a request can trigger. A verification resend or a password reset sends at most one email a minute to an account, and a magic link at most `magicLinkRateLimitPerEmail` every 15 minutes.
 
 | Variable         | Default | Required | Description                                   |
 | ---------------- | ------- | -------- | --------------------------------------------- |
