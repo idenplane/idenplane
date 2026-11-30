@@ -46,7 +46,7 @@
     "@prisma/client": "^7.10.1",
     "@simplewebauthn/server": "^14.1.0",
     "@types/bcryptjs": "^3.0.0",
-    "@xmldom/xmldom": "^0.8.15",
+    "@xmldom/xmldom": "^0.9.12",
     "argon2": "^0.45.1",
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
