@@ -43,7 +43,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Token endpoint (password, client_credentials, refresh_token, authorization_code)',
+      'Token endpoint (password, client_credentials, refresh_token, authorization_code, device_code, api-key)',
   })
   @ApiResponse({ status: 200, description: 'Token issued successfully' })
   @ApiResponse({
@@ -102,6 +102,7 @@ export class AuthController {
         if (err.retryAfterSeconds !== undefined) {
           res.set('Retry-After', String(err.retryAfterSeconds));
         }
+        if (err.headers) res.set(err.headers);
         res.status(err.httpStatus).json({
           error: err.code,
           ...(err.description ? { error_description: err.description } : {}),

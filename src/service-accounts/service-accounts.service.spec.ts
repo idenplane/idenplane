@@ -1,9 +1,6 @@
-import {
-  ConflictException,
-  NotFoundException,
-  UnauthorizedException,
-} from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { ServiceAccountsService } from './service-accounts.service.js';
+import { ApiKeyRejectedError } from './api-key-access.js';
 import {
   createMockPrismaService,
   MockPrismaService,
@@ -18,6 +15,10 @@ describe('ServiceAccountsService', () => {
     hashSecret: jest.Mock;
     verifySecret: jest.Mock;
     sha256: jest.Mock;
+  };
+  let redis: {
+    isAvailable: jest.Mock;
+    incr: jest.Mock;
   };
 
   const mockRealm: Realm = {
@@ -65,7 +66,15 @@ describe('ServiceAccountsService', () => {
       verifySecret: jest.fn(),
       sha256: jest.fn(),
     };
-    service = new ServiceAccountsService(prisma as any, cryptoService as any);
+    redis = {
+      isAvailable: jest.fn().mockReturnValue(false),
+      incr: jest.fn(),
+    };
+    service = new ServiceAccountsService(
+      prisma as any,
+      cryptoService as any,
+      redis as any,
+    );
   });
 
   // ── Service Account CRUD ─────────────────────────────────────────────────
@@ -275,33 +284,60 @@ describe('ServiceAccountsService', () => {
     });
   });
 
-  describe('validateApiKey', () => {
-    it('should return the api key record when credentials are valid', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([mockApiKey]);
+  describe('authorizeApiKey', () => {
+    const KEY = 'abcd1234ef567890';
+    const authorize = (ip: string | null = '10.1.2.3') =>
+      service.authorizeApiKey('realm-1', KEY, ip ?? undefined);
+    const rejection = async (ip?: string | null) => {
+      const err = await authorize(ip).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(ApiKeyRejectedError);
+      return err as ApiKeyRejectedError;
+    };
+    const withKey = (overrides: Record<string, unknown> = {}) => {
+      prisma.apiKey.findMany.mockResolvedValue([
+        { ...mockApiKey, ...overrides },
+      ]);
       cryptoService.verifySecret.mockResolvedValue({ valid: true });
       prisma.apiKey.update.mockResolvedValue({});
+    };
 
-      const result = await service.validateApiKey(
-        'abcd1234',
-        'abcd1234ef567890...',
-      );
+    it('returns the key when it is valid, and records the use', async () => {
+      withKey();
 
-      expect(result).toEqual(mockApiKey);
+      await expect(authorize()).resolves.toEqual(mockApiKey);
       expect(cryptoService.verifySecret).toHaveBeenCalledWith(
         '$argon2id$hash',
-        'abcd1234ef567890...',
+        KEY,
       );
+      expect(prisma.apiKey.update).toHaveBeenCalledWith({
+        where: { id: 'key-uuid-1' },
+        data: { lastUsedAt: expect.any(Date), requestCount: { increment: 1 } },
+      });
+    });
+
+    it("looks the key up by its prefix among the realm's live keys only", async () => {
+      withKey();
+
+      await authorize();
+
+      expect(prisma.apiKey.findMany).toHaveBeenCalledWith({
+        where: {
+          keyPrefix: 'abcd1234',
+          revoked: false,
+          serviceAccount: { realmId: 'realm-1' },
+        },
+        include: { serviceAccount: true },
+      });
     });
 
     it('moves an Argon2 key hash to the fast format, only if the row still holds it', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([mockApiKey]);
+      withKey();
       cryptoService.verifySecret.mockResolvedValue({
         valid: true,
         rehash: 'sha256$new',
       });
-      prisma.apiKey.update.mockResolvedValue({});
 
-      await service.validateApiKey('abcd1234', 'abcd1234ef567890...');
+      await authorize();
 
       expect(prisma.apiKey.updateMany).toHaveBeenCalledWith({
         where: { id: 'key-uuid-1', keyHash: '$argon2id$hash' },
@@ -310,62 +346,201 @@ describe('ServiceAccountsService', () => {
     });
 
     it('still accepts the key when the hash upgrade fails', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([mockApiKey]);
+      withKey();
       cryptoService.verifySecret.mockResolvedValue({
         valid: true,
         rehash: 'sha256$new',
       });
       prisma.apiKey.updateMany.mockRejectedValue(new Error('db down'));
-      prisma.apiKey.update.mockResolvedValue({});
 
-      await expect(
-        service.validateApiKey('abcd1234', 'abcd1234ef567890...'),
-      ).resolves.toEqual(mockApiKey);
+      await expect(authorize()).resolves.toEqual(mockApiKey);
     });
 
-    it('should throw UnauthorizedException when no candidates match the prefix', async () => {
+    it('refuses an unknown key (no candidate in this realm)', async () => {
       prisma.apiKey.findMany.mockResolvedValue([]);
 
-      await expect(
-        service.validateApiKey('badpref', 'badprefxxxxxxxx'),
-      ).rejects.toThrow(UnauthorizedException);
+      expect((await rejection()).reason).toBe('invalid_key');
+      expect(prisma.apiKey.update).not.toHaveBeenCalled();
     });
 
-    it('should throw UnauthorizedException when hash verification fails', async () => {
-      prisma.apiKey.findMany.mockResolvedValue([mockApiKey]);
+    it('refuses a key that is too short to have a prefix', async () => {
+      const err = await service
+        .authorizeApiKey('realm-1', 'abc', undefined)
+        .catch((e: unknown) => e);
+
+      expect((err as ApiKeyRejectedError).reason).toBe('invalid_key');
+      expect(prisma.apiKey.findMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a key whose hash does not match', async () => {
+      withKey();
       cryptoService.verifySecret.mockResolvedValue({ valid: false });
 
-      await expect(
-        service.validateApiKey('abcd1234', 'wrong-plain-key'),
-      ).rejects.toThrow(UnauthorizedException);
+      expect((await rejection()).reason).toBe('invalid_key');
     });
 
-    it('should skip expired keys', async () => {
-      const expiredKey = {
-        ...mockApiKey,
-        expiresAt: new Date(Date.now() - 1000),
-      };
-      prisma.apiKey.findMany.mockResolvedValue([expiredKey]);
+    it('refuses an expired key without verifying it', async () => {
+      withKey({ expiresAt: new Date(Date.now() - 1000) });
 
-      await expect(
-        service.validateApiKey('abcd1234', 'abcd1234plainkey'),
-      ).rejects.toThrow(UnauthorizedException);
-
+      expect((await rejection()).reason).toBe('invalid_key');
       expect(cryptoService.verifySecret).not.toHaveBeenCalled();
     });
 
-    it('should skip keys whose service account is disabled', async () => {
-      const disabledSaKey = {
-        ...mockApiKey,
-        serviceAccount: { ...mockServiceAccount, enabled: false },
-      };
-      prisma.apiKey.findMany.mockResolvedValue([disabledSaKey]);
+    it('refuses a key whose service account is disabled', async () => {
+      withKey({ serviceAccount: { ...mockServiceAccount, enabled: false } });
 
-      await expect(
-        service.validateApiKey('abcd1234', 'abcd1234plainkey'),
-      ).rejects.toThrow(UnauthorizedException);
-
+      expect((await rejection()).reason).toBe('invalid_key');
       expect(cryptoService.verifySecret).not.toHaveBeenCalled();
+    });
+
+    describe('IP restriction', () => {
+      it('allows an address inside a CIDR range or equal to an exact entry', async () => {
+        withKey({
+          requireIpRestriction: true,
+          allowedIpRanges: ['10.0.0.0/8', '192.168.1.1', '2001:db8::/32'],
+        });
+
+        await expect(authorize('10.200.0.1')).resolves.toBeDefined();
+        await expect(authorize('192.168.1.1')).resolves.toBeDefined();
+        await expect(authorize('::ffff:10.0.0.9')).resolves.toBeDefined();
+        await expect(authorize('2001:db8::1')).resolves.toBeDefined();
+      });
+
+      it('refuses any other address, and records no use', async () => {
+        withKey({
+          requireIpRestriction: true,
+          allowedIpRanges: ['10.0.0.0/8', '192.168.1.1'],
+        });
+
+        expect((await rejection('192.168.1.2')).reason).toBe('ip_not_allowed');
+        expect(prisma.apiKey.update).not.toHaveBeenCalled();
+      });
+
+      it('refuses everything when the list is empty or unreadable', async () => {
+        withKey({ requireIpRestriction: true, allowedIpRanges: [] });
+        expect((await rejection('10.0.0.1')).reason).toBe('ip_not_allowed');
+
+        withKey({ requireIpRestriction: true, allowedIpRanges: ['nonsense'] });
+        expect((await rejection('10.0.0.1')).reason).toBe('ip_not_allowed');
+
+        withKey({
+          requireIpRestriction: true,
+          allowedIpRanges: ['10.0.0.0/8'],
+        });
+        expect((await rejection(null)).reason).toBe('ip_not_allowed');
+      });
+
+      it('ignores the ranges when the key does not require the restriction', async () => {
+        withKey({
+          requireIpRestriction: false,
+          allowedIpRanges: ['10.0.0.0/8'],
+        });
+
+        await expect(authorize('203.0.113.5')).resolves.toBeDefined();
+      });
+    });
+
+    describe('rate limit and quotas', () => {
+      let counters: Map<string, number>;
+
+      beforeEach(() => {
+        // 10:15:30 UTC: 30 s left in the minute.
+        jest.useFakeTimers({ now: new Date('2026-11-30T10:15:30.000Z') });
+        counters = new Map();
+        redis.isAvailable.mockReturnValue(true);
+        redis.incr.mockImplementation(async (key: string) => {
+          const n = (counters.get(key) ?? 0) + 1;
+          counters.set(key, n);
+          return n;
+        });
+      });
+
+      afterEach(() => jest.useRealTimers());
+
+      it('allows rateLimitPerMinute uses a minute, then 429s until the minute ends', async () => {
+        withKey({ rateLimitPerMinute: 2 });
+
+        await authorize();
+        await authorize();
+        const err = await rejection();
+
+        expect(err.reason).toBe('rate_limited');
+        expect(err.throttled).toBe(true);
+        expect(err.limit).toEqual({ max: 2, retryAfterSeconds: 30 });
+        expect(err.headers).toEqual({
+          'X-RateLimit-Limit': '2',
+          'X-RateLimit-Remaining': '0',
+        });
+        expect(redis.incr).toHaveBeenCalledWith(
+          'apikey:rate_limited:key-uuid-1:2026-11-30T10:15',
+          30,
+        );
+
+        // The next minute starts over.
+        jest.setSystemTime(new Date('2026-11-30T10:16:00.000Z'));
+        await expect(authorize()).resolves.toBeDefined();
+      });
+
+      it('counts the daily quota per UTC day', async () => {
+        withKey({ maxRequestsPerDay: 2 });
+
+        await authorize();
+        await authorize();
+        const err = await rejection();
+
+        expect(err.reason).toBe('daily_quota_exceeded');
+        expect(err.headers['X-RateLimit-Reset']).toBe('daily');
+        expect(
+          counters.get('apikey:daily_quota_exceeded:key-uuid-1:2026-11-30'),
+        ).toBe(3);
+
+        jest.setSystemTime(new Date('2026-12-01T00:00:01.000Z'));
+        await expect(authorize()).resolves.toBeDefined();
+      });
+
+      it('counts the monthly quota per UTC month, not over the key lifetime', async () => {
+        // A key used 10 000 times before is still within a fresh month.
+        withKey({ maxRequestsPerMonth: 1, requestCount: 10_000 });
+
+        await authorize();
+        const err = await rejection();
+
+        expect(err.reason).toBe('monthly_quota_exceeded');
+        expect(err.headers['X-RateLimit-Reset']).toBe('monthly');
+        expect(
+          counters.get('apikey:monthly_quota_exceeded:key-uuid-1:2026-11'),
+        ).toBe(2);
+      });
+
+      it('records no use for a throttled request', async () => {
+        withKey({ maxRequestsPerDay: 1 });
+
+        await authorize();
+        prisma.apiKey.update.mockClear();
+        await rejection();
+
+        expect(prisma.apiKey.update).not.toHaveBeenCalled();
+      });
+
+      it('counts in memory without Redis', async () => {
+        redis.isAvailable.mockReturnValue(false);
+        withKey({ rateLimitPerMinute: 1, maxRequestsPerDay: 5 });
+
+        await authorize();
+        expect((await rejection()).reason).toBe('rate_limited');
+        expect(redis.incr).not.toHaveBeenCalled();
+
+        jest.setSystemTime(new Date('2026-11-30T10:16:00.000Z'));
+        await expect(authorize()).resolves.toBeDefined();
+      });
+
+      it('counts in memory while Redis fails', async () => {
+        redis.incr.mockRejectedValue(new Error('connection lost'));
+        withKey({ maxRequestsPerDay: 1 });
+
+        await authorize();
+        expect((await rejection()).reason).toBe('daily_quota_exceeded');
+      });
     });
   });
 
@@ -453,6 +628,37 @@ describe('ServiceAccountsService', () => {
         where: { id: 'key-uuid-1' },
         data: expect.objectContaining({ expiresAt: expect.any(Date) }),
       });
+    });
+
+    it("gives the new key the old key's IP restriction and quotas", async () => {
+      prisma.serviceAccount.findFirst.mockResolvedValue(mockServiceAccount);
+      prisma.apiKey.findFirst.mockResolvedValue({
+        ...mockApiKey,
+        maxRequestsPerDay: 100,
+        maxRequestsPerMonth: 1000,
+        rateLimitPerMinute: 10,
+        requireIpRestriction: true,
+        allowedIpRanges: ['10.0.0.0/8'],
+      });
+      cryptoService.generateSecret.mockReturnValue('n'.repeat(64));
+      cryptoService.hashSecret.mockResolvedValue('hash');
+      prisma.apiKey.create.mockResolvedValue({ ...mockApiKey, id: 'key-2' });
+      prisma.apiKey.update.mockResolvedValue({});
+
+      await service.rotateApiKey(mockRealm, 'sa-uuid-1', 'key-uuid-1');
+
+      expect(prisma.apiKey.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            scopes: ['read:users'],
+            maxRequestsPerDay: 100,
+            maxRequestsPerMonth: 1000,
+            rateLimitPerMinute: 10,
+            requireIpRestriction: true,
+            allowedIpRanges: ['10.0.0.0/8'],
+          }),
+        }),
+      );
     });
 
     it('should throw NotFoundException when key does not exist', async () => {

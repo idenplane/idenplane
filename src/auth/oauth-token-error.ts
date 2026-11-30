@@ -18,6 +18,8 @@ export class OAuthTokenError extends HttpException {
   readonly description?: string;
   /** Sent as `Retry-After` (seconds) with a 429. */
   retryAfterSeconds?: number;
+  /** More response headers, e.g. `X-RateLimit-*` with a 429. */
+  headers?: Record<string, string>;
 
   constructor(
     code: string,

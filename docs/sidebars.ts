@@ -187,6 +187,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/service-account-api-keys',
+          label: 'Service Account API Keys',
+        },
+        {
+          type: 'doc',
           id: 'guides/registration-captcha',
           label: 'Self-Registration and CAPTCHA',
         },

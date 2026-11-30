@@ -23,7 +23,7 @@ The following parameters are supported based on the grant type:
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `grant_type` | Yes | The OAuth grant type |
-| `client_id` | Yes | The client identifier |
+| `client_id` | Conditional | The client identifier (every grant but the API key grant) |
 | `client_secret` | Conditional | Required for confidential clients |
 | `username` | Conditional | Required for password grant |
 | `password` | Conditional | Required for password grant |
@@ -33,6 +33,7 @@ The following parameters are supported based on the grant type:
 | `refresh_token` | Conditional | Required for refresh_token grant |
 | `scope` | No | Space-separated list of requested scopes |
 | `device_code` | Conditional | Required for device_code grant |
+| `api_key` | Conditional | Required for the API key grant: a service account's API key |
 | `acr_values` | No | Requested Authentication Context Class Reference |
 
 ### Grant Types
@@ -84,6 +85,31 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 }
 ```
 
+#### API Key Grant
+
+A service account exchanges one of its API keys for a short-lived access token (an RFC 6749 §4.5 extension grant). No client authentication: the key is the credential. `scope` is optional and may only narrow the key's scopes. No refresh token or ID token is issued. See [Service Account API Keys](../guides/service-account-api-keys.mdx).
+
+```bash
+curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token" \
+  -H "Content-Type: application/x-www-form-urlencoded" \
+  -d "grant_type=urn:idenplane:params:oauth:grant-type:api-key" \
+  -d "api_key=$API_KEY" \
+  -d "scope=orders:read"
+```
+
+**Response:**
+
+```json
+{
+  "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "expires_in": 300,
+  "token_type": "Bearer",
+  "scope": "orders:read"
+}
+```
+
+A refused key is `invalid_grant` (400); a used-up rate limit or quota is `invalid_grant` with status 429 and `Retry-After` / `X-RateLimit-*` headers.
+
 #### Resource Owner Password Credentials Grant
 
 :::caution Deprecation Notice
@@ -118,6 +144,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 | `invalid_request` | Missing or invalid parameter |
 | `invalid_client` | Client authentication failed |
 | `invalid_grant` | Invalid authorization code or refresh token |
+| `invalid_scope` | A requested scope is not allowed (e.g. beyond an API key's scopes) |
 | `unauthorized_client` | Client not authorized for this grant type |
 | `unsupported_grant_type` | Grant type not supported |
 | `authorization_pending` | Device code flow - authorization pending |

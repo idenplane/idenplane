@@ -211,6 +211,38 @@ describe('AuthController', () => {
       );
     });
 
+    it('sends a throttled grant as 429 with Retry-After and its rate-limit headers', async () => {
+      const err = new OAuthTokenError(
+        'invalid_grant',
+        'Rate limit exceeded (5/5 per minute)',
+        429,
+      );
+      err.retryAfterSeconds = 60;
+      err.headers = { 'X-RateLimit-Limit': '5', 'X-RateLimit-Remaining': '0' };
+      mockAuthService.handleTokenRequest.mockRejectedValue(err);
+
+      await controller.token(
+        realm,
+        {
+          grant_type: 'urn:idenplane:params:oauth:grant-type:api-key',
+          api_key: 'k',
+        },
+        req as any,
+        res as any,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(429);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'invalid_grant',
+        error_description: 'Rate limit exceeded (5/5 per minute)',
+      });
+      expect(res.set).toHaveBeenCalledWith('Retry-After', '60');
+      expect(res.set).toHaveBeenCalledWith({
+        'X-RateLimit-Limit': '5',
+        'X-RateLimit-Remaining': '0',
+      });
+    });
+
     it('passes through an mfa_required HttpException body with its status', async () => {
       mockAuthService.handleTokenRequest.mockRejectedValue(
         new HttpException(

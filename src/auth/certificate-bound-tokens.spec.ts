@@ -212,6 +212,7 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
         equalizeTiming: async () => {},
       } as any,
       { record: jest.fn().mockResolvedValue(undefined) } as any,
+      {} as any,
       undefined,
       { enrichToken } as any,
       smsOtp as any,

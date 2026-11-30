@@ -73,7 +73,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Policy-Based Authorization** | Attribute-Based Access Control (ABAC) for fine-grained permissions |
 | **Groups** | Hierarchical groups with role inheritance |
 | **Custom User Attributes** | Flexible schema (text, email, date, select, multiselect) with OIDC claim mapping |
-| **Service Accounts & API Keys** | Service accounts authenticate with the client credentials grant. API keys can be created, rotated and tracked, but no endpoint accepts them yet |
+| **Service Accounts & API Keys** | Service accounts authenticate with the client credentials grant, or exchange an API key (scoped, IP-restricted, rate-limited, rotatable) for a short-lived access token that your APIs verify with the realm's JWKS |
 | **Password Policies** | Minimum length, complexity requirements, history tracking, and expiry |
 | **Brute Force Protection** | Automatic account lockout with configurable thresholds and duration |
 | **Email Verification & Password Reset** | Configurable email flows via SMTP with themed templates |

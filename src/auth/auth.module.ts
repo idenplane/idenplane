@@ -6,6 +6,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { UserFederationModule } from '../user-federation/user-federation.module.js';
 import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js';
+import { ServiceAccountsModule } from '../service-accounts/service-accounts.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,8 @@ import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js'
     StepUpCoreModule,
     UserFederationModule,
     BackchannelLogoutModule,
+    // The API key grant authorizes keys through ServiceAccountsService.
+    ServiceAccountsModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],
