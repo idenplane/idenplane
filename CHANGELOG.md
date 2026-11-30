@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Protocol mappers can add their claims to the ID token and the UserInfo response, not only the access token.** Each mapper's `config` now takes Keycloak's switches `access.token.claim`, `id.token.claim` and `userinfo.token.claim` (`true` or `false`, as a boolean or a string; anything else is `400`). A mapper added through the admin API gets `true` for each switch it leaves out, as in the Keycloak admin console, and updating a mapper's config keeps the stored switches it leaves out. The built-in mappers of a new realm go to all three outputs, except `realm roles`, which stays in the access token only, as in Keycloak. Claims only the server sets (`iss`, `sub`, `aud`, `exp`, `nonce`, `auth_time`, `acr`, `at_hash` and the like) cannot be set by a mapper in any of the three. See [Protocol Mappers](https://docs.idenplane.com/configuration/options#protocol-mappers).
+
+  **Upgrading:** nothing changes for mappers you already have. A mapper stored without the switches keeps its claims in the access token only, as before; add `"id.token.claim": "true"` (and, if needed, `"userinfo.token.claim"`) to its config to send them further. The ID token still lives as long as the access token, as in Keycloak.
+
+### Fixed
+
+- **A failing protocol mapper is logged.** When one mapper threw, the claims of every mapper were left out of the token, without a trace in the log. Now only the failing mapper is left out (with whatever it had written), the others still run, the token is issued as before, and a warning names the mapper, its type, the client and the realm, never a claim value or the user. Mappers that cannot be loaded at all are logged the same way.
+- **`prompt=select_account` shows the sign-in page.** The authorization endpoint ignored it and reused the browser's session silently, so the user could not switch accounts. As in Keycloak, which keeps one account per browser, it now shows the sign-in page like `prompt=login`. `none`, `login` and `consent` work as before, and `none` combined with `select_account` is `invalid_request`.
+- **A client's `grantTypes` only accepts grant types the server supports.** The admin API stored any string, so a typo such as `client-credentials` was saved and then silently refused at the token endpoint. Creating or updating a client now answers `400` for an entry that is not in the discovery document's `grant_types_supported` (including the device code and API key grants), the `device_code` alias or `urn:ietf:params:oauth:grant-type:mfa-otp`. Clients stored with other entries (an imported `implicit`, say) are read and served as before; only writing such an entry again is refused, so the admin console asks you to remove it when you next save that client's grant types.
+
 ## [0.17.0] - 2026-11-30
 
 Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.

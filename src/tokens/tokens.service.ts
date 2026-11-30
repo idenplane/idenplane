@@ -8,11 +8,15 @@ import {
   ForbiddenException,
   Logger,
 } from '@nestjs/common';
-import type { Realm } from '@prisma/client';
+import type { ProtocolMapper, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import {
+  ProtocolMapperExecutor,
+  withoutReservedClaims,
+} from '../scopes/protocol-mapper.executor.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
 import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
 import { TokenBlacklistService } from './token-blacklist.service.js';
@@ -49,6 +53,7 @@ export class TokensService {
     private readonly eventsService: EventsService,
     private readonly customAttributesService: CustomAttributesService,
     private readonly certificateResolvers: ClientCertificateResolverRegistry,
+    private readonly protocolMapperExecutor: ProtocolMapperExecutor,
   ) {}
 
   async introspect(realm: Realm, token: string) {
@@ -583,11 +588,51 @@ export class TokensService {
     const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
     const allowedClaims =
       this.scopesService.getClaimsForScopes(effectiveScopes);
-    const { attributeClaims } = await this.lookups.userGrants(user.id, () =>
-      loadUserGrants(this.prisma, this.customAttributesService, user.id),
+    const { attributeClaims, realmRoles, resourceAccess } = structuredClone(
+      await this.lookups.userGrants(user.id, () =>
+        loadUserGrants(this.prisma, this.customAttributesService, user.id),
+      ),
     );
 
-    return resolveUserClaims(user, allowedClaims, attributeClaims);
+    const clientId = typeof payload['azp'] === 'string' ? payload['azp'] : '';
+    // The protocol mappers that go to UserInfo (`userinfo.token.claim`),
+    // after the standard claims as in the tokens. They never set a claim
+    // only the server decides, `sub` above all.
+    let mappers: ProtocolMapper[] = [];
+    try {
+      mappers = structuredClone(
+        await this.lookups.scopeMappers(realm.id, effectiveScopes, () =>
+          this.scopesService.getScopeMappers(effectiveScopes, realm.id),
+        ),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the protocol mappers for client '${clientId}' in ` +
+          `realm '${realm.name}'; UserInfo is answered without them ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+    }
+    const mapperClaims = this.protocolMapperExecutor.executeMappers(
+      mappers,
+      {
+        userId: user.id,
+        username: user.username ?? '',
+        email: user.email ?? null,
+        emailVerified: user.emailVerified ?? false,
+        firstName: user.firstName ?? null,
+        lastName: user.lastName ?? null,
+        realmRoles,
+        resourceAccess,
+      },
+      {},
+      'userinfo',
+      { realm: realm.name, clientId },
+    );
+
+    return {
+      ...resolveUserClaims(user, allowedClaims, attributeClaims),
+      ...withoutReservedClaims(mapperClaims),
+    };
   }
 
   async handleBackchannelLogout(realm: Realm, logoutToken: string) {

@@ -22,6 +22,7 @@ import {
   isValidSubjectDn,
   type TokenEndpointAuthMethodValue,
 } from '../client-auth-settings.js';
+import { CLIENT_GRANT_TYPES } from '../grant-types.js';
 
 /** A string the predicate accepts. */
 function Satisfies(
@@ -166,10 +167,17 @@ export class CreateClientDto {
 
   @ApiPropertyOptional({
     example: ['authorization_code', 'client_credentials'],
+    description:
+      'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.',
+    type: [String],
   })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @IsIn(CLIENT_GRANT_TYPES, {
+    each: true,
+    message: `each value in grantTypes must be one of: ${CLIENT_GRANT_TYPES.join(', ')}`,
+  })
   grantTypes?: string[];
 
   @ApiPropertyOptional({ default: false })

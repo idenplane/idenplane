@@ -86,7 +86,7 @@ Creates a new OAuth client application.
 | `postLogoutRedirectUris` | string[] | No | Allowed `post_logout_redirect_uri` values, matched exactly. Falls back to `redirectUris` when empty. |
 | `allowInsecureWildcardRedirectUris` | boolean | No | **Insecure, for migration only.** Lets an entry ending in `/*` match any path below it, as before 0.11.0. Default `false`. |
 | `webOrigins` | string[] | No | Allowed CORS origins (`*` is refused) |
-| `grantTypes` | string[] | No | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` |
+| `grantTypes` | string[] | No | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` (or its alias `device_code`), `urn:idenplane:params:oauth:grant-type:api-key`, `urn:ietf:params:oauth:grant-type:mfa-otp`. Any other value is refused with `400`. See [Supported Flows](#supported-flows) |
 | `requireConsent` | boolean | No | Require user consent (default: false) |
 | `backchannelLogoutUri` | string | No | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
 | `backchannelLogoutSessionRequired` | boolean | No | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session |
@@ -373,6 +373,10 @@ The flows a client may use are the entries of its `grantTypes`:
 | Client Credentials | `client_credentials` | Machine-to-machine authentication (confidential clients) |
 | Resource Owner Password | `password` | Deprecated, not recommended |
 | Refresh Token | `refresh_token` | Refresh expired access tokens |
-| Device Authorization | `urn:ietf:params:oauth:grant-type:device_code` | Input-constrained devices |
+| Device Authorization | `urn:ietf:params:oauth:grant-type:device_code` | Input-constrained devices. `device_code` is accepted as an alias |
+| Service account API key | `urn:idenplane:params:oauth:grant-type:api-key` | Accepted because discovery lists it, but it is a service account's grant, not a client's: listing it on a client changes nothing. See [Service account API keys](../guides/service-account-api-keys.mdx) |
+| MFA continuation | `urn:ietf:params:oauth:grant-type:mfa-otp` | Completes a `password` grant that answered `mfa_required`. A client with `password` may use it without listing it |
+
+These are the grant types of the discovery document's `grant_types_supported`, plus the `device_code` alias and the MFA continuation. Creating or updating a client with any other entry is refused with `400`. A client stored by an earlier version or an importer with another entry (such as `implicit`) is still read and served as before; only writing that entry again is refused, so remove it when you next save the client's grant types.
 
 The implicit flow is not supported. SAML service providers are a separate resource: `/admin/realms/:realmName/saml-service-providers`.

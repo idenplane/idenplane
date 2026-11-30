@@ -1,4 +1,8 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ClientScopesService } from './client-scopes.service.js';
 import {
   createMockPrismaService,
@@ -240,10 +244,50 @@ describe('ClientScopesService', () => {
           name: 'email-mapper',
           mapperType: 'oidc-usermodel-attribute-mapper',
           protocol: 'openid-connect',
-          config: {},
+          // Left out, so all three on, as the Keycloak admin console does.
+          config: {
+            'access.token.claim': 'true',
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'true',
+          },
         },
       });
     });
+
+    it('keeps the target switches the mapper sets', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.create.mockResolvedValue(mockMapper);
+
+      await service.addMapper(mockRealm, 'scope-1', {
+        name: 'roles',
+        mapperType: 'oidc-role-list-mapper',
+        config: { 'id.token.claim': false, 'userinfo.token.claim': 'false' },
+      });
+
+      expect(prisma.protocolMapper.create.mock.calls[0][0].data.config).toEqual(
+        {
+          'access.token.claim': 'true',
+          'id.token.claim': false,
+          'userinfo.token.claim': 'false',
+        },
+      );
+    });
+
+    it.each(['yes', 1, null, 'TRUE'])(
+      'refuses a target switch that is not true or false (%p)',
+      async (value) => {
+        prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+
+        await expect(
+          service.addMapper(mockRealm, 'scope-1', {
+            name: 'm',
+            mapperType: 'oidc-hardcoded-claim-mapper',
+            config: { 'id.token.claim': value },
+          }),
+        ).rejects.toThrow(BadRequestException);
+        expect(prisma.protocolMapper.create).not.toHaveBeenCalled();
+      },
+    );
 
     it('should throw NotFoundException when scope does not exist', async () => {
       prisma.clientScope.findFirst.mockResolvedValue(null);
@@ -280,8 +324,64 @@ describe('ClientScopesService', () => {
       });
       expect(prisma.protocolMapper.findFirst).toHaveBeenCalledWith({
         where: { id: 'mapper-1', clientScopeId: mockScope.id },
-        select: { id: true },
+        select: { id: true, config: true },
       });
+    });
+
+    it('keeps the stored target switches a new config leaves out', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.findFirst.mockResolvedValue({
+        id: 'mapper-1',
+        config: {
+          'claim.name': 'old',
+          'access.token.claim': 'true',
+          'id.token.claim': 'false',
+        },
+      });
+      prisma.protocolMapper.update.mockResolvedValue(mockMapper);
+
+      await service.updateMapper(mockRealm, 'scope-1', 'mapper-1', {
+        config: { 'claim.name': 'new', 'userinfo.token.claim': 'true' },
+      });
+
+      expect(prisma.protocolMapper.update).toHaveBeenCalledWith({
+        where: { id: 'mapper-1' },
+        data: {
+          name: undefined,
+          config: {
+            'claim.name': 'new',
+            'access.token.claim': 'true',
+            'id.token.claim': 'false',
+            'userinfo.token.claim': 'true',
+          },
+        },
+      });
+    });
+
+    it('leaves a mapper stored without switches without them', async () => {
+      prisma.clientScope.findFirst.mockResolvedValue(mockScope);
+      prisma.protocolMapper.findFirst.mockResolvedValue({
+        id: 'mapper-1',
+        config: { 'claim.name': 'old' },
+      });
+      prisma.protocolMapper.update.mockResolvedValue(mockMapper);
+
+      await service.updateMapper(mockRealm, 'scope-1', 'mapper-1', {
+        config: { 'claim.name': 'new' },
+      });
+
+      expect(prisma.protocolMapper.update.mock.calls[0][0].data.config).toEqual(
+        { 'claim.name': 'new' },
+      );
+    });
+
+    it('refuses a target switch that is not true or false', async () => {
+      await expect(
+        service.updateMapper(mockRealm, 'scope-1', 'mapper-1', {
+          config: { 'access.token.claim': 'maybe' },
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.protocolMapper.update).not.toHaveBeenCalled();
     });
 
     it('refuses a mapper of another scope or realm', async () => {
@@ -355,7 +455,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.getDefaultScopes(mockRealm, 'nonexistent'),
@@ -388,7 +490,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.assignDefaultScope(mockRealm, 'bad-client', 'scope-1'),
@@ -420,7 +524,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.removeDefaultScope(mockRealm, 'bad-client', 'scope-1'),
@@ -452,7 +558,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.getOptionalScopes(mockRealm, 'nonexistent'),
@@ -497,7 +605,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.assignOptionalScope(mockRealm, 'bad-client', 'scope-1'),
@@ -529,7 +639,9 @@ describe('ClientScopesService', () => {
     });
 
     it('should throw NotFoundException when client does not exist', async () => {
-      mockClientsService.findByClientId.mockRejectedValueOnce(new NotFoundException("Client not found"));
+      mockClientsService.findByClientId.mockRejectedValueOnce(
+        new NotFoundException('Client not found'),
+      );
 
       await expect(
         service.removeOptionalScope(mockRealm, 'bad-client', 'scope-1'),

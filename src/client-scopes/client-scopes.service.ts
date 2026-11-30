@@ -10,6 +10,34 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { CreateClientScopeDto } from './dto/create-client-scope.dto.js';
 import { UpdateClientScopeDto } from './dto/update-client-scope.dto.js';
+import {
+  DEFAULT_MAPPER_TARGETS,
+  MAPPER_TARGET_CONFIG_KEYS,
+} from '../scopes/protocol-mapper.executor.js';
+
+const TARGET_KEYS: readonly string[] = Object.values(MAPPER_TARGET_CONFIG_KEYS);
+
+/**
+ * A target switch is `true` or `false` (as a boolean or, like Keycloak's
+ * exports, a string): anything else would silently read as "left out".
+ */
+function assertMapperTargets(config: Record<string, unknown>): void {
+  for (const key of TARGET_KEYS) {
+    if (!(key in config)) continue;
+    const value = config[key];
+    if (![true, false, 'true', 'false'].includes(value as never)) {
+      throw new BadRequestException(`config['${key}'] must be true or false`);
+    }
+  }
+}
+
+/** The target switches a stored mapper config has. */
+function storedMapperTargets(config: unknown): Record<string, unknown> {
+  const stored = (config ?? {}) as Record<string, unknown>;
+  return Object.fromEntries(
+    TARGET_KEYS.filter((key) => key in stored).map((key) => [key, stored[key]]),
+  );
+}
 
 /** An assignment that already exists is a 409, not a server error. */
 async function alreadyAssignedAsConflict<T>(create: Promise<T>): Promise<T> {
@@ -117,6 +145,8 @@ export class ClientScopesService {
         'mapperType (or protocolMapper) is required',
       );
     }
+    const config = data.config ?? {};
+    assertMapperTargets(config);
     await this.findById(realm, scopeId);
     return this.prisma.protocolMapper.create({
       data: {
@@ -124,7 +154,13 @@ export class ClientScopesService {
         name: data.name,
         mapperType: resolvedMapperType,
         protocol: data.protocol ?? 'openid-connect',
-        config: (data.config ?? {}) as unknown as Prisma.InputJsonValue,
+        // A switch left out is on, as the Keycloak admin console creates
+        // a mapper: its claims go to the access token, the ID token and
+        // UserInfo.
+        config: {
+          ...DEFAULT_MAPPER_TARGETS,
+          ...config,
+        } as unknown as Prisma.InputJsonValue,
       },
     });
   }
@@ -138,12 +174,21 @@ export class ClientScopesService {
       config?: Record<string, unknown>;
     },
   ) {
-    await this.requireMapper(realm, scopeId, mapperId);
+    if (data.config) assertMapperTargets(data.config);
+    const existing = await this.requireMapper(realm, scopeId, mapperId);
     return this.prisma.protocolMapper.update({
       where: { id: mapperId },
       data: {
         name: data.name,
-        config: data.config as unknown as Prisma.InputJsonValue | undefined,
+        // A new config replaces the old one, except for the target switches
+        // it leaves out: those keep their stored values, so editing a claim
+        // name does not move the claim to another token.
+        config: data.config
+          ? ({
+              ...storedMapperTargets(existing.config),
+              ...data.config,
+            } as unknown as Prisma.InputJsonValue)
+          : undefined,
       },
     });
   }
@@ -161,11 +206,12 @@ export class ClientScopesService {
     const scope = await this.findById(realm, scopeId);
     const mapper = await this.prisma.protocolMapper.findFirst({
       where: { id: mapperId, clientScopeId: scope.id },
-      select: { id: true },
+      select: { id: true, config: true },
     });
     if (!mapper) {
       throw new NotFoundException(`Protocol mapper '${mapperId}' not found`);
     }
+    return mapper;
   }
 
   // ── Client scope assignments ────────────────────────────────

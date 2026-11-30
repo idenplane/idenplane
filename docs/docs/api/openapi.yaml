@@ -3050,6 +3050,9 @@ components:
               - client_credentials
               - password
               - urn:ietf:params:oauth:grant-type:device_code
+              - device_code
+              - urn:idenplane:params:oauth:grant-type:api-key
+              - urn:ietf:params:oauth:grant-type:mfa-otp
         redirectUris:
           type: array
           items:
@@ -3115,6 +3118,9 @@ components:
               - client_credentials
               - password
               - urn:ietf:params:oauth:grant-type:device_code
+              - device_code
+              - urn:idenplane:params:oauth:grant-type:api-key
+              - urn:ietf:params:oauth:grant-type:mfa-otp
           description: Allowed grants (default authorization_code only)
         redirectUris:
           type: array
@@ -3167,6 +3173,9 @@ components:
               - client_credentials
               - password
               - urn:ietf:params:oauth:grant-type:device_code
+              - device_code
+              - urn:idenplane:params:oauth:grant-type:api-key
+              - urn:ietf:params:oauth:grant-type:mfa-otp
         redirectUris:
           type: array
           items:

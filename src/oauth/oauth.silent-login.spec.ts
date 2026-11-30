@@ -64,7 +64,7 @@ describe('OIDC silent authorization decisions', () => {
   it('allows an existing session that already satisfies the requested assurance', async () => {
     client.requiredAcr=ACR_MFA;stepUp.getLoginSessionAcr.mockResolvedValue(ACR_MFA);await authorize();expect(redirect().searchParams.get('code')).toBe('test-code');expect(oauth.authorizeWithUser.mock.calls[0][3]).toEqual({acr:ACR_MFA,amr:['pwd','otp']});
   });
-  it.each(['none login','none consent'])('rejects conflicting prompt values: %s', async prompt => {
+  it.each(['none login','none consent','none select_account'])('rejects conflicting prompt values: %s', async prompt => {
     query.prompt=prompt;await authorize();expectSilentError('invalid_request');expect(login.validateLoginSession).not.toHaveBeenCalled();
   });
   it('preserves an explicitly empty state in a silent error', async () => {
@@ -75,6 +75,9 @@ describe('OIDC silent authorization decisions', () => {
   });
   it('retains interactive login when requested explicitly', async () => {
     query.prompt='login';await authorize();expect(redirect().pathname).toBe('/realms/test/login');expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
+  });
+  it.each(['select_account','select_account consent','login select_account'])('shows the login page instead of reusing the session for prompt=%s', async prompt => {
+    query.prompt=prompt;await authorize();expect(redirect().pathname).toBe('/realms/test/login');expect(redirect().searchParams.get('prompt')).toBe(prompt);expect(oauth.authorizeWithUser).not.toHaveBeenCalled();
   });
   it('honors explicit consent even when a previous consent exists', async () => {
     query.prompt='consent';await authorize();expect(redirect().pathname).toBe('/realms/test/consent');expect(consent.storeConsentRequest).toHaveBeenCalled();expect(oauth.authorizeWithUser).not.toHaveBeenCalled();

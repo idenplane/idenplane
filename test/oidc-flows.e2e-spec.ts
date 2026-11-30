@@ -1,7 +1,12 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { createTestApp, type SeededRealm, type TestContext } from './setup';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type SeededRealm,
+  type TestContext,
+} from './setup';
 
 describe('OIDC Flows (e2e)', () => {
   let app: INestApplication<App>;
@@ -305,6 +310,115 @@ describe('OIDC Flows (e2e)', () => {
         .get(USERINFO_URL)
         .set('Authorization', 'Bearer invalid.token.here')
         .expect(401);
+    });
+  });
+
+  // ─── 5. PROTOCOL MAPPER TARGETS ────────────────────────────────────────
+
+  describe('Protocol mappers: access token, ID token and UserInfo', () => {
+    const decode = (jwt: string) =>
+      JSON.parse(
+        Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8'),
+      ) as Record<string, unknown>;
+    const admin = (r: request.Test) => r.set('x-admin-api-key', TEST_ADMIN_API_KEY);
+    let tokens: { access_token: string; id_token: string };
+
+    beforeAll(async () => {
+      const http = () => request(app.getHttpServer());
+      const scope = await admin(
+        http()
+          .post(`/admin/realms/${REALM_NAME}/client-scopes`)
+          .send({ name: 'profile', description: 'User profile' }),
+      ).expect(201);
+      const addMapper = (name: string, config: Record<string, unknown>) =>
+        admin(
+          http()
+            .post(
+              `/admin/realms/${REALM_NAME}/client-scopes/${scope.body.id}/protocol-mappers`,
+            )
+            .send({
+              name,
+              mapperType: 'oidc-hardcoded-claim-mapper',
+              config: { 'claim.name': name, 'claim.value': `${name}-value`, ...config },
+            }),
+        ).expect(201);
+      // No switches: all three outputs, as in the Keycloak admin console.
+      await addMapper('everywhere', {});
+      await addMapper('id_and_userinfo', { 'access.token.claim': 'false' });
+      await addMapper('access_only', {
+        'id.token.claim': false,
+        'userinfo.token.claim': false,
+      });
+      // A claim only the server sets stays the server's.
+      await addMapper('nonce', {});
+      await addMapper('sub', {});
+
+      const res = await http()
+        .post(TOKEN_URL)
+        .type('form')
+        .send({
+          grant_type: 'password',
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+          username: 'testuser',
+          password: 'TestPassword123!',
+          scope: 'openid profile',
+        })
+        .expect(200);
+      tokens = res.body;
+    });
+
+    it('refuses a target switch that is not true or false', async () => {
+      const scopes = await admin(
+        request(app.getHttpServer()).get(
+          `/admin/realms/${REALM_NAME}/client-scopes`,
+        ),
+      ).expect(200);
+      const profile = (scopes.body as { id: string; name: string }[]).find(
+        (s) => s.name === 'profile',
+      )!;
+      await admin(
+        request(app.getHttpServer())
+          .post(
+            `/admin/realms/${REALM_NAME}/client-scopes/${profile.id}/protocol-mappers`,
+          )
+          .send({
+            name: 'bad',
+            mapperType: 'oidc-hardcoded-claim-mapper',
+            config: { 'id.token.claim': 'yes' },
+          }),
+      ).expect(400);
+    });
+
+    it('puts each claim in the access token only when its mapper says so', () => {
+      const access = decode(tokens.access_token);
+      expect(access['everywhere']).toBe('everywhere-value');
+      expect(access['access_only']).toBe('access_only-value');
+      expect(access).not.toHaveProperty('id_and_userinfo');
+      expect(access).not.toHaveProperty('nonce');
+      expect(access['sub']).toBe(seeded.user.id);
+    });
+
+    it('puts each claim in the ID token only when its mapper says so', () => {
+      const id = decode(tokens.id_token);
+      expect(id['everywhere']).toBe('everywhere-value');
+      expect(id['id_and_userinfo']).toBe('id_and_userinfo-value');
+      expect(id).not.toHaveProperty('access_only');
+      expect(id).not.toHaveProperty('nonce');
+      expect(id['sub']).toBe(seeded.user.id);
+    });
+
+    it('puts each claim in the UserInfo response only when its mapper says so', async () => {
+      const res = await request(app.getHttpServer())
+        .get(USERINFO_URL)
+        .set('Authorization', `Bearer ${tokens.access_token}`)
+        .expect(200);
+
+      expect(res.body['everywhere']).toBe('everywhere-value');
+      expect(res.body['id_and_userinfo']).toBe('id_and_userinfo-value');
+      expect(res.body).not.toHaveProperty('access_only');
+      expect(res.body).not.toHaveProperty('nonce');
+      expect(res.body.sub).toBe(seeded.user.id);
     });
   });
 });
