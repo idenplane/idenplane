@@ -89,6 +89,9 @@ export class ImpersonationService {
     const session = await this.prisma.session.create({
       data: {
         userId: targetUserId,
+        realmId: realm.id,
+        // No clientId: an impersonation session is issued to no client (its
+        // access token's audience is the realm).
         ipAddress: ip,
         expiresAt: new Date(Date.now() + maxDuration * 1000),
       },

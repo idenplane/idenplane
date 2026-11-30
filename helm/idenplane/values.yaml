@@ -321,8 +321,9 @@ secrets:
   DATABASE_URL: ""
 
   # Redis connection string, set for you when redis.enabled is true. Shares
-  # the cache, revoked tokens and rate limits between replicas. Leave empty
-  # to run without Redis.
+  # the cache, revoked tokens, rate limits and the global request throttle
+  # (THROTTLE_LIMIT) between replicas. Leave empty to run without Redis:
+  # each replica then throttles on its own.
   REDIS_URL: ""
 
   # Redis Sentinel — comma-separated host:port pairs.

@@ -1779,6 +1779,12 @@ export class AuthService {
         data: {
           ...session.data,
           id: session.id,
+          // Recorded here, where every grant that creates a session passes,
+          // so none can leave them out. clientId is the OAuth client_id the
+          // session was issued to, as on its refresh tokens. Before 0.17.0
+          // neither was written: realm_id stayed '' and client_id null.
+          realmId: realm.id,
+          clientId,
           refreshTokens: { create: refreshToken },
         },
       });
