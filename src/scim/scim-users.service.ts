@@ -519,7 +519,7 @@ export class ScimUsersService {
       );
     }
 
-    const validation = this.passwordPolicy.validate(realm, password);
+    const validation = await this.passwordPolicy.validate(realm, password);
     if (!validation.valid) {
       throw scimBadRequest(
         'invalidValue',

@@ -74,7 +74,7 @@ export class UsersService {
     let passwordHash: string | undefined;
     if (dto.password) {
       // Validate password against realm policy
-      const validation = this.passwordPolicyService.validate(
+      const validation = await this.passwordPolicyService.validate(
         realm,
         dto.password,
       );
@@ -289,7 +289,10 @@ export class UsersService {
     });
 
     // Validate against realm password policy
-    const validation = this.passwordPolicyService.validate(realm, password);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      password,
+    );
     if (!validation.valid) {
       throw new BadRequestException(validation.errors.join('. '));
     }

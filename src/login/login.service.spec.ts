@@ -83,7 +83,9 @@ function createMockCryptoService() {
 function createMockBruteForceService() {
   return {
     checkLocked: jest.fn().mockReturnValue({ locked: false }),
+    checkIpLocked: jest.fn().mockResolvedValue({ locked: false }),
     recordFailure: jest.fn().mockResolvedValue(undefined),
+    recordIpFailure: jest.fn().mockResolvedValue(undefined),
     resetFailures: jest.fn().mockResolvedValue(undefined),
   };
 }
@@ -638,6 +640,65 @@ describe('LoginService', () => {
         ).rejects.toThrow(UnauthorizedException);
 
         expect(federation.authenticateViaFederation).not.toHaveBeenCalled();
+      });
+
+      it('counts the failure towards the per-IP lockout', async () => {
+        const serviceNoFed = new LoginService(
+          prisma as any,
+          crypto as any,
+          bruteForce as any,
+          passwordsBackedBy(crypto) as any,
+          undefined,
+        );
+        prisma.user.findUnique.mockResolvedValue(null);
+
+        await expect(
+          serviceNoFed.validateCredentials(
+            realm,
+            'nobody',
+            'pw',
+            '203.0.113.9',
+          ),
+        ).rejects.toThrow('Invalid credentials');
+
+        expect(bruteForce.recordIpFailure).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+      });
+    });
+
+    // -----------------------------------------------------------------------
+    // validateCredentials — per-IP lockout
+    // -----------------------------------------------------------------------
+
+    describe('blocked IP', () => {
+      it('refuses with the generic answer before looking at the account or password', async () => {
+        bruteForce.checkIpLocked.mockResolvedValue({
+          locked: true,
+          lockedUntil: new Date(Date.now() + 60_000),
+        });
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        crypto.verifyPassword.mockResolvedValue(true);
+
+        await expect(
+          service.validateCredentials(
+            realm,
+            'testuser',
+            'correct-password',
+            '203.0.113.9',
+          ),
+        ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+
+        expect(bruteForce.checkIpLocked).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+        expect(prisma.user.findUnique).not.toHaveBeenCalled();
+        expect(crypto.verifyPassword).not.toHaveBeenCalled();
+        // The account itself is neither counted nor locked.
+        expect(bruteForce.recordFailure).not.toHaveBeenCalled();
+        expect(bruteForce.recordIpFailure).not.toHaveBeenCalled();
       });
     });
 

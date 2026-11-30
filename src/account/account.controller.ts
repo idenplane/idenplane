@@ -337,7 +337,10 @@ export class AccountController {
     }
 
     // Validate against password policy
-    const validation = this.passwordPolicyService.validate(realm, newPassword);
+    const validation = await this.passwordPolicyService.validate(
+      realm,
+      newPassword,
+    );
     if (!validation.valid) {
       return res.redirect(
         `/realms/${realm.name}/account?error=${encodeURIComponent(validation.errors.join('. '))}`,

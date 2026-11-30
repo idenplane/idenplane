@@ -382,6 +382,16 @@ export class AuthService {
       );
     }
 
+    // Per-IP lockout: refused before the account is looked up, with the
+    // answer any failed sign-in gets.
+    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'Invalid credentials',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
     let user = await findUserByLoginName(this.prisma, realm.id, username);
 
     // A locked account is refused before ANY credential check, local or
@@ -444,6 +454,7 @@ export class AuthService {
       if (!user || !user.enabled) {
         // As long as a wrong password, so timing doesn't reveal usernames.
         await this.passwords.equalizeTiming(password);
+        await this.bruteForceService.recordIpFailure(realm, ip);
         throw new OAuthTokenError(
           'invalid_grant',
           'Invalid credentials',

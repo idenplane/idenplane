@@ -19,6 +19,8 @@ function seedFromRealm(realm: Realm) {
     passwordRequireSpecialChars: realm.passwordRequireSpecialChars ?? false,
     passwordHistoryCount: realm.passwordHistoryCount ?? 0,
     passwordMaxAgeDays: realm.passwordMaxAgeDays ?? 0,
+    passwordBreachCheck: realm.passwordBreachCheck ?? false,
+    passwordBreachMinCount: realm.passwordBreachMinCount ?? 1,
     // Brute Force Protection
     // Fallbacks match the server's new-realm defaults
     // (src/realms/realm-security-defaults.ts).
@@ -27,6 +29,10 @@ function seedFromRealm(realm: Realm) {
     lockoutDuration: realm.lockoutDuration ?? 300,
     failureResetTime: realm.failureResetTime ?? 900,
     permanentLockoutAfter: realm.permanentLockoutAfter ?? 0,
+    ipLockoutEnabled: realm.ipLockoutEnabled ?? true,
+    ipLockoutMaxFailures: realm.ipLockoutMaxFailures ?? 50,
+    ipLockoutWindow: realm.ipLockoutWindow ?? 900,
+    ipLockoutDuration: realm.ipLockoutDuration ?? 900,
     // MFA
     mfaRequired: realm.mfaRequired ?? false,
     // WebAuthn
@@ -205,6 +211,46 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             0 = no expiry. Users will be required to change their password after this many days.
           </p>
         </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="passwordBreachCheck"
+            checked={form.passwordBreachCheck}
+            onChange={(e) =>
+              setForm({ ...form, passwordBreachCheck: e.target.checked })
+            }
+            className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+          <label htmlFor="passwordBreachCheck" className="text-sm font-medium text-muted">
+            Refuse breached passwords
+          </label>
+        </div>
+        <p className="ml-6 -mt-4 text-xs text-subtle">
+          Checks a new password against Have I Been Pwned&apos;s Pwned Passwords list. Only the first 5
+          characters of the password&apos;s SHA-1 hash are sent. If the service cannot be reached, the
+          password is accepted and a warning is logged.
+        </p>
+        {form.passwordBreachCheck && (
+          <div className="pl-6">
+            <label htmlFor="passwordBreachMinCount" className="mb-1.5 block text-sm font-medium text-muted">
+              Minimum breach count
+            </label>
+            <input
+              id="passwordBreachMinCount"
+              type="number"
+              min={1}
+              value={form.passwordBreachMinCount}
+              onChange={(e) =>
+                setForm({ ...form, passwordBreachMinCount: Number(e.target.value) })
+              }
+              className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-subtle">
+              A password seen in breaches at least this many times is refused. 1 refuses every breached password.
+            </p>
+          </div>
+        )}
       </div>
 
       {/* Brute Force Protection */}
@@ -333,6 +379,77 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             </p>
           )}
         </div>
+
+        <div className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            id="ipLockoutEnabled"
+            checked={form.ipLockoutEnabled}
+            onChange={(e) =>
+              setForm({ ...form, ipLockoutEnabled: e.target.checked })
+            }
+            className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+          <label htmlFor="ipLockoutEnabled" className="text-sm font-medium text-muted">
+            Block an IP address after repeated failures
+          </label>
+        </div>
+        <p className="ml-6 -mt-4 text-xs text-subtle">
+          Counts failed sign-ins from one IP address across all usernames, to stop password spraying. No
+          account is locked, but everyone signing in from the blocked address is refused until the block ends.
+          Applies only while brute force protection is on.
+        </p>
+        {form.bruteForceEnabled && form.ipLockoutEnabled && (
+          <div className="grid grid-cols-1 gap-4 pl-6 sm:grid-cols-3">
+            <div>
+              <label htmlFor="ipLockoutMaxFailures" className="mb-1.5 block text-sm font-medium text-muted">
+                Failures per IP
+              </label>
+              <input
+                id="ipLockoutMaxFailures"
+                type="number"
+                min={1}
+                value={form.ipLockoutMaxFailures}
+                onChange={(e) =>
+                  setForm({ ...form, ipLockoutMaxFailures: Number(e.target.value) })
+                }
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="ipLockoutWindow" className="mb-1.5 block text-sm font-medium text-muted">
+                Within (seconds)
+              </label>
+              <input
+                id="ipLockoutWindow"
+                type="number"
+                min={1}
+                max={43200}
+                value={form.ipLockoutWindow}
+                onChange={(e) =>
+                  setForm({ ...form, ipLockoutWindow: Number(e.target.value) })
+                }
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="ipLockoutDuration" className="mb-1.5 block text-sm font-medium text-muted">
+                Block for (seconds)
+              </label>
+              <input
+                id="ipLockoutDuration"
+                type="number"
+                min={1}
+                max={43200}
+                value={form.ipLockoutDuration}
+                onChange={(e) =>
+                  setForm({ ...form, ipLockoutDuration: Number(e.target.value) })
+                }
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+          </div>
+        )}
       </div>
 
       {/* MFA */}

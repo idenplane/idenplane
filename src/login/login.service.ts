@@ -35,6 +35,12 @@ export class LoginService {
     password: string,
     ip?: string,
   ): Promise<User> {
+    // Per-IP lockout: refused before the account is even looked up, with
+    // the answer any failed sign-in gets.
+    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
+      throw new UnauthorizedException('Invalid credentials');
+    }
+
     const user = await findUserByLoginName(this.prisma, realm.id, username);
 
     // If user exists with a federation link, authenticate via LDAP
@@ -108,8 +114,10 @@ export class LoginService {
     }
 
     // Unknown, disabled or password-less: take as long as a wrong password,
-    // so the response time doesn't reveal which usernames exist.
+    // so the response time doesn't reveal which usernames exist. Counted
+    // towards the per-IP lockout, which a username sprayer runs into.
     await this.passwords.equalizeTiming(password);
+    await this.bruteForceService.recordIpFailure(realm, ip);
     throw new UnauthorizedException('Invalid credentials');
   }
 

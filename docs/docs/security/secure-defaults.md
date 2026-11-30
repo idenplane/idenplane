@@ -30,6 +30,10 @@ The values live in one place, `src/realms/realm-security-defaults.ts`. They are 
 | `failureResetTime` (seconds) | `900` (15 minutes) | `600` |
 | `lockoutDuration` (seconds) | `300` (5 minutes) | `900` |
 | `permanentLockoutAfter` | `0` (never) | `0` |
+| `ipLockoutEnabled` | `true` | `false` (realms created before 0.17.0) |
+| `ipLockoutMaxFailures` | `50` | |
+| `ipLockoutWindow` (seconds) | `900` (15 minutes) | |
+| `ipLockoutDuration` (seconds) | `900` (15 minutes) | |
 
 ### How the lockout works
 
@@ -40,6 +44,15 @@ The values live in one place, `src/realms/realm-security-defaults.ts`. They are 
 - The lock ends by itself. A successful sign-in afterwards clears the failures.
 - **The lockout is progressive.** The failures stay counted for the whole `failureResetTime` window. If the next attempt after a lock is wrong, the account locks again at once. After the first 10 guesses an attacker gets about one guess every 5 minutes per account (roughly 300 a day), not another 10.
 - Every lockout is written to the server log at `warn` level. The user gets an email if the realm can send email.
+
+### Per-IP lockout (password spraying)
+
+The account lockout limits guesses per account, so it does nothing against password spraying: one client trying a few common passwords against many usernames. Since 0.17.0 the failures of each client IP are also counted across all usernames of the realm, unknown usernames included. 50 failures from one IP within 15 minutes block sign-in from that IP for 15 minutes.
+
+- **No account is locked**, so a sprayer cannot use it to lock users out from somewhere else. A blocked attempt gets the usual "Invalid credentials", before the username is looked up.
+- **The cost:** everyone behind the blocked IP (an office NAT, a carrier-grade NAT) is refused until the block ends. 50 failures in 15 minutes is far more than users mistype behind one address, and far fewer than a spraying run needs. Raise it, or turn `ipLockoutEnabled` off, for a realm where many users share one address.
+- **Existing realms keep it off** after the upgrade, like every new default. Turn it on in the realm's **Security** settings (**Block an IP address after repeated failures**) or with `PATCH /admin/realms/{realm}` and `{"ipLockoutEnabled": true}`.
+- The IP is the trusted client IP (`X-Forwarded-For` only from `TRUSTED_PROXIES`). Each block is logged at `warn` level. See [Per-IP lockout](../configuration/options.md#per-ip-lockout).
 
 ### The trade-off: lockout as a denial of service
 

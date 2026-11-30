@@ -438,4 +438,182 @@ describe('BruteForceService', () => {
       await expect(service.cleanupOldFailures()).resolves.toBeUndefined();
     });
   });
+
+  // ─── per-IP lockout ─────────────────────────────────────────
+
+  describe('per-IP lockout', () => {
+    const IP = '203.0.113.7';
+    const OTHER_IP = '198.51.100.2';
+    const ipRealm: Realm = {
+      ...mockRealm,
+      // High enough that no account lock interferes with these tests.
+      maxLoginFailures: 100,
+      ipLockoutEnabled: true,
+      ipLockoutMaxFailures: 5,
+      ipLockoutWindow: 600,
+      ipLockoutDuration: 300,
+    } as Realm;
+
+    /** login_failures in memory, read the way Prisma would. */
+    let rows: Array<{
+      realmId: string;
+      userId: string | null;
+      ipAddress: string | null;
+      failedAt: Date;
+    }>;
+    let warn: jest.SpyInstance;
+
+    const matches = (row: Record<string, unknown>, where: object) =>
+      Object.entries(where).every(([key, cond]) =>
+        cond && typeof cond === 'object' && 'gte' in cond
+          ? (row[key] as Date) >= (cond as { gte: Date }).gte
+          : row[key] === cond,
+      );
+
+    beforeEach(() => {
+      jest.useFakeTimers({ now: new Date('2026-12-01T10:00:00Z') });
+      rows = [];
+      attempt = 0;
+      prisma.loginFailure.create.mockImplementation(
+        async ({ data }: { data: Omit<(typeof rows)[0], 'failedAt'> }) => {
+          rows.push({ ...data, failedAt: new Date() });
+          return {};
+        },
+      );
+      prisma.loginFailure.count.mockImplementation(
+        async ({ where }: { where: object }) =>
+          rows.filter((r) => matches(r, where)).length,
+      );
+      prisma.loginFailure.findMany.mockImplementation(
+        async ({ where, take }: { where: object; take: number }) =>
+          rows
+            .filter((r) => matches(r, where))
+            .sort((a, b) => b.failedAt.getTime() - a.failedAt.getTime())
+            .slice(0, take)
+            .map((r) => ({ failedAt: r.failedAt })),
+      );
+      warn = jest
+        .spyOn((service as any).logger, 'warn')
+        .mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** One failed sign-in a second, each against a different username. */
+    let attempt = 0;
+    async function spray(count: number, ip = IP, realm = ipRealm) {
+      for (let i = 0; i < count; i++) {
+        attempt++;
+        jest.advanceTimersByTime(1000);
+        // Known accounts and unknown usernames both count.
+        if (attempt % 2 === 1) {
+          await service.recordFailure(realm, `user-${attempt}`, ip);
+        } else {
+          await service.recordIpFailure(realm, ip);
+        }
+      }
+    }
+
+    it('blocks an IP after ipLockoutMaxFailures failures across usernames', async () => {
+      await spray(4);
+      expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(false);
+
+      await spray(1);
+      const status = await service.checkIpLocked(ipRealm, IP);
+      expect(status.locked).toBe(true);
+      expect(status.lockedUntil).toEqual(new Date(Date.now() + 300_000));
+
+      // Five different usernames, so no account reached a lock of its own,
+      // and the block touches no account.
+      expect(rows.map((r) => r.userId)).toEqual([
+        'user-1',
+        null,
+        'user-3',
+        null,
+        'user-5',
+      ]);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('logs the block once, at warn', async () => {
+      await spray(5);
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0][0]).toContain(`Sign-in from IP ${IP}`);
+      expect(warn.mock.calls[0][0]).toContain('blocked until');
+
+      // A request already in flight when the block began fails too: no
+      // second log line.
+      await spray(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+    });
+
+    it('blocks only that IP and only in that realm', async () => {
+      await spray(5);
+
+      expect((await service.checkIpLocked(ipRealm, OTHER_IP)).locked).toBe(
+        false,
+      );
+      expect(
+        (await service.checkIpLocked({ ...ipRealm, id: 'realm-2' }, IP)).locked,
+      ).toBe(false);
+    });
+
+    it('ends the block after ipLockoutDuration', async () => {
+      await spray(5);
+      jest.advanceTimersByTime(299_000);
+      expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(true);
+
+      jest.advanceTimersByTime(2_000);
+      expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(false);
+    });
+
+    it('does not block when the failures are spread over more than the window', async () => {
+      // Five failures, 200 s apart: never five within 600 s.
+      for (let i = 0; i < 5; i++) {
+        jest.advanceTimersByTime(200_000);
+        await service.recordIpFailure(ipRealm, IP);
+      }
+
+      expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(false);
+      expect(warn).not.toHaveBeenCalled();
+    });
+
+    it('counts nothing and blocks nothing when ipLockoutEnabled is off', async () => {
+      const off = { ...ipRealm, ipLockoutEnabled: false } as Realm;
+
+      await service.recordIpFailure(off, IP);
+      expect(prisma.loginFailure.create).not.toHaveBeenCalled();
+
+      // Failures of known accounts are still stored for their own lockout,
+      // with the IP, but do not block it.
+      await spray(10, IP, off);
+      expect((await service.checkIpLocked(off, IP)).locked).toBe(false);
+      expect(prisma.loginFailure.findMany).not.toHaveBeenCalled();
+    });
+
+    it('is off with brute-force protection', async () => {
+      const off = { ...ipRealm, bruteForceEnabled: false } as Realm;
+
+      await service.recordIpFailure(off, IP);
+      expect(prisma.loginFailure.create).not.toHaveBeenCalled();
+      expect((await service.checkIpLocked(off, IP)).locked).toBe(false);
+    });
+
+    it('ignores a missing or unknown client IP', async () => {
+      await service.recordIpFailure(ipRealm, undefined);
+      await service.recordIpFailure(ipRealm, 'unknown');
+      expect(prisma.loginFailure.create).not.toHaveBeenCalled();
+      expect((await service.checkIpLocked(ipRealm, null)).locked).toBe(false);
+    });
+
+    it('stores an unknown-username failure without an account', async () => {
+      await service.recordIpFailure(ipRealm, IP);
+
+      expect(prisma.loginFailure.create).toHaveBeenCalledWith({
+        data: { realmId: ipRealm.id, userId: null, ipAddress: IP },
+      });
+    });
+  });
 });

@@ -80,6 +80,68 @@ describe('SecuritySettingsForm', () => {
     expect(screen.getByDisplayValue('900')).toBeInTheDocument();
   });
 
+  it('shows the breach count only while the breached-password check is on', async () => {
+    const user = userEvent.setup();
+    render(<SecuritySettingsForm realm={makeRealm({ passwordBreachCheck: false })} />);
+    expect(screen.queryByLabelText('Minimum breach count')).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText('Refuse breached passwords'));
+    expect(screen.getByLabelText('Minimum breach count')).toHaveValue(1);
+  });
+
+  it('shows the per-IP lockout settings while brute-force protection and the IP lockout are on', () => {
+    const { unmount } = render(
+      <SecuritySettingsForm
+        realm={makeRealm({
+          bruteForceEnabled: true,
+          ipLockoutEnabled: true,
+          ipLockoutMaxFailures: 40,
+          ipLockoutWindow: 1200,
+          ipLockoutDuration: 600,
+        })}
+      />,
+    );
+    expect(screen.getByLabelText('Failures per IP')).toHaveValue(40);
+    expect(screen.getByLabelText('Within (seconds)')).toHaveValue(1200);
+    expect(screen.getByLabelText('Block for (seconds)')).toHaveValue(600);
+    unmount();
+
+    render(<SecuritySettingsForm realm={makeRealm({ bruteForceEnabled: true, ipLockoutEnabled: false })} />);
+    expect(screen.getByLabelText('Block an IP address after repeated failures')).not.toBeChecked();
+    expect(screen.queryByLabelText('Failures per IP')).not.toBeInTheDocument();
+  });
+
+  it('submits the breached-password and per-IP lockout settings', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<SecuritySettingsForm realm={makeRealm({ name: 'my-realm', bruteForceEnabled: true })} />);
+
+    await user.click(screen.getByLabelText('Refuse breached passwords'));
+    const minCount = screen.getByLabelText('Minimum breach count');
+    await user.clear(minCount);
+    await user.type(minCount, '5');
+    const failures = screen.getByLabelText('Failures per IP');
+    await user.clear(failures);
+    await user.type(failures, '30');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Security settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toMatchObject({
+      passwordBreachCheck: true,
+      passwordBreachMinCount: 5,
+      ipLockoutEnabled: true,
+      ipLockoutMaxFailures: 30,
+      ipLockoutWindow: 900,
+      ipLockoutDuration: 900,
+    });
+  });
+
   it('submits the full security form and shows a success banner', async () => {
     let capturedBody: Record<string, unknown> | null = null;
     server.use(
