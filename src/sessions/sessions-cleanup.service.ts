@@ -45,16 +45,28 @@ export class SessionsCleanupService {
     // Delete SSO sessions gone idle in realms with an idle timeout. They are
     // already refused when used (LoginService.validateLoginSession); this
     // only keeps them from piling up. The timeout is per realm, so the
-    // comparison needs the realm's column. Prisma stores timestamps as UTC
-    // in a column without a time zone, hence `now() AT TIME ZONE 'UTC'`.
+    // comparison needs the realm's column. A remembered session goes by the
+    // realm's remember-me idle timeout when that is set, else by the realm's
+    // (session-lifetime.ts). Prisma stores timestamps as UTC in a column
+    // without a time zone, hence `now() AT TIME ZONE 'UTC'`.
     const idleCount = await this.prisma.$executeRaw`
       DELETE FROM "login_sessions" AS ls
        USING "realms" AS r
        WHERE r."id" = ls."realm_id"
-         AND r."sso_session_idle_timeout" > 0
-         AND ls."last_activity_at" <
-             (now() AT TIME ZONE 'UTC')
-             - make_interval(secs => r."sso_session_idle_timeout")`;
+         AND (
+               ((NOT ls."remember_me"
+                 OR r."sso_session_idle_timeout_remember_me" = 0)
+                AND r."sso_session_idle_timeout" > 0
+                AND ls."last_activity_at" <
+                    (now() AT TIME ZONE 'UTC')
+                    - make_interval(secs => r."sso_session_idle_timeout"))
+            OR (ls."remember_me"
+                AND r."sso_session_idle_timeout_remember_me" > 0
+                AND ls."last_activity_at" <
+                    (now() AT TIME ZONE 'UTC')
+                    - make_interval(
+                        secs => r."sso_session_idle_timeout_remember_me"))
+             )`;
 
     // End OAuth sessions gone idle. A normal session's refresh token is
     // issued for at most the realm's idle timeout (session-lifetime.ts), so

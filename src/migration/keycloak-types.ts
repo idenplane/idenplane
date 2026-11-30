@@ -117,6 +117,12 @@ export interface KeycloakRealmExport {
   accessTokenLifespan?: number;
   ssoSessionMaxLifespan?: number;
   ssoSessionIdleTimeout?: number;
+  /** Whether the login page offers "remember me". */
+  rememberMe?: boolean;
+  /** 0 = a remembered session lives as long as a normal one. */
+  ssoSessionMaxLifespanRememberMe?: number;
+  /** 0 = ssoSessionIdleTimeout applies to remembered sessions. */
+  ssoSessionIdleTimeoutRememberMe?: number;
   refreshTokenMaxReuse?: number;
   offlineSessionMaxLifespan?: number;
   smtpServer?: KeycloakSmtpServer;
