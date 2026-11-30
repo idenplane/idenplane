@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { ImpossibleTravelService } from '../risk-assessment/impossible-travel.service.js';
+import { NetworkContextService } from './network-context.service.js';
 import {
   ContinuousRiskSignal,
   ContinuousRiskThresholds,
@@ -59,7 +59,7 @@ export class ContinuousRiskAssessmentService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly travelService: ImpossibleTravelService,
+    private readonly networkContext: NetworkContextService,
   ) {}
 
   /**
@@ -100,7 +100,7 @@ export class ContinuousRiskAssessmentService {
     const postureData = this.buildDevicePostureData(postureRecord);
 
     // Network context data
-    const networkData = await this.buildNetworkContextData(context.ipAddress);
+    const networkData = await this.buildNetworkContextData(context);
 
     // Behavioral biometrics baseline and current data
     const biometricProfile = await this.getBehavioralBaseline(
@@ -410,33 +410,36 @@ export class ContinuousRiskAssessmentService {
     };
   }
 
+  /**
+   * The session's network context: the one captured for it at sign-in
+   * (SessionRiskEnrollment) or by an earlier evaluation, else captured now.
+   *
+   * VPN, proxy, Tor and hosting come from NetworkContextService's geo-IP
+   * lookup, where the provider has them (ip-api does; MaxMind does not, and
+   * without a provider, GEOIP_PROVIDER=none, they stay false). They used to
+   * be hard-coded false here.
+   *
+   * The capture is reused rather than repeated on every evaluation: a
+   * session keeps the address it was created from, so a new lookup would
+   * give the same answer while sending the address to the provider again.
+   */
   private async buildNetworkContextData(
-    ipAddress: string | null | undefined,
+    context: ContinuousSessionContext,
   ): Promise<NetworkContextData> {
-    if (!ipAddress) {
-      return {
-        ipAddress: null,
-        isp: null,
-        asn: null,
-        vpnDetected: false,
-        proxyDetected: false,
-        torExitNode: false,
-        datacenter: false,
-        asnReputation: 'NEUTRAL',
-        country: null,
-        city: null,
-        latitude: null,
-        longitude: null,
-      };
-    }
-
-    const [location, coords] = await Promise.all([
-      this.travelService.lookupLocation(ipAddress),
-      this.travelService.lookupCoords(ipAddress),
-    ]);
+    const record =
+      (await this.networkContext.getLastNetworkContext(context.sessionId)) ??
+      (context.ipAddress
+        ? await this.networkContext.captureNetworkContext(
+            context.sessionId,
+            context.realmId,
+            context.userId,
+            context.ipAddress,
+          )
+        : null);
+    if (record) return this.networkContext.toNetworkContextData(record);
 
     return {
-      ipAddress,
+      ipAddress: null,
       isp: null,
       asn: null,
       vpnDetected: false,
@@ -444,10 +447,10 @@ export class ContinuousRiskAssessmentService {
       torExitNode: false,
       datacenter: false,
       asnReputation: 'NEUTRAL',
-      country: location ? (location.split(', ').pop() ?? null) : null,
-      city: location ? (location.split(', ')[0] ?? null) : null,
-      latitude: coords?.lat ?? null,
-      longitude: coords?.lon ?? null,
+      country: null,
+      city: null,
+      latitude: null,
+      longitude: null,
     };
   }
 

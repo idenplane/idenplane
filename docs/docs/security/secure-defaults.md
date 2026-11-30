@@ -152,6 +152,6 @@ Each default below was reviewed against the rule: change it only when it is clea
 | `requireConsent` (client) | Off | Recommended on for third-party clients. |
 | `webAuthnUserVerificationRequired` | Off | Recommended on when passkeys are the only factor. |
 | `smtpSecure` | Off (STARTTLS when the server offers it) | Recommended: use port 465 with `smtpSecure`, or a server that always offers STARTTLS. |
-| `adaptiveAuthEnabled` | Off | Keep off unless needed: its geo-IP lookup sends user IPs to ip-api.com over plain HTTP (ASVS 5.0 V12.3.1). |
+| `adaptiveAuthEnabled` | Off | Keep off unless needed: its geo-IP lookup sends user IPs to ip-api.com over plain HTTP (ASVS 5.0 V12.3.1). Since 0.17.0 it also puts every new session under continuous verification: the session is re-evaluated for risk, stepped up or ended at `riskThresholdStepUp` and `riskThresholdBlock`. |
 | `impersonationEnabled` | Off | Kept. |
 | `permanentLockoutAfter` | `0` | Kept: see the trade-off above. |

@@ -160,7 +160,7 @@ curl http://localhost:3000/health/ready
 
 ## Horizontal Scaling
 
-Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. The global request throttle counts per instance, and uploaded themes and backups are on the local disk: give the instances a shared volume for them. Scale horizontally:
+Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance can serve any request. Uploaded themes and backups are on the local disk: give the instances a shared volume for them. The global request throttle is shared through Redis when `REDIS_URL` is set; without it, each instance counts separately. Scale horizontally:
 
 ```bash
 # Two instances + Nginx LB + Redis, built from your checkout.
@@ -168,7 +168,7 @@ Idenplane keeps its state in PostgreSQL (and optionally Redis), so any instance 
 docker compose -f docker-compose.cluster.yml up -d --build
 ```
 
-For production clusters, add Redis so the instances share the cache, the revoked-token list and the rate-limit counters (sessions stay in PostgreSQL):
+For production clusters, add Redis so the instances share the cache, the revoked-token list, the rate-limit counters and the global request throttle (sessions stay in PostgreSQL). The per-minute limit and daily quota of service-account API keys are enforced only with Redis:
 
 ```bash
 REDIS_URL=redis://your-redis:6379

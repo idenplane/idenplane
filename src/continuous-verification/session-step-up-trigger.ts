@@ -129,6 +129,10 @@ export class SessionStepUpTrigger {
   private async triggerStepUp(
     profile: {
       sessionId: string;
+      // The realm and client are the profile's: the token grants leave
+      // sessions.realm_id empty and sessions.client_id null.
+      realmId: string;
+      clientId: string | null;
       riskScore: number;
       riskLevel: string;
       stepUpReason: string | null;
@@ -168,9 +172,9 @@ export class SessionStepUpTrigger {
     await this.prisma.continuousRiskEvent.create({
       data: {
         sessionId: profile.sessionId,
-        realmId: session.realmId,
+        realmId: profile.realmId,
         userId: session.userId,
-        clientId: session.clientId,
+        clientId: profile.clientId ?? session.clientId,
         evaluationType: 'EVENT_DRIVEN',
         triggerReason:
           overrideReason ?? profile.stepUpReason ?? 'Risk threshold exceeded',

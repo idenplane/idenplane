@@ -675,7 +675,8 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
         </div>
         <p className="ml-6 -mt-4 text-xs text-subtle">
           When enabled, each login attempt is scored for risk. High-risk logins trigger step-up MFA or are
-          blocked based on the thresholds above.
+          blocked based on the thresholds above. Each new session is also re-evaluated while it lasts
+          (continuous verification) and stepped up or ended at the same thresholds.
         </p>
       </div>
 

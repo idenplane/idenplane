@@ -64,6 +64,66 @@ describe('scheduled jobs and leader election', () => {
     expect(termination.checkAndTerminateSessions).toHaveBeenCalledTimes(1);
   });
 
+  it('re-evaluates a session enrolled at sign-in, under its profile realm', async () => {
+    const prisma = makePrisma();
+    // A profile as SessionRiskEnrollment creates it: never evaluated.
+    prisma.sessionRiskProfile.findMany.mockResolvedValue([
+      {
+        id: 'prof-1',
+        sessionId: 'sess-1',
+        realmId: 'realm-1',
+        userId: 'user-1',
+        clientId: 'web-app',
+        riskScore: 0,
+        riskLevel: 'LOW',
+        trustScore: 100,
+        lastEvaluatedAt: null,
+      },
+    ]);
+    const session = {
+      findUnique: jest.fn().mockResolvedValue({
+        id: 'sess-1',
+        userId: 'user-1',
+        clientId: null,
+        ipAddress: '203.0.113.5',
+        userAgent: 'UA',
+      }),
+    };
+    const risk = { assessContinuousRisk: jest.fn().mockResolvedValue({}) };
+    const s = new ContinuousVerificationScheduler(
+      { ...prisma, session } as any,
+      risk as any,
+      stepUp as any,
+      termination as any,
+      { isLeader: () => true } as any,
+    );
+
+    await s.evaluateActiveSessions();
+
+    // Due now (no nextEvaluationAt yet), in realms with the switch on.
+    expect(prisma.sessionRiskProfile.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: expect.arrayContaining([{ nextEvaluationAt: null }]),
+          realm: { adaptiveAuthEnabled: true },
+        }),
+      }),
+    );
+    // The realm and client are the profile's: the token grants leave the
+    // session's realm_id empty and client_id null.
+    expect(risk.assessContinuousRisk).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sessionId: 'sess-1',
+        userId: 'user-1',
+        realmId: 'realm-1',
+        clientId: 'web-app',
+        ipAddress: '203.0.113.5',
+      }),
+      'SCHEDULED',
+      'Periodic re-evaluation',
+    );
+  });
+
   it('rotates NHI credentials on the leader only', async () => {
     for (const leader of [false, true]) {
       const prisma = makePrisma();

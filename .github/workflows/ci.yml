@@ -23,6 +23,17 @@ jobs:
   lint-and-unit-tests:
     name: Lint & Unit Tests
     runs-on: ubuntu-latest
+    # A real Redis for the specs that skip themselves without REDIS_TEST_URL
+    # (the shared request throttle). Pinned by digest: 7-alpine.
+    services:
+      redis:
+        image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -42,6 +53,8 @@ jobs:
         run: npm run lint:cycles
 
       - name: Unit Tests
+        env:
+          REDIS_TEST_URL: redis://localhost:6379
         run: npm test -- --coverage --no-cache
 
       - name: Upload coverage

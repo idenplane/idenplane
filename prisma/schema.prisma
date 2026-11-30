@@ -578,7 +578,12 @@ model UserRole {
 model Session {
   id           String    @id @default(uuid())
   userId       String    @map("user_id")
+  /// The user's realm. Written since 0.17.0 (backfilled from users.realm_id);
+  /// before, it stayed ''.
   realmId      String    @default("") @map("realm_id")
+  /// The OAuth client_id the session was issued to, as on its refresh tokens.
+  /// Null for an impersonation session, and for sessions created before
+  /// 0.17.0 whose refresh tokens name no single client.
   clientId     String?   @map("client_id")
   ipAddress    String?   @map("ip_address")
   userAgent    String?   @map("user_agent")

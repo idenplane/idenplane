@@ -874,6 +874,7 @@ describe('SessionRiskEvaluator', () => {
           clientId: true,
           ipAddress: true,
           userAgent: true,
+          user: { select: { realmId: true } },
         },
       });
       expect(prisma.continuousRiskEvent.create).toHaveBeenCalledTimes(2);
@@ -961,6 +962,31 @@ describe('SessionRiskEvaluator', () => {
         evaluationType: 'EVENT',
         triggerReason: 'post-login',
       });
+    });
+
+    it("takes the realm from the session's user (the grants leave sessions.realm_id empty)", async () => {
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue(null);
+      prisma.sessionRiskProfile.create.mockResolvedValue(existingProfile);
+      prisma.session.findUnique.mockResolvedValue({
+        id: 'sess-9',
+        userId: 'user-9',
+        realmId: '',
+        clientId: null,
+        ipAddress: null,
+        userAgent: 'UA',
+        user: { realmId: 'realm-1' },
+      });
+
+      await evaluator.evaluateSessionNow('sess-9');
+
+      expect(prisma.sessionRiskProfile.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          sessionId: 'sess-9',
+          realmId: 'realm-1',
+          userId: 'user-9',
+        }),
+      });
+      expect(eventData()).toMatchObject({ realmId: 'realm-1' });
     });
   });
 });
