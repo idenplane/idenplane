@@ -222,6 +222,71 @@ describe('KeycloakImporterService', () => {
       );
     });
 
+    it("maps Keycloak's remember-me settings", async () => {
+      const imported = async (settings: object) => {
+        await service.importRealm(
+          { ...mockKeycloakExport, ...settings },
+          { dryRun: false },
+        );
+        return (
+          prisma.realm.create.mock.calls.at(-1) as [
+            { data: Record<string, unknown> },
+          ]
+        )[0].data;
+      };
+
+      // On, with its own lifespan and idle timeout.
+      expect(
+        await imported({
+          rememberMe: true,
+          ssoSessionMaxLifespanRememberMe: 1209600,
+          ssoSessionIdleTimeoutRememberMe: 86400,
+        }),
+      ).toEqual(
+        expect.objectContaining({
+          ssoSessionMaxLifespanRememberMe: 1209600,
+          ssoSessionIdleTimeoutRememberMe: 86400,
+        }),
+      );
+
+      // On, with Keycloak's 0: as long as a normal session.
+      expect(
+        await imported({
+          rememberMe: true,
+          ssoSessionMaxLifespan: 36000,
+          ssoSessionMaxLifespanRememberMe: 0,
+          ssoSessionIdleTimeoutRememberMe: 0,
+        }),
+      ).toEqual(
+        expect.objectContaining({
+          refreshTokenLifespan: 36000,
+          ssoSessionMaxLifespanRememberMe: 36000,
+          ssoSessionIdleTimeoutRememberMe: 0,
+        }),
+      );
+
+      // Off in Keycloak: off here, whatever the lifespan says.
+      expect(
+        await imported({
+          rememberMe: false,
+          ssoSessionMaxLifespanRememberMe: 1209600,
+          ssoSessionIdleTimeoutRememberMe: 30,
+        }),
+      ).toEqual(
+        expect.objectContaining({
+          ssoSessionMaxLifespanRememberMe: 0,
+          ssoSessionIdleTimeoutRememberMe: 60,
+        }),
+      );
+
+      // Absent: Idenplane's default lifespan.
+      const absent = await imported({});
+      expect(absent).not.toHaveProperty('ssoSessionMaxLifespanRememberMe');
+      expect(absent).toEqual(
+        expect.objectContaining({ ssoSessionIdleTimeoutRememberMe: 0 }),
+      );
+    });
+
     it('should use targetRealm if provided', async () => {
       await service.importRealm(mockKeycloakExport, {
         dryRun: false,

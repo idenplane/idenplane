@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+
 /**
  * How long an OAuth session and its refresh tokens live.
  *
@@ -44,6 +46,18 @@
  *
  * Activity is recorded even while the timeout is off, so that turning it on
  * judges each session by its real last use.
+ *
+ * ## Remember me
+ *
+ * A browser SSO session created with "remember me" in a realm whose
+ * `ssoSessionMaxLifespanRememberMe` is above 0 is remembered
+ * (`LoginSession.rememberMe`). It lives for that many seconds from sign-in,
+ * never less than a normal session, and its cookie lasts as long. Its idle
+ * timeout is the realm's `ssoSessionIdleTimeoutRememberMe` when that is
+ * above 0, else `ssoSessionIdleTimeout` (as in Keycloak). A session's
+ * `expiresAt` never moves after it is created, so a remembered session
+ * keeps its own lifetime. OAuth sessions and refresh tokens are not affected:
+ * remember-me is about the browser SSO session only.
  */
 export interface SessionLifetimeSettings {
   /** Seconds a normal session and its refresh tokens live. */
@@ -84,6 +98,52 @@ export function idleTimeoutSeconds(realm: {
   return idle > 0 ? idle : 0;
 }
 
+/** The realm settings that decide when a browser SSO session goes idle. */
+export interface LoginSessionIdleSettings {
+  ssoSessionIdleTimeout?: number | null;
+  /** Seconds a remembered session may go unused; 0 or absent = the realm's. */
+  ssoSessionIdleTimeoutRememberMe?: number | null;
+}
+
+/**
+ * The idle timeout of a browser SSO session in seconds, or 0 when it is off:
+ * a remembered session's own when the realm sets one, else the realm's.
+ */
+export function loginSessionIdleTimeoutSeconds(
+  realm: LoginSessionIdleSettings,
+  rememberMe = false,
+): number {
+  const own = realm.ssoSessionIdleTimeoutRememberMe ?? 0;
+  if (rememberMe && own > 0) return own;
+  return idleTimeoutSeconds(realm);
+}
+
+/** The realm settings that decide how long a browser SSO session lives. */
+export interface LoginSessionLifetimeSettings {
+  refreshTokenLifespan: number;
+  /** Seconds a remembered session lives; 0 or absent turns remember-me off. */
+  ssoSessionMaxLifespanRememberMe?: number | null;
+}
+
+/**
+ * How long a new browser SSO session lives, in seconds, and whether it is
+ * remembered: only when the user asked for it and the realm has remember-me
+ * on. A remembered session never lives less than a normal one.
+ */
+export function loginSessionLifetime(
+  realm: LoginSessionLifetimeSettings,
+  rememberMe: boolean,
+): { rememberMe: boolean; seconds: number } {
+  const remembered = realm.ssoSessionMaxLifespanRememberMe ?? 0;
+  if (rememberMe && remembered > 0) {
+    return {
+      rememberMe: true,
+      seconds: Math.max(remembered, realm.refreshTokenLifespan),
+    };
+  }
+  return { rememberMe: false, seconds: realm.refreshTokenLifespan };
+}
+
 /**
  * When a refresh token issued at `now` expires: its kind's lifespan from
  * now, but never after the session it belongs to. A token that outlived its
@@ -109,10 +169,11 @@ export function refreshTokenExpiresAt(
  */
 export const ACTIVITY_WRITE_INTERVAL_SECONDS = 60;
 
-function activityWriteIntervalMs(realm: {
-  ssoSessionIdleTimeout?: number | null;
-}): number {
-  const idle = idleTimeoutSeconds(realm);
+function activityWriteIntervalMs(
+  realm: LoginSessionIdleSettings,
+  rememberMe: boolean,
+): number {
+  const idle = loginSessionIdleTimeoutSeconds(realm, rememberMe);
   const seconds =
     idle > 0
       ? Math.min(ACTIVITY_WRITE_INTERVAL_SECONDS, Math.max(1, idle / 4))
@@ -120,13 +181,17 @@ function activityWriteIntervalMs(realm: {
   return seconds * 1000;
 }
 
-/** Whether a session last used at `lastActivityAt` has gone idle by `now`. */
+/**
+ * Whether a browser SSO session last used at `lastActivityAt` has gone idle
+ * by `now`. `rememberMe` is the session's own flag.
+ */
 export function isIdleExpired(
-  realm: { ssoSessionIdleTimeout?: number | null },
+  realm: LoginSessionIdleSettings,
   lastActivityAt: Date | null | undefined,
   now: Date = new Date(),
+  rememberMe = false,
 ): boolean {
-  const idle = idleTimeoutSeconds(realm);
+  const idle = loginSessionIdleTimeoutSeconds(realm, rememberMe);
   if (idle === 0 || !lastActivityAt) return false;
   return now.getTime() - lastActivityAt.getTime() > idle * 1000;
 }
@@ -136,15 +201,32 @@ export function isIdleExpired(
  * `now`: nothing when the idle timeout is off. For listings, counts and the
  * per-user cap, so an idle session is never shown or counted as active
  * between its end and the clean-up that deletes it.
+ *
+ * Where remembered sessions have an idle timeout of their own, each session
+ * is judged by its own timeout. That filter is an `AND`, so it can be spread
+ * next to a caller's own `OR`.
  */
 export function notIdleWhere(
-  realm: { ssoSessionIdleTimeout?: number | null },
+  realm: LoginSessionIdleSettings,
   now: Date = new Date(),
-): { lastActivityAt?: { gte: Date } } {
-  const idle = idleTimeoutSeconds(realm);
-  return idle > 0
-    ? { lastActivityAt: { gte: new Date(now.getTime() - idle * 1000) } }
-    : {};
+): Prisma.LoginSessionWhereInput {
+  const usedWithin = (idle: number): Prisma.LoginSessionWhereInput =>
+    idle > 0
+      ? { lastActivityAt: { gte: new Date(now.getTime() - idle * 1000) } }
+      : {};
+  const normal = loginSessionIdleTimeoutSeconds(realm, false);
+  const remembered = loginSessionIdleTimeoutSeconds(realm, true);
+  if (remembered === normal) return usedWithin(normal);
+  return {
+    AND: [
+      {
+        OR: [
+          { rememberMe: false, ...usedWithin(normal) },
+          { rememberMe: true, ...usedWithin(remembered) },
+        ],
+      },
+    ],
+  };
 }
 
 /**
@@ -153,13 +235,15 @@ export function notIdleWhere(
  * session costs one write a minute, not one per request.
  */
 export function activityWriteDue(
-  realm: { ssoSessionIdleTimeout?: number | null },
+  realm: LoginSessionIdleSettings,
   lastActivityAt: Date | null | undefined,
   now: Date = new Date(),
+  rememberMe = false,
 ): boolean {
   if (!lastActivityAt) return true;
   return (
-    now.getTime() - lastActivityAt.getTime() >= activityWriteIntervalMs(realm)
+    now.getTime() - lastActivityAt.getTime() >=
+    activityWriteIntervalMs(realm, rememberMe)
   );
 }
 
@@ -168,8 +252,9 @@ export function activityWriteDue(
  * conditional write skips it: another request already recorded the use.
  */
 export function activityWriteThreshold(
-  realm: { ssoSessionIdleTimeout?: number | null },
+  realm: LoginSessionIdleSettings,
   now: Date = new Date(),
+  rememberMe = false,
 ): Date {
-  return new Date(now.getTime() - activityWriteIntervalMs(realm));
+  return new Date(now.getTime() - activityWriteIntervalMs(realm, rememberMe));
 }

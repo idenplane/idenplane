@@ -4,10 +4,10 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idenplane"
-version = "0.3.0"
+version = "0.4.0"
 description = "Server-side Python SDK for the Idenplane admin API (OIDC discovery + user management)"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "Idenplane Maintainers", email = "maintainers@idenplane.com" },
@@ -19,7 +19,6 @@ classifiers = [
     "License :: OSI Approved :: MIT License",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
@@ -65,7 +64,7 @@ include = [
 
 [tool.ruff]
 line-length = 100
-target-version = "py39"
+target-version = "py310"
 
 [tool.ruff.lint]
 select = [
@@ -81,10 +80,6 @@ select = [
 ]
 ignore = [
     "E501",  # line-length handled by formatter
-    "UP006", # keep typing.List/Dict for py3.9 compatibility in TypedDicts
-    "UP007", # keep Optional[X] over X | None for py3.9
-    "UP035", # keep typing imports for py3.9
-    "UP045", # keep Optional[X] over X | None for py3.9
 ]
 
 [tool.ruff.lint.per-file-ignores]

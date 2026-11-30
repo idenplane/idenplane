@@ -17,6 +17,7 @@ Quick start::
         user = client.users.create({"username": "alice", "enabled": True})
 """
 
+from idenplane._version import __version__
 from idenplane.client import Client, Config
 from idenplane.discovery import DiscoveryCache, DiscoveryService, OpenIDConfiguration
 from idenplane.exceptions import (
@@ -36,8 +37,6 @@ from idenplane.users import (
     User,
     UserService,
 )
-
-__version__ = "0.3.0"
 
 __all__ = [
     "AuthError",
