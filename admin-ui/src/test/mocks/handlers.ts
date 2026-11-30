@@ -278,6 +278,10 @@ export const handlers = [
     return HttpResponse.json(makeFailedLoginHeatmap());
   }),
 
+  http.get(`${BASE}/realms/:name/brute-force/blocked-ips`, () => {
+    return HttpResponse.json([]);
+  }),
+
   http.get(`${BASE}/realms/:name/brute-force/locked-users`, () => {
     return HttpResponse.json([]);
   }),

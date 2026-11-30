@@ -274,7 +274,7 @@ With `passwordBreachCheck` on, every new password is looked up in Have I Been Pw
 
 - **Only a hash prefix leaves the server (k-anonymity).** Idenplane computes the SHA-1 of the password and sends only its first 5 hex characters to `https://api.pwnedpasswords.com/range/{prefix}`. The service answers with the several hundred hash suffixes in that range, and the match is done locally. The request asks for padding (`Add-Padding: true`), so the size of the answer does not reveal the range either. Neither the password nor its full hash is sent or logged.
 - **Fail-open.** If the service cannot be reached, answers with an error or takes longer than 3 seconds, the password is **accepted** and the server logs a warning (`Pwned Passwords lookup failed`). The other policy rules still apply. This is deliberate: failing closed would let an outage of a third-party service block every registration and password reset in the realm. If you need the check enforced at all times, watch for that warning.
-- The server needs outbound HTTPS to `api.pwnedpasswords.com`. The request goes through the same SSRF-safe client as webhooks, and redirects are not followed.
+- The server needs outbound HTTPS to `api.pwnedpasswords.com`, or to a self-hosted mirror set with [`PWNED_PASSWORDS_API_URL`](./environment-variables.md#breached-passwords). The request goes through the same SSRF-safe client as webhooks, and redirects are not followed.
 - The check is only made for a password that passes the other rules, and only when a password is set: existing passwords are not checked at sign-in.
 
 ```bash
@@ -349,6 +349,7 @@ The account lockout does not stop password spraying: one client trying a common 
 4. The client IP is the one used for the rate limits: `X-Forwarded-For` counts only from a trusted proxy (`TRUSTED_PROXIES`).
 5. It is part of brute-force protection: with `bruteForceEnabled` off it is off too. The failures are kept in the database with the account failures, so all replicas share them.
 6. Each block is written to the server log at `warn` level (`Sign-in from IP … blocked until …`).
+7. An admin can lift a block early: on the realm dashboard (**Blocked IP Addresses**, **Unblock**) or with the API below. Like unlocking a user, it needs a second factor checked in the last 15 minutes and refuses the admin API key. The IP's failures so far stop counting for it (they still count for their accounts' own lockout); new failures count from zero. The unblock is logged at `warn` and recorded as an admin event.
 
 ### API Endpoints
 
@@ -356,6 +357,8 @@ The account lockout does not stop password spraying: one client trying a common 
 PATCH /admin/realms/{realm}                                   # change the settings
 GET   /admin/realms/{realm}/brute-force/locked-users          # list locked users
 POST  /admin/realms/{realm}/brute-force/users/{userId}/unlock # unlock (asks for MFA step-up)
+GET   /admin/realms/{realm}/brute-force/blocked-ips           # list IPs blocked by the per-IP lockout
+POST  /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock # lift a block (asks for MFA step-up; URL-encode an IPv6 address)
 ```
 
 ---

@@ -464,11 +464,16 @@ describe('BruteForceService', () => {
     let warn: jest.SpyInstance;
 
     const matches = (row: Record<string, unknown>, where: object) =>
-      Object.entries(where).every(([key, cond]) =>
-        cond && typeof cond === 'object' && 'gte' in cond
-          ? (row[key] as Date) >= (cond as { gte: Date }).gte
-          : row[key] === cond,
-      );
+      Object.entries(where).every(([key, cond]) => {
+        if (cond && typeof cond === 'object' && !(cond instanceof Date)) {
+          const c = cond as { gte?: Date; lte?: Date; not?: unknown };
+          if (c.gte && !((row[key] as Date) >= c.gte)) return false;
+          if (c.lte && !((row[key] as Date) <= c.lte)) return false;
+          if ('not' in c && row[key] === c.not) return false;
+          return true;
+        }
+        return row[key] === cond;
+      });
 
     beforeEach(() => {
       jest.useFakeTimers({ now: new Date('2026-12-01T10:00:00Z') });
@@ -491,6 +496,31 @@ describe('BruteForceService', () => {
             .sort((a, b) => b.failedAt.getTime() - a.failedAt.getTime())
             .slice(0, take)
             .map((r) => ({ failedAt: r.failedAt })),
+      );
+      (prisma.loginFailure as any).groupBy = jest.fn(
+        async ({ where }: { where: object }) => {
+          const counts = new Map<string, number>();
+          for (const r of rows.filter((row) => matches(row, where))) {
+            counts.set(r.ipAddress!, (counts.get(r.ipAddress!) ?? 0) + 1);
+          }
+          return [...counts].map(([ipAddress, n]) => ({
+            ipAddress,
+            _count: { _all: n },
+          }));
+        },
+      );
+      (prisma.loginFailure as any).updateMany = jest.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: object;
+          data: { ipAddress: null };
+        }) => {
+          const hit = rows.filter((r) => matches(r, where));
+          hit.forEach((r) => Object.assign(r, data));
+          return { count: hit.length };
+        },
       );
       warn = jest
         .spyOn((service as any).logger, 'warn')
@@ -613,6 +643,73 @@ describe('BruteForceService', () => {
 
       expect(prisma.loginFailure.create).toHaveBeenCalledWith({
         data: { realmId: ipRealm.id, userId: null, ipAddress: IP },
+      });
+    });
+
+    describe('admin unblock', () => {
+      it('lists the blocked IPs, not those under the threshold', async () => {
+        await spray(5, IP);
+        await spray(3, OTHER_IP);
+
+        expect(await service.getBlockedIps(ipRealm)).toEqual([
+          { ipAddress: IP, lockedUntil: expect.any(Date) },
+        ]);
+      });
+
+      it('lists nothing while the IP lockout is off', async () => {
+        await spray(5, IP);
+        expect(
+          await service.getBlockedIps({
+            ...ipRealm,
+            ipLockoutEnabled: false,
+          } as Realm),
+        ).toEqual([]);
+      });
+
+      it('lifts a block at once, keeping the account failures', async () => {
+        await spray(5, IP);
+        expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(true);
+
+        expect(await service.unblockIp(ipRealm, IP)).toBe(true);
+
+        expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(false);
+        expect(await service.getBlockedIps(ipRealm)).toEqual([]);
+        // The rows stay for the accounts' own lockout, without the IP.
+        expect(rows).toHaveLength(5);
+        expect(rows.every((r) => r.ipAddress === null)).toBe(true);
+        expect(warn).toHaveBeenLastCalledWith(
+          expect.stringContaining(`Sign-in from IP ${IP} in realm`),
+        );
+        expect(warn.mock.lastCall[0]).toContain('unblocked by an admin');
+      });
+
+      it('counts again from zero after the unblock', async () => {
+        await spray(5, IP);
+        await service.unblockIp(ipRealm, IP);
+
+        await spray(4, IP);
+        expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(false);
+        await spray(1, IP);
+        expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(true);
+      });
+
+      it('leaves other IPs and realms alone', async () => {
+        await spray(5, IP);
+        await spray(5, OTHER_IP);
+
+        await service.unblockIp(ipRealm, OTHER_IP);
+
+        expect((await service.checkIpLocked(ipRealm, IP)).locked).toBe(true);
+        expect(
+          (prisma.loginFailure as any).updateMany.mock.calls[0][0].where,
+        ).toEqual(
+          expect.objectContaining({ realmId: ipRealm.id, ipAddress: OTHER_IP }),
+        );
+      });
+
+      it('reports an IP that was not blocked', async () => {
+        await spray(2, IP);
+        expect(await service.unblockIp(ipRealm, IP)).toBe(false);
       });
     });
   });

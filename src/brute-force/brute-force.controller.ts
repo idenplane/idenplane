@@ -8,7 +8,9 @@ import {
   HttpStatus,
   Req,
   UnauthorizedException,
+  BadRequestException,
 } from '@nestjs/common';
+import { isIP } from 'node:net';
 import {
   ApiTags,
   ApiOperation,
@@ -25,6 +27,7 @@ import { StepUpService } from '../step-up/step-up.service.js';
 import { ACR_MFA } from '../authn-core/acr.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { hasRecentAdminMfa } from '../admin-rbac/admin-access-policy.js';
+import { RequireRecentAdminMfa } from '../common/decorators/admin-access.decorator.js';
 import { LoginService } from '../login/login.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -77,6 +80,45 @@ export class BruteForceController {
     return { message: 'User unlocked' };
   }
 
+  /** IPs whose sign-ins are currently blocked by the per-IP lockout. */
+  @Get('blocked-ips')
+  @ApiOperation({ summary: 'List IP addresses blocked by the per-IP lockout' })
+  @ApiResponse({ status: 200, description: 'List of blocked IPs' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  getBlockedIps(@CurrentRealm() realm: Realm) {
+    return this.bruteForceService.getBlockedIps(realm);
+  }
+
+  /**
+   * POST /admin/realms/:realmName/brute-force/blocked-ips/:ip/unblock
+   *
+   * Lift a per-IP block before it ends by itself. Protected like unlocking
+   * a user: a second factor checked in the last 15 minutes, never the API
+   * key. `@RequireRecentAdminMfa()` makes the console's token ask for the
+   * step-up with a 403 it understands (instead of a 401 that signs out);
+   * requireAdminMfaStepUp then refuses the API key, as for unlockUser.
+   * The admin event interceptor records the request (resource BRUTE_FORCE).
+   */
+  @Post('blocked-ips/:ip/unblock')
+  @HttpCode(HttpStatus.OK)
+  @RequireRecentAdminMfa()
+  @ApiOperation({
+    summary: 'Unblock an IP address blocked by the per-IP lockout',
+  })
+  @ApiResponse({ status: 200, description: 'IP unblocked' })
+  @ApiResponse({ status: 400, description: 'Not an IP address' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async unblockIp(
+    @CurrentRealm() realm: Realm,
+    @Param('ip') ip: string,
+    @Req() req: Request,
+  ) {
+    if (isIP(ip) === 0) throw new BadRequestException('Not an IP address');
+    await this.requireAdminMfaStepUp(realm, req);
+    const wasBlocked = await this.bruteForceService.unblockIp(realm, ip);
+    return { message: wasBlocked ? 'IP unblocked' : 'IP was not blocked' };
+  }
+
   private async requireAdminMfaStepUp(
     realm: Realm,
     req: Request,
@@ -89,7 +131,7 @@ export class BruteForceController {
 
     if (adminUser.userId.startsWith('api-key:')) {
       throw new UnauthorizedException(
-        'MFA step-up is required to unlock a user. API key authentication is not permitted for this operation.',
+        'MFA step-up is required for this operation. API key authentication is not permitted for it.',
       );
     }
 
@@ -128,7 +170,7 @@ export class BruteForceController {
     const currentAcr = await this.stepUpService.getSessionAcr(loginSession.id);
     if (!this.stepUpService.satisfiesAcr(currentAcr, ACR_MFA)) {
       throw new UnauthorizedException(
-        'MFA step-up is required to unlock a user. Please complete MFA verification via POST /realms/:realmName/step-up/verify with acr=urn:idenplane:acr:mfa before retrying.',
+        'MFA step-up is required for this operation. Please complete MFA verification via POST /realms/:realmName/step-up/verify with acr=urn:idenplane:acr:mfa before retrying.',
       );
     }
   }

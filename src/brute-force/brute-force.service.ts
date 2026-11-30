@@ -249,6 +249,72 @@ export class BruteForceService {
   }
 
   /**
+   * The IPs currently blocked in the realm, the block that ends last first.
+   * Only an IP with at least `ipLockoutMaxFailures` recent failures can be
+   * blocked, so the database narrows the candidates down before each one is
+   * checked like a sign-in would be.
+   */
+  async getBlockedIps(
+    realm: Realm,
+  ): Promise<Array<{ ipAddress: string; lockedUntil: Date }>> {
+    if (!realm.bruteForceEnabled || !realm.ipLockoutEnabled) return [];
+    const { max, windowMs, durationMs } = this.ipLockoutLimits(realm);
+    const groups = await this.prisma.loginFailure.groupBy({
+      by: ['ipAddress'],
+      where: {
+        realmId: realm.id,
+        ipAddress: { not: null },
+        failedAt: { gte: new Date(Date.now() - windowMs - durationMs) },
+      },
+      _count: { _all: true },
+      having: { ipAddress: { _count: { gte: max } } },
+    });
+    const blocked: Array<{ ipAddress: string; lockedUntil: Date }> = [];
+    for (const group of groups) {
+      if (!group.ipAddress || group._count._all < max) continue;
+      const status = await this.checkIpLocked(realm, group.ipAddress);
+      if (status.locked && status.lockedUntil) {
+        blocked.push({
+          ipAddress: group.ipAddress,
+          lockedUntil: status.lockedUntil,
+        });
+      }
+    }
+    return blocked.sort(
+      (a, b) => b.lockedUntil.getTime() - a.lockedUntil.getTime(),
+    );
+  }
+
+  /**
+   * Lifts the block on `ip` before it ends by itself (an admin action).
+   *
+   * The lock is derived from the IP's failures, so lifting it means taking
+   * the IP off the failures recorded so far. They are not deleted: a
+   * failure against an account still counts towards that account's own
+   * lockout, which an IP unblock must not reset. The login events keep the
+   * IP for the record. Failures from now on count again from zero.
+   *
+   * Returns whether the IP was blocked.
+   */
+  async unblockIp(realm: Realm, ip: string): Promise<boolean> {
+    const { locked } = await this.checkIpLocked(realm, ip);
+    await this.prisma.loginFailure.updateMany({
+      where: {
+        realmId: realm.id,
+        ipAddress: ip,
+        failedAt: { lte: new Date() },
+      },
+      data: { ipAddress: null },
+    });
+    // A security event, logged like the lock itself (the admin event of the
+    // request records who did it).
+    this.logger.warn(
+      `Sign-in from IP ${ip} in realm ${realm.id} unblocked by an admin${locked ? '' : ' (it was not blocked)'}`,
+    );
+    return locked;
+  }
+
+  /**
    * Counts a failed sign-in that has no account to count it against (an
    * unknown username, a disabled or password-less account) towards the
    * per-IP lockout only. Without it, spraying usernames that do not exist

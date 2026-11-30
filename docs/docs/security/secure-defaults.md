@@ -52,6 +52,7 @@ The account lockout limits guesses per account, so it does nothing against passw
 - **No account is locked**, so a sprayer cannot use it to lock users out from somewhere else. A blocked attempt gets the usual "Invalid credentials", before the username is looked up.
 - **The cost:** everyone behind the blocked IP (an office NAT, a carrier-grade NAT) is refused until the block ends. 50 failures in 15 minutes is far more than users mistype behind one address, and far fewer than a spraying run needs. Raise it, or turn `ipLockoutEnabled` off, for a realm where many users share one address.
 - **Existing realms keep it off** after the upgrade, like every new default. Turn it on in the realm's **Security** settings (**Block an IP address after repeated failures**) or with `PATCH /admin/realms/{realm}` and `{"ipLockoutEnabled": true}`.
+- **Lifting a block.** An admin can unblock an IP early from the realm dashboard (**Blocked IP Addresses**) or with `POST /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock`. Like unlocking a user, this needs a recent second factor and is refused to the admin API key.
 - The IP is the trusted client IP (`X-Forwarded-For` only from `TRUSTED_PROXIES`). Each block is logged at `warn` level. See [Per-IP lockout](../configuration/options.md#per-ip-lockout).
 
 ### The trade-off: lockout as a denial of service

@@ -144,11 +144,13 @@ export interface SafeHost {
  * `SsrfBlockedError` (generic message) when nothing acceptable remains, and a
  * plain `Error` when DNS fails.
  */
-export async function resolveSafeHost(rawHostname: string): Promise<SafeHost> {
+export async function resolveSafeHost(
+  rawHostname: string,
+  allowPrivate: boolean = privateTargetsAllowed(),
+): Promise<SafeHost> {
   // Accept a bracketed IPv6 literal as well as a bare one.
   const hostname = rawHostname.trim().replace(/^\[|\]$/g, '');
   if (!hostname) throw new SsrfBlockedError();
-  const allowPrivate = privateTargetsAllowed();
 
   if (!allowPrivate && isBlockedHostnameLiteral(hostname)) {
     throw new SsrfBlockedError();
@@ -193,7 +195,16 @@ export async function resolveSafeHost(rawHostname: string): Promise<SafeHost> {
   };
 }
 
-export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
+/**
+ * `allowPrivate` widens the address policy for this one call, as
+ * `WEBHOOK_ALLOW_PRIVATE_TARGETS` does for all of them: for a URL the
+ * operator configured explicitly (a self-hosted Pwned Passwords mirror).
+ * Link-local and metadata addresses stay refused.
+ */
+export async function resolveSafeTarget(
+  rawUrl: string,
+  allowPrivate?: boolean,
+): Promise<SafeTarget> {
   let url: URL;
   try {
     url = new URL(rawUrl);
@@ -210,7 +221,7 @@ export async function resolveSafeTarget(rawUrl: string): Promise<SafeTarget> {
 
   // `URL#hostname` already strips the surrounding brackets from an IPv6
   // literal (e.g. "http://[::1]/" -> hostname "::1").
-  const { address, family } = await resolveSafeHost(url.hostname);
+  const { address, family } = await resolveSafeHost(url.hostname, allowPrivate);
   return { url, pinnedAddress: address, family };
 }
 
@@ -353,6 +364,11 @@ export class ResponseTooLargeError extends Error {
 export interface SafeGetOptions extends SafePostOptions {
   /** Largest response body read; a larger one is refused. Default 1 MiB. */
   maxBytes?: number;
+  /**
+   * Also allow private and loopback addresses (see `resolveSafeTarget`),
+   * for an operator-configured URL. Default: `WEBHOOK_ALLOW_PRIVATE_TARGETS`.
+   */
+  allowPrivateTargets?: boolean;
 }
 
 /**
@@ -367,7 +383,8 @@ export async function safeGet(
 ): Promise<SafePostResult> {
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxBytes = options.maxBytes ?? 1024 * 1024;
-  let target = await resolveSafeTarget(rawUrl);
+  const allowPrivate = options.allowPrivateTargets;
+  let target = await resolveSafeTarget(rawUrl, allowPrivate);
   for (let hop = 0; ; hop++) {
     const result = await sendPinnedRequest(
       target,
@@ -395,7 +412,7 @@ export async function safeGet(
     } catch {
       throw new SsrfBlockedError('Delivery blocked: invalid redirect location');
     }
-    target = await resolveSafeTarget(nextUrl.toString());
+    target = await resolveSafeTarget(nextUrl.toString(), allowPrivate);
   }
 }
 

@@ -27,6 +27,10 @@ import {
   loadUsageRetention,
   UsageRetentionConfigError,
 } from './usage/usage-retention.config.js';
+import {
+  loadPwnedPasswordsApi,
+  PwnedPasswordsConfigError,
+} from './password-policy/breached-password.service.js';
 import { startCertificateListener } from './realtime/certificate-listener.js';
 import { APP_VERSION } from './versioning/app-version.js';
 import {
@@ -131,10 +135,26 @@ function checkUsageRetentionConfig(): void {
   }
 }
 
+/**
+ * PWNED_PASSWORDS_API_URL: refuse to start on an unusable mirror URL, rather
+ * than skip every breached-password check (the check fails open).
+ */
+function checkPwnedPasswordsConfig(): void {
+  try {
+    loadPwnedPasswordsApi(process.env);
+  } catch (err) {
+    if (err instanceof PwnedPasswordsConfigError) {
+      throw new Error(`FATAL: ${err.message}`, { cause: err });
+    }
+    throw err;
+  }
+}
+
 async function bootstrap() {
   validateAdminApiKey();
   const mtlsConfig = checkMtlsConfig();
   checkUsageRetentionConfig();
+  checkPwnedPasswordsConfig();
 
   // The application's own logger from the first line on (startup-logger.ts),
   // so a start that fails still reports why, in the usual format. A module
