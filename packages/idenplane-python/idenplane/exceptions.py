@@ -7,8 +7,6 @@ failures without re-issuing the request.
 
 from __future__ import annotations
 
-from typing import Optional
-
 import requests
 
 
@@ -25,8 +23,8 @@ class IdenplaneError(Exception):
         self,
         message: str,
         *,
-        status_code: Optional[int] = None,
-        body: Optional[str] = None,
+        status_code: int | None = None,
+        body: str | None = None,
     ) -> None:
         super().__init__(message)
         self.message = message
@@ -34,10 +32,7 @@ class IdenplaneError(Exception):
         self.body = body
 
     def __repr__(self) -> str:
-        return (
-            f"{type(self).__name__}(message={self.message!r}, "
-            f"status_code={self.status_code!r})"
-        )
+        return f"{type(self).__name__}(message={self.message!r}, status_code={self.status_code!r})"
 
 
 class AuthError(IdenplaneError):
@@ -56,7 +51,7 @@ class ServerError(IdenplaneError):
     """Raised on 5xx Server Error responses."""
 
 
-def _read_body(resp: requests.Response) -> Optional[str]:
+def _read_body(resp: requests.Response) -> str | None:
     """Safely read a response body without raising."""
     try:
         text = resp.text

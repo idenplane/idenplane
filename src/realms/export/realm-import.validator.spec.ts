@@ -144,6 +144,21 @@ describe('validateV2Import', () => {
     expect(byPath.get('extra')).toBe('is not a known section');
   });
 
+  it('accepts the remember-me settings, as integers', () => {
+    const p = base();
+    p['realm'].ssoSessionMaxLifespanRememberMe = 0;
+    p['realm'].ssoSessionIdleTimeoutRememberMe = 86400;
+    expect(validateV2Import(p).problems).toEqual([]);
+
+    p['realm'].ssoSessionMaxLifespanRememberMe = '30 days';
+    const byPath = new Map(
+      validateV2Import(p).problems.map((x) => [x.path, x.message]),
+    );
+    expect(byPath.get('realm.ssoSessionMaxLifespanRememberMe')).toContain(
+      'integer',
+    );
+  });
+
   it('requires the fields without a default', () => {
     const p = base();
     delete p['clients'][0].clientId;

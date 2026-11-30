@@ -27,6 +27,44 @@ export interface KeycloakImportOptions {
   targetRealm?: string;
 }
 
+/**
+ * Keycloak's remember-me settings in Idenplane's terms. Keycloak offers
+ * "remember me" only where the realm's `rememberMe` is on, so a realm with
+ * it off gets a lifespan of 0 (off). Keycloak's lifespan of 0 means "as long
+ * as a normal session" with a persistent cookie; the closest here is the
+ * normal lifespan (`ssoSessionMaxLifespan`). Without either field the
+ * realm keeps Idenplane's default lifespan. The idle timeout means the same
+ * in both (0 = the realm's idle timeout), raised to the minimum of 60.
+ */
+function keycloakRememberMe(data: KeycloakRealmExport): {
+  ssoSessionMaxLifespanRememberMe?: number;
+  ssoSessionIdleTimeoutRememberMe: number;
+} {
+  const idle = data.ssoSessionIdleTimeoutRememberMe
+    ? Math.max(60, data.ssoSessionIdleTimeoutRememberMe)
+    : 0;
+  const lifespan = data.ssoSessionMaxLifespanRememberMe ?? 0;
+  if (data.rememberMe === false) {
+    return {
+      ssoSessionMaxLifespanRememberMe: 0,
+      ssoSessionIdleTimeoutRememberMe: idle,
+    };
+  }
+  if (lifespan > 0) {
+    return {
+      ssoSessionMaxLifespanRememberMe: lifespan,
+      ssoSessionIdleTimeoutRememberMe: idle,
+    };
+  }
+  if (data.rememberMe === true) {
+    return {
+      ssoSessionMaxLifespanRememberMe: data.ssoSessionMaxLifespan ?? 1800,
+      ssoSessionIdleTimeoutRememberMe: idle,
+    };
+  }
+  return { ssoSessionIdleTimeoutRememberMe: idle };
+}
+
 @Injectable()
 export class KeycloakImporterService {
   private readonly logger = new Logger(KeycloakImporterService.name);
@@ -164,6 +202,7 @@ export class KeycloakImporterService {
           ssoSessionIdleTimeout: data.ssoSessionIdleTimeout
             ? Math.max(60, data.ssoSessionIdleTimeout)
             : 0,
+          ...keycloakRememberMe(data),
           ...(data.smtpServer?.host && {
             smtpHost: data.smtpServer.host,
             smtpPort: parseInt(data.smtpServer.port ?? '587', 10),

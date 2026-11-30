@@ -15,6 +15,8 @@ function seedFromRealm(realm: Realm) {
     refreshTokenLifespan: realm.refreshTokenLifespan,
     offlineTokenLifespan: realm.offlineTokenLifespan ?? 2592000,
     ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout ?? 0,
+    ssoSessionMaxLifespanRememberMe: realm.ssoSessionMaxLifespanRememberMe ?? 2592000,
+    ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
   };
 }
 
@@ -39,6 +41,8 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
         refreshTokenLifespan: form.refreshTokenLifespan,
         offlineTokenLifespan: form.offlineTokenLifespan,
         ssoSessionIdleTimeout: form.ssoSessionIdleTimeout,
+        ssoSessionMaxLifespanRememberMe: form.ssoSessionMaxLifespanRememberMe,
+        ssoSessionIdleTimeoutRememberMe: form.ssoSessionIdleTimeoutRememberMe,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -158,6 +162,65 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
             Signs a user out after this long without activity: a browser session that is not used, or a
             refresh token that is not refreshed. 0 turns it off (the default); otherwise at least 60 seconds,
             and longer than the access token lifespan. Offline tokens are not affected.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="sso-session-max-lifespan-remember-me" className="mb-1.5 block text-sm font-medium text-muted">
+            Remember Me Session Lifespan
+          </label>
+          <div className="flex items-center gap-3">
+            <input
+              id="sso-session-max-lifespan-remember-me"
+              type="number"
+              min={0}
+              max={31536000}
+              value={form.ssoSessionMaxLifespanRememberMe}
+              onChange={(e) =>
+                setForm({ ...form, ssoSessionMaxLifespanRememberMe: Number(e.target.value) })
+              }
+              className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <span className="text-sm text-subtle">seconds</span>
+            <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
+              {form.ssoSessionMaxLifespanRememberMe > 0
+                ? formatDuration(form.ssoSessionMaxLifespanRememberMe)
+                : 'Remember me off'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            How long a browser session lasts when the user ticks &quot;remember me&quot;, and its cookie with it.
+            Never shorter than the refresh token lifespan. 0 turns remember me off: the session lasts as without
+            it and the cookie ends when the browser closes. Default: 30 days. Refresh tokens are not affected.
+          </p>
+        </div>
+
+        <div>
+          <label htmlFor="sso-session-idle-timeout-remember-me" className="mb-1.5 block text-sm font-medium text-muted">
+            Remember Me Idle Timeout
+          </label>
+          <div className="flex items-center gap-3">
+            <input
+              id="sso-session-idle-timeout-remember-me"
+              type="number"
+              min={0}
+              max={31536000}
+              value={form.ssoSessionIdleTimeoutRememberMe}
+              onChange={(e) =>
+                setForm({ ...form, ssoSessionIdleTimeoutRememberMe: Number(e.target.value) })
+              }
+              className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <span className="text-sm text-subtle">seconds</span>
+            <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
+              {form.ssoSessionIdleTimeoutRememberMe > 0
+                ? formatDuration(form.ssoSessionIdleTimeoutRememberMe)
+                : 'Same as idle timeout'}
+            </span>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            Signs out a remembered browser session after this long without activity. 0 (the default) uses the SSO
+            session idle timeout above; otherwise at least 60 seconds.
           </p>
         </div>
       </div>
