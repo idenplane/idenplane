@@ -43,6 +43,8 @@ export function makeRealm(overrides: Partial<Realm> = {}): Realm {
     webAuthnUserVerificationRequired: false,
     offlineTokenLifespan: 2592000,
     ssoSessionIdleTimeout: 0,
+    ssoSessionMaxLifespanRememberMe: 2592000,
+    ssoSessionIdleTimeoutRememberMe: 0,
     eventsEnabled: false,
     eventsExpiration: 0,
     adminEventsEnabled: false,

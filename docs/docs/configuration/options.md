@@ -148,10 +148,12 @@ These are the realm settings that bound a session. All values are seconds.
 | `offlineTokenLifespan` | integer | `2592000` | Lifetime of an offline session: one created with `offline_access`. It is counted from sign-in, and each rotated offline token is valid until then. Refreshing does not extend it, and there is no separate offline idle timeout. |
 | `maxSessionsPerUser` | integer | `10` | Sessions per user; the oldest is ended when a new one would go over. Offline sessions don't count and are never ended by it (since 0.12.0). `0` means no limit. |
 | `ssoSessionIdleTimeout` | integer | `0` (off) | Idle timeout, since 0.12.0 (Keycloak's setting of the same name). A browser SSO session not used for this long ends, and a normal refresh token not used for this long expires. `0` turns it off; otherwise at least `60`. Offline sessions are not affected. See [Idle timeout](#idle-timeout). |
+| `ssoSessionMaxLifespanRememberMe` | integer | `2592000` | Lifetime of a browser SSO session created with "remember me", and of its cookie, since 0.17.0 (Keycloak's setting of the same name). Never less than `refreshTokenLifespan`. `0` turns remember-me off. At most `31536000`. See [Remember me](#remember-me). |
+| `ssoSessionIdleTimeoutRememberMe` | integer | `0` | Idle timeout of a remembered browser SSO session, since 0.17.0 (Keycloak's setting of the same name). `0` means `ssoSessionIdleTimeout` applies; otherwise at least `60`. Refresh tokens are not affected. See [Remember me](#remember-me). |
 
 A session ends at its expiry: the refresh grant and token introspection refuse a refresh token whose session has expired, and an hourly job deletes expired sessions. Before 0.11.0 an offline session got the `refreshTokenLifespan` expiry, so offline tokens stopped working after about an hour.
 
-The hosted-login SSO cookie lasts for the browser session, or 30 days with "remember me".
+The hosted-login SSO cookie lasts for the browser session. With "remember me" it lasts as long as the remembered session: see [Remember me](#remember-me).
 
 #### Idle timeout
 
@@ -168,6 +170,19 @@ The hosted-login SSO cookie lasts for the browser session, or 30 days with "reme
 **Precision.** The last use of a browser session is written at most once a minute (more often for a timeout under 4 minutes), so a session can end up to a minute before the exact timeout, never after it. Activity is recorded even while the timeout is off, so turning it on judges each session by its real last use. Sessions that existed when you upgraded to 0.12.0 count as used at the upgrade.
 
 **Changing the value.** A browser session is judged by the current value at each use. A refresh token keeps the expiry it was issued with, so a new value applies to an OAuth session from its next refresh.
+
+#### Remember me
+
+When the user ticks "remember me" on the hosted login page, the browser SSO session is remembered (since 0.17.0):
+
+- It lives for `ssoSessionMaxLifespanRememberMe` seconds from sign-in (30 days by default), or for `refreshTokenLifespan` if that is longer. The `IDENPLANE_SESSION` cookie gets a `Max-Age` of the same length, so it survives a browser restart.
+- Its idle timeout is `ssoSessionIdleTimeoutRememberMe` when that is above `0`, else `ssoSessionIdleTimeout`, as in Keycloak. For example, `ssoSessionIdleTimeout: 1800` with `ssoSessionIdleTimeoutRememberMe: 604800` ends a normal session after 30 minutes unused, and a remembered one after 7 days unused. With both at `0` a remembered session has no idle timeout.
+
+Without "remember me" the session lives for `refreshTokenLifespan` and the cookie lasts for the browser session. `ssoSessionMaxLifespanRememberMe: 0` turns remember-me off for the realm: ticking the box then changes nothing.
+
+Remember-me is about the browser SSO session only. OAuth sessions and their refresh tokens keep `refreshTokenLifespan` and `ssoSessionIdleTimeout`, and offline sessions keep `offlineTokenLifespan`. While the remembered SSO session lasts, an application whose refresh token has expired can send the user through the authorization endpoint again and get new tokens without a password prompt.
+
+A session's lifetime is fixed when it is created, so a new `ssoSessionMaxLifespanRememberMe` applies to the next sign-ins. The idle timeouts are read at each use. Sessions created before 0.17.0 are not remembered.
 
 ### API Endpoints
 
@@ -475,6 +490,8 @@ const defaultRealmConfig = {
   offlineTokenLifespan: 2592000,
   maxSessionsPerUser: 10,
   ssoSessionIdleTimeout: 0, // off; since 0.12.0
+  ssoSessionMaxLifespanRememberMe: 2592000, // "remember me": 30 days; 0 = off; since 0.17.0
+  ssoSessionIdleTimeoutRememberMe: 0, // 0 = ssoSessionIdleTimeout applies; since 0.17.0
 
   // Password policy
   passwordMinLength: 8,

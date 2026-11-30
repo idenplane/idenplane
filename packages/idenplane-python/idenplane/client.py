@@ -12,11 +12,12 @@ import ipaddress
 import os
 from dataclasses import dataclass, field
 from types import TracebackType
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse
 
 import requests
 
+from idenplane._version import __version__
 from idenplane.exceptions import IdenplaneError, _raise_for_status
 
 if TYPE_CHECKING:
@@ -25,11 +26,11 @@ if TYPE_CHECKING:
     from idenplane.roles import RoleService
     from idenplane.users import UserService
 
-_USER_AGENT = "idenplane-python/0.3.0"
+_USER_AGENT = f"idenplane-python/{__version__}"
 _DEFAULT_TIMEOUT_SECONDS = 30.0
 
 
-def _is_loopback_host(host: Optional[str]) -> bool:
+def _is_loopback_host(host: str | None) -> bool:
     """Return whether host is localhost or a loopback IP literal."""
     if host is None:
         return False
@@ -63,7 +64,7 @@ class Config:
 
     base_url: str
     realm: str
-    admin_token: Optional[str] = None
+    admin_token: str | None = None
     timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS
     user_agent: str = _USER_AGENT
     extra_headers: dict[str, str] = field(default_factory=dict)
@@ -140,14 +141,14 @@ class Client:
         self,
         config: Config,
         *,
-        session: Optional[requests.Session] = None,
+        session: requests.Session | None = None,
     ) -> None:
         self._config = config
         self._session = session if session is not None else requests.Session()
-        self._users: Optional[UserService] = None
-        self._discovery: Optional[DiscoveryService] = None
-        self._roles: Optional[RoleService] = None
-        self._groups: Optional[GroupService] = None
+        self._users: UserService | None = None
+        self._discovery: DiscoveryService | None = None
+        self._roles: RoleService | None = None
+        self._groups: GroupService | None = None
         self._closed = False
 
     @property
@@ -223,8 +224,8 @@ class Client:
         method: str,
         url: str,
         *,
-        json: Optional[Any] = None,
-        params: Optional[dict[str, str]] = None,
+        json: Any | None = None,
+        params: dict[str, str] | None = None,
     ) -> requests.Response:
         """Build, authenticate, and dispatch an admin API request.
 
@@ -272,8 +273,8 @@ class Client:
 
     def __exit__(
         self,
-        exc_type: Optional[type[BaseException]],
-        exc: Optional[BaseException],
-        tb: Optional[TracebackType],
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
     ) -> None:
         self.close()

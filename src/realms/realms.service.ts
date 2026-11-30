@@ -147,6 +147,8 @@ export class RealmsService {
         // Session management
         maxSessionsPerUser: dto.maxSessionsPerUser,
         ssoSessionIdleTimeout: dto.ssoSessionIdleTimeout,
+        ssoSessionMaxLifespanRememberMe: dto.ssoSessionMaxLifespanRememberMe,
+        ssoSessionIdleTimeoutRememberMe: dto.ssoSessionIdleTimeoutRememberMe,
         // Theming
         themeName: dto.themeName,
         theme:
@@ -370,6 +372,8 @@ export class RealmsService {
       // Session management
       maxSessionsPerUser: dto.maxSessionsPerUser,
       ssoSessionIdleTimeout: dto.ssoSessionIdleTimeout,
+      ssoSessionMaxLifespanRememberMe: dto.ssoSessionMaxLifespanRememberMe,
+      ssoSessionIdleTimeoutRememberMe: dto.ssoSessionIdleTimeoutRememberMe,
       // Theming
       themeName: dto.themeName,
       theme: dto.theme,
