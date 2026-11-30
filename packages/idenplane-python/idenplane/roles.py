@@ -8,7 +8,7 @@ SDK's ``RoleService``.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any
 from urllib.parse import quote
 
 import requests
@@ -87,8 +87,8 @@ class RoleService:
         method: str,
         url: str,
         *,
-        json: Optional[Any] = None,
-        params: Optional[dict[str, str]] = None,
+        json: Any | None = None,
+        params: dict[str, str] | None = None,
     ) -> requests.Response:
         """Build, authenticate, and dispatch an admin API request.
 
@@ -98,7 +98,7 @@ class RoleService:
         return self._client._do_request(method, url, json=json, params=params)
 
     @staticmethod
-    def _parse_role_body(resp: requests.Response) -> Optional[Role]:
+    def _parse_role_body(resp: requests.Response) -> Role | None:
         """Decode a JSON role body or return ``None`` if absent/invalid."""
         if not resp.content:
             return None

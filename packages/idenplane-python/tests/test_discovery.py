@@ -160,7 +160,9 @@ class TestDiscoveryService:
     @responses.activate
     def test_invalid_json_raises_idenplane_error(self) -> None:
         url = "https://auth.example.com/realms/test/.well-known/openid-configuration"
-        responses.add(responses.GET, url, body="not json", status=200, content_type="application/json")
+        responses.add(
+            responses.GET, url, body="not json", status=200, content_type="application/json"
+        )
 
         with _make_client() as client, pytest.raises(IdenplaneError, match="not valid JSON"):
             client.discovery.get()

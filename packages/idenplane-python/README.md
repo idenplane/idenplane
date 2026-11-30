@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.3.0-blue" alt="v0.3.0" />
-  <img src="https://img.shields.io/badge/python-3.9%2B-blue" alt="Python 3.9+" />
+  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="v0.4.0" />
+  <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />
 </p>
@@ -24,7 +24,7 @@
 pip install idenplane
 ```
 
-Requires Python 3.9 or newer. The only runtime dependency is `requests`.
+Requires Python 3.10 or newer. The only runtime dependency is `requests`.
 
 ---
 
@@ -47,12 +47,14 @@ with Client(cfg) as client:
     print(oidc["token_endpoint"])
 
     # Create a user
-    user = client.users.create({
-        "username": "alice",
-        "email": "alice@example.com",
-        "firstName": "Alice",
-        "enabled": True,
-    })
+    user = client.users.create(
+        {
+            "username": "alice",
+            "email": "alice@example.com",
+            "firstName": "Alice",
+            "enabled": True,
+        }
+    )
     print(user["id"])
 ```
 
@@ -68,9 +70,7 @@ with Client(Config.from_env()) as client:
     user = client.users.get("user-id-123")
 
     # List with filters and pagination (page is 1-based, limit defaults to 20)
-    result = client.users.list(
-        ListUsersOptions(page=1, limit=25, search="alice", enabled=True)
-    )
+    result = client.users.list(ListUsersOptions(page=1, limit=25, search="alice", enabled=True))
     print(result["total"], "users")
     for u in result["users"]:
         print(u["username"])
@@ -120,10 +120,10 @@ exposed via `client.discovery.cache` for tests and advanced use:
 
 ```python
 with Client(cfg) as client:
-    client.discovery.get()              # network call
-    client.discovery.get()              # cache hit
-    client.discovery.invalidate()       # clear all realms
-    client.discovery.refresh()          # forced refetch
+    client.discovery.get()  # network call
+    client.discovery.get()  # cache hit
+    client.discovery.invalidate()  # clear all realms
+    client.discovery.refresh()  # forced refetch
 ```
 
 ---
