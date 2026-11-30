@@ -15,6 +15,8 @@ describe('SessionStepUpTrigger', () => {
 
   const baseProfile = {
     sessionId: 'session-1',
+    realmId: 'realm-1',
+    clientId: 'web-app',
     riskScore: 65,
     riskLevel: 'HIGH' as const,
     stepUpReason: 'Impossible travel detected',
@@ -22,7 +24,8 @@ describe('SessionStepUpTrigger', () => {
     session: {
       id: 'session-1',
       userId: 'user-1',
-      realmId: 'realm-1',
+      // As the token grants write it: the realm and client are the profile's.
+      realmId: '',
       clientId: null,
       user: { username: 'alice', email: 'alice@example.com' },
     },
@@ -134,6 +137,12 @@ describe('SessionStepUpTrigger', () => {
 
       expect(sessionEvents.emitStepUpRequired).toHaveBeenCalledTimes(1);
       expect(prisma.continuousRiskEvent.create).toHaveBeenCalledTimes(1);
+      expect(prisma.continuousRiskEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: 'realm-1',
+          clientId: 'web-app',
+        }),
+      });
       expect(prisma.sessionRiskProfile.updateMany).toHaveBeenCalledWith({
         where: { sessionId: 'session-1', stepUpNotifiedAt: null },
         data: { stepUpNotifiedAt: expect.any(Date) },

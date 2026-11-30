@@ -9,14 +9,17 @@ describe('SessionTerminationService', () => {
 
   const mockProfile = {
     sessionId: 'sess-1',
+    realmId: 'realm-1',
+    clientId: 'client-1',
     riskScore: 95,
     riskLevel: 'CRITICAL',
     terminationReason: null,
     session: {
       id: 'sess-1',
       userId: 'user-1',
-      realmId: 'realm-1',
-      clientId: 'client-1',
+      // As the token grants write it: the realm and client are the profile's.
+      realmId: '',
+      clientId: null,
       user: { username: 'alice', email: 'alice@example.com' },
     },
   };
@@ -95,6 +98,18 @@ describe('SessionTerminationService', () => {
         'sess-1',
         'oauth',
       );
+    });
+
+    it("files the audit event under the profile's realm and client", async () => {
+      await service.terminateSessionById('sess-1');
+
+      expect(prisma.continuousRiskEvent.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: 'realm-1',
+          clientId: 'client-1',
+          action: 'TERMINATE_SESSION',
+        }),
+      });
     });
 
     it('emails the affected user with the realm name resolved from realmId', async () => {

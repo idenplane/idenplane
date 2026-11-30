@@ -28,17 +28,23 @@ export class ContinuousVerificationScheduler {
     if (!this.leader.isLeader()) return;
     const now = new Date();
 
-    // Find all active sessions that are due for re-evaluation
+    // Find all active sessions that are due for re-evaluation. A profile
+    // created at sign-in (SessionRiskEnrollment) has no nextEvaluationAt yet,
+    // so it is due at once. Only realms that still have adaptive
+    // authentication on, the switch that enrolls sessions: turning it off
+    // stops the re-evaluation of the sessions already enrolled.
     const sessionsToEvaluate = await this.prisma.sessionRiskProfile.findMany({
       where: {
         terminateSession: false,
         OR: [{ nextEvaluationAt: { lte: now } }, { nextEvaluationAt: null }],
+        realm: { adaptiveAuthEnabled: true },
       },
       select: {
         id: true,
         sessionId: true,
         realmId: true,
         userId: true,
+        clientId: true,
         riskScore: true,
         riskLevel: true,
         trustScore: true,
@@ -66,7 +72,6 @@ export class ContinuousVerificationScheduler {
           select: {
             id: true,
             userId: true,
-            realmId: true,
             clientId: true,
             ipAddress: true,
             userAgent: true,
@@ -78,12 +83,15 @@ export class ContinuousVerificationScheduler {
           continue;
         }
 
-        // Build session context for risk assessment
+        // Build session context for risk assessment. The realm and client
+        // come from the profile: the token grants leave sessions.realm_id
+        // empty and sessions.client_id null, so the session's own would
+        // find no thresholds or policies and file events under no realm.
         const context = {
           sessionId: session.id,
           userId: session.userId,
-          realmId: session.realmId,
-          clientId: session.clientId,
+          realmId: profile.realmId,
+          clientId: profile.clientId ?? session.clientId,
           ipAddress: session.ipAddress,
           userAgent: session.userAgent,
           deviceFingerprint: null,

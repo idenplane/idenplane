@@ -6,6 +6,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { UserFederationModule } from '../user-federation/user-federation.module.js';
 import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js';
+import { SessionRiskEnrollmentModule } from '../continuous-verification/session-risk-enrollment.module.js';
 import { ServiceAccountsModule } from '../service-accounts/service-accounts.module.js';
 
 @Module({
@@ -15,6 +16,7 @@ import { ServiceAccountsModule } from '../service-accounts/service-accounts.modu
     StepUpCoreModule,
     UserFederationModule,
     BackchannelLogoutModule,
+    SessionRiskEnrollmentModule,
     // The API key grant authorizes keys through ServiceAccountsService.
     ServiceAccountsModule,
   ],
