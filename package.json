@@ -58,7 +58,7 @@
     "handlebars": "^4.7.10",
     "helmet": "^8.3.0",
     "ioredis": "^6.1.0",
-    "jose": "^6.2.10",
+    "jose": "^6.2.18",
     "ldapts": "^9.3.6",
     "maxmind": "^5.1.0",
     "nestjs-pino": "^5.3.2",
