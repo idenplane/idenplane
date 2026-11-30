@@ -9,6 +9,22 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **CAPTCHA on the sign-in page after failed sign-ins, and on the forgot-password page.** CAPTCHA protected self-registration only. Two new uses share the provider and keys already configured for registration (reCAPTCHA v3 or hCaptcha):
+  - **Sign-in (`captchaOnLogin`):** once the client IP, or the account the username names, has `captchaLoginAfterFailures` (default `3`) failed sign-ins within `failureResetTime`, the hosted sign-in page shows the widget and every sign-in from there must solve it. A person who signs in normally never sees it, and no provider is called while it is not required. Failures are the brute-force records (`login_failures`), unknown usernames included for the IP; they are now recorded for the CAPTCHA even in a realm with brute-force protection or the per-IP lockout off. A required CAPTCHA that is missing or wrong gets the same "Invalid credentials" as a wrong password, and is not counted as a failed password: the password is not checked.
+  - **Forgot password (`captchaOnResetPassword`, off by default):** the page always shows the widget and the request is refused without a valid token, before the address is looked up.
+  - **Fails closed**, like registration: when the provider cannot be reached or the realm's provider settings are incomplete, a sign-in that needs a CAPTCHA, or a password reset request, is refused with a "temporarily unavailable" message.
+  - **The password grant** (`grant_type=password`) cannot show a CAPTCHA and is not affected: it stays protected by the per-account and per-IP lockouts. Custom authentication flows bound to the login are not affected either.
+  - Both built-in themes render the widget, with the provider's origins added to the page's Content Security Policy only while it is shown. A custom `login.hbs` or `forgot-password.hbs` receives `captcha` like `register.hbs` does.
+  - **Defaults:** off in every existing realm. A realm created through the admin API afterwards gets `captchaOnLogin` on when it is created with a complete CAPTCHA provider (provider, site key and secret), off otherwise. `captchaOnResetPassword` is off unless turned on.
+
+  The three settings are in the admin API, the admin console (**Registration Settings → CAPTCHA Protection**), and realm export and import. Turning either one on without a complete provider is refused with `400`, as for registration. See [Self-Registration and CAPTCHA](https://docs.idenplane.com/guides/registration-captcha).
+
+### Before you upgrade
+
+- **CAPTCHA on sign-in and password reset:** a database migration adds three columns to `realms`: `captcha_on_login` and `captcha_on_reset_password` (both `false` for every existing realm) and `captcha_login_after_failures` (`3`). Nothing changes for existing realms until an admin turns them on. A custom `login.hbs` or `forgot-password.hbs` must render the widget (see the guide) before you turn them on, or users who need a CAPTCHA cannot sign in or reset their password.
+
 ## [0.17.0] - 2026-11-30
 
 Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.

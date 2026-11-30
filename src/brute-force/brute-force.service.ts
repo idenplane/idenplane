@@ -67,7 +67,16 @@ export class BruteForceService {
     userId: string,
     ipAddress?: string | null,
   ): Promise<void> {
-    if (!realm.bruteForceEnabled) return;
+    if (!realm.bruteForceEnabled) {
+      // No lockout, but the failure still counts towards the sign-in
+      // CAPTCHA (captchaOnLogin), which reads these records.
+      if (realm.captchaOnLogin) {
+        await this.prisma.loginFailure.create({
+          data: { realmId: realm.id, userId, ipAddress: ipAddress ?? null },
+        });
+      }
+      return;
+    }
 
     const maxFailures = Math.max(realm.maxLoginFailures, 1);
     const resetTime = Math.max(realm.failureResetTime, 1);
@@ -318,13 +327,22 @@ export class BruteForceService {
    * Counts a failed sign-in that has no account to count it against (an
    * unknown username, a disabled or password-less account) towards the
    * per-IP lockout only. Without it, spraying usernames that do not exist
-   * would never be counted.
+   * would never be counted. With the sign-in CAPTCHA on (captchaOnLogin) it
+   * is recorded even while the per-IP lockout is off, since the CAPTCHA
+   * counts the IP's failures too.
    */
   async recordIpFailure(
     realm: Realm,
     ip: string | null | undefined,
   ): Promise<void> {
-    if (!this.ipLockoutActive(realm, ip)) return;
+    if (!this.ipLockoutActive(realm, ip)) {
+      if (realm.captchaOnLogin && ip && ip !== 'unknown') {
+        await this.prisma.loginFailure.create({
+          data: { realmId: realm.id, userId: null, ipAddress: ip },
+        });
+      }
+      return;
+    }
     await this.prisma.loginFailure.create({
       data: { realmId: realm.id, userId: null, ipAddress: ip },
     });

@@ -1,7 +1,8 @@
 /**
  * Pure helpers for a realm's CAPTCHA settings, shared by the verifier
- * (CaptchaService), the hosted registration page (widget + CSP) and the admin
- * validation in RealmsService. No Nest or Prisma runtime imports, so any
+ * (CaptchaService), the hosted pages that render a widget (registration,
+ * sign-in after failed attempts, forgot password: widget + CSP) and the
+ * admin validation in RealmsService. No Nest or Prisma runtime imports, so any
  * module can use them without creating an import cycle.
  */
 
@@ -25,7 +26,12 @@ export const CAPTCHA_ENV_SECRET: Record<CaptchaProviderName, string> = {
 
 /** The realm columns that hold CAPTCHA settings (secrets as stored: encrypted). */
 export interface CaptchaRealmFields {
+  /** CAPTCHA on self-registration. */
   captchaEnabled: boolean;
+  /** CAPTCHA on the hosted sign-in page after failed sign-ins. */
+  captchaOnLogin: boolean;
+  /** CAPTCHA on the hosted forgot-password page. */
+  captchaOnResetPassword: boolean;
   captchaProvider: string | null;
   recaptchaSiteKey: string | null;
   recaptchaSecretKey: string | null;
@@ -70,16 +76,43 @@ export function captchaEnvSecret(
   return nonBlank(env(CAPTCHA_ENV_SECRET[provider]));
 }
 
+/** Whether any page of the realm uses its CAPTCHA provider. */
+export function captchaInUse(
+  realm: Pick<
+    CaptchaRealmFields,
+    'captchaEnabled' | 'captchaOnLogin' | 'captchaOnResetPassword'
+  >,
+): boolean {
+  return (
+    realm.captchaEnabled || realm.captchaOnLogin || realm.captchaOnResetPassword
+  );
+}
+
 /**
- * Why a realm with CAPTCHA turned on could not verify a token, or null when
- * its settings are complete. The message is for administrators and server
- * logs, never for end users. A disabled realm is always complete.
+ * Why a realm with CAPTCHA turned on (for registration, sign-in or password
+ * reset) could not verify a token, or null when its settings are complete.
+ * The message is for administrators and server logs, never for end users. A
+ * realm that uses CAPTCHA nowhere is always complete.
  */
 export function captchaConfigProblem(
   realm: CaptchaRealmFields,
   env: (key: string) => string | undefined,
 ): string | null {
-  if (!realm.captchaEnabled) return null;
+  if (!captchaInUse(realm)) return null;
+  return captchaProviderProblem(realm, env);
+}
+
+/**
+ * Why the realm's provider settings (provider, site key, secret) could not
+ * verify a token, whichever page turns CAPTCHA on, or null when complete.
+ */
+export function captchaProviderProblem(
+  realm: Omit<
+    CaptchaRealmFields,
+    'captchaEnabled' | 'captchaOnLogin' | 'captchaOnResetPassword'
+  >,
+  env: (key: string) => string | undefined,
+): string | null {
   const provider = realm.captchaProvider;
   if (!isCaptchaProvider(provider)) {
     return `CAPTCHA is enabled but captchaProvider must be one of: ${CAPTCHA_PROVIDERS.join(', ')}.`;
@@ -97,7 +130,7 @@ export function captchaConfigProblem(
   return null;
 }
 
-/** What the hosted registration page needs to render a provider's widget. */
+/** What a hosted page needs to render a provider's widget. */
 export interface CaptchaWidget {
   provider: CaptchaProviderName;
   siteKey: string;
@@ -129,6 +162,20 @@ export function captchaWidget(
   >,
 ): CaptchaWidget | null {
   if (!realm.captchaEnabled) return null;
+  return captchaProviderWidget(realm);
+}
+
+/**
+ * The widget of the realm's configured provider, or null when the realm has
+ * no usable provider or site key. The caller decides whether its page needs
+ * one (sign-in after failed attempts, forgot password).
+ */
+export function captchaProviderWidget(
+  realm: Pick<
+    CaptchaRealmFields,
+    'captchaProvider' | 'recaptchaSiteKey' | 'hcaptchaSiteKey'
+  >,
+): CaptchaWidget | null {
   const provider = realm.captchaProvider;
   if (!isCaptchaProvider(provider)) return null;
   const siteKey = captchaSiteKey(realm, provider);
@@ -154,8 +201,9 @@ export type CspSourceAdditions = Partial<
 
 /**
  * Exactly the origins each provider's widget loads from, as documented by the
- * providers. Only the hosted registration page adds them, and only when the
- * realm has CAPTCHA turned on.
+ * providers. Only a hosted page that renders the widget adds them: the
+ * registration page with CAPTCHA on, the sign-in page while it requires a
+ * CAPTCHA, and the forgot-password page with CAPTCHA on.
  */
 export function captchaCspSources(
   provider: CaptchaProviderName,

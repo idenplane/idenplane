@@ -98,6 +98,18 @@ describe('BruteForceService', () => {
       expect(prisma.loginFailure.create).not.toHaveBeenCalled();
     });
 
+    it('records the failure for the sign-in CAPTCHA, without any lockout, when brute force is off', async () => {
+      const captchaOnly = { ...disabledRealm, captchaOnLogin: true } as Realm;
+
+      await service.recordFailure(captchaOnly, 'user-1', '10.0.0.1');
+
+      expect(prisma.loginFailure.create).toHaveBeenCalledWith({
+        data: { realmId: 'realm-1', userId: 'user-1', ipAddress: '10.0.0.1' },
+      });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
     it('reruns a transaction that PostgreSQL aborted as a serialization conflict', async () => {
       const conflict = Object.assign(new Error('DriverAdapterError'), {
         cause: { kind: 'TransactionWriteConflict' },
@@ -629,6 +641,25 @@ describe('BruteForceService', () => {
       await service.recordIpFailure(off, IP);
       expect(prisma.loginFailure.create).not.toHaveBeenCalled();
       expect((await service.checkIpLocked(off, IP)).locked).toBe(false);
+    });
+
+    it('records an unknown-username failure for the sign-in CAPTCHA while the IP lockout is off', async () => {
+      const captchaOnly = {
+        ...ipRealm,
+        ipLockoutEnabled: false,
+        captchaOnLogin: true,
+      } as Realm;
+
+      await service.recordIpFailure(captchaOnly, IP);
+      await service.recordIpFailure(captchaOnly, 'unknown');
+      await service.recordIpFailure(captchaOnly, undefined);
+
+      expect(prisma.loginFailure.create).toHaveBeenCalledTimes(1);
+      expect(prisma.loginFailure.create).toHaveBeenCalledWith({
+        data: { realmId: ipRealm.id, userId: null, ipAddress: IP },
+      });
+      // Nothing is blocked: the lockout itself stays off.
+      expect((await service.checkIpLocked(captchaOnly, IP)).locked).toBe(false);
     });
 
     it('ignores a missing or unknown client IP', async () => {

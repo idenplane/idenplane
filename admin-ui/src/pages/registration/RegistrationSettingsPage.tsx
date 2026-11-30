@@ -30,6 +30,9 @@ export default function RegistrationSettingsPage() {
     hcaptchaSiteKey: '',
     hcaptchaSecretKey: '',
     captchaScoreThreshold: 0.5,
+    captchaOnLogin: false,
+    captchaLoginAfterFailures: 3,
+    captchaOnResetPassword: false,
   });
 
   // Seed the editable form from fetched data when the loaded realm changes.
@@ -51,6 +54,9 @@ export default function RegistrationSettingsPage() {
       hcaptchaSiteKey: realm.hcaptchaSiteKey || '',
       hcaptchaSecretKey: realm.hcaptchaSecretKey || '',
       captchaScoreThreshold: realm.captchaScoreThreshold ?? 0.5,
+      captchaOnLogin: realm.captchaOnLogin ?? false,
+      captchaLoginAfterFailures: realm.captchaLoginAfterFailures ?? 3,
+      captchaOnResetPassword: realm.captchaOnResetPassword ?? false,
     });
   }
 
@@ -73,6 +79,9 @@ export default function RegistrationSettingsPage() {
     e.preventDefault();
     mutation.mutate(form);
   };
+
+  // The provider and keys serve every page that asks for a CAPTCHA.
+  const captchaUsed = form.captchaEnabled || form.captchaOnLogin || form.captchaOnResetPassword;
 
   if (isLoading) {
     return (
@@ -194,10 +203,52 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaEnabled: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Enable CAPTCHA</span>
+                <span className="ml-2 text-sm text-muted">Enable CAPTCHA on registration</span>
               </label>
 
-              {form.captchaEnabled && (
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={form.captchaOnLogin}
+                  onChange={(e) => setForm({ ...form, captchaOnLogin: e.target.checked })}
+                  className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
+                />
+                <span className="ml-2 text-sm text-muted">Require CAPTCHA on sign-in after failed attempts</span>
+              </label>
+
+              {form.captchaOnLogin && (
+                <div className="pl-6">
+                  <label htmlFor="captchaLoginAfterFailures" className="block text-sm font-medium text-muted mb-1">
+                    Failed sign-ins before CAPTCHA
+                  </label>
+                  <input
+                    id="captchaLoginAfterFailures"
+                    type="number"
+                    min="1"
+                    max="100"
+                    value={form.captchaLoginAfterFailures}
+                    onChange={(e) => setForm({ ...form, captchaLoginAfterFailures: parseInt(e.target.value, 10) || 1 })}
+                    className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
+                  />
+                  <p className="mt-1 text-xs text-subtle">
+                    Counted per client IP and per account, within the brute-force failure window. The hosted sign-in
+                    page shows the CAPTCHA only from then on. The password grant (API) cannot show one and stays
+                    protected by the lockouts.
+                  </p>
+                </div>
+              )}
+
+              <label className="flex items-center">
+                <input
+                  type="checkbox"
+                  checked={form.captchaOnResetPassword}
+                  onChange={(e) => setForm({ ...form, captchaOnResetPassword: e.target.checked })}
+                  className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
+                />
+                <span className="ml-2 text-sm text-muted">Require CAPTCHA on the forgot-password page</span>
+              </label>
+
+              {captchaUsed && (
                 <div className="pl-6 space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-muted mb-1">Provider</label>

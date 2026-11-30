@@ -8,8 +8,8 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { CryptoService } from '../crypto/crypto.service.js';
 import {
-  captchaConfigProblem,
   captchaEnvSecret,
+  captchaProviderProblem,
   captchaSiteKey,
   captchaStoredSecret,
   type CaptchaProviderName,
@@ -56,6 +56,11 @@ export interface CaptchaVerifyOptions {
    * leaves it unset: its callers render the widget on their own domains.
    */
   expectedHostname?: string;
+  /**
+   * What the 503 for an unreachable provider or an incomplete realm
+   * configuration says to the user. Defaults to the registration message.
+   */
+  unavailableMessage?: string;
 }
 
 interface SiteverifyResponse {
@@ -97,16 +102,32 @@ export class CaptchaService {
     options: CaptchaVerifyOptions,
   ): Promise<void> {
     if (!realm.captchaEnabled) return;
+    await this.verifyToken(realm, token, options);
+  }
 
+  /**
+   * Verifies `token` with the realm's provider, whatever page turned the
+   * CAPTCHA on: the caller has already decided that this request needs one
+   * (sign-in after failed attempts, forgot password). Same answers as
+   * {@link verifyForRealm}, and it fails closed the same way; the 503 carries
+   * `options.unavailableMessage` when set.
+   */
+  async verifyToken(
+    realm: RealmForCaptcha,
+    token: unknown,
+    options: CaptchaVerifyOptions,
+  ): Promise<void> {
+    const unavailable =
+      options.unavailableMessage ?? CAPTCHA_UNAVAILABLE_MESSAGE;
     const env = (key: string) => this.config.get<string>(key);
-    const problem = captchaConfigProblem(realm, env);
+    const problem = captchaProviderProblem(realm, env);
     if (problem) {
       this.logger.error(
-        `Realm '${realm.name}': refusing registration, ${problem}`,
+        `Realm '${realm.name}': refusing ${options.action}, ${problem}`,
       );
-      throw new ServiceUnavailableException(CAPTCHA_UNAVAILABLE_MESSAGE);
+      throw new ServiceUnavailableException(unavailable);
     }
-    // captchaConfigProblem guarantees a known provider, a site key and a secret.
+    // captchaProviderProblem guarantees a known provider, a site key and a secret.
     const provider = realm.captchaProvider as CaptchaProviderName;
     const siteKey = captchaSiteKey(realm, provider)!;
     const stored = captchaStoredSecret(realm, provider);
@@ -121,7 +142,7 @@ export class CaptchaService {
       this.reject(realm, provider, ['token-too-long']);
     }
 
-    const data = await this.callProvider(realm, provider, {
+    const data = await this.callProvider(realm, provider, unavailable, {
       secret,
       response: token,
       remoteip: options.remoteIp,
@@ -159,6 +180,7 @@ export class CaptchaService {
   private async callProvider(
     realm: RealmForCaptcha,
     provider: CaptchaProviderName,
+    unavailableMessage: string,
     fields: Record<string, string | undefined>,
   ): Promise<SiteverifyResponse> {
     const body = new URLSearchParams();
@@ -184,7 +206,7 @@ export class CaptchaService {
       this.logger.error(
         `Realm '${realm.name}': ${provider} verification unavailable: ${(err as Error).message}`,
       );
-      throw new ServiceUnavailableException(CAPTCHA_UNAVAILABLE_MESSAGE);
+      throw new ServiceUnavailableException(unavailableMessage);
     }
   }
 

@@ -29,6 +29,8 @@ describe('CaptchaService.verifyForRealm', () => {
   const recaptchaRealm = (over: Partial<Realm> = {}): Realm => ({
     name: 'r1',
     captchaEnabled: true,
+    captchaOnLogin: false,
+    captchaOnResetPassword: false,
     captchaProvider: 'recaptcha',
     recaptchaSiteKey: 'rc-site',
     recaptchaSecretKey: crypto.encryptSecret('rc-realm-secret'),
@@ -40,6 +42,8 @@ describe('CaptchaService.verifyForRealm', () => {
   const hcaptchaRealm = (over: Partial<Realm> = {}): Realm => ({
     name: 'r2',
     captchaEnabled: true,
+    captchaOnLogin: false,
+    captchaOnResetPassword: false,
     captchaProvider: 'hcaptcha',
     recaptchaSiteKey: null,
     recaptchaSecretKey: null,
@@ -398,6 +402,57 @@ describe('CaptchaService.verifyForRealm', () => {
           expectedHostname: '',
         }),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('verifyToken (sign-in and forgot-password pages)', () => {
+    it('verifies even though CAPTCHA on registration is off', async () => {
+      respond({ success: true, score: 0.9, action: 'login' });
+      await expect(
+        service.verifyToken(
+          recaptchaRealm({ captchaEnabled: false, captchaOnLogin: true }),
+          'tok',
+          { action: 'login' },
+        ),
+      ).resolves.toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('refuses a token minted for the registration action', async () => {
+      respond({ success: true, score: 0.9, action: 'register' });
+      await expect(
+        service.verifyToken(recaptchaRealm(), 'tok', { action: 'login' }),
+      ).rejects.toThrow(CAPTCHA_FAILED_MESSAGE);
+    });
+
+    it('refuses a missing token without calling the provider', async () => {
+      await expect(
+        service.verifyToken(hcaptchaRealm(), undefined, { action: 'login' }),
+      ).rejects.toThrow(CAPTCHA_REQUIRED_MESSAGE);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it("fails closed with the caller's message when the provider is down", async () => {
+      fetchMock.mockRejectedValueOnce(new Error('ECONNREFUSED'));
+      await expect(
+        service.verifyToken(hcaptchaRealm(), 'tok', {
+          action: 'login',
+          unavailableMessage: 'Sign-in is temporarily unavailable.',
+        }),
+      ).rejects.toThrow(
+        new ServiceUnavailableException('Sign-in is temporarily unavailable.'),
+      );
+    });
+
+    it('fails closed when the provider settings are incomplete', async () => {
+      await expect(
+        service.verifyToken(
+          hcaptchaRealm({ captchaEnabled: false, hcaptchaSiteKey: null }),
+          'tok',
+          { action: 'reset_password' },
+        ),
+      ).rejects.toThrow(ServiceUnavailableException);
+      expect(fetchMock).not.toHaveBeenCalled();
     });
   });
 });
