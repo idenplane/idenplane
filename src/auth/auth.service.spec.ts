@@ -6,6 +6,7 @@ jest.mock('../crypto/jwk.service.js', () => ({
 
 import { AuthService } from './auth.service.js';
 import { OAuthTokenError } from './oauth-token-error.js';
+import { ApiKeyRejectedError } from '../service-accounts/api-key-access.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateResolverRegistry } from '../client-auth/client-certificate-resolver.js';
 import {
@@ -167,6 +168,9 @@ describe('AuthService', () => {
   let userFederationService: { authenticateViaFederation: jest.Mock };
   let backchannel: { notifySessionsEnded: jest.Mock };
   let usage: { record: jest.Mock };
+  let serviceAccounts: { authorizeApiKey: jest.Mock };
+  let events: { recordLoginEvent: jest.Mock };
+  let metrics: { authTokenIssuedTotal: { inc: jest.Mock } };
   /** The id lists of every `DELETE FROM "sessions"` the service ran. */
   const deletedSessions = () =>
     prisma.$queryRaw.mock.calls
@@ -225,6 +229,9 @@ describe('AuthService', () => {
 
     backchannel = { notifySessionsEnded: jest.fn() };
     usage = { record: jest.fn().mockResolvedValue(undefined) };
+    serviceAccounts = { authorizeApiKey: jest.fn() };
+    events = eventsService;
+    metrics = metricsService;
     const lookups = lookupsBackedBy(prisma as any) as any;
     service = new AuthService(
       lookups,
@@ -265,6 +272,7 @@ describe('AuthService', () => {
         equalizeTiming: async () => {},
       } as any,
       usage as any,
+      serviceAccounts as any,
       undefined,
       undefined,
       undefined,
@@ -911,6 +919,224 @@ describe('AuthService', () => {
   // -----------------------------------------------------------------------
   // client_credentials grant
   // -----------------------------------------------------------------------
+
+  // -----------------------------------------------------------------------
+  // API key grant (urn:idenplane:params:oauth:grant-type:api-key)
+  // -----------------------------------------------------------------------
+
+  describe('API key grant', () => {
+    const GRANT = 'urn:idenplane:params:oauth:grant-type:api-key';
+    const apiKey = {
+      id: 'key-1',
+      serviceAccountId: 'sa-1',
+      scopes: ['read:orders', 'write:orders'],
+      expiresAt: null as Date | null,
+      serviceAccount: { id: 'sa-1', name: 'billing-sync', enabled: true },
+    };
+    const exchange = (extra: Record<string, string> = {}) =>
+      service.handleTokenRequest(
+        realm,
+        { grant_type: GRANT, api_key: 'abcd1234secret', ...extra },
+        '10.0.0.7',
+      );
+    const claims = () =>
+      jwkService.signJwt.mock.calls[0][0] as Record<string, unknown>;
+
+    beforeEach(() => {
+      setupSigningKey();
+      serviceAccounts.authorizeApiKey.mockResolvedValue(apiKey);
+    });
+
+    it("issues an access token for the service account with the key's scopes", async () => {
+      const result = await exchange();
+
+      expect(serviceAccounts.authorizeApiKey).toHaveBeenCalledWith(
+        realm.id,
+        'abcd1234secret',
+        '10.0.0.7',
+      );
+      expect(result).toEqual({
+        access_token: FAKE_ACCESS_TOKEN,
+        token_type: 'Bearer',
+        expires_in: realm.accessTokenLifespan,
+        scope: 'read:orders write:orders',
+      });
+      expect(claims()).toEqual({
+        iss: expect.stringMatching(/\/realms\/test-realm$/),
+        sub: 'service-account:sa-1',
+        aud: 'service-account:sa-1',
+        azp: 'service-account:sa-1',
+        client_id: 'service-account:sa-1',
+        typ: 'Bearer',
+        scope: 'read:orders write:orders',
+        api_key_id: 'key-1',
+      });
+      // Signed with the realm's active key, for the realm's lifespan.
+      expect(jwkService.signJwt.mock.calls[0].slice(1)).toEqual([
+        signingKey.privateKey,
+        signingKey.kid,
+        realm.accessTokenLifespan,
+      ]);
+    });
+
+    it('issues no refresh token, no ID token and writes no session', async () => {
+      const result = await exchange({ scope: 'read:orders' });
+
+      expect(result.refresh_token).toBeUndefined();
+      expect(result.id_token).toBeUndefined();
+      expect(jwkService.signJwt).toHaveBeenCalledTimes(1);
+      expect(prisma.session.create).not.toHaveBeenCalled();
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+    });
+
+    it('narrows the scopes to the requested ones', async () => {
+      const result = await exchange({ scope: 'read:orders' });
+
+      expect(result.scope).toBe('read:orders');
+      expect(claims()['scope']).toBe('read:orders');
+    });
+
+    it('never widens them: a scope the key lacks is invalid_scope', async () => {
+      await expectOAuthError(
+        exchange({ scope: 'read:orders admin' }),
+        'invalid_scope',
+        400,
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('leaves scope out for a key without scopes', async () => {
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        scopes: [],
+      });
+
+      const result = await exchange();
+
+      expect(result.scope).toBeUndefined();
+      expect(claims()).not.toHaveProperty('scope');
+    });
+
+    it('never outlives the key', async () => {
+      serviceAccounts.authorizeApiKey.mockResolvedValue({
+        ...apiKey,
+        expiresAt: new Date(Date.now() + 120_000),
+      });
+
+      const result = await exchange();
+
+      expect(result.expires_in).toBeGreaterThan(110);
+      expect(result.expires_in).toBeLessThanOrEqual(120);
+      expect(jwkService.signJwt.mock.calls[0][3]).toBe(result.expires_in);
+    });
+
+    it('records a CLIENT_LOGIN event and counts the token', async () => {
+      await exchange();
+
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: 'CLIENT_LOGIN',
+        clientId: 'service-account:sa-1',
+        ipAddress: '10.0.0.7',
+        details: {
+          grant_type: GRANT,
+          service_account_id: 'sa-1',
+          service_account_name: 'billing-sync',
+          api_key_id: 'key-1',
+        },
+      });
+      expect(metrics.authTokenIssuedTotal.inc).toHaveBeenCalledWith({
+        realm: realm.name,
+        grant_type: 'api_key',
+      });
+    });
+
+    it('requires api_key', async () => {
+      await expectOAuthError(
+        service.handleTokenRequest(realm, { grant_type: GRANT }),
+        'invalid_request',
+        400,
+      );
+      expect(serviceAccounts.authorizeApiKey).not.toHaveBeenCalled();
+    });
+
+    it('answers a refused key with invalid_grant and records the failure', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('invalid_key', 'Invalid or expired API key'),
+      );
+
+      await expectOAuthError(exchange(), 'invalid_grant', 400);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+      expect(events.recordLoginEvent).toHaveBeenCalledWith({
+        realmId: realm.id,
+        type: 'CLIENT_LOGIN_ERROR',
+        ipAddress: '10.0.0.7',
+        error: 'invalid_key',
+        details: { grant_type: GRANT },
+      });
+    });
+
+    it('answers a disallowed IP with invalid_grant', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('ip_not_allowed', 'not allowed'),
+      );
+
+      await expectOAuthError(exchange(), 'invalid_grant', 400);
+    });
+
+    it('answers a rate-limited key with 429, Retry-After and rate-limit headers', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('rate_limited', 'Rate limit exceeded', {
+          max: 5,
+          retryAfterSeconds: 60,
+        }),
+      );
+
+      const err = (await exchange().catch(
+        (e: unknown) => e,
+      )) as OAuthTokenError;
+
+      expect(err).toBeInstanceOf(OAuthTokenError);
+      expect(err.code).toBe('invalid_grant');
+      expect(err.httpStatus).toBe(429);
+      expect(err.retryAfterSeconds).toBe(60);
+      expect(err.headers).toEqual({
+        'X-RateLimit-Limit': '5',
+        'X-RateLimit-Remaining': '0',
+      });
+    });
+
+    it('answers an exhausted quota with 429 and the reset period', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError(
+          'daily_quota_exceeded',
+          'Daily quota exceeded',
+          {
+            max: 100,
+            reset: 'daily',
+          },
+        ),
+      );
+
+      const err = (await exchange().catch(
+        (e: unknown) => e,
+      )) as OAuthTokenError;
+
+      expect(err.httpStatus).toBe(429);
+      expect(err.retryAfterSeconds).toBeUndefined();
+      expect(err.headers).toEqual({
+        'X-RateLimit-Limit': '100',
+        'X-RateLimit-Remaining': '0',
+        'X-RateLimit-Reset': 'daily',
+      });
+    });
+
+    it('rethrows anything else', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(new Error('db down'));
+
+      await expect(exchange()).rejects.toThrow('db down');
+    });
+  });
 
   describe('client_credentials grant', () => {
     it('should return a token without refresh_token for valid client credentials', async () => {
