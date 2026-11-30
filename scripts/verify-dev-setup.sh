@@ -99,7 +99,12 @@ wait_for http://localhost:5173/health/ready 30 /tmp/idenplane-console.log
 echo "console is up and proxies to the backend"
 
 step "Tests: npm test (no database needed)"
-npm test -- --silent
+# This proves the suite runs on a fresh machine, not how fast. The hosted
+# macOS and Windows runners can be several times slower than Linux when many
+# jobs run at once, and a test then fails on Jest's 5-second default limit
+# (theme-upload and tls-trust-store did on 29 November). The main CI job
+# keeps the default.
+npm test -- --silent --testTimeout=30000
 
 step "Docs: cd docs && npm ci && npm run build"
 (
