@@ -714,3 +714,226 @@ describe('WebAuthnService', () => {
     });
   });
 });
+
+// ──────────────────────────────────────────────────────────────────────
+// Usernameless sign-in (passkey button and passkey autofill)
+// ──────────────────────────────────────────────────────────────────────
+
+describe('WebAuthnService usernameless sign-in (passkey autofill)', () => {
+  let service: WebAuthnService;
+  let prisma: MockPrismaService;
+  let crypto: ReturnType<typeof createMockCryptoService>;
+
+  const BINDING = 'browser-binding';
+  const challengeHash = `hash:login:${BINDING}:realm-1:webauthn_authentication_challenge`;
+  const handleOf = (userId: string) =>
+    Buffer.from(userId).toString('base64url');
+  const assertion = (userHandle?: string) =>
+    ({
+      id: 'credId123',
+      rawId: 'credId123',
+      type: 'public-key',
+      response: {
+        clientDataJSON: 'cdj',
+        authenticatorData: 'ad',
+        signature: 'sig',
+        ...(userHandle ? { userHandle } : {}),
+      },
+      clientExtensionResults: {},
+    }) as any;
+
+  /** The challenge stored for BINDING, readable once. */
+  const storedChallenge = () => {
+    prisma.pendingAction.findUnique.mockResolvedValueOnce({
+      id: 'action-1',
+      tokenHash: challengeHash,
+      type: 'webauthn_authentication_challenge',
+      data: { challenge: 'expected-challenge' } as any,
+      expiresAt: new Date(Date.now() + 60_000),
+    } as any);
+    prisma.pendingAction.findUnique.mockResolvedValue(null);
+    prisma.pendingAction.delete.mockResolvedValue({} as any);
+  };
+
+  beforeEach(() => {
+    prisma = createMockPrismaService();
+    crypto = createMockCryptoService();
+    service = new WebAuthnService(prisma as any, crypto as any);
+    jest.clearAllMocks();
+    (
+      simpleWebAuthn.generateAuthenticationOptions as jest.Mock
+    ).mockResolvedValue({ challenge: 'expected-challenge' });
+    (
+      simpleWebAuthn.verifyAuthenticationResponse as jest.Mock
+    ).mockResolvedValue({
+      verified: true,
+      authenticationInfo: { newCounter: 6 },
+    });
+    prisma.pendingAction.deleteMany.mockResolvedValue({ count: 0 });
+    prisma.pendingAction.create.mockResolvedValue({} as any);
+  });
+
+  describe('options', () => {
+    it.each([
+      [true, 'required'],
+      [false, 'preferred'],
+    ])(
+      'names no credential and asks user verification per the realm (required=%s → %s)',
+      async (required, expected) => {
+        await service.generateAuthenticationOptions(
+          makeRealm({ webAuthnUserVerificationRequired: required }),
+          undefined,
+          BINDING,
+        );
+
+        expect(prisma.user.findFirst).not.toHaveBeenCalled();
+        expect(prisma.webAuthnCredential.findMany).not.toHaveBeenCalled();
+        expect(
+          simpleWebAuthn.generateAuthenticationOptions,
+        ).toHaveBeenCalledWith({
+          rpID: 'localhost',
+          allowCredentials: undefined,
+          userVerification: expected,
+        });
+      },
+    );
+
+    it("stores the challenge under the browser's binding, for 5 minutes, replacing an earlier one", async () => {
+      const before = Date.now();
+      await service.generateAuthenticationOptions(
+        makeRealm(),
+        undefined,
+        BINDING,
+      );
+
+      expect(prisma.pendingAction.deleteMany).toHaveBeenCalledWith({
+        where: { tokenHash: challengeHash },
+      });
+      const created = prisma.pendingAction.create.mock.calls[0][0] as {
+        data: { tokenHash: string; data: unknown; expiresAt: Date };
+      };
+      expect(created.data.tokenHash).toBe(challengeHash);
+      expect(created.data.data).toEqual({
+        key: `login:${BINDING}`,
+        realmId: 'realm-1',
+        challenge: 'expected-challenge',
+      });
+      const ttl = created.data.expiresAt.getTime() - before;
+      expect(ttl).toBeGreaterThanOrEqual(5 * 60 * 1000 - 1000);
+      expect(ttl).toBeLessThanOrEqual(5 * 60 * 1000 + 1000);
+    });
+  });
+
+  describe('verification', () => {
+    it('finds the user by the credential id and accepts the userHandle of its owner', async () => {
+      const cred = makeCredential();
+      prisma.webAuthnCredential.findUnique.mockResolvedValue(cred as any);
+      prisma.webAuthnCredential.update.mockResolvedValue(cred as any);
+      storedChallenge();
+
+      const result = await service.verifyAuthentication(
+        makeRealm({ webAuthnUserVerificationRequired: true }),
+        assertion(handleOf('user-1')),
+        BINDING,
+      );
+
+      expect(result.user).toBe(cred.user);
+      expect(prisma.webAuthnCredential.findUnique).toHaveBeenCalledWith({
+        where: { credentialId: 'credId123' },
+        include: { user: true },
+      });
+      // Only the challenge bound to this browser is used.
+      expect(prisma.pendingAction.findUnique).toHaveBeenCalledTimes(1);
+      expect(prisma.pendingAction.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: challengeHash },
+      });
+      expect(simpleWebAuthn.verifyAuthenticationResponse).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expectedChallenge: 'expected-challenge',
+          expectedOrigin: [expect.stringMatching(/^https?:\/\/localhost/)],
+          expectedRPID: 'localhost',
+          requireUserVerification: true,
+        }),
+      );
+    });
+
+    it('accepts an assertion without a userHandle (a non-discoverable credential)', async () => {
+      const cred = makeCredential();
+      prisma.webAuthnCredential.findUnique.mockResolvedValue(cred as any);
+      prisma.webAuthnCredential.update.mockResolvedValue(cred as any);
+      storedChallenge();
+
+      await expect(
+        service.verifyAuthentication(makeRealm(), assertion(), BINDING),
+      ).resolves.toBeDefined();
+    });
+
+    it("refuses a userHandle that is not the credential owner's, and spends the challenge", async () => {
+      prisma.webAuthnCredential.findUnique.mockResolvedValue(
+        makeCredential() as any,
+      );
+      storedChallenge();
+
+      await expect(
+        service.verifyAuthentication(
+          makeRealm(),
+          assertion(handleOf('user-2')),
+          BINDING,
+        ),
+      ).rejects.toThrow(ForbiddenException);
+
+      expect(
+        simpleWebAuthn.verifyAuthenticationResponse,
+      ).not.toHaveBeenCalled();
+      expect(prisma.webAuthnCredential.update).not.toHaveBeenCalled();
+      expect(prisma.pendingAction.delete).toHaveBeenCalledWith({
+        where: { id: 'action-1' },
+      });
+    });
+
+    it('uses a challenge once: a replayed assertion is refused', async () => {
+      const cred = makeCredential();
+      prisma.webAuthnCredential.findUnique.mockResolvedValue(cred as any);
+      prisma.webAuthnCredential.update.mockResolvedValue(cred as any);
+      storedChallenge();
+      const realm = makeRealm();
+
+      await service.verifyAuthentication(
+        realm,
+        assertion(handleOf('user-1')),
+        BINDING,
+      );
+      expect(prisma.pendingAction.delete).toHaveBeenCalledWith({
+        where: { id: 'action-1' },
+      });
+
+      await expect(
+        service.verifyAuthentication(
+          realm,
+          assertion(handleOf('user-1')),
+          BINDING,
+        ),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it("a refused account (the caller's gate) does not count as a use of the passkey", async () => {
+      const cred = makeCredential({ user: makeUser({ enabled: false }) });
+      prisma.webAuthnCredential.findUnique.mockResolvedValue(cred as any);
+      storedChallenge();
+
+      await expect(
+        service.verifyAuthentication(
+          makeRealm(),
+          assertion(handleOf('user-1')),
+          BINDING,
+          (user) => {
+            if (!user.enabled) {
+              throw new ForbiddenException('This account is disabled.');
+            }
+          },
+        ),
+      ).rejects.toThrow('This account is disabled.');
+      expect(prisma.webAuthnCredential.update).not.toHaveBeenCalled();
+    });
+  });
+});

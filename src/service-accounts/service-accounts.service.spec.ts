@@ -286,6 +286,134 @@ describe('ServiceAccountsService', () => {
       );
       expect(result).toBeDefined();
     });
+
+    it('stores every restriction, and returns them with the key', async () => {
+      prisma.serviceAccount.findFirst.mockResolvedValue(mockServiceAccount);
+      cryptoService.generateSecret.mockReturnValue('a'.repeat(64));
+      cryptoService.hashSecret.mockResolvedValue('hash');
+      prisma.apiKey.create.mockImplementation(async ({ data }) => ({
+        ...mockApiKey,
+        ...data,
+      }));
+
+      const result = await service.createApiKey(mockRealm, 'sa-uuid-1', {
+        scopes: ['orders:read'],
+        expiresAt: '2027-01-01',
+        rateLimitPerMinute: 60,
+        maxRequestsPerDay: 1000,
+        maxRequestsPerMonth: 20000,
+        requireIpRestriction: true,
+        allowedIpRanges: [' 10.0.0.0/8 ', '2001:db8::/32', '10.0.0.0/8'],
+      });
+
+      expect(prisma.apiKey.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          select: expect.objectContaining({
+            requireIpRestriction: true,
+            allowedIpRanges: true,
+            rateLimitPerMinute: true,
+            maxRequestsPerDay: true,
+            maxRequestsPerMonth: true,
+          }),
+        }),
+      );
+      expect(result).toMatchObject({
+        scopes: ['orders:read'],
+        expiresAt: new Date('2027-01-01'),
+        rateLimitPerMinute: 60,
+        maxRequestsPerDay: 1000,
+        maxRequestsPerMonth: 20000,
+        requireIpRestriction: true,
+        // Trimmed, without the repeat.
+        allowedIpRanges: ['10.0.0.0/8', '2001:db8::/32'],
+      });
+    });
+  });
+
+  describe('updateApiKey', () => {
+    beforeEach(() => {
+      prisma.serviceAccount.findFirst.mockResolvedValue(mockServiceAccount);
+      prisma.apiKey.findFirst.mockResolvedValue({ id: 'key-uuid-1' });
+      prisma.apiKey.update.mockImplementation(async ({ data }) => ({
+        ...mockApiKey,
+        ...data,
+      }));
+    });
+
+    it('changes the IP ranges and the other restrictions', async () => {
+      const result = await service.updateApiKey(
+        mockRealm,
+        'sa-uuid-1',
+        'key-uuid-1',
+        {
+          requireIpRestriction: true,
+          allowedIpRanges: ['192.168.1.0/24 ', '::1'],
+          rateLimitPerMinute: 5,
+          maxRequestsPerDay: 50,
+          maxRequestsPerMonth: 500,
+          scopes: ['a', 'b'],
+          expiresAt: '2027-06-01T00:00:00.000Z',
+        },
+      );
+
+      expect(prisma.apiKey.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'key-uuid-1', serviceAccountId: 'sa-uuid-1' },
+        }),
+      );
+      expect(prisma.apiKey.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id: 'key-uuid-1' } }),
+      );
+      expect(result).toMatchObject({
+        requireIpRestriction: true,
+        allowedIpRanges: ['192.168.1.0/24', '::1'],
+        rateLimitPerMinute: 5,
+        maxRequestsPerDay: 50,
+        maxRequestsPerMonth: 500,
+        scopes: ['a', 'b'],
+        expiresAt: new Date('2027-06-01T00:00:00.000Z'),
+      });
+    });
+
+    it('leaves out what is not sent, and clears what is null', async () => {
+      await service.updateApiKey(mockRealm, 'sa-uuid-1', 'key-uuid-1', {
+        expiresAt: null,
+        rateLimitPerMinute: null,
+        allowedIpRanges: null,
+        scopes: null,
+      });
+
+      const { data } = prisma.apiKey.update.mock.calls[0][0];
+      expect(data).toMatchObject({
+        expiresAt: null,
+        rateLimitPerMinute: null,
+        allowedIpRanges: [],
+        scopes: [],
+      });
+      expect(data.requireIpRestriction).toBeUndefined();
+      expect(data.maxRequestsPerDay).toBeUndefined();
+      expect(data.name).toBeUndefined();
+    });
+
+    it('cannot reach a key of another service account', async () => {
+      prisma.apiKey.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateApiKey(mockRealm, 'sa-uuid-1', 'other-key', {
+          allowedIpRanges: ['10.0.0.0/8'],
+        }),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.apiKey.update).not.toHaveBeenCalled();
+    });
+
+    it('cannot reach a service account of another realm', async () => {
+      prisma.serviceAccount.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.updateApiKey(mockRealm, 'sa-other', 'key-uuid-1', {}),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.apiKey.update).not.toHaveBeenCalled();
+    });
   });
 
   describe('authorizeApiKey', () => {
