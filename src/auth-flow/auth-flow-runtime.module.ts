@@ -12,6 +12,7 @@ import { ThemeModule } from '../theme/theme.module.js';
 import { MagicLinkModule } from '../magic-link/magic-link.module.js';
 import { BrokerCoreModule } from '../broker/broker-core.module.js';
 import { EmailOtpService } from './email-otp.service.js';
+import { CaptchaModule } from '../captcha/captcha.module.js';
 
 /**
  * The custom auth-flow runtime (behind AUTH_FLOW_RUNTIME_ENABLED). It has
@@ -29,6 +30,7 @@ import { EmailOtpService } from './email-otp.service.js';
     ThemeModule,
     MagicLinkModule,
     BrokerCoreModule,
+    CaptchaModule,
   ],
   providers: [
     AuthnTransactionStore,

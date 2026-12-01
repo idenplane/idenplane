@@ -5,6 +5,7 @@ import { StepUpController } from './step-up.controller.js';
 import { ACR_MFA, ACR_PASSWORD, ACR_WEBAUTHN } from '../authn-core/acr.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { SmsOtpError } from '../sms/sms-otp.service.js';
+import { LoginCaptchaUnavailableException } from '../captcha/login-captcha.service.js';
 
 const SESSION_TOKEN = 'sso-session-token';
 const CLIENT_IP = '198.51.100.20';
@@ -62,6 +63,7 @@ describe('StepUpController', () => {
     resetTotpFailures: jest.Mock;
   };
   let smsOtp: { sendCode: jest.Mock };
+  let loginCaptcha: { enforce: jest.Mock; isRequired: jest.Mock };
   const savedTrustedProxies = process.env.TRUSTED_PROXIES;
 
   beforeAll(() => {
@@ -124,6 +126,10 @@ describe('StepUpController', () => {
       resetTotpFailures: jest.fn().mockResolvedValue(undefined),
     };
     smsOtp = { sendCode: jest.fn() };
+    loginCaptcha = {
+      enforce: jest.fn().mockResolvedValue(undefined),
+      isRequired: jest.fn().mockResolvedValue(false),
+    };
 
     controller = new StepUpController(
       stepUpService as any,
@@ -134,6 +140,7 @@ describe('StepUpController', () => {
       webAuthnService as any,
       bruteForce as any,
       smsOtp as any,
+      loginCaptcha as any,
     );
   });
 
@@ -307,6 +314,55 @@ describe('StepUpController', () => {
         status: 'challenge_required',
         challenge_type: 'password',
         acr: ACR_PASSWORD,
+      });
+    });
+
+    describe('password step-up CAPTCHA (captchaOnLogin)', () => {
+      const captchaRealm = {
+        ...realm,
+        captchaOnLogin: true,
+        captchaProvider: 'hcaptcha',
+        hcaptchaSiteKey: 'hc-site',
+      } as unknown as Realm;
+
+      it('sends the widget once the user or this IP needs a CAPTCHA', async () => {
+        loginCaptcha.isRequired.mockResolvedValue(true);
+        await expect(
+          controller.challenge(
+            captchaRealm,
+            ACR_PASSWORD,
+            'client-a',
+            makeReq(),
+          ),
+        ).resolves.toEqual({
+          status: 'challenge_required',
+          challenge_type: 'password',
+          acr: ACR_PASSWORD,
+          captcha: {
+            provider: 'hcaptcha',
+            site_key: 'hc-site',
+            script_url: expect.stringContaining('hcaptcha.com'),
+            token_field: 'h-captcha-response',
+          },
+        });
+        expect(loginCaptcha.isRequired).toHaveBeenCalledWith(
+          captchaRealm,
+          CLIENT_IP,
+          'user-1',
+        );
+      });
+
+      it('sends no widget while none is required, nor with captchaOnLogin off', async () => {
+        const res = await controller.challenge(
+          captchaRealm,
+          ACR_PASSWORD,
+          'client-a',
+          makeReq(),
+        );
+        expect(res).not.toHaveProperty('captcha');
+        loginCaptcha.isRequired.mockClear();
+        await controller.challenge(realm, ACR_PASSWORD, 'client-a', makeReq());
+        expect(loginCaptcha.isRequired).not.toHaveBeenCalled();
       });
     });
 
@@ -713,12 +769,137 @@ describe('StepUpController', () => {
           'jdoe',
           'correct',
           CLIENT_IP,
+          { beforePasswordCheck: expect.any(Function) },
         );
         expect(stepUpService.recordStepUp).toHaveBeenCalledWith(
           'ls-1',
           ACR_PASSWORD,
           600,
         );
+      });
+    });
+
+    describe('password CAPTCHA (captchaOnLogin)', () => {
+      const captchaRealm = {
+        ...realm,
+        captchaOnLogin: true,
+        captchaProvider: 'hcaptcha',
+        hcaptchaSiteKey: 'hc-site',
+      } as unknown as Realm;
+      /** validateCredentials as LoginService runs it: the hook first. */
+      const runHook = () =>
+        loginService.validateCredentials.mockImplementation(
+          async (
+            _realm: unknown,
+            _username: string,
+            pw: string,
+            _ip: string,
+            options?: { beforePasswordCheck?: (u: unknown) => Promise<void> },
+          ) => {
+            await options?.beforePasswordCheck?.(user);
+            if (pw !== 'correct') {
+              throw new UnauthorizedException('Invalid credentials');
+            }
+            return user;
+          },
+        );
+
+      it('checks the CAPTCHA answer for the session user before the password', async () => {
+        runHook();
+        await controller.verify(
+          captchaRealm,
+          {
+            ...base,
+            acr: ACR_PASSWORD,
+            password: 'correct',
+            captcha_token: 'tok',
+          },
+          makeReq(),
+        );
+        expect(loginCaptcha.enforce).toHaveBeenCalledWith(
+          captchaRealm,
+          CLIENT_IP,
+          'user-1',
+          'tok',
+          expect.any(String),
+        );
+        expect(stepUpService.recordStepUp).toHaveBeenCalled();
+      });
+
+      it("also reads the answer from the provider's own form field", async () => {
+        runHook();
+        await controller.verify(
+          captchaRealm,
+          {
+            ...base,
+            acr: ACR_PASSWORD,
+            password: 'correct',
+            'h-captcha-response': 'hc',
+          } as never,
+          makeReq(),
+        );
+        expect(loginCaptcha.enforce).toHaveBeenCalledWith(
+          captchaRealm,
+          CLIENT_IP,
+          'user-1',
+          'hc',
+          expect.any(String),
+        );
+      });
+
+      it('refuses a missing or wrong answer like a wrong password, and says the next attempt needs one', async () => {
+        runHook();
+        loginCaptcha.enforce.mockRejectedValue(
+          new UnauthorizedException('Invalid credentials'),
+        );
+        loginCaptcha.isRequired.mockResolvedValue(true);
+        const err = (await controller
+          .verify(
+            captchaRealm,
+            { ...base, acr: ACR_PASSWORD, password: 'correct' },
+            makeReq(),
+          )
+          .catch((e: unknown) => e)) as UnauthorizedException;
+        expect(err).toBeInstanceOf(UnauthorizedException);
+        expect(err.getResponse()).toEqual({
+          statusCode: 401,
+          message: 'Invalid password',
+          error: 'Unauthorized',
+          captcha_required: true,
+          captcha: {
+            provider: 'hcaptcha',
+            site_key: 'hc-site',
+            script_url: expect.stringContaining('hcaptcha.com'),
+            token_field: 'h-captcha-response',
+          },
+        });
+        expect(stepUpService.recordStepUp).not.toHaveBeenCalled();
+      });
+
+      it('fails closed when the CAPTCHA cannot be verified', async () => {
+        runHook();
+        loginCaptcha.enforce.mockRejectedValue(
+          new LoginCaptchaUnavailableException(),
+        );
+        await expect(
+          controller.verify(
+            captchaRealm,
+            { ...base, acr: ACR_PASSWORD, password: 'correct' },
+            makeReq(),
+          ),
+        ).rejects.toThrow(LoginCaptchaUnavailableException);
+        expect(stepUpService.recordStepUp).not.toHaveBeenCalled();
+      });
+
+      it('answers a plain "Invalid password" while no CAPTCHA is required', async () => {
+        runHook();
+        await expect(
+          controller.verify(
+            captchaRealm,
+            { ...base, acr: ACR_PASSWORD, password: 'wrong' },
+            makeReq(),
+          ),
+        ).rejects.toThrow(new UnauthorizedException('Invalid password'));
       });
     });
 

@@ -35,3 +35,25 @@ export const CLIENT_GRANT_TYPES: readonly string[] = [
   'device_code',
   MFA_OTP_GRANT_TYPE,
 ];
+
+/**
+ * Splits grant types read from another product (an import) into those a
+ * client may list ({@link CLIENT_GRANT_TYPES}) and those it may not (e.g.
+ * `implicit`), in their original order and without duplicates. Storing
+ * the latter would leave a client the admin API refuses to save again.
+ */
+export function partitionClientGrantTypes(grantTypes: readonly string[]): {
+  supported: string[];
+  unsupported: string[];
+} {
+  const supported: string[] = [];
+  const unsupported: string[] = [];
+  for (const grantType of grantTypes) {
+    if (!grantType) continue;
+    const target = CLIENT_GRANT_TYPES.includes(grantType)
+      ? supported
+      : unsupported;
+    if (!target.includes(grantType)) target.push(grantType);
+  }
+  return { supported, unsupported };
+}

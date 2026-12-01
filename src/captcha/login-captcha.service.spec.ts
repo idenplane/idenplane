@@ -9,6 +9,7 @@ import {
   LoginCaptchaUnavailableException,
   LOGIN_CAPTCHA_UNAVAILABLE_MESSAGE,
   captchaTokenFrom,
+  hostedPageHostname,
 } from './login-captcha.service.js';
 
 const IP = '203.0.113.9';
@@ -181,6 +182,50 @@ describe('LoginCaptchaService', () => {
       const err = await enforce('tok').catch((e: unknown) => e);
       expect(err).toBeInstanceOf(LoginCaptchaUnavailableException);
       expect((err as Error).message).toBe(LOGIN_CAPTCHA_UNAVAILABLE_MESSAGE);
+    });
+  });
+
+  describe('enforceFor', () => {
+    it('checks the account the sign-in name names', async () => {
+      failures(0, 3);
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+      captcha.verifyToken.mockRejectedValue(
+        new BadRequestException('CAPTCHA required'),
+      );
+      const err = await service
+        .enforceFor(realm(), IP, 'alice', undefined, 'idp.example.com')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(UnauthorizedException);
+      expect((err as Error).message).toBe('Invalid credentials');
+      expect(prisma.loginFailure.count).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ userId: 'user-1' }),
+        }),
+      );
+    });
+
+    it('looks nothing up, and verifies nothing, with captchaOnLogin off', async () => {
+      failures(100, 100);
+      await expect(
+        service.enforceFor(
+          realm({ captchaOnLogin: false }),
+          IP,
+          'alice',
+          undefined,
+          'idp.example.com',
+        ),
+      ).resolves.toBeUndefined();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(captcha.verifyToken).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('hostedPageHostname', () => {
+    it('is the hostname of BASE_URL, or nothing for an unparsable one', () => {
+      expect(hostedPageHostname('https://idp.example.com:8443/base')).toBe(
+        'idp.example.com',
+      );
+      expect(hostedPageHostname('not a url')).toBe('');
     });
   });
 

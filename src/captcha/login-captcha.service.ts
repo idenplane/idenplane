@@ -35,6 +35,21 @@ export class LoginCaptchaUnavailableException extends ServiceUnavailableExceptio
   }
 }
 
+/**
+ * The hostname the hosted pages are served under (BASE_URL), which a
+ * provider's answer must name. An unparsable BASE_URL gives '', which no
+ * answer matches, so verification fails closed.
+ */
+export function hostedPageHostname(
+  baseUrl: string = process.env['BASE_URL'] ?? 'http://localhost:3000',
+): string {
+  try {
+    return new URL(baseUrl).hostname;
+  } catch {
+    return '';
+  }
+}
+
 /** The CAPTCHA answer a hosted form posted, read from the provider's field. */
 export function captchaTokenFrom(
   realm: Pick<Realm, 'captchaProvider'>,
@@ -122,6 +137,26 @@ export class LoginCaptchaService {
         ? await findUserByLoginName(this.prisma, realm.id, loginName)
         : null;
     return this.isRequired(realm, ip, user?.id ?? null);
+  }
+
+  /**
+   * {@link enforce} for the account a sign-in form names (a username or an
+   * email address), looked up like the sign-in does. No query when the
+   * realm has CAPTCHA on sign-in off.
+   */
+  async enforceFor(
+    realm: Realm,
+    ip: string | null | undefined,
+    loginName: string | null | undefined,
+    token: unknown,
+    expectedHostname: string,
+  ): Promise<void> {
+    if (!realm.captchaOnLogin) return;
+    const user =
+      typeof loginName === 'string' && loginName
+        ? await findUserByLoginName(this.prisma, realm.id, loginName)
+        : null;
+    await this.enforce(realm, ip, user?.id ?? null, token, expectedHostname);
   }
 
   /**

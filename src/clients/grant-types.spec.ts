@@ -5,8 +5,10 @@ import { CreateClientDto } from './dto/create-client.dto.js';
 import { UpdateClientDto } from './dto/update-client.dto.js';
 import {
   CLIENT_GRANT_TYPES,
+  DEVICE_CODE_GRANT_TYPE,
   MFA_OTP_GRANT_TYPE,
   SUPPORTED_GRANT_TYPES,
+  partitionClientGrantTypes,
 } from './grant-types.js';
 
 async function grantTypeErrors(
@@ -61,6 +63,50 @@ describe('client grantTypes', () => {
       expect(Object.values(errors[0].constraints ?? {}).join()).toContain(
         'each value in grantTypes must be one of',
       );
+    });
+  });
+});
+
+describe('partitionClientGrantTypes', () => {
+  it('keeps the grant types a client may list, in order, and returns the rest', () => {
+    expect(
+      partitionClientGrantTypes([
+        'implicit',
+        'refresh_token',
+        'authorization_code',
+        DEVICE_CODE_GRANT_TYPE,
+        'device_code',
+        MFA_OTP_GRANT_TYPE,
+        'urn:example:custom',
+      ]),
+    ).toEqual({
+      supported: [
+        'refresh_token',
+        'authorization_code',
+        DEVICE_CODE_GRANT_TYPE,
+        'device_code',
+        MFA_OTP_GRANT_TYPE,
+      ],
+      unsupported: ['implicit', 'urn:example:custom'],
+    });
+  });
+
+  it('drops duplicates and empty values', () => {
+    expect(
+      partitionClientGrantTypes([
+        'password',
+        '',
+        'password',
+        'implicit',
+        'implicit',
+      ]),
+    ).toEqual({ supported: ['password'], unsupported: ['implicit'] });
+  });
+
+  it('handles an empty list', () => {
+    expect(partitionClientGrantTypes([])).toEqual({
+      supported: [],
+      unsupported: [],
     });
   });
 });

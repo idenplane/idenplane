@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import type { ZitadelExport, ZitadelUser } from './zitadel-types.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
+import { partitionClientGrantTypes } from '../clients/grant-types.js';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
 import {
   idpCreateData,
@@ -117,6 +118,19 @@ export class ZitadelImporterService {
             report.summary.clients.skipped++;
             continue;
           }
+          // Only grant types Idenplane serves are stored: anything else
+          // (e.g. implicit) would leave a client the admin API refuses to
+          // save.
+          const { supported: grantTypes, unsupported } =
+            partitionClientGrantTypes(
+              this.mapZitadelGrantTypes(app.oidcConfig.grantTypes ?? []),
+            );
+          if (unsupported.length) {
+            report.warnings.push({
+              entity: 'client',
+              message: `App '${app.name ?? app.appId}': grant types Idenplane does not support were not imported: ${unsupported.join(', ')}.`,
+            });
+          }
           if (!dryRun) {
             const isPublic =
               app.oidcConfig.authMethodType === 'OIDC_AUTH_METHOD_TYPE_NONE';
@@ -132,9 +146,7 @@ export class ZitadelImporterService {
                   : null,
                 redirectUris: app.oidcConfig.redirectUris ?? [],
                 webOrigins: [],
-                grantTypes: this.mapZitadelGrantTypes(
-                  app.oidcConfig.grantTypes ?? [],
-                ),
+                grantTypes,
               },
             });
           }
