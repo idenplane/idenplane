@@ -17,6 +17,12 @@ export interface ContinuousRiskSignal {
   weight: number; // relative weight for final aggregation
   reason: string;
   triggered: boolean;
+  /**
+   * True when the signal had no data to judge (e.g. no device posture was
+   * reported). An unknown signal scores 0 with weight 0, so it neither adds
+   * risk nor dilutes the other signals, and it never triggers a policy.
+   */
+  unknown?: boolean;
 }
 
 export interface DevicePostureData {
@@ -76,9 +82,14 @@ export interface BaselineProfile {
 /**
  * Evaluates device posture compliance and security status.
  * Returns +25 for non-compliant devices, +15 for MDM missing, +10 for outdated security.
+ *
+ * `null` means the device reported no posture at all (no SDK attestation,
+ * as for any plain browser session). That is unknown, not a failure: the
+ * signal is returned as `unknown`, with no score and no weight, and is not
+ * triggered.
  */
 export function evaluateDevicePosture(
-  posture: DevicePostureData,
+  posture: DevicePostureData | null,
   requireMDM: boolean = false,
   securityPolicies: {
     minDaysSinceScan: number;
@@ -90,6 +101,17 @@ export function evaluateDevicePosture(
     requireLockScreen: true,
   },
 ): ContinuousRiskSignal {
+  if (posture === null) {
+    return {
+      name: 'device_posture',
+      score: 0,
+      weight: 0,
+      reason: 'Device posture unknown: none reported',
+      triggered: false,
+      unknown: true,
+    };
+  }
+
   // Critical security violations
   if (posture.jailbreakRoot || posture.customFirmware) {
     return {
@@ -449,6 +471,8 @@ export function aggregateContinuousSignals(
   if (signals.length === 0) return 0;
 
   const totalWeight = signals.reduce((acc, s) => acc + s.weight, 0);
+  // Only unknown (weight 0) signals: nothing to score.
+  if (totalWeight === 0) return 0;
   const weightedSum = signals.reduce((acc, s) => acc + s.score * s.weight, 0);
 
   return Math.min(100, Math.round(weightedSum / totalWeight));
