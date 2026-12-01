@@ -1,0 +1,54 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleChangeEmail"}}</h2>
+
+<div style="margin-bottom: 1.25rem;">
+  <div style="font-size: 0.85rem; color: #6b7280;">{{msg "emailCurrent"}}</div>
+  {{#if email}}
+  <span style="font-weight: 600; color: #1a1a2e;">{{email}}</span>
+  {{#if emailVerified}}
+  <span style="color: #166534; font-size: 0.75rem; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 4px; padding: 0.1rem 0.4rem; margin-left: 0.25rem;">{{msg "accountVerified"}}</span>
+  {{else}}
+  <span style="color: #92400e; font-size: 0.75rem; background: #fffbeb; border: 1px solid #fde68a; border-radius: 4px; padding: 0.1rem 0.4rem; margin-left: 0.25rem;">{{msg "accountUnverified"}}</span>
+  {{/if}}
+  {{else}}
+  <span style="color: #6b7280; font-style: italic;">{{msg "emailNone"}}</span>
+  {{/if}}
+</div>
+
+{{#if pendingEmail}}
+<div style="background: #fffbeb; border: 1px solid #fde68a; border-radius: 6px; padding: 0.75rem; margin-bottom: 1rem; color: #92400e; font-size: 0.875rem;">
+  {{msgArgs "emailPending" pendingEmail pendingExpiresAt}}
+</div>
+{{/if}}
+
+{{#if canChange}}
+<p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "emailIntro"}}</p>
+{{#if usernameIsEmail}}
+<p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "emailUsernameFollows"}}</p>
+{{/if}}
+<form method="POST" action="/realms/{{realmName}}/account/email" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <div class="form-group">
+    <label for="email">{{msg "emailNew"}}</label>
+    <input type="email" id="email" name="email" required maxlength="254" autocomplete="email">
+  </div>
+  <div class="form-group">
+    <label for="currentPassword">{{msg "accountCurrentPassword"}}</label>
+    <input type="password" id="currentPassword" name="currentPassword" required autocomplete="current-password">
+  </div>
+  <button type="submit" class="btn-primary">{{msg "emailSubmit"}}</button>
+</form>
+{{else}}
+<div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem; color: #374151; font-size: 0.875rem;">{{message}}</div>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="color: #4f46e5; text-decoration: none;">{{msg "deleteAccountBack"}}</a>
+</p>

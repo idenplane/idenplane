@@ -254,6 +254,8 @@ Every email is written in the recipient's saved language, else the realm's `defa
 | `organization-invitation` | A user is invited to an organization                                                   |
 | `account-locked`          | Brute-force protection locked the account (`permanent` tells which lock)               |
 | `password-changed`        | The user changed their password in the account console (`time`, `ipAddress`, `device`) |
+| `email-change`            | The user asked to change their email address; sent to the new one (`confirmUrl`, `minutes`) |
+| `email-changed`           | The user's email address changed; sent to the old one (`newEmail`)                     |
 | `suspicious-login`        | Adaptive authentication blocked a sign-in (`time`, `ipAddress`, `location`, `device`)  |
 | `test-email`              | An admin sends a test email                                                            |
 

@@ -254,4 +254,44 @@ export class SessionsService {
       allSessionsOfUser: true,
     });
   }
+
+  /**
+   * Signs a user out of one client (by its OAuth `client_id`), as when they
+   * revoke the client's access in the account console:
+   *
+   * - every refresh token the client holds for the user is revoked, offline
+   *   ones included, whichever session it belongs to;
+   * - every OAuth session issued to the client ends, and the client gets a
+   *   back-channel logout token for it.
+   *
+   * A session from before 0.17.0 names no single client: it keeps running
+   * for its other clients, with this client's tokens revoked. SSO sessions
+   * and the user's other clients are untouched. Returns how many sessions
+   * ended. Only users of this realm are touched.
+   */
+  async revokeUserClientSessions(
+    realm: Pick<Realm, 'id' | 'name'>,
+    userId: string,
+    clientId: string,
+  ): Promise<number> {
+    const ofUser = { userId, user: { realmId: realm.id } };
+    const sessions = await this.prisma.session.findMany({
+      where: { ...ofUser, clientId },
+      select: { id: true },
+    });
+    const ids = sessions.map((s) => s.id);
+    // Its clients, read while its refresh tokens still name them.
+    const ended = await this.backchannelLogout.endedSessions(ids);
+    await this.prisma.$transaction([
+      this.prisma.refreshToken.updateMany({
+        where: { clientId, session: ofUser },
+        data: { revoked: true },
+      }),
+      this.prisma.session.deleteMany({
+        where: { ...ofUser, id: { in: ids } },
+      }),
+    ]);
+    this.backchannelLogout.notifySessionsEnded(realm, ended);
+    return ids.length;
+  }
 }

@@ -247,6 +247,34 @@ export const SERVER_MESSAGES = {
   msgDeletionAlreadyPending: 'Account deletion is already pending',
   msgDeletionProcessing: 'Account deletion is currently being processed',
   msgNoPendingDeletion: 'No pending deletion found for this user',
+  pageTitleSessions: 'Signed-in devices',
+  pageTitleApplications: 'Applications',
+  pageTitleChangeEmail: 'Change email address',
+  pageTitleLinkedAccounts: 'Linked accounts',
+  msgSessionSignedOut: 'The session has been signed out.',
+  msgOtherSessionsSignedOut: 'You have been signed out of every other session.',
+  msgSessionNotFound: 'That session was not found. It may have ended already.',
+  msgApplicationRevoked: 'Access for {0} has been revoked.',
+  msgApplicationNotFound: 'That application was not found.',
+  msgEmailChangeSent:
+    'We sent a confirmation link to {0}. Your email address changes when you open it.',
+  msgEmailChangeInvalid: 'Enter a valid email address.',
+  msgEmailChangeSame: 'That is already your email address.',
+  msgEmailChangeDomain: 'Only addresses in these domains can be used: {0}',
+  msgEmailChangeFederated:
+    "Your email address comes from your organization's directory and cannot be changed here.",
+  msgEmailChangeAdminOnly:
+    'Your email address can only be changed by an administrator for this account.',
+  msgEmailChangeUnavailable:
+    'Email cannot be sent right now, so your email address cannot be changed. Please try again later.',
+  msgEmailChangeLinkInvalid:
+    'This email change link is invalid or has expired.',
+  msgEmailChangeTaken: 'This email address is already used by another account.',
+  msgEmailChanged: 'Your email address has been changed to {0}.',
+  msgAccountUnlinked: '{0} has been unlinked from your account.',
+  msgLinkedAccountNotFound: 'That linked account was not found.',
+  msgCannotUnlinkLast:
+    'This account is your only way to sign in, so it cannot be unlinked.',
 } as const;
 
 export type ServerMessageKey = keyof typeof SERVER_MESSAGES;

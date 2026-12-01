@@ -17,6 +17,14 @@ export const LoginEventType = {
   DEVICE_CODE_TO_TOKEN: 'DEVICE_CODE_TO_TOKEN',
   IMPERSONATION_START: 'IMPERSONATION_START',
   IMPERSONATION_END: 'IMPERSONATION_END',
+  /** A user changed their email address (account console, after the link). */
+  UPDATE_EMAIL: 'UPDATE_EMAIL',
+  /** A user asked to change their email address; the link was sent. */
+  SEND_UPDATE_EMAIL: 'SEND_UPDATE_EMAIL',
+  /** A user revoked an application's access (consent and tokens). */
+  REVOKE_GRANT: 'REVOKE_GRANT',
+  /** A user unlinked an identity provider account from theirs. */
+  REMOVE_FEDERATED_IDENTITY: 'REMOVE_FEDERATED_IDENTITY',
 } as const;
 
 export type LoginEventTypeValue =

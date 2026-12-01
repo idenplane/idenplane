@@ -222,6 +222,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/account-console',
+          label: 'Account Console',
+        },
+        {
+          type: 'doc',
           id: 'guides/organizations',
           label: 'Organizations',
         },
