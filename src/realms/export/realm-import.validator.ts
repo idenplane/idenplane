@@ -465,6 +465,8 @@ export function validateV2Import(payload: Item): ValidatedImport {
         tlsClientAuthSanIp: (c['tlsClientAuthSanIp'] ?? null) as string | null,
         tlsClientAuthSanEmail: (c['tlsClientAuthSanEmail'] ?? null) as
           string | null,
+        jwks: c['jwks'] ?? null,
+        jwksUri: (c['jwksUri'] ?? null) as string | null,
       });
       if (problem) fail(`${path}.tokenEndpointAuthMethod`, problem);
     }

@@ -187,6 +187,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/private-key-jwt',
+          label: 'private_key_jwt Client Authentication',
+        },
+        {
+          type: 'doc',
           id: 'guides/service-account-api-keys',
           label: 'Service Account API Keys',
         },

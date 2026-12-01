@@ -92,9 +92,11 @@ Creates a new OAuth client application.
 | `backchannelLogoutSessionRequired` | boolean | No | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session |
 | `requiredAcr` | string | No | Minimum ACR for this client (step-up) |
 | `stepUpCacheDuration` | integer | No | Seconds a step-up stays valid |
-| `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `jwks` | object | No | `private_key_jwt`: the client's public keys as a JWK Set |
+| `jwksUri` | string | No | `private_key_jwt`: the https URL where the client publishes its JWK Set |
 
-The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
+The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx), and `jwks` / `jwksUri` in [private_key_jwt client authentication](../guides/private-key-jwt.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
 
 ### Request Example
 
@@ -349,6 +351,8 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "requiredAcr": "string | null",
   "stepUpCacheDuration": "integer (seconds)",
   "tokenEndpointAuthMethod": "string | null",
+  "jwks": "object (JWK Set) | null",
+  "jwksUri": "string | null",
   "createdAt": "string (ISO 8601)",
   "updatedAt": "string (ISO 8601)"
 }

@@ -1,0 +1,132 @@
+---
+id: private-key-jwt
+title: private_key_jwt Client Authentication (RFC 7523)
+description: Let OAuth clients authenticate with a short-lived JWT signed by a private key they hold, instead of sending a shared secret, with their public keys registered inline or at a JWKS URL.
+---
+
+# private_key_jwt Client Authentication (RFC 7523)
+
+With `private_key_jwt` ([RFC 7523 §2.2](https://www.rfc-editor.org/rfc/rfc7523#section-2.2), [OpenID Connect Core §9](https://openid.net/specs/openid-connect-core-1_0.html#ClientAuthentication)) a confidential client proves who it is with a JWT it signs with its own private key. Idenplane only ever holds the public key, so there is no shared secret to leak, rotate or store. Each assertion lives for a few minutes and is accepted once.
+
+It works everywhere a client authenticates: the token endpoint (every grant: `authorization_code`, `refresh_token`, `client_credentials`, token exchange and the others), token introspection, token revocation and device authorization. Discovery advertises it in `token_endpoint_auth_methods_supported` (and the `introspection_`/`revocation_` equivalents), with the accepted algorithms in `token_endpoint_auth_signing_alg_values_supported`.
+
+## Register the client's public keys
+
+Set `tokenEndpointAuthMethod` to `private_key_jwt` and give **exactly one** of:
+
+| Field | What it is | When to use it |
+|---|---|---|
+| `jwksUri` | The URL where the client publishes its JWK Set | The client rotates its keys itself |
+| `jwks` | The JWK Set itself, stored on the client | Simple setups, no endpoint to host |
+
+```bash
+curl -X POST https://idp.example.com/admin/realms/acme/clients \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{
+    "clientId": "billing-service",
+    "grantTypes": ["client_credentials"],
+    "tokenEndpointAuthMethod": "private_key_jwt",
+    "jwksUri": "https://billing.example.com/.well-known/jwks.json"
+  }'
+```
+
+A client created this way gets no client secret. To switch an existing client, `PUT` the same three fields; set the one you do not use to `null`. In the admin console the **Client Authentication** card on the client's page does the same.
+
+**Keys accepted**: public RSA keys of 2048 bits or more and P-256 EC keys, for signing (`use` absent or `sig`), at most 20 per set, each `kid` used once. A private key (`d`), a symmetric key (`oct`) or any other key type is refused when you save it.
+
+**`jwksUri`** must be `https` (plain `http` only to `localhost` or `127.0.0.1`, for development). It is fetched through the same SSRF-safe client as webhooks: the address is checked and pinned, redirects are checked again, and private addresses are refused unless `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`. Responses are capped at 256 KiB and 5 seconds.
+
+### Key rotation with a jwksUri
+
+The fetched key set is cached in each Idenplane process for **5 minutes**. An assertion whose `kid` is not in the cached set makes Idenplane fetch the set again right away, at most once every **30 seconds** per URL, so made-up key IDs cannot be used to flood the client's endpoint. To rotate:
+
+1. Publish the new public key next to the old one.
+2. Start signing with the new key (with its `kid`).
+3. Remove the old key once no assertion signed with it can still be in flight (a few minutes).
+
+## Build the assertion
+
+The client signs a JWT with these claims and sends it as a form parameter:
+
+| Claim | Value |
+|---|---|
+| `iss` | the client's `client_id` |
+| `sub` | the client's `client_id` |
+| `aud` | the token endpoint URL, `https://idp.example.com/realms/acme/protocol/openid-connect/token`. The issuer (`https://idp.example.com/realms/acme`) is accepted too, as many libraries send it. With `MTLS_BASE_URL`, its token endpoint alias also counts. A string or an array containing one of these. |
+| `exp` | required, at most **5 minutes** ahead |
+| `jti` | required, unique: each value is accepted **once** per client until the assertion expires |
+| `iat`, `nbf` | optional; when present, not in the future |
+
+Signed with **RS256, PS256 or ES256**. `none` and the HMAC algorithms (`HS256`…) are refused, and so is any other algorithm. Clocks may differ by up to 60 seconds.
+
+```http
+POST /realms/acme/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials
+&client_assertion_type=urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer
+&client_assertion=eyJ…
+```
+
+`client_id` may be sent too, and must then be the assertion's `sub`; without it, the client is taken from `sub`. Do not send a `client_secret` or an `Authorization: Basic` header together with an assertion: that is `400 invalid_request`.
+
+With Node.js and [`jose`](https://github.com/panva/jose):
+
+```js
+import { randomUUID } from 'node:crypto';
+import { importPKCS8, SignJWT } from 'jose';
+
+const key = await importPKCS8(process.env.CLIENT_PRIVATE_KEY_PEM, 'ES256');
+const assertion = await new SignJWT({})
+  .setProtectedHeader({ alg: 'ES256', kid: 'billing-2026-12' })
+  .setIssuer('billing-service')
+  .setSubject('billing-service')
+  .setAudience('https://idp.example.com/realms/acme/protocol/openid-connect/token')
+  .setJti(randomUUID())
+  .setIssuedAt()
+  .setExpirationTime('2m')
+  .sign(key);
+
+const res = await fetch('https://idp.example.com/realms/acme/protocol/openid-connect/token', {
+  method: 'POST',
+  body: new URLSearchParams({
+    grant_type: 'client_credentials',
+    client_assertion_type: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+    client_assertion: assertion,
+  }),
+});
+```
+
+Most OAuth libraries do this for you once given the private key: `openid-client` (`token_endpoint_auth_method: 'private_key_jwt'`), Spring Security (`ClientAuthenticationMethod.PRIVATE_KEY_JWT`), Authlib and others.
+
+## Errors
+
+Every failed check answers `401` with the same body, so a caller learns nothing about which check failed:
+
+```json
+{ "error": "invalid_client", "error_description": "Invalid client assertion" }
+```
+
+The reason (for example `audience_mismatch`, `expired`, `exp_too_far`, `no_matching_key`, `replayed`, `keys_unavailable`) is logged as a warning with the client and realm, never with the assertion itself. `client_assertion` is also redacted from request logs.
+
+| Response | Cause |
+|---|---|
+| `401 invalid_client` "This client authenticates with private_key_jwt; send client_assertion and client_assertion_type" | No assertion was sent |
+| `401 invalid_client` "Client authentication method does not match…" | A secret sent by a `private_key_jwt` client, or an assertion sent by a secret client |
+| `400 invalid_request` | An assertion together with a secret or HTTP Basic |
+
+## Replay protection
+
+Each `jti` is recorded for its client until the assertion expires (plus the clock skew). With Redis configured (`REDIS_URL`), the record is an atomic `SET NX` shared by every replica; otherwise it is a row in `client_assertion_jtis`, whose unique index makes the check atomic across processes too. Expired rows are deleted every five minutes.
+
+## Importing from Keycloak
+
+The Keycloak importer maps a client whose **Client Authenticator** is *Signed JWT* (`clientAuthenticatorType: client-jwt`) to `private_key_jwt`:
+
+- **Use JWKS URL** on (`use.jwks.url`): `jwks.url` becomes `jwksUri`.
+- **Use JWKS** on (`use.jwks.string`): `jwks.string` becomes `jwks`.
+- Otherwise the certificate in `jwt.credential.certificate` becomes a one-key `jwks`, with the `kid` Keycloak gives that key.
+
+A client whose keys cannot be used is imported without a method, and the migration report says what to fix. *Signed JWT with client secret* (`client-secret-jwt`) is not supported: Idenplane stores client secrets only as hashes, so it cannot verify an HMAC signed with one. Such a client is imported with its secret (`client_secret_basic` / `client_secret_post`) and reported.
+
+Realm export and import carry `tokenEndpointAuthMethod`, `jwks` and `jwksUri` like every other client setting.

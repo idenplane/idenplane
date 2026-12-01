@@ -45,6 +45,8 @@ const CLIENT_SELECT = {
   tlsClientAuthSanIp: true,
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
+  jwks: true,
+  jwksUri: true,
   nhiIdentityId: true,
   createdAt: true,
   updatedAt: true,
@@ -65,6 +67,8 @@ const NHI_LOCKED_FIELDS = [
   'tlsClientAuthSanIp',
   'tlsClientAuthSanEmail',
   'tlsClientCertificateBoundAccessTokens',
+  'jwks',
+  'jwksUri',
   'grantTypes',
 ] as const;
 
@@ -84,6 +88,8 @@ const AUTH_FIELDS = [
   'tlsClientAuthSanUri',
   'tlsClientAuthSanIp',
   'tlsClientAuthSanEmail',
+  'jwks',
+  'jwksUri',
 ] as const;
 
 type AuthFieldValues = Pick<ClientAuthSettings, (typeof AUTH_FIELDS)[number]>;
@@ -98,6 +104,22 @@ function authFieldsFrom(dto: UpdateClientDto): Partial<AuthFieldValues> {
     }
   }
   return values;
+}
+
+/**
+ * The authentication fields as Prisma data: a `null` JWK Set clears the
+ * Json column (Prisma.DbNull), which a plain null cannot.
+ */
+function authData(values: Partial<AuthFieldValues>) {
+  const { jwks, ...rest } = values;
+  return {
+    ...rest,
+    ...(jwks === undefined
+      ? {}
+      : {
+          jwks: jwks === null ? Prisma.DbNull : (jwks as Prisma.InputJsonValue),
+        }),
+  };
 }
 
 /**
@@ -222,7 +244,7 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
-        ...auth,
+        ...authData(auth),
       },
       select: CLIENT_SELECT,
     });
@@ -415,6 +437,8 @@ export class ClientsService {
           tlsClientAuthSanUri: true,
           tlsClientAuthSanIp: true,
           tlsClientAuthSanEmail: true,
+          jwks: true,
+          jwksUri: true,
         },
       });
       if (!stored)
@@ -448,7 +472,7 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
-        ...auth,
+        ...authData(auth),
       },
       select: CLIENT_SELECT,
     });

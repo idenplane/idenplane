@@ -268,6 +268,8 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanIp: 'String?',
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
+      jwks: 'Json?',
+      jwksUri: 'String?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },
@@ -932,6 +934,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   SamlRequestId: 'SAML replay check; ' + RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
+  ClientAssertionJti:
+    'private_key_jwt client assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,
   OtpAttempt: RUNTIME,
   ImpersonationSession: RUNTIME,

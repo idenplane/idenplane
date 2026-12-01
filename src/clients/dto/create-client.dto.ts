@@ -23,6 +23,10 @@ import {
   type TokenEndpointAuthMethodValue,
 } from '../client-auth-settings.js';
 import { CLIENT_GRANT_TYPES } from '../grant-types.js';
+import {
+  clientJwksProblem,
+  clientJwksUriProblem,
+} from '../../client-auth/client-jwks.js';
 
 /** A string the predicate accepts. */
 function Satisfies(
@@ -217,7 +221,7 @@ export class CreateClientDto {
     enum: TOKEN_ENDPOINT_AUTH_METHODS,
     nullable: true,
     description:
-      'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled.',
+      'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled. private_key_jwt (RFC 7523) needs exactly one of jwks and jwksUri.',
   })
   @IsOptional()
   @IsIn(TOKEN_ENDPOINT_AUTH_METHODS)
@@ -273,4 +277,31 @@ export class CreateClientDto {
   @NotNullIfPresent()
   @IsBoolean()
   tlsClientCertificateBoundAccessTokens?: boolean;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: 'object',
+    additionalProperties: true,
+    description:
+      'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.',
+  })
+  @IsOptional()
+  @Satisfies(
+    (value) => clientJwksProblem(value) === undefined,
+    'must be a JWK Set of public RSA (2048 bits or more) or P-256 signing keys, at most 20, with unique kids',
+  )
+  jwks?: Record<string, unknown> | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    example: 'https://app.example.com/.well-known/jwks.json',
+    description:
+      'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.',
+  })
+  @IsOptional()
+  @Satisfies(
+    (value) => clientJwksUriProblem(value) === undefined,
+    'must be an https URL without credentials or fragment (http only for a loopback host)',
+  )
+  jwksUri?: string | null;
 }

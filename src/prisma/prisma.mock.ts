@@ -313,6 +313,11 @@ export function createMockPrismaService(): MockPrismaService {
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    clientAssertionJti: {
+      create: jest.fn(),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     userFederation: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
