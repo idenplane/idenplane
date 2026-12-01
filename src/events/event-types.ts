@@ -17,6 +17,10 @@ export const LoginEventType = {
   DEVICE_CODE_TO_TOKEN: 'DEVICE_CODE_TO_TOKEN',
   IMPERSONATION_START: 'IMPERSONATION_START',
   IMPERSONATION_END: 'IMPERSONATION_END',
+  /** An application asked the decision API about a user. */
+  AUTHZ_DECISION: 'AUTHZ_DECISION',
+  /** A client's authorization policy refused a code or tokens for a user. */
+  AUTHZ_DENIED: 'AUTHZ_DENIED',
 } as const;
 
 export type LoginEventTypeValue =

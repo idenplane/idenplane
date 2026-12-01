@@ -9,6 +9,16 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Authorization decisions for applications.** `POST /realms/{realm}/authz/decision` answers whether the user whose access token an application holds may do an action on a resource: `PERMIT`, `DENY` or `NOT_APPLICABLE` (no policy matched), with the ids of the deciding policies, for one request or a batch of up to 50. The application authenticates as a confidential client as at the token endpoint (client secret, `private_key_jwt` or a certificate), and the token must be an active access token of the realm issued to it or meant for it, as for introspection; a token of another realm is refused. The server builds the subject itself from the user (profile, realm and client roles, groups, organizations, custom attributes) and the token's claims; the application supplies only the action, the resource and the environment, and cannot send a subject. Rate-limited like the token endpoint, and recorded as an `AUTHZ_DECISION` login event. Until now policies were only evaluated by the admin `policies/evaluate` endpoint, with the subject supplied by the caller; that endpoint stays, as a testing tool. See [Authorization Decisions](https://docs.idenplane.com/guides/authorization-decisions).
+- **Authorization policies at token issuance (opt-in).** A client's new `policyEnforcementMode` makes the realm's policies decide whether it gets an authorization code or tokens for a user: `PERMISSIVE` refuses when a policy denies, `ENFORCING` issues only when a policy permits. The question is action `token` on resource `{ type: 'client', id: <client_id> }`, as that client. A refused user gets `access_denied` at the client's redirect URI, or from the token endpoint for every user grant, refresh included, and an `AUTHZ_DENIED` login event is recorded. `DISABLED` (the default) for every existing and new client. In the admin API, the admin console's client page, and realm export and import.
+- **Admin console: test a decision.** The _Authorization Policies_ page asks the policies about a stored user (`POST /admin/realms/{realm}/policies/decide`) and shows the decision and the subject the server built.
+
+### Before you upgrade
+
+- **A database migration runs at startup**: it adds the `policy_enforcement_mode` column to `clients` (default `DISABLED`). No client changes behaviour.
+
 ## [0.20.0] - 2026-12-01
 
 The hosted pages and emails speak the user's language. A language picked on a page is remembered for the browser and saved for the user, the realm's `supportedLocales` and `defaultLocale` are honoured, emails go out in the recipient's language, the server's own messages and page titles are translated in all ten languages, and new-password fields use the realm's minimum length. Email templates can now be full HTML documents with `<style>`, images and table layout, and what is allowed is documented. These were reported by a user. A database migration runs at startup: read _Before you upgrade_.

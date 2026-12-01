@@ -16,6 +16,7 @@ import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
+import type { PolicyEnforcementMode } from '../../types';
 
 export default function ClientDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -71,6 +72,7 @@ export default function ClientDetailPage() {
     backchannelLogoutSessionRequired: true,
     allowInsecureWildcardRedirectUris: false,
     resourceIdentifier: '',
+    policyEnforcementMode: 'DISABLED' as PolicyEnforcementMode,
   });
 
   // Seed the editable form from fetched data when the loaded client changes.
@@ -90,6 +92,7 @@ export default function ClientDetailPage() {
       backchannelLogoutSessionRequired: client.backchannelLogoutSessionRequired ?? true,
       allowInsecureWildcardRedirectUris: client.allowInsecureWildcardRedirectUris ?? false,
       resourceIdentifier: client.resourceIdentifier || '',
+      policyEnforcementMode: client.policyEnforcementMode ?? 'DISABLED',
     });
   }
 
@@ -124,6 +127,7 @@ export default function ClientDetailPage() {
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
         // Empty clears it: the client is then no longer a resource server.
         resourceIdentifier: form.resourceIdentifier.trim() || null,
+        policyEnforcementMode: form.policyEnforcementMode,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['client', name, id] });
@@ -403,6 +407,32 @@ export default function ClientDetailPage() {
             <p className="mt-1 text-xs text-subtle">
               Set this when the client is an API. A token requested with <code>resource</code> set to this URI has it
               as its audience, and this client may introspect such tokens. Leave empty for an ordinary client.
+            </p>
+          </div>
+        </div>
+
+        <div className="border-t border-line pt-4">
+          <h3 className="mb-3 text-sm font-semibold text-fg">Authorization policies</h3>
+          <div>
+            <label htmlFor="field-client-policyEnforcementMode" className="mb-1.5 block text-sm font-medium text-muted">
+              Policy enforcement at sign-in
+            </label>
+            <select
+              id="field-client-policyEnforcementMode"
+              value={form.policyEnforcementMode}
+              onChange={(e) =>
+                setForm({ ...form, policyEnforcementMode: e.target.value as PolicyEnforcementMode })
+              }
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            >
+              <option value="DISABLED">Disabled: policies are not checked</option>
+              <option value="PERMISSIVE">Permissive: refuse when a policy denies</option>
+              <option value="ENFORCING">Enforcing: allow only when a policy permits</option>
+            </select>
+            <p className="mt-1 text-xs text-subtle">
+              Checks the realm&apos;s authorization policies (global, and those scoped to this client) with action{' '}
+              <code>token</code> before this client gets a code or tokens for a user, refresh included. A refused user
+              gets <code>access_denied</code>.
             </p>
           </div>
         </div>

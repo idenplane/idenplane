@@ -442,4 +442,64 @@ describe('OAuthService', () => {
       expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
     });
   });
+
+  describe("the client's authorization policy", () => {
+    const check = jest.fn();
+    beforeEach(() => {
+      check.mockReset();
+      service = new OAuthService(
+        prisma as any,
+        mockScopesService as any,
+        {
+          check,
+        } as any,
+      );
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.authorizationCode.create.mockResolvedValue({});
+    });
+
+    it('issues no code and redirects with access_denied when the policy refuses', async () => {
+      check.mockResolvedValue({
+        allowed: false,
+        decision: 'DENY',
+        policies: ['p1'],
+      });
+
+      const { redirectUrl } = await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        validParams,
+      );
+
+      const url = new URL(redirectUrl);
+      expect(url.origin + url.pathname).toBe('https://example.com/callback');
+      expect(url.searchParams.get('error')).toBe('access_denied');
+      expect(url.searchParams.get('state')).toBe('abc123');
+      expect(url.searchParams.get('code')).toBeNull();
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+      expect(check).toHaveBeenCalledWith(
+        mockRealm,
+        mockClient,
+        mockUser.id,
+        'authorize',
+      );
+    });
+
+    it('issues the code when the policy allows', async () => {
+      check.mockResolvedValue({
+        allowed: true,
+        decision: 'PERMIT',
+        policies: ['p1'],
+      });
+
+      const { redirectUrl } = await service.authorizeWithUser(
+        mockRealm,
+        mockUser,
+        validParams,
+      );
+
+      expect(new URL(redirectUrl).searchParams.get('code')).toHaveLength(64);
+      expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
+    });
+  });
 });

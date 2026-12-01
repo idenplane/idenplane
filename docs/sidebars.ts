@@ -172,6 +172,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/authorization-decisions',
+          label: 'Authorization Decisions',
+        },
+        {
+          type: 'doc',
           id: 'guides/mfa',
           label: 'Multi-Factor Authentication',
         },

@@ -1,0 +1,160 @@
+---
+id: authorization-decisions
+title: Authorization Decisions
+description: Ask Idenplane whether a user may do something, with the user's attributes, roles, groups and organizations taken from the server, and make a client's tokens depend on the realm's authorization policies.
+---
+
+# Authorization Decisions
+
+The realm's [authorization policies](./authorization.mdx) can be used in two ways:
+
+- **The decision API**: an application asks whether the user whose access token it holds may do an action on a resource, and gets `PERMIT`, `DENY` or `NOT_APPLICABLE`.
+- **Policies at token issuance**: a client can require the policies to allow a user before it gets an authorization code or tokens for them.
+
+In both, **the server builds the subject** (the user's side of the question) from what it knows about the user. The application never sends the user's roles or attributes, so it cannot get a decision for attributes the user does not have.
+
+## The decision API
+
+```
+POST /realms/{realm}/authz/decision
+Content-Type: application/json
+```
+
+The calling application authenticates as a client, exactly as at the token endpoint: HTTP Basic (`client_secret_basic`), `client_id` and `client_secret` in the body (`client_secret_post`), a [`private_key_jwt`](./private-key-jwt.mdx) assertion (`client_assertion_type` and `client_assertion`; the realm's issuer URL is an accepted audience), or a [client certificate](./mtls-client-auth.mdx). Public clients cannot ask: a decision is for an application that can keep a credential, usually the backend or API that enforces it.
+
+The body (JSON):
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `subject_token` | yes | The user's access token, as the application received it. |
+| `action` | one of `action`, `requests` | The action asked about, e.g. `read`. |
+| `resource` | no | `type`, `id`, `ownerId` and `attributes` (any JSON object) of the resource. |
+| `environment` | no | `ip` (the end user's address, as the application saw it), `time` (ISO 8601; defaults to now) and `attributes` (any JSON object). |
+| `requests` | one of `action`, `requests` | A batch: up to 50 objects, each with `action`, `resource` and `environment`. |
+
+`subject_token` must be an active access token of this realm (not a refresh token or an ID token), issued to the calling client or meant for it, like [token introspection](./protecting-an-api.mdx): its `azp` is the caller, or its `aud` names the caller's client_id or resource identifier. A token of another realm, an expired or revoked token, a token of a disabled or deleted user, or a token issued to another application is refused with `400 invalid_token`. A `subject` field in the body is refused with `400`: the subject cannot be supplied.
+
+```bash
+curl -X POST "https://idp.example.com/realms/my-realm/authz/decision" \
+  -u "reports-api:$CLIENT_SECRET" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "subject_token": "eyJ…",
+    "action": "read",
+    "resource": { "type": "report", "id": "r-42", "attributes": { "classification": "internal" } },
+    "environment": { "ip": "203.0.113.7" }
+  }'
+```
+
+```json
+{ "decision": "PERMIT", "policies": ["7f0c1d2e-…"] }
+```
+
+A batch answers each request in order:
+
+```json
+{
+  "results": [
+    { "decision": "PERMIT", "policies": ["7f0c1d2e-…"] },
+    { "decision": "NOT_APPLICABLE", "policies": [] }
+  ]
+}
+```
+
+### Decisions
+
+The policies are combined as everywhere else (DENY overrides, see [the algorithm](./authorization.mdx#deny-override-algorithm)), with a third outcome:
+
+| `decision` | Meaning | `policies` |
+|------------|---------|------------|
+| `PERMIT` | An ALLOW policy matched and no DENY policy did. | The matching ALLOW policies. |
+| `DENY` | A DENY policy matched (or a DENY policy cannot be evaluated: it fails closed). | The matching DENY policies. |
+| `NOT_APPLICABLE` | No policy matched. | Empty. |
+
+Treat `NOT_APPLICABLE` as a refusal unless your application has a reason not to: the admin `evaluate` endpoint reports it as a default `DENY`.
+
+The policies that apply are the realm's global ones and those scoped to the **calling** client (`clientId` on the policy, see [client-scoped policies](./authorization.mdx#client-scoped-policies)).
+
+### The subject
+
+Policies address it as `subject.<field>`:
+
+| Field | Content |
+|-------|---------|
+| `userId`, `username`, `email`, `emailVerified`, `firstName`, `lastName` | The user's profile. |
+| `roles` | Realm roles, direct and through groups. |
+| `clientRoles` | Client roles by client_id, e.g. `subject.clientRoles.reports-api`. |
+| `groups`, `groupPaths` | The groups the user is a direct member of, by name and as paths (`/engineering/backend`). |
+| `organizations`, `organizationRoles` | The slugs of the user's enabled [organizations](./organizations.mdx), and their role in each by slug. |
+| `attributes` | The user's custom attributes by name, e.g. `subject.attributes.department`. |
+| `claims` | The access token's claims, e.g. `subject.claims.acr`, `subject.claims.azp`. |
+| `scopes` | The access token's scopes. |
+
+Everything but `claims` and `scopes` is read from the database when the decision is made, so a role removed after the token was issued no longer counts. Nothing of another realm is ever read.
+
+### Rate limits and audit
+
+The endpoint has the token endpoint's rate limits (per IP address and per client). Each request is recorded as an `AUTHZ_DECISION` login event (when the realm records events) with the user, the client, and each action, resource type and id, decision and deciding policies; like every login event it also goes to webhooks (`user.authz_decision`), audit streams and event listener plugins.
+
+## Policies at token issuance
+
+A client's **policy enforcement mode** (`policyEnforcementMode` in the admin API, _Authorization policies_ on the client page of the admin console) makes its tokens depend on the policies:
+
+| Mode | Tokens for a user are issued when the decision is |
+|------|------|
+| `DISABLED` (default) | anything: policies are not checked. |
+| `PERMISSIVE` | `PERMIT` or `NOT_APPLICABLE`: refused only when a policy denies. |
+| `ENFORCING` | `PERMIT` only: refused when no policy permits. |
+
+The question asked is action `token` on resource `{ "type": "client", "id": "<client_id>" }`, as that client: the realm's global policies and the ones scoped to the client apply. The subject is the user's, as above, without `claims` and `scopes` (there is no token yet), and the environment has only `time`.
+
+It is checked:
+
+- at the authorization endpoint, before an authorization code is issued: a refused user is sent back to the client's redirect URI with `error=access_denied` (and `state`);
+- at the token endpoint, for every grant that issues tokens for a user (`authorization_code`, `password`, `refresh_token`, device code, MFA OTP): the answer is `400` with `{ "error": "access_denied" }`. Checking the refresh grant means a policy change takes effect at the client's next refresh.
+
+Tokens a client gets for itself (`client_credentials`, API keys) are not checked. A refusal is recorded as an `AUTHZ_DENIED` login event with the mode, the decision and the deciding policies.
+
+Example: only members of the `support` group may use the `helpdesk` app.
+
+```bash
+# The client
+curl -X PUT "https://idp.example.com/admin/realms/my-realm/clients/helpdesk" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "policyEnforcementMode": "ENFORCING" }'
+
+# The policy, scoped to the client
+curl -X POST "https://idp.example.com/admin/realms/my-realm/policies" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "name": "support-uses-helpdesk",
+    "clientId": "helpdesk",
+    "effect": "ALLOW",
+    "subjectConditions": [{ "field": "subject.groups", "operator": "contains", "value": "support" }],
+    "actionConditions": [{ "field": "action", "operator": "equals", "value": "token" }]
+  }'
+```
+
+:::caution Global DENY policies apply too
+A global (unscoped) DENY policy whose conditions do not look at the action or the resource also matches the `token` question, and refuses tokens of every client with a mode other than `DISABLED`. Give such policies an action or resource condition, or scope them to a client.
+:::
+
+The setting is exported and imported with the realm. Existing clients keep `DISABLED` after the upgrade.
+
+## Testing decisions
+
+`POST /admin/realms/{realm}/policies/decide` (admin credentials) decides for a stored user the way the decision API does, without token claims, and returns the subject it built:
+
+```bash
+curl -X POST "https://idp.example.com/admin/realms/my-realm/policies/decide" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{ "user": "alice", "clientId": "helpdesk", "action": "token", "resource": { "type": "client", "id": "helpdesk" } }'
+```
+
+The admin console's _Authorization Policies_ page has a _Test a decision_ form that calls it.
+
+The older `POST /admin/realms/{realm}/policies/evaluate` and `/policies/{id}/test` are different: the caller supplies the whole subject, which is useful to try a policy against attributes no user has yet, but means their answer says nothing about a real user. They answer `ALLOW` or `DENY` (no matching policy is a `DENY`).
+
+## Coming from Keycloak
+
+Keycloak's authorization services answer a similar question at the token endpoint with `grant_type=urn:ietf:params:oauth:grant-type:uma-ticket` and `response_mode=decision`, returning `{ "result": true }`. Idenplane has a separate endpoint instead, with a body of its own: `PERMIT` is `true`, `DENY` and `NOT_APPLICABLE` are `false`. Keycloak resources, scopes and permissions are not imported; write the equivalent conditions on `resource.type`, `resource.id` and `action`. A Keycloak client's `policyEnforcementMode` (in its authorization settings) is about Keycloak's policy enforcer, not token issuance, and is not mapped.

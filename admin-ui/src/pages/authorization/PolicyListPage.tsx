@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getPolicies } from '../../api/authorization';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
+import DecisionTestPanel from './DecisionTestPanel';
 
 export default function PolicyListPage() {
   const { name } = useParams<{ name: string }>();
@@ -102,6 +103,8 @@ export default function PolicyListPage() {
           </table>
         </div>
       )}
+
+      {name && <DecisionTestPanel realm={name} />}
     </div>
   );
 }
