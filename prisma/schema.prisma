@@ -1347,7 +1347,21 @@ model UserFederation {
   lastSyncAt     DateTime? @map("last_sync_at")
   lastSyncStatus String?   @map("last_sync_status")
   importEnabled  Boolean   @default(true) @map("import_enabled")
+  /// Only READ_ONLY: Idenplane never writes to the directory.
   editMode       String    @default("READ_ONLY") @map("edit_mode")
+  /// What a full sync does with linked users no longer found in LDAP:
+  /// "disable" or "ignore". New providers get "disable" from the admin API;
+  /// the column default keeps providers from before 0.21.0 on "ignore".
+  removeMissing  String    @default("ignore") @map("remove_missing")
+  /// Page size of the paged results control (RFC 2696) used for searches.
+  pageSize       Int       @default(500) @map("page_size")
+  /// Whether the last sync succeeded (null: never synced).
+  lastSyncOk     Boolean?  @map("last_sync_ok")
+  /// Start of the last successful sync: a changed-users sync asks LDAP for
+  /// the entries created or modified since then.
+  lastSuccessfulSyncAt DateTime? @map("last_successful_sync_at")
+  /// Set while a sync runs (on any process), so two cannot overlap.
+  syncStartedAt  DateTime? @map("sync_started_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

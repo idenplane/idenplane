@@ -1,0 +1,275 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { server } from '../../../test/mocks/server';
+import { render } from '../../../test/utils';
+import FederationDetailPage from '../FederationDetailPage';
+import type { UserFederation } from '../../../types';
+
+const BASE = '/admin/realms/:name/user-federation/:id';
+
+function makeFederation(overrides: Partial<UserFederation> = {}): UserFederation {
+  return {
+    id: 'fed-1',
+    realmId: 'realm-1',
+    name: 'corp-ldap',
+    providerType: 'ldap',
+    enabled: true,
+    priority: 0,
+    connectionUrl: 'ldap://ldap.example.test:389',
+    bindDn: 'cn=sync,dc=example,dc=test',
+    bindCredential: '••••••',
+    startTls: false,
+    connectionTimeout: 5000,
+    usersDn: 'ou=people,dc=example,dc=test',
+    userObjectClass: 'inetOrgPerson',
+    usernameLdapAttr: 'uid',
+    rdnLdapAttr: 'uid',
+    uuidLdapAttr: 'entryUUID',
+    searchFilter: null,
+    syncMode: 'full',
+    syncPeriod: 3600,
+    lastSyncAt: '2026-12-20T10:00:00.000Z',
+    lastSyncStatus:
+      'Full sync: 2 added, 1 updated, 1 disabled, 0 skipped, 0 failed (3 in LDAP)',
+    lastSyncOk: true,
+    importEnabled: true,
+    editMode: 'READ_ONLY',
+    removeMissing: 'disable',
+    pageSize: 500,
+    mappers: [
+      {
+        id: 'm-1',
+        federationId: 'fed-1',
+        name: 'email',
+        mapperType: 'user-attribute-ldap-mapper',
+        ldapAttribute: 'mail',
+        userAttribute: 'email',
+        config: {},
+        createdAt: '2026-12-20T10:00:00.000Z',
+      },
+      {
+        id: 'm-2',
+        federationId: 'fed-1',
+        name: 'groups',
+        mapperType: 'group-ldap-mapper',
+        ldapAttribute: 'member',
+        userAttribute: '',
+        config: { groupsDn: 'ou=groups,dc=example,dc=test' },
+        createdAt: '2026-12-20T10:00:00.000Z',
+      },
+    ],
+    createdAt: '2026-12-01T00:00:00.000Z',
+    updatedAt: '2026-12-20T10:00:00.000Z',
+    ...overrides,
+  };
+}
+
+function renderDetail() {
+  return render(<FederationDetailPage />, {
+    initialUrl: '/console/realms/test-realm/user-federation/fed-1',
+    routePattern: '/console/realms/:name/user-federation/:id',
+  });
+}
+
+describe('FederationDetailPage', () => {
+  let federation: UserFederation;
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    federation = makeFederation();
+    saved = null;
+    server.use(
+      http.get(BASE, () => HttpResponse.json(federation)),
+      http.put(BASE, async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(federation);
+      }),
+    );
+  });
+
+  it('shows the last sync time and result', async () => {
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    expect(screen.getByText('Succeeded')).toBeInTheDocument();
+    expect(
+      screen.getByText(/2 added, 1 updated, 1 disabled/),
+    ).toBeInTheDocument();
+  });
+
+  it('shows a failed sync with its error', async () => {
+    federation = makeFederation({
+      lastSyncOk: false,
+      lastSyncStatus: 'LDAP bind failed: Invalid Credentials',
+    });
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    expect(screen.getByText('Failed')).toBeInTheDocument();
+    expect(
+      screen.getByText('LDAP bind failed: Invalid Credentials'),
+    ).toBeInTheDocument();
+  });
+
+  it('offers the server’s sync modes and saves the sync settings', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+
+    const mode = screen.getByLabelText('Scheduled Sync');
+    expect(
+      Array.from((mode as HTMLSelectElement).options).map((o) => o.value),
+    ).toEqual(['on_demand', 'full', 'changed']);
+    await user.selectOptions(mode, 'changed');
+    await user.selectOptions(
+      screen.getByLabelText('Users Removed from LDAP'),
+      'ignore',
+    );
+    const pageSize = screen.getByLabelText('Search Page Size');
+    await user.clear(pageSize);
+    await user.type(pageSize, '200');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({
+      syncMode: 'changed',
+      removeMissing: 'ignore',
+      pageSize: 200,
+    });
+    // Write-back is not supported: the page no longer sends a mode.
+    expect(saved).not.toHaveProperty('editMode');
+    expect(screen.queryByText('Writable')).not.toBeInTheDocument();
+  });
+
+  it('shows the sync error the server returns', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${BASE}/sync`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 502,
+            message:
+              'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
+          },
+          { status: 502 },
+        ),
+      ),
+    );
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    await user.click(screen.getByRole('button', { name: 'Sync All Users' }));
+    expect(
+      await screen.findByText(
+        'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('runs a changed-users sync and shows its summary', async () => {
+    const user = userEvent.setup();
+    let mode: string | null = null;
+    server.use(
+      http.post(`${BASE}/sync`, ({ request }) => {
+        mode = new URL(request.url).searchParams.get('mode');
+        return HttpResponse.json({
+          mode: 'changed',
+          message: 'Changed-users sync: 0 added, 2 updated',
+        });
+      }),
+    );
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    await user.click(
+      screen.getByRole('button', { name: 'Sync Changed Users' }),
+    );
+    expect(
+      await screen.findByText('Changed-users sync: 0 added, 2 updated'),
+    ).toBeInTheDocument();
+    expect(mode).toBe('changed');
+  });
+
+  it('shows the connection test error', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${BASE}/test-connection`, () =>
+        HttpResponse.json({ success: false, error: 'Invalid Credentials' }),
+      ),
+    );
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    await user.click(screen.getByRole('button', { name: 'Test Connection' }));
+    expect(
+      await screen.findByText('Connection failed: Invalid Credentials'),
+    ).toBeInTheDocument();
+  });
+
+  it('lists the mappers and adds a group mapper', async () => {
+    const user = userEvent.setup();
+    let created: Record<string, unknown> | null = null;
+    server.use(
+      http.post(`${BASE}/mappers`, async ({ request }) => {
+        created = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: 'm-3', ...created }, { status: 201 });
+      }),
+    );
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    expect(screen.getByText('mail → email')).toBeInTheDocument();
+    expect(
+      screen.getByText('ou=groups,dc=example,dc=test (member)'),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Add Mapper' }));
+    await user.type(screen.getByLabelText('Mapper Name *'), 'ad groups');
+    await user.selectOptions(screen.getByLabelText('Type'), 'group-ldap-mapper');
+    await user.type(
+      screen.getByLabelText('Groups DN *'),
+      'ou=groups,dc=example,dc=test',
+    );
+    await user.selectOptions(
+      screen.getByLabelText('Memberships From'),
+      'memberOf',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(created).not.toBeNull());
+    expect(created).toEqual({
+      name: 'ad groups',
+      mapperType: 'group-ldap-mapper',
+      ldapAttribute: 'memberOf',
+      config: {
+        groupsDn: 'ou=groups,dc=example,dc=test',
+        groupObjectClass: 'groupOfNames',
+        groupNameLdapAttr: 'cn',
+        retrieveStrategy: 'memberOf',
+        membershipAttrType: 'DN',
+      },
+    });
+  });
+
+  it('shows why a mapper was refused', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.post(`${BASE}/mappers`, () =>
+        HttpResponse.json(
+          {
+            statusCode: 400,
+            message:
+              "userAttribute must be email, firstName, lastName or a custom attribute of the realm; 'title' is neither",
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    await user.click(screen.getByRole('button', { name: 'Add Mapper' }));
+    await user.type(screen.getByLabelText('Mapper Name *'), 'title');
+    await user.type(screen.getByLabelText('LDAP Attribute *'), 'title');
+    await user.type(screen.getByLabelText('User Attribute *'), 'title');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      "'title' is neither",
+    );
+  });
+});

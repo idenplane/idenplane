@@ -400,9 +400,19 @@ describe('Realm export/import, format 2 (e2e)', () => {
     await p.userFederation.create({
       data: {
         ...(generated('UserFederation') as any),
+        // Checked on import: the non-default one of each allowed value.
+        syncMode: 'full',
+        removeMissing: 'disable',
         bindCredential: 'bind-secret',
         realmId,
-        mappers: { create: [generated('UserFederationMapper') as any] },
+        mappers: {
+          create: [
+            {
+              ...(generated('UserFederationMapper') as any),
+              mapperType: 'user-attribute-ldap-mapper',
+            },
+          ],
+        },
       },
     });
 

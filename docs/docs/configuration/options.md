@@ -490,10 +490,25 @@ curl -X POST http://localhost:3000/admin/realms/{realm}/users/{userId}/role-mapp
 | `rdnLdapAttr` | string | `uid` | RDN LDAP attribute |
 | `uuidLdapAttr` | string | `entryUUID` | Unique ID attribute (`objectGUID` for Active Directory) |
 | `searchFilter` | string | — | Extra LDAP filter |
-| `syncMode` | string | `on_demand` | When users are synchronised |
-| `syncPeriod` | integer | `3600` | Seconds between scheduled syncs |
-| `importEnabled` | boolean | `true` | Import users into Idenplane |
-| `editMode` | string | `READ_ONLY` | Whether changes are written back |
+| `syncMode` | string | `on_demand` | `on_demand` (only when an admin runs a sync), `full` (a full sync every `syncPeriod`) or `changed` (every `syncPeriod`, the entries created or modified since the last successful sync) |
+| `syncPeriod` | integer | `3600` | Seconds between scheduled syncs (at least 60) |
+| `removeMissing` | string | `disable` | What a full sync does with linked users LDAP no longer returns: `disable` (never deletes) or `ignore`. Providers created before 0.21.0 have `ignore` |
+| `pageSize` | integer | `500` | Page size of the LDAP paged results control (RFC 2696), 1 to 10000 |
+| `importEnabled` | boolean | `true` | Import users into Idenplane (sync and first sign-in) |
+| `editMode` | string | `READ_ONLY` | Only `READ_ONLY`: Idenplane does not write profile or password changes to LDAP, and `WRITABLE` is refused |
+
+Scheduled syncs run on one instance of a cluster (the elected leader). A sync can be run now with `POST /admin/realms/{realm}/user-federation/{id}/sync` (`?mode=changed` for a changed-users sync); a connection, bind or search failure answers `502` with the LDAP error.
+
+### LDAP Mappers
+
+Mappers (`/admin/realms/{realm}/user-federation/{id}/mappers`) say what a sync and a first sign-in copy from LDAP. A new provider gets three: `mail` to `email`, `givenName` to `firstName` and `sn` to `lastName`.
+
+| `mapperType` | Fields | Description |
+|--------|------|-------------|
+| `user-attribute-ldap-mapper` | `ldapAttribute`, `userAttribute` | Copies an LDAP attribute (its first value) to `email`, `firstName`, `lastName` or a custom attribute of the realm. A value removed in LDAP is removed from the user |
+| `group-ldap-mapper` | `ldapAttribute` (the membership attribute), `config` | Syncs the groups under `config.groupsDn` into realm groups of the same name (an existing group of that name is used), and the provider's users' memberships in them. `config`: `groupsDn` (required), `groupObjectClass` (`groupOfNames`), `groupNameLdapAttr` (`cn`), `groupsFilter`, `retrieveStrategy` (`member`: from the groups' `member`, `uniqueMember` or `memberUid`; `memberOf`: from the users' `memberOf`), `membershipAttrType` (`DN`, or `UID` for `memberUid`) |
+
+Groups are synced as a flat list, and a group deleted in LDAP is left in the realm with its members. Memberships in groups the directory does not have are not touched.
 
 Kerberos is not supported.
 

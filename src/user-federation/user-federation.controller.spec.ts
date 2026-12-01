@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { UserFederationController } from './user-federation.controller.js';
 
 describe('UserFederationController', () => {
@@ -10,6 +11,10 @@ describe('UserFederationController', () => {
     remove: jest.Mock;
     testConnection: jest.Mock;
     syncUsers: jest.Mock;
+    listMappers: jest.Mock;
+    createMapper: jest.Mock;
+    updateMapper: jest.Mock;
+    removeMapper: jest.Mock;
   };
 
   beforeEach(() => {
@@ -21,6 +26,10 @@ describe('UserFederationController', () => {
       remove: jest.fn(),
       testConnection: jest.fn(),
       syncUsers: jest.fn(),
+      listMappers: jest.fn(),
+      createMapper: jest.fn(),
+      updateMapper: jest.fn(),
+      removeMapper: jest.fn(),
     };
     controller = new UserFederationController(service as any);
   });
@@ -81,10 +90,48 @@ describe('UserFederationController', () => {
   });
 
   describe('sync', () => {
-    it('should call service.syncUsers', () => {
+    const req = { adminUser: { userId: 'admin-1' }, ip: '198.51.100.4' };
+
+    it('runs a full sync by default, as the calling admin', () => {
       service.syncUsers.mockResolvedValue({ synced: 10 });
-      controller.sync('test-realm', 'fed-1');
-      expect(service.syncUsers).toHaveBeenCalledWith('test-realm', 'fed-1');
+      void controller.sync('test-realm', 'fed-1', undefined, req as never);
+      expect(service.syncUsers).toHaveBeenCalledWith(
+        'test-realm',
+        'fed-1',
+        'full',
+        { adminUserId: 'admin-1', ipAddress: '198.51.100.4' },
+      );
+    });
+
+    it('runs a changed-users sync on request', () => {
+      void controller.sync('test-realm', 'fed-1', 'changed', req as never);
+      expect(service.syncUsers).toHaveBeenCalledWith(
+        'test-realm',
+        'fed-1',
+        'changed',
+        expect.anything(),
+      );
+    });
+
+    it('rejects an unknown mode', () => {
+      expect(() =>
+        controller.sync('test-realm', 'fed-1', 'delta', req as never),
+      ).toThrow(BadRequestException);
+      expect(service.syncUsers).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('mappers', () => {
+    it('passes the mapper calls through', () => {
+      const dto = { name: 'x', mapperType: 'group-ldap-mapper' };
+      void controller.listMappers('r', 'f');
+      void controller.createMapper('r', 'f', dto);
+      void controller.updateMapper('r', 'f', 'm', dto);
+      void controller.removeMapper('r', 'f', 'm');
+      expect(service.listMappers).toHaveBeenCalledWith('r', 'f');
+      expect(service.createMapper).toHaveBeenCalledWith('r', 'f', dto);
+      expect(service.updateMapper).toHaveBeenCalledWith('r', 'f', 'm', dto);
+      expect(service.removeMapper).toHaveBeenCalledWith('r', 'f', 'm');
     });
   });
 });

@@ -6,14 +6,23 @@ import {
   Delete,
   Body,
   Param,
+  Query,
+  Req,
   UseGuards,
+  BadRequestException,
 } from '@nestjs/common';
 import {
   ApiTags,
   ApiOperation,
   ApiSecurity,
   ApiResponse,
+  ApiQuery,
 } from '@nestjs/swagger';
+import type { Request } from 'express';
+import {
+  CreateFederationMapperDto,
+  UpdateFederationMapperDto,
+} from './dto/federation-mapper.dto.js';
 import { federationSecrets } from './federation-secrets.js';
 import { UserFederationService } from './user-federation.service.js';
 import { CreateUserFederationDto } from './dto/create-user-federation.dto.js';
@@ -142,14 +151,20 @@ export class UserFederationController {
   }
 
   @Post(':id/sync')
-  @ApiOperation({ summary: 'Trigger full LDAP sync' })
+  @ApiOperation({
+    summary: 'Run an LDAP sync now',
+    description:
+      'A full sync (default) adds the LDAP users that have no local user, updates the mapped attributes of linked users, disables linked users LDAP no longer returns (when removeMissing is "disable") and syncs the group mappers. mode=changed only reads the entries created or modified since the last successful sync, and disables no one.',
+  })
+  @ApiQuery({ name: 'mode', required: false, enum: ['full', 'changed'] })
   @ApiResponse({
     status: 201,
-    description: 'Sync triggered; returns sync result summary',
+    description:
+      'Sync finished; returns the counts (added, updated, disabled, skipped, failed, groups) and a message',
   })
   @ApiResponse({
     status: 400,
-    description: 'Sync failed — LDAP error or misconfiguration',
+    description: 'Import is disabled for this provider, or an invalid mode',
   })
   @ApiResponse({
     status: 401,
@@ -159,7 +174,104 @@ export class UserFederationController {
     status: 404,
     description: 'User federation provider not found',
   })
-  sync(@Param('realmName') realmName: string, @Param('id') id: string) {
-    return this.service.syncUsers(realmName, id);
+  @ApiResponse({
+    status: 409,
+    description: 'A sync of this provider is already running',
+  })
+  @ApiResponse({
+    status: 502,
+    description:
+      'The LDAP connection, bind or search failed; the message says which and why',
+  })
+  sync(
+    @Param('realmName') realmName: string,
+    @Param('id') id: string,
+    @Query('mode') mode: string | undefined,
+    @Req() req: Request & { adminUser?: { userId?: string; id?: string } },
+  ) {
+    if (mode !== undefined && mode !== 'full' && mode !== 'changed') {
+      throw new BadRequestException('mode must be "full" or "changed"');
+    }
+    return this.service.syncUsers(realmName, id, mode ?? 'full', {
+      adminUserId: req.adminUser?.userId ?? req.adminUser?.id,
+      ipAddress: req.ip,
+    });
+  }
+
+  // ─── Mappers ─────────────────────────────────────────────────────────────
+
+  @Get(':id/mappers')
+  @ApiOperation({ summary: 'List the mappers of a user federation provider' })
+  @ApiResponse({ status: 200, description: 'Array of mappers' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized — missing or invalid admin API key',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'User federation provider not found',
+  })
+  listMappers(@Param('realmName') realmName: string, @Param('id') id: string) {
+    return this.service.listMappers(realmName, id);
+  }
+
+  @Post(':id/mappers')
+  @ApiOperation({ summary: 'Add a mapper to a user federation provider' })
+  @ApiResponse({ status: 201, description: 'Mapper created' })
+  @ApiResponse({
+    status: 400,
+    description:
+      'Invalid mapper: unknown type, unknown user attribute or invalid group mapper config',
+  })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized — missing or invalid admin API key',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'User federation provider not found',
+  })
+  @ApiResponse({ status: 409, description: 'A mapper of that name exists' })
+  createMapper(
+    @Param('realmName') realmName: string,
+    @Param('id') id: string,
+    @Body() dto: CreateFederationMapperDto,
+  ) {
+    return this.service.createMapper(realmName, id, dto);
+  }
+
+  @Put(':id/mappers/:mapperId')
+  @ApiOperation({ summary: 'Update a mapper of a user federation provider' })
+  @ApiResponse({ status: 200, description: 'Mapper updated' })
+  @ApiResponse({ status: 400, description: 'Invalid mapper' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized — missing or invalid admin API key',
+  })
+  @ApiResponse({ status: 404, description: 'Provider or mapper not found' })
+  @ApiResponse({ status: 409, description: 'A mapper of that name exists' })
+  updateMapper(
+    @Param('realmName') realmName: string,
+    @Param('id') id: string,
+    @Param('mapperId') mapperId: string,
+    @Body() dto: UpdateFederationMapperDto,
+  ) {
+    return this.service.updateMapper(realmName, id, mapperId, dto);
+  }
+
+  @Delete(':id/mappers/:mapperId')
+  @ApiOperation({ summary: 'Delete a mapper of a user federation provider' })
+  @ApiResponse({ status: 200, description: 'Mapper deleted' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized — missing or invalid admin API key',
+  })
+  @ApiResponse({ status: 404, description: 'Provider or mapper not found' })
+  removeMapper(
+    @Param('realmName') realmName: string,
+    @Param('id') id: string,
+    @Param('mapperId') mapperId: string,
+  ) {
+    return this.service.removeMapper(realmName, id, mapperId);
   }
 }

@@ -1,0 +1,900 @@
+import type { LdapEntry, LdapUserEntry } from './ldap.client.js';
+
+/** The directory the mocked LDAP client serves. */
+const directory: {
+  users: Array<LdapUserEntry & { changedAt?: Date }>;
+  groups: LdapEntry[];
+  failWith?: Error;
+  userSearches: Array<{ modifiedSince?: Date; attributes?: string[] }>;
+} = { users: [], groups: [], userSearches: [] };
+
+jest.mock('./ldap.client.js', () => {
+  const actual =
+    jest.requireActual<typeof import('./ldap.client.js')>('./ldap.client.js');
+  return {
+    ...actual,
+    LdapClientWrapper: jest.fn().mockImplementation(() => ({
+      searchUsers: jest.fn(
+        async (
+          options: { modifiedSince?: Date; attributes?: string[] },
+          onPage: (users: LdapUserEntry[]) => Promise<void> | void,
+        ) => {
+          directory.userSearches.push(options);
+          if (directory.failWith) throw directory.failWith;
+          const users = directory.users.filter(
+            (u) =>
+              !options.modifiedSince ||
+              (u.changedAt && u.changedAt >= options.modifiedSince),
+          );
+          // Two entries per page, as the paged results control would.
+          for (let i = 0; i < users.length; i += 2) {
+            await onPage(users.slice(i, i + 2));
+          }
+        },
+      ),
+      searchGroups: jest.fn(
+        async (_search: unknown, onPage: (g: LdapEntry[]) => unknown) => {
+          await onPage(directory.groups);
+        },
+      ),
+    })),
+  };
+});
+
+import { LdapSyncService, SyncInProgressError } from './ldap-sync.service.js';
+import { LdapOperationError } from './ldap.client.js';
+import { DEFAULT_MAPPERS, GROUP_MAPPER } from './ldap-mappers.js';
+import { CryptoService } from '../crypto/crypto.service.js';
+
+// ─── An in-memory stand-in for the Prisma calls the sync makes ──────────
+
+interface UserRow {
+  id: string;
+  realmId: string;
+  username: string;
+  email: string | null;
+  emailVerified: boolean;
+  firstName: string | null;
+  lastName: string | null;
+  enabled: boolean;
+  federationLink: string | null;
+}
+
+function inList(value: unknown, cond: unknown): boolean {
+  if (cond === undefined) return true;
+  if (cond && typeof cond === 'object' && 'in' in cond) {
+    return (cond as { in: unknown[] }).in.includes(value);
+  }
+  return value === cond;
+}
+
+function fakePrisma() {
+  let seq = 0;
+  const id = (p: string) => `${p}-${++seq}`;
+  const db = {
+    federation: {} as Record<string, unknown>,
+    users: [] as UserRow[],
+    customAttributes: [] as Array<{
+      id: string;
+      realmId: string;
+      name: string;
+    }>,
+    userAttributes: [] as Array<{
+      userId: string;
+      attributeId: string;
+      value: string;
+    }>,
+    groups: [] as Array<{ id: string; realmId: string; name: string }>,
+    userGroups: [] as Array<{ id: string; userId: string; groupId: string }>,
+  };
+  const matchUser = (u: UserRow, w: Record<string, unknown>) =>
+    inList(u.id, w['id']) &&
+    inList(u.realmId, w['realmId']) &&
+    inList(u.username, w['username']) &&
+    inList(u.federationLink, w['federationLink']) &&
+    inList(u.enabled, w['enabled']);
+  const prisma = {
+    userFederation: {
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { OR?: unknown[] };
+          data: Record<string, unknown>;
+        }) => {
+          if (where.OR) {
+            const started = db.federation['syncStartedAt'] as Date | null;
+            const stale = (where.OR[1] as { syncStartedAt: { lt: Date } })
+              .syncStartedAt.lt;
+            if (started && started >= stale) return { count: 0 };
+          }
+          Object.assign(db.federation, data);
+          return { count: 1 };
+        },
+      ),
+    },
+    customAttribute: {
+      findMany: jest.fn(
+        ({ where }: { where: { realmId: string; name: { in: string[] } } }) =>
+          db.customAttributes.filter(
+            (a) =>
+              a.realmId === where.realmId && where.name.in.includes(a.name),
+          ),
+      ),
+    },
+    user: {
+      findMany: jest.fn(({ where }: { where: Record<string, unknown> }) =>
+        db.users.filter((u) => matchUser(u, where)).map((u) => ({ ...u })),
+      ),
+      create: jest.fn(
+        ({
+          data,
+        }: {
+          data: Omit<UserRow, 'id'> & {
+            attributes?: {
+              create: Array<{ attributeId: string; value: string }>;
+            };
+          };
+        }) => {
+          const { attributes, ...row } = data;
+          if (
+            db.users.some(
+              (u) =>
+                u.realmId === row.realmId &&
+                (u.username === row.username ||
+                  (row.email !== null && u.email === row.email)),
+            )
+          ) {
+            throw new Error(
+              'Unique constraint failed on the fields: (`realm_id`,`email`)',
+            );
+          }
+          const user = { ...row, id: id('user') };
+          db.users.push(user);
+          for (const a of attributes?.create ?? []) {
+            db.userAttributes.push({ userId: user.id, ...a });
+          }
+          return { id: user.id };
+        },
+      ),
+      update: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: Partial<UserRow>;
+        }) => {
+          const user = db.users.find((u) => u.id === where.id)!;
+          Object.assign(user, data);
+          return Promise.resolve(user);
+        },
+      ),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: Record<string, unknown>;
+          data: Partial<UserRow>;
+        }) => {
+          const rows = db.users.filter((u) => matchUser(u, where));
+          rows.forEach((u) => Object.assign(u, data));
+          return { count: rows.length };
+        },
+      ),
+    },
+    userAttribute: {
+      findMany: jest.fn(
+        ({
+          where,
+        }: {
+          where: { userId: { in: string[] }; attributeId: { in: string[] } };
+        }) =>
+          db.userAttributes.filter(
+            (a) =>
+              where.userId.in.includes(a.userId) &&
+              where.attributeId.in.includes(a.attributeId),
+          ),
+      ),
+      deleteMany: jest.fn(
+        ({ where }: { where: { userId: string; attributeId: string } }) => {
+          db.userAttributes = db.userAttributes.filter(
+            (a) =>
+              a.userId !== where.userId || a.attributeId !== where.attributeId,
+          );
+          return Promise.resolve({ count: 1 });
+        },
+      ),
+      upsert: jest.fn(
+        ({
+          create,
+        }: {
+          create: { userId: string; attributeId: string; value: string };
+        }) => {
+          const existing = db.userAttributes.find(
+            (a) =>
+              a.userId === create.userId &&
+              a.attributeId === create.attributeId,
+          );
+          if (existing) existing.value = create.value;
+          else db.userAttributes.push({ ...create });
+          return Promise.resolve(create);
+        },
+      ),
+    },
+    group: {
+      findMany: jest.fn(
+        ({ where }: { where: { realmId: string; name: { in: string[] } } }) =>
+          db.groups.filter(
+            (g) =>
+              g.realmId === where.realmId && where.name.in.includes(g.name),
+          ),
+      ),
+      createMany: jest.fn(
+        ({ data }: { data: Array<{ realmId: string; name: string }> }) => {
+          for (const g of data) db.groups.push({ id: id('group'), ...g });
+          return { count: data.length };
+        },
+      ),
+    },
+    userGroup: {
+      findMany: jest.fn(
+        ({
+          where,
+        }: {
+          where: {
+            groupId: { in: string[] };
+            user: { federationLink: string };
+          };
+        }) =>
+          db.userGroups.filter(
+            (m) =>
+              where.groupId.in.includes(m.groupId) &&
+              db.users.find((u) => u.id === m.userId)?.federationLink ===
+                where.user.federationLink,
+          ),
+      ),
+      createMany: jest.fn(
+        ({ data }: { data: Array<{ userId: string; groupId: string }> }) => {
+          for (const m of data) db.userGroups.push({ id: id('ug'), ...m });
+          return { count: data.length };
+        },
+      ),
+      deleteMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) => {
+        const before = db.userGroups.length;
+        db.userGroups = db.userGroups.filter(
+          (m) => !where.id.in.includes(m.id),
+        );
+        return { count: before - db.userGroups.length };
+      }),
+    },
+    $transaction: jest.fn((ops: Array<Promise<unknown>>) => Promise.all(ops)),
+  };
+  return { db, prisma };
+}
+
+// ─── Fixtures ───────────────────────────────────────────────────────────
+
+const crypto = new CryptoService();
+
+function entry(
+  uid: string,
+  attrs: Record<string, string[]> = {},
+  changedAt?: Date,
+): LdapUserEntry & { changedAt?: Date } {
+  return {
+    dn: `uid=${uid},ou=people,dc=example,dc=test`,
+    uid,
+    uuid: `uuid-${uid}`,
+    attributes: { uid: [uid], ...attrs },
+    changedAt,
+  };
+}
+
+function federation(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 'fed-1',
+    realmId: 'realm-1',
+    name: 'corp',
+    connectionUrl: 'ldap://ldap.example.test',
+    bindDn: 'cn=sync',
+    bindCredential: 'x',
+    startTls: false,
+    connectionTimeout: 1000,
+    usersDn: 'ou=people,dc=example,dc=test',
+    userObjectClass: 'inetOrgPerson',
+    usernameLdapAttr: 'uid',
+    uuidLdapAttr: 'entryUUID',
+    searchFilter: null,
+    pageSize: 2,
+    removeMissing: 'disable',
+    lastSuccessfulSyncAt: null as Date | null,
+    realm: { name: 'acme' },
+    mappers: DEFAULT_MAPPERS.map((m, i) => ({
+      ...m,
+      id: `m-${i}`,
+      federationId: 'fed-1',
+      createdAt: new Date(),
+    })),
+    ...overrides,
+  } as never;
+}
+
+describe('LdapSyncService', () => {
+  let db: ReturnType<typeof fakePrisma>['db'];
+  let prisma: ReturnType<typeof fakePrisma>['prisma'];
+  let events: { recordAdminEvent: jest.Mock };
+  let sessions: { revokeAllUserSessions: jest.Mock };
+  let service: LdapSyncService;
+
+  const localUser = (u: Partial<UserRow> & { username: string }): UserRow => {
+    const row: UserRow = {
+      id: `local-${u.username}`,
+      realmId: 'realm-1',
+      email: null,
+      emailVerified: false,
+      firstName: null,
+      lastName: null,
+      enabled: true,
+      federationLink: 'fed-1',
+      ...u,
+    };
+    db.users.push(row);
+    return row;
+  };
+
+  beforeEach(() => {
+    ({ db, prisma } = fakePrisma());
+    db.federation = { id: 'fed-1', syncStartedAt: null };
+    directory.users = [];
+    directory.groups = [];
+    directory.failWith = undefined;
+    directory.userSearches = [];
+    events = { recordAdminEvent: jest.fn().mockResolvedValue(undefined) };
+    sessions = {
+      revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
+    };
+    service = new LdapSyncService(
+      prisma as never,
+      crypto,
+      events as never,
+      sessions as never,
+    );
+  });
+
+  describe('full sync', () => {
+    it('adds the LDAP users with the mapped attributes, page by page', async () => {
+      directory.users = [
+        entry('alice', {
+          mail: ['alice@example.test'],
+          givenname: ['Alice'],
+          sn: ['Smith'],
+        }),
+        entry('bob', { givenname: ['Bob'] }),
+        entry('carol', { mail: ['carol@example.test'] }),
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({
+        mode: 'full',
+        total: 3,
+        added: 3,
+        updated: 0,
+        disabled: 0,
+        skipped: 0,
+        failed: 0,
+        synced: 3,
+        groups: null,
+      });
+      expect(db.users).toEqual([
+        expect.objectContaining({
+          username: 'alice',
+          email: 'alice@example.test',
+          emailVerified: true,
+          firstName: 'Alice',
+          lastName: 'Smith',
+          federationLink: 'fed-1',
+          enabled: true,
+        }),
+        expect.objectContaining({
+          username: 'bob',
+          email: null,
+          emailVerified: false,
+          firstName: 'Bob',
+        }),
+        expect.objectContaining({ username: 'carol' }),
+      ]);
+      expect(db.federation).toMatchObject({
+        lastSyncOk: true,
+        syncStartedAt: null,
+        lastSyncStatus:
+          'Full sync: 3 added, 0 updated, 0 disabled, 0 skipped, 0 failed (3 in LDAP)',
+      });
+      expect(db.federation['lastSuccessfulSyncAt']).toBeInstanceOf(Date);
+      // The interceptor audits a manual sync that succeeds.
+      expect(events.recordAdminEvent).not.toHaveBeenCalled();
+    });
+
+    it('updates the mapped attributes of linked users, and clears removed ones', async () => {
+      localUser({
+        username: 'alice',
+        email: 'old@example.test',
+        emailVerified: false,
+        firstName: 'Alice',
+        lastName: 'Old',
+      });
+      localUser({ username: 'bob', firstName: 'Bob' });
+      directory.users = [
+        entry('alice', {
+          mail: ['alice@example.test'],
+          givenname: ['Alice'],
+          sn: ['Smith'],
+        }),
+        entry('bob', { givenname: ['Bob'] }),
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 0, updated: 1 });
+      expect(db.users[0]).toMatchObject({
+        email: 'alice@example.test',
+        emailVerified: true,
+        lastName: 'Smith',
+      });
+      expect(prisma.user.update).toHaveBeenCalledTimes(1);
+
+      directory.users = [
+        entry('alice', { givenname: ['Alice'] }),
+        entry('bob'),
+      ];
+      await service.sync(federation(), 'full', 'manual');
+      expect(db.users[0]).toMatchObject({
+        email: null,
+        emailVerified: false,
+        lastName: null,
+      });
+      expect(db.users[1]).toMatchObject({ firstName: null });
+    });
+
+    it('maps an attribute to a custom attribute of the realm', async () => {
+      db.customAttributes.push({
+        id: 'ca-dept',
+        realmId: 'realm-1',
+        name: 'department',
+      });
+      const fed = federation();
+      (fed as { mappers: unknown[] }).mappers.push({
+        id: 'm-dept',
+        name: 'department',
+        mapperType: 'user-attribute-ldap-mapper',
+        ldapAttribute: 'departmentNumber',
+        userAttribute: 'department',
+        config: {},
+      });
+      const bob = localUser({ username: 'bob' });
+      db.userAttributes.push({
+        userId: bob.id,
+        attributeId: 'ca-dept',
+        value: 'R&D',
+      });
+      directory.users = [
+        entry('alice', { departmentnumber: ['Sales'] }),
+        entry('bob', { departmentnumber: ['Ops'] }),
+      ];
+
+      const result = await service.sync(fed, 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 1, updated: 1 });
+      const alice = db.users.find((u) => u.username === 'alice')!;
+      expect(db.userAttributes).toEqual(
+        expect.arrayContaining([
+          { userId: alice.id, attributeId: 'ca-dept', value: 'Sales' },
+          { userId: bob.id, attributeId: 'ca-dept', value: 'Ops' },
+        ]),
+      );
+    });
+
+    it('leaves a local user, or another provider’s, with the same username alone', async () => {
+      localUser({
+        username: 'alice',
+        federationLink: null,
+        firstName: 'Local',
+      });
+      localUser({ username: 'bob', federationLink: 'fed-2' });
+      directory.users = [
+        entry('alice', { givenname: ['Directory'] }),
+        entry('bob'),
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 0, updated: 0, skipped: 2 });
+      expect(db.users[0]).toMatchObject({
+        firstName: 'Local',
+        federationLink: null,
+      });
+    });
+
+    it('counts a user that cannot be written and goes on with the others', async () => {
+      localUser({
+        username: 'someone',
+        federationLink: null,
+        email: 'shared@example.test',
+      });
+      directory.users = [
+        entry('alice', { mail: ['shared@example.test'] }),
+        entry('bob'),
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 1, failed: 1 });
+      expect(db.users.map((u) => u.username)).toEqual(['someone', 'bob']);
+    });
+
+    it('disables (never deletes) linked users LDAP no longer returns, and signs them out', async () => {
+      localUser({ username: 'alice' });
+      const gone = localUser({ username: 'gone' });
+      const local = localUser({ username: 'local', federationLink: null });
+      const other = localUser({ username: 'other', federationLink: 'fed-2' });
+      directory.users = [entry('alice')];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result.disabled).toBe(1);
+      expect(gone.enabled).toBe(false);
+      expect(local.enabled).toBe(true);
+      expect(other.enabled).toBe(true);
+      expect(db.users).toHaveLength(4);
+      expect(sessions.revokeAllUserSessions).toHaveBeenCalledWith(
+        { id: 'realm-1', name: 'acme' },
+        gone.id,
+      );
+    });
+
+    it('leaves missing users enabled with removeMissing "ignore"', async () => {
+      const gone = localUser({ username: 'gone' });
+      directory.users = [entry('alice')];
+
+      const result = await service.sync(
+        federation({ removeMissing: 'ignore' }),
+        'full',
+        'manual',
+      );
+
+      expect(result.disabled).toBe(0);
+      expect(gone.enabled).toBe(true);
+    });
+
+    it('disables no one when LDAP returns no users at all', async () => {
+      const alice = localUser({ username: 'alice' });
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ total: 0, disabled: 0 });
+      expect(alice.enabled).toBe(true);
+    });
+
+    it('does not re-enable a disabled user', async () => {
+      const alice = localUser({ username: 'alice', enabled: false });
+      directory.users = [entry('alice')];
+
+      await service.sync(federation(), 'full', 'manual');
+
+      expect(alice.enabled).toBe(false);
+    });
+  });
+
+  describe('changed-users sync', () => {
+    it('reads only the entries changed since the last successful sync and disables no one', async () => {
+      const since = new Date('2026-12-01T00:00:00Z');
+      const gone = localUser({ username: 'gone' });
+      localUser({ username: 'alice' });
+      directory.users = [
+        entry('alice', { sn: ['New'] }, new Date('2026-12-02T00:00:00Z')),
+        entry('bob', {}, new Date('2026-11-01T00:00:00Z')),
+      ];
+
+      const result = await service.sync(
+        federation({ lastSuccessfulSyncAt: since }),
+        'changed',
+        'scheduled',
+      );
+
+      expect(directory.userSearches[0].modifiedSince).toEqual(since);
+      expect(result).toMatchObject({
+        mode: 'changed',
+        total: 1,
+        updated: 1,
+        added: 0,
+        disabled: 0,
+      });
+      expect(gone.enabled).toBe(true);
+      expect(result.message).toContain('Changed-users sync');
+    });
+
+    it('runs a full sync when there was no successful sync yet', async () => {
+      directory.users = [entry('alice')];
+
+      const result = await service.sync(federation(), 'changed', 'scheduled');
+
+      expect(result.mode).toBe('full');
+      expect(directory.userSearches[0].modifiedSince).toBeUndefined();
+    });
+  });
+
+  describe('failures', () => {
+    it('fails with the LDAP error, records it, audits it, and changes nothing', async () => {
+      const alice = localUser({ username: 'alice' });
+      directory.failWith = new LdapOperationError(
+        'connect',
+        'connect ECONNREFUSED 203.0.113.7:389',
+      );
+
+      await expect(
+        service.sync(federation(), 'full', 'manual', {
+          adminUserId: 'admin-1',
+          ipAddress: '198.51.100.4',
+        }),
+      ).rejects.toThrow(
+        'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
+      );
+
+      expect(alice.enabled).toBe(true);
+      expect(db.federation).toMatchObject({
+        lastSyncOk: false,
+        lastSyncStatus:
+          'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
+        syncStartedAt: null,
+      });
+      expect(db.federation['lastSuccessfulSyncAt']).toBeUndefined();
+      expect(events.recordAdminEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          realmId: 'realm-1',
+          adminUserId: 'admin-1',
+          operationType: 'UPDATE',
+          resourceType: 'USER_FEDERATION',
+          resourcePath: '/admin/realms/acme/user-federation/fed-1/sync',
+          ipAddress: '198.51.100.4',
+          representation: expect.objectContaining({
+            ok: false,
+            trigger: 'manual',
+            error:
+              'LDAP connection failed: connect ECONNREFUSED 203.0.113.7:389',
+          }),
+        }),
+      );
+    });
+
+    it('refuses to start while another sync of the provider runs', async () => {
+      db.federation['syncStartedAt'] = new Date();
+      await expect(
+        service.sync(federation(), 'full', 'manual'),
+      ).rejects.toBeInstanceOf(SyncInProgressError);
+      expect(directory.userSearches).toHaveLength(0);
+    });
+
+    it('takes over a lock left by a process that died mid-sync', async () => {
+      db.federation['syncStartedAt'] = new Date(Date.now() - 2 * 3600_000);
+      await expect(
+        service.sync(federation(), 'full', 'manual'),
+      ).resolves.toMatchObject({ mode: 'full' });
+    });
+  });
+
+  it('audits a scheduled sync with the system actor', async () => {
+    directory.users = [entry('alice')];
+    await service.sync(federation(), 'full', 'scheduled');
+    expect(events.recordAdminEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        adminUserId: 'system:ldap-sync',
+        representation: expect.objectContaining({
+          ok: true,
+          trigger: 'scheduled',
+          result: expect.objectContaining({ added: 1 }),
+        }),
+      }),
+    );
+  });
+
+  describe('group mapper', () => {
+    const groupMapper = (
+      config: Record<string, unknown>,
+      ldapAttribute = '',
+    ) => ({
+      id: 'm-groups',
+      name: 'groups',
+      mapperType: GROUP_MAPPER,
+      ldapAttribute,
+      userAttribute: '',
+      config: { groupsDn: 'ou=groups,dc=example,dc=test', ...config },
+    });
+    const withMapper = (
+      m: unknown,
+      overrides: Record<string, unknown> = {},
+    ) => {
+      const fed = federation(overrides);
+      (fed as { mappers: unknown[] }).mappers.push(m);
+      return fed;
+    };
+    const dn = (uid: string) => `uid=${uid},ou=people,dc=example,dc=test`;
+    const memberships = () =>
+      db.userGroups
+        .map(
+          (m) =>
+            `${db.users.find((u) => u.id === m.userId)!.username}:${
+              db.groups.find((g) => g.id === m.groupId)!.name
+            }`,
+        )
+        .sort();
+
+    it('creates the groups and syncs memberships from groupOfNames/member', async () => {
+      db.groups.push({ id: 'g-existing', realmId: 'realm-1', name: 'ops' });
+      db.groups.push({ id: 'g-local', realmId: 'realm-1', name: 'local-only' });
+      const carol = localUser({ username: 'carol' });
+      // A stale LDAP membership, and one in a group LDAP does not know.
+      db.userGroups.push({
+        id: 'ug-stale',
+        userId: carol.id,
+        groupId: 'g-existing',
+      });
+      db.userGroups.push({
+        id: 'ug-local',
+        userId: carol.id,
+        groupId: 'g-local',
+      });
+      directory.users = [entry('alice'), entry('bob'), entry('carol')];
+      directory.groups = [
+        {
+          dn: 'cn=dev,ou=groups,dc=example,dc=test',
+          attributes: {
+            cn: ['dev'],
+            // DNs compare case- and space-insensitively.
+            member: [dn('alice'), 'UID=Bob, ou=People,dc=example,dc=test'],
+          },
+        },
+        {
+          dn: 'cn=ops,ou=groups,dc=example,dc=test',
+          attributes: { cn: ['ops'], member: [dn('bob'), 'uid=unknown,dc=x'] },
+        },
+      ];
+
+      const result = await service.sync(
+        withMapper(groupMapper({})),
+        'full',
+        'manual',
+      );
+
+      expect(result.groups).toEqual({
+        created: 1,
+        membershipsAdded: 3,
+        membershipsRemoved: 1,
+      });
+      expect(db.groups.map((g) => g.name).sort()).toEqual([
+        'dev',
+        'local-only',
+        'ops',
+      ]);
+      expect(memberships()).toEqual([
+        'alice:dev',
+        'bob:dev',
+        'bob:ops',
+        'carol:local-only',
+      ]);
+
+      // A second run changes nothing.
+      const again = await service.sync(
+        withMapper(groupMapper({})),
+        'full',
+        'manual',
+      );
+      expect(again.groups).toEqual({
+        created: 0,
+        membershipsAdded: 0,
+        membershipsRemoved: 0,
+      });
+    });
+
+    it('reads memberships from the users’ memberOf', async () => {
+      directory.users = [
+        entry('alice', {
+          memberof: ['CN=Dev,OU=Groups,DC=example,DC=test'],
+        }),
+        entry('bob'),
+      ];
+      directory.groups = [
+        {
+          dn: 'cn=dev,ou=groups,dc=example,dc=test',
+          attributes: { cn: ['Dev'] },
+        },
+      ];
+
+      const result = await service.sync(
+        withMapper(groupMapper({ retrieveStrategy: 'memberOf' })),
+        'full',
+        'manual',
+      );
+
+      expect(result.groups).toMatchObject({ created: 1, membershipsAdded: 1 });
+      expect(memberships()).toEqual(['alice:Dev']);
+    });
+
+    it('reads posixGroup memberUid values as usernames', async () => {
+      directory.users = [entry('alice'), entry('bob')];
+      directory.groups = [
+        {
+          dn: 'cn=staff,ou=groups,dc=example,dc=test',
+          attributes: { cn: ['staff'], memberuid: ['bob', 'nobody'] },
+        },
+      ];
+
+      await service.sync(
+        withMapper(
+          groupMapper(
+            { groupObjectClass: 'posixGroup', membershipAttrType: 'UID' },
+            'memberUid',
+          ),
+        ),
+        'full',
+        'manual',
+      );
+
+      expect(memberships()).toEqual(['bob:staff']);
+    });
+
+    it('reads every user’s DN for the groups on a changed-users sync', async () => {
+      localUser({ username: 'alice' });
+      directory.users = [entry('alice', {}, new Date('2026-01-01T00:00:00Z'))];
+      directory.groups = [
+        {
+          dn: 'cn=dev,ou=groups,dc=example,dc=test',
+          attributes: { cn: ['dev'], member: [dn('alice')] },
+        },
+      ];
+
+      const result = await service.sync(
+        withMapper(groupMapper({}), {
+          lastSuccessfulSyncAt: new Date('2026-12-01T00:00:00Z'),
+        }),
+        'changed',
+        'manual',
+      );
+
+      expect(result.total).toBe(0);
+      expect(directory.userSearches[1]).toEqual({
+        attributes: ['uid', 'memberOf'],
+      });
+      expect(memberships()).toEqual(['alice:dev']);
+    });
+
+    it('skips a group mapper with an invalid config', async () => {
+      directory.users = [entry('alice')];
+      const result = await service.sync(
+        withMapper({ ...groupMapper({}), config: {} }),
+        'full',
+        'manual',
+      );
+      expect(result.groups).toBeNull();
+    });
+  });
+
+  it('imports a user at first sign-in with the mapped attributes', async () => {
+    const created = await service.importUser(
+      federation(),
+      entry('alice', { mail: ['alice@example.test'], sn: ['Smith'] }),
+    );
+    expect(db.users).toEqual([
+      expect.objectContaining({
+        id: created.id,
+        username: 'alice',
+        email: 'alice@example.test',
+        emailVerified: true,
+        lastName: 'Smith',
+        federationLink: 'fed-1',
+      }),
+    ]);
+  });
+});
