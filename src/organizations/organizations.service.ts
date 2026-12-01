@@ -1,6 +1,7 @@
 import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Injectable,
+  Logger,
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -9,10 +10,17 @@ import {
 } from '@nestjs/common';
 import { promises as dns } from 'dns';
 import { createHash } from 'crypto';
-import type { Realm } from '@prisma/client';
+import type {
+  Organization,
+  OrganizationInvitation,
+  Realm,
+  User,
+} from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { EmailService } from '../email/email.service.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { ssoConnectionSecrets } from './sso-connection-secrets.js';
 import { CreateOrganizationDto } from './dto/create-organization.dto.js';
 import { UpdateOrganizationDto } from './dto/update-organization.dto.js';
@@ -40,14 +48,45 @@ const INVITATION_FIELDS = {
   createdAt: true,
 } satisfies Prisma.OrganizationInvitationSelect;
 
+/**
+ * The page an invited user opens to accept: the account console's, which
+ * signs the user in (or lets them register) first.
+ */
+export function invitationAcceptUrl(realmName: string, token: string): string {
+  const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+  return (
+    `${baseUrl}/realms/${encodeURIComponent(realmName)}` +
+    `/account/organization-invitation?token=${encodeURIComponent(token)}`
+  );
+}
+
+/**
+ * Where an invitation stands for the signed-in user who opened its link:
+ * `pending` (they may accept it), or why they may not.
+ */
+export type InvitationCheck =
+  | {
+      status: 'pending';
+      invitation: OrganizationInvitation;
+      organization: Organization;
+    }
+  | {
+      status:
+        'invalid' | 'accepted' | 'expired' | 'wrong-email' | 'unverified-email';
+    };
+
 /** Prefix embedded in every DNS TXT verification value. */
 const DNS_TXT_PREFIX = 'idenplane-domain-verification=';
 
 @Injectable()
 export class OrganizationsService {
+  private readonly logger = new Logger(OrganizationsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    private readonly emailService: EmailService,
+    private readonly themeEmail: ThemeEmailService,
   ) {}
 
   // ─── Organizations CRUD ──────────────────────────────────
@@ -210,19 +249,194 @@ export class OrganizationsService {
     const rawToken = this.crypto.generateSecret(32);
     const expiresAt = new Date(Date.now() + INVITATION_TTL_MS);
 
-    await this.prisma.organizationInvitation.create({
+    const email = dto.email.toLowerCase();
+    const role = dto.role ?? 'member';
+    const invitation = await this.prisma.organizationInvitation.create({
       data: {
         organizationId: org.id,
-        email: dto.email.toLowerCase(),
-        role: dto.role ?? 'member',
+        email,
+        role,
         tokenHash: this.crypto.sha256(rawToken),
         expiresAt,
       },
     });
 
+    const acceptUrl = invitationAcceptUrl(realm.name, rawToken);
+    const emailSent = await this.sendInvitationEmail(
+      realm,
+      org,
+      email,
+      role,
+      acceptUrl,
+    );
+
     // The raw token, for the invitation link, is returned this once. Only
     // its hash is stored, and no other response carries either.
-    return { token: rawToken, expiresAt };
+    return {
+      id: invitation.id,
+      token: rawToken,
+      acceptUrl,
+      expiresAt,
+      emailSent,
+    };
+  }
+
+  /**
+   * Emails the invitation link with the realm's email theme. Whether it
+   * was handed to the realm's email provider: false when the realm has no
+   * email set up or the provider refused it (logged), and the admin then
+   * passes the link on themselves. Creating the invitation never fails on it.
+   */
+  private async sendInvitationEmail(
+    realm: Realm,
+    org: Organization,
+    email: string,
+    role: string,
+    acceptUrl: string,
+  ): Promise<boolean> {
+    try {
+      if (!(await this.emailService.isConfigured(realm.name))) return false;
+      const html = this.themeEmail.renderEmail(
+        realm,
+        'organization-invitation',
+        {
+          acceptUrl,
+          organizationName: org.displayName ?? org.name,
+          role,
+        },
+      );
+      await this.emailService.sendEmail(
+        realm.name,
+        email,
+        this.themeEmail.getSubject(realm, 'orgInvitationSubject'),
+        html,
+      );
+      return true;
+    } catch (err) {
+      this.logger.warn(
+        `The invitation email for organization '${org.slug}' in realm ` +
+          `'${realm.name}' could not be sent ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+      return false;
+    }
+  }
+
+  /**
+   * Revokes an invitation that has not been accepted: its link stops
+   * working. An accepted one is a membership now; remove the member instead.
+   */
+  async revokeInvitation(realm: Realm, slug: string, invitationId: string) {
+    const org = await this.findOne(realm, slug);
+    const { count } = await this.prisma.organizationInvitation.deleteMany({
+      where: { id: invitationId, organizationId: org.id, acceptedAt: null },
+    });
+    if (count > 0) return;
+    const accepted = await this.prisma.organizationInvitation.findFirst({
+      where: { id: invitationId, organizationId: org.id },
+      select: { id: true },
+    });
+    if (accepted) {
+      throw new ConflictException(
+        'The invitation has been accepted; remove the member instead',
+      );
+    }
+    throw new NotFoundException('Invitation not found');
+  }
+
+  /** The invitation a presented token belongs to, in this realm, or null. */
+  private async findInvitationByToken(realm: Realm, token: string) {
+    if (token.length === 0 || token.length > MAX_INVITATION_TOKEN_LENGTH) {
+      return null;
+    }
+    const invitation = await this.prisma.organizationInvitation.findUnique({
+      where: { tokenHash: this.crypto.sha256(token) },
+      include: { organization: true },
+    });
+    return invitation && invitation.organization.realmId === realm.id
+      ? invitation
+      : null;
+  }
+
+  /**
+   * Whether `user`, signed in, may accept the invitation behind `token`:
+   * it exists in this realm for an enabled organization, is neither used
+   * nor expired, and was sent to the user's own address, which the user
+   * has verified (otherwise anyone could register with the invited
+   * address and join).
+   */
+  async checkInvitation(
+    realm: Realm,
+    token: string,
+    user: Pick<User, 'email' | 'emailVerified'>,
+  ): Promise<InvitationCheck> {
+    const found = await this.findInvitationByToken(realm, token);
+    if (!found || !found.organization.enabled) return { status: 'invalid' };
+    if (found.acceptedAt) return { status: 'accepted' };
+    if (found.expiresAt < new Date()) return { status: 'expired' };
+    if ((user.email ?? '').toLowerCase() !== found.email) {
+      return { status: 'wrong-email' };
+    }
+    if (user.emailVerified !== true) return { status: 'unverified-email' };
+    const { organization, ...invitation } = found;
+    return { status: 'pending', invitation, organization };
+  }
+
+  /**
+   * The signed-in user accepts the invitation behind `token` themselves
+   * (the account console's invitation page): the same checks as
+   * {@link checkInvitation}, then the membership, once.
+   */
+  async acceptInvitationAsUser(
+    realm: Realm,
+    token: string,
+    user: Pick<User, 'id' | 'email' | 'emailVerified'>,
+  ): Promise<InvitationCheck> {
+    const check = await this.checkInvitation(realm, token, user);
+    if (check.status !== 'pending') return check;
+    try {
+      await this.claimInvitation(
+        check.invitation.id,
+        check.organization.id,
+        user.id,
+        check.invitation.role,
+      );
+    } catch (err) {
+      if (err instanceof GoneException) return { status: 'accepted' };
+      throw err;
+    }
+    return check;
+  }
+
+  /**
+   * Marks the invitation accepted and adds the member, in one transaction.
+   * The invitation is claimed with a compare-and-set, so of two concurrent
+   * accepts of the same token only one gets through (the other: 410).
+   */
+  private claimInvitation(
+    invitationId: string,
+    organizationId: string,
+    userId: string,
+    role: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.organizationInvitation.updateMany({
+        where: {
+          id: invitationId,
+          acceptedAt: null,
+          expiresAt: { gte: new Date() },
+        },
+        data: { acceptedAt: new Date() },
+      });
+      if (count === 0) {
+        throw new GoneException('Invitation has already been accepted');
+      }
+      return tx.organizationMember.upsert({
+        where: { organizationId_userId: { organizationId, userId } },
+        create: { organizationId, userId, role },
+        update: {},
+      });
+    });
   }
 
   async acceptInvitation(
@@ -286,38 +500,12 @@ export class OrganizationsService {
       );
     }
 
-    const resolvedUserId = invitedUser.id;
-
-    // Mark accepted and add member in a single transaction. The invitation
-    // is claimed with a compare-and-set, so of two concurrent accepts of
-    // the same token only one gets through.
-    return this.prisma.$transaction(async (tx) => {
-      const { count } = await tx.organizationInvitation.updateMany({
-        where: {
-          id: invitation.id,
-          acceptedAt: null,
-          expiresAt: { gte: new Date() },
-        },
-        data: { acceptedAt: new Date() },
-      });
-      if (count === 0) {
-        throw new GoneException('Invitation has already been accepted');
-      }
-      return tx.organizationMember.upsert({
-        where: {
-          organizationId_userId: {
-            organizationId: org.id,
-            userId: resolvedUserId,
-          },
-        },
-        create: {
-          organizationId: org.id,
-          userId: resolvedUserId,
-          role: invitation.role,
-        },
-        update: {},
-      });
-    });
+    return this.claimInvitation(
+      invitation.id,
+      org.id,
+      invitedUser.id,
+      invitation.role,
+    );
   }
 
   /** The invitations of an organization, without their token hashes. */

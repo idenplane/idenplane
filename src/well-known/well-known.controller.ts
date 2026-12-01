@@ -100,6 +100,8 @@ export class WellKnownController {
         'email',
         'roles',
         'offline_access',
+        // Opt-in per client: the `organization` claim (organization-scope.ts).
+        'organization',
       ],
       // Request objects are not supported; request_uri defaults to true, so
       // it must be stated.

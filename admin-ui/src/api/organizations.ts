@@ -34,12 +34,19 @@ export interface OrgInvitation {
   createdAt: string;
 }
 
-export async function getOrganizations(realmName: string): Promise<Organization[]> {
-  const { data } = await apiClient.get<Organization[]>(`/realms/${realmName}/organizations`);
+export async function getOrganizations(
+  realmName: string,
+): Promise<Organization[]> {
+  const { data } = await apiClient.get<Organization[]>(
+    `/realms/${realmName}/organizations`,
+  );
   return data;
 }
 
-export async function getOrganization(realmName: string, slug: string): Promise<Organization> {
+export async function getOrganization(
+  realmName: string,
+  slug: string,
+): Promise<Organization> {
   const { data } = await apiClient.get<Organization>(
     `/realms/${realmName}/organizations/${slug}`,
   );
@@ -86,11 +93,17 @@ export async function updateOrganization(
   return data;
 }
 
-export async function deleteOrganization(realmName: string, slug: string): Promise<void> {
+export async function deleteOrganization(
+  realmName: string,
+  slug: string,
+): Promise<void> {
   await apiClient.delete(`/realms/${realmName}/organizations/${slug}`);
 }
 
-export async function getOrgMembers(realmName: string, slug: string): Promise<OrgMember[]> {
+export async function getOrgMembers(
+  realmName: string,
+  slug: string,
+): Promise<OrgMember[]> {
   const { data } = await apiClient.get<OrgMember[]>(
     `/realms/${realmName}/organizations/${slug}/members`,
   );
@@ -127,7 +140,9 @@ export async function removeOrgMember(
   slug: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/organizations/${slug}/members/${userId}`);
+  await apiClient.delete(
+    `/realms/${realmName}/organizations/${slug}/members/${userId}`,
+  );
 }
 
 export async function getOrgInvitations(
@@ -140,10 +155,17 @@ export async function getOrgInvitations(
   return data;
 }
 
-/** The create call returns the invitation token, once; it is stored only hashed. */
+/**
+ * The create call returns the invitation token and its accept link, once;
+ * the token is stored only hashed. `emailSent`: the link was emailed to the
+ * invited address (false when the realm has no email set up).
+ */
 export interface CreatedOrgInvitation {
+  id: string;
   token: string;
+  acceptUrl: string;
   expiresAt: string;
+  emailSent: boolean;
 }
 
 export async function createOrgInvitation(
@@ -156,4 +178,15 @@ export async function createOrgInvitation(
     payload,
   );
   return data;
+}
+
+/** Revokes an invitation that has not been accepted: its link stops working. */
+export async function revokeOrgInvitation(
+  realmName: string,
+  slug: string,
+  invitationId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/organizations/${slug}/invitations/${invitationId}`,
+  );
 }

@@ -25,6 +25,11 @@ describe('OrganizationsService', () => {
   const crypto = new CryptoService();
   let service: OrganizationsService;
   let prisma: MockPrismaService;
+  let emailService: {
+    isConfigured: jest.Mock;
+    sendEmail: jest.Mock;
+  };
+  let themeEmail: { renderEmail: jest.Mock; getSubject: jest.Mock };
 
   const mockRealm: Realm = {
     id: 'realm-1',
@@ -89,7 +94,20 @@ describe('OrganizationsService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    service = new OrganizationsService(prisma as any, crypto);
+    emailService = {
+      isConfigured: jest.fn().mockResolvedValue(true),
+      sendEmail: jest.fn().mockResolvedValue(undefined),
+    };
+    themeEmail = {
+      renderEmail: jest.fn().mockReturnValue('<p>invitation</p>'),
+      getSubject: jest.fn().mockReturnValue('You are invited'),
+    };
+    service = new OrganizationsService(
+      prisma as any,
+      crypto,
+      emailService as any,
+      themeEmail as any,
+    );
     mockResolveTxt.mockReset();
   });
 
@@ -403,6 +421,245 @@ describe('OrganizationsService', () => {
       const callArg =
         prisma.organizationInvitation.create.mock.calls[0][0].data;
       expect(callArg.email).toBe('bob@acme.com');
+    });
+
+    it('emails the invited address a link to accept, with the theme template', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.create.mockResolvedValue(mockInvitation);
+
+      const result = await service.createInvitation(mockRealm, 'acme-corp', {
+        email: 'Bob@Acme.com',
+        role: 'admin',
+      });
+
+      expect(result.id).toBe('inv-1');
+      expect(result.emailSent).toBe(true);
+      expect(result.acceptUrl).toMatch(
+        new RegExp(
+          `/realms/test-realm/account/organization-invitation\\?token=${result.token}$`,
+        ),
+      );
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        mockRealm,
+        'organization-invitation',
+        {
+          acceptUrl: result.acceptUrl,
+          organizationName: 'Acme Corporation',
+          role: 'admin',
+        },
+      );
+      expect(themeEmail.getSubject).toHaveBeenCalledWith(
+        mockRealm,
+        'orgInvitationSubject',
+      );
+      expect(emailService.sendEmail).toHaveBeenCalledWith(
+        'test-realm',
+        'bob@acme.com',
+        'You are invited',
+        '<p>invitation</p>',
+      );
+    });
+
+    it('creates the invitation without an email when the realm has none set up', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.create.mockResolvedValue(mockInvitation);
+      emailService.isConfigured.mockResolvedValue(false);
+
+      const result = await service.createInvitation(mockRealm, 'acme-corp', {
+        email: 'bob@acme.com',
+      });
+
+      expect(result.emailSent).toBe(false);
+      expect(result.token).toMatch(/^[0-9a-f]{64}$/);
+      expect(emailService.sendEmail).not.toHaveBeenCalled();
+    });
+
+    it('still creates the invitation when sending fails', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.create.mockResolvedValue(mockInvitation);
+      emailService.sendEmail.mockRejectedValue(new Error('smtp down'));
+
+      const result = await service.createInvitation(mockRealm, 'acme-corp', {
+        email: 'bob@acme.com',
+      });
+
+      expect(result.emailSent).toBe(false);
+      expect(prisma.organizationInvitation.create).toHaveBeenCalled();
+    });
+  });
+
+  // ─── revokeInvitation ────────────────────────────────────
+
+  describe('revokeInvitation', () => {
+    it('deletes a pending invitation of the organization', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.deleteMany.mockResolvedValue({ count: 1 });
+
+      await expect(
+        service.revokeInvitation(mockRealm, 'acme-corp', 'inv-1'),
+      ).resolves.toBeUndefined();
+      expect(prisma.organizationInvitation.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'inv-1', organizationId: 'org-1', acceptedAt: null },
+      });
+    });
+
+    it('refuses an accepted invitation (409)', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.organizationInvitation.findFirst.mockResolvedValue({
+        id: 'inv-1',
+      });
+
+      await expect(
+        service.revokeInvitation(mockRealm, 'acme-corp', 'inv-1'),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('is a 404 for an invitation of another organization or none', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationInvitation.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.organizationInvitation.findFirst.mockResolvedValue(null);
+
+      await expect(
+        service.revokeInvitation(mockRealm, 'acme-corp', 'inv-x'),
+      ).rejects.toThrow(NotFoundException);
+    });
+  });
+
+  // ─── checkInvitation / acceptInvitationAsUser ────────────
+
+  describe('the invited user accepting it themselves', () => {
+    const found = (overrides: Record<string, unknown> = {}) => ({
+      ...mockInvitation,
+      organization: mockOrg,
+      ...overrides,
+    });
+    const alice = {
+      id: 'user-1',
+      email: 'Alice@Acme.com',
+      emailVerified: true,
+    };
+
+    it('is pending for the verified owner of the invited address', async () => {
+      prisma.organizationInvitation.findUnique.mockResolvedValue(found());
+
+      const check = await service.checkInvitation(
+        mockRealm,
+        'test-token-abc',
+        alice,
+      );
+      expect(check.status).toBe('pending');
+      expect(prisma.organizationInvitation.findUnique).toHaveBeenCalledWith({
+        where: { tokenHash: crypto.sha256('test-token-abc') },
+        include: { organization: true },
+      });
+    });
+
+    it.each([
+      ['no such token', null, alice, 'invalid'],
+      [
+        'an organization of another realm',
+        found({ organization: { ...mockOrg, realmId: 'realm-2' } }),
+        alice,
+        'invalid',
+      ],
+      [
+        'a disabled organization',
+        found({ organization: { ...mockOrg, enabled: false } }),
+        alice,
+        'invalid',
+      ],
+      [
+        'a used invitation',
+        found({ acceptedAt: new Date() }),
+        alice,
+        'accepted',
+      ],
+      [
+        'an expired invitation',
+        found({ expiresAt: new Date(Date.now() - 1000) }),
+        alice,
+        'expired',
+      ],
+      [
+        'another address',
+        found(),
+        { ...alice, email: 'mallory@acme.com' },
+        'wrong-email',
+      ],
+      [
+        'a user without an address',
+        found(),
+        { ...alice, email: null },
+        'wrong-email',
+      ],
+      [
+        'an unverified address',
+        found(),
+        { ...alice, emailVerified: false },
+        'unverified-email',
+      ],
+    ])('refuses %s', async (_case, row, user, status) => {
+      prisma.organizationInvitation.findUnique.mockResolvedValue(row);
+      await expect(
+        service.checkInvitation(mockRealm, 'test-token-abc', user as any),
+      ).resolves.toEqual({ status });
+    });
+
+    it('does not look up an empty or oversized token', async () => {
+      for (const token of ['', 'x'.repeat(257)]) {
+        await expect(
+          service.checkInvitation(mockRealm, token, alice),
+        ).resolves.toEqual({ status: 'invalid' });
+      }
+      expect(prisma.organizationInvitation.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('accepts: claims the invitation and adds the member with its role', async () => {
+      prisma.organizationInvitation.findUnique.mockResolvedValue(
+        found({ role: 'admin' }),
+      );
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+      prisma.organizationInvitation.updateMany.mockResolvedValue({ count: 1 });
+      prisma.organizationMember.upsert.mockResolvedValue(mockMember);
+
+      const result = await service.acceptInvitationAsUser(
+        mockRealm,
+        'test-token-abc',
+        alice,
+      );
+
+      expect(result.status).toBe('pending');
+      expect(prisma.organizationMember.upsert).toHaveBeenCalledWith({
+        where: {
+          organizationId_userId: { organizationId: 'org-1', userId: 'user-1' },
+        },
+        create: { organizationId: 'org-1', userId: 'user-1', role: 'admin' },
+        update: {},
+      });
+    });
+
+    it('reports a concurrent accept that got there first as used', async () => {
+      prisma.organizationInvitation.findUnique.mockResolvedValue(found());
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+      prisma.organizationInvitation.updateMany.mockResolvedValue({ count: 0 });
+
+      await expect(
+        service.acceptInvitationAsUser(mockRealm, 'test-token-abc', alice),
+      ).resolves.toEqual({ status: 'accepted' });
+      expect(prisma.organizationMember.upsert).not.toHaveBeenCalled();
+    });
+
+    it('adds nobody when the check fails', async () => {
+      prisma.organizationInvitation.findUnique.mockResolvedValue(found());
+
+      await expect(
+        service.acceptInvitationAsUser(mockRealm, 'test-token-abc', {
+          ...alice,
+          email: 'mallory@acme.com',
+        }),
+      ).resolves.toEqual({ status: 'wrong-email' });
+      expect(prisma.$transaction).not.toHaveBeenCalled();
     });
   });
 

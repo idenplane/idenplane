@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ProtocolMapper } from '@prisma/client';
 import { CERTIFICATE_BINDING_CLAIMS } from '../client-auth/client-certificate-resolver.js';
+import {
+  ORGANIZATION_CLAIM,
+  ORGANIZATION_MAPPER_TYPE,
+  organizationClaimValue,
+  type OrganizationClaimSource,
+} from './organization-scope.js';
 
 /**
  * Where a mapper's claims go. Keycloak's per-mapper switches, under its
@@ -108,6 +114,18 @@ export interface MapperContext {
   lastName: string | null;
   realmRoles: string[];
   resourceAccess: Record<string, { roles: string[] }>;
+  /**
+   * The user's organizations for the `organization` claim, loaded only
+   * when an organization mapper runs (see {@link hasOrganizationMapper}).
+   */
+  organizations?: OrganizationClaimSource[];
+}
+
+/** Whether any of `mappers` writes the `organization` claim. */
+export function hasOrganizationMapper(
+  mappers: Pick<ProtocolMapper, 'mapperType'>[],
+): boolean {
+  return mappers.some((m) => m.mapperType === ORGANIZATION_MAPPER_TYPE);
 }
 
 @Injectable()
@@ -170,6 +188,9 @@ export class ProtocolMapperExecutor {
         break;
       case 'oidc-full-name-mapper':
         this.executeFullNameMapper(config, context, payload);
+        break;
+      case ORGANIZATION_MAPPER_TYPE:
+        this.executeOrganizationMembershipMapper(config, context, payload);
         break;
       default:
         break;
@@ -235,6 +256,26 @@ export class ProtocolMapperExecutor {
     } else {
       payload['aud'] = audience;
     }
+  }
+
+  /**
+   * Keycloak's organization membership mapper: the organizations in
+   * `context.organizations`, as a list of aliases or, with
+   * `addOrganizationId`, an object keyed by alias. Nothing when there are
+   * none, so a user outside any organization gets no claim.
+   */
+  private executeOrganizationMembershipMapper(
+    config: Record<string, unknown>,
+    context: MapperContext,
+    payload: Record<string, unknown>,
+  ): void {
+    const value = organizationClaimValue(context.organizations ?? [], config);
+    if (value === undefined) return;
+    const claimName =
+      typeof config['claim.name'] === 'string' && config['claim.name']
+        ? config['claim.name']
+        : ORGANIZATION_CLAIM;
+    payload[claimName] = value;
   }
 
   private executeFullNameMapper(

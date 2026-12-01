@@ -16,6 +16,9 @@ export const OIDC_SCOPES: Record<string, string[]> = {
   // No claims: it asks for a refresh token that outlives the SSO session
   // (OIDC Core §11), with the realm's offline token lifespan.
   offline_access: [],
+  // No claims of its own: its mapper writes the `organization` claim, and
+  // `organization:<alias>` asks for one organization (organization-scope.ts).
+  organization: [],
 };
 
 /** All valid scope names the server recognizes */

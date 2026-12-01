@@ -10,6 +10,7 @@ import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { SmsOtpService, type SmsOtpPurpose } from '../sms/sms-otp.service.js';
 import type { Realm } from '@prisma/client';
 import { totpSecret } from './totp-secret.js';
+import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
 import {
   generateRecoveryCode,
   isLegacyRecoveryCode,
@@ -508,8 +509,19 @@ export class MfaService {
   }
 
   async isMfaRequired(realm: Realm, userId: string): Promise<boolean> {
-    if (realm.mfaRequired) return true;
+    if (await this.isMfaPolicyRequired(realm, userId)) return true;
     return this.isMfaEnabled(userId);
+  }
+
+  /**
+   * Whether a policy makes a second factor mandatory for the user, so a
+   * user without one must enrol at sign-in and may not remove the last
+   * one: the realm's `mfaRequired`, or an organization the user is a
+   * member of with `requireMfa` on.
+   */
+  async isMfaPolicyRequired(realm: Realm, userId: string): Promise<boolean> {
+    if (realm.mfaRequired) return true;
+    return organizationRequiresMfa(this.prisma, realm.id, userId);
   }
 
   private static readonly MAX_MFA_ATTEMPTS = 5;

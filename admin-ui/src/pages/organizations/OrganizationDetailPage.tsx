@@ -11,6 +11,7 @@ import {
   removeOrgMember,
   getOrgInvitations,
   createOrgInvitation,
+  revokeOrgInvitation,
 } from '../../api/organizations';
 import type { OrgMember } from '../../api/organizations';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -25,7 +26,9 @@ function RoleBadge({ role }: { role: OrgRole }) {
     member: 'bg-sunken text-muted',
   };
   return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classes[role]}`}>
+    <span
+      className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classes[role]}`}
+    >
       {role.charAt(0).toUpperCase() + role.slice(1)}
     </span>
   );
@@ -46,8 +49,14 @@ export default function OrganizationDetailPage() {
   const [showDelete, setShowDelete] = useState(false);
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [pendingRoles, setPendingRoles] = useState<Record<string, OrgRole>>({});
-  const [addForm, setAddForm] = useState({ userId: '', role: 'member' as OrgRole });
-  const [inviteForm, setInviteForm] = useState({ email: '', role: 'member' as OrgRole });
+  const [addForm, setAddForm] = useState({
+    userId: '',
+    role: 'member' as OrgRole,
+  });
+  const [inviteForm, setInviteForm] = useState({
+    email: '',
+    role: 'member' as OrgRole,
+  });
 
   const { data: org, isLoading } = useQuery({
     queryKey: ['organization', name, slug],
@@ -91,7 +100,9 @@ export default function OrganizationDetailPage() {
     });
   }
 
-  const [seededMembers, setSeededMembers] = useState<OrgMember[] | undefined>(members);
+  const [seededMembers, setSeededMembers] = useState<OrgMember[] | undefined>(
+    members,
+  );
   if (members && members !== seededMembers) {
     setSeededMembers(members);
     const roles: Record<string, OrgRole> = {};
@@ -128,7 +139,10 @@ export default function OrganizationDetailPage() {
 
   const addMemberMutation = useMutation({
     mutationFn: () =>
-      addOrgMember(name!, slug!, { userId: addForm.userId, role: addForm.role }),
+      addOrgMember(name!, slug!, {
+        userId: addForm.userId,
+        role: addForm.role,
+      }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['org-members', name, slug] });
       setAddForm({ userId: '', role: 'member' });
@@ -156,15 +170,36 @@ export default function OrganizationDetailPage() {
   const [createdInvite, setCreatedInvite] = useState<{
     email: string;
     token: string;
+    acceptUrl: string;
     expiresAt: string;
+    emailSent: boolean;
   } | null>(null);
+  const [revokingInvitationId, setRevokingInvitationId] = useState<
+    string | null
+  >(null);
+
+  const revokeInvitationMutation = useMutation({
+    mutationFn: (invitationId: string) =>
+      revokeOrgInvitation(name!, slug!, invitationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ['org-invitations', name, slug],
+      });
+      setRevokingInvitationId(null);
+    },
+  });
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const inviteMutation = useMutation({
     mutationFn: () =>
-      createOrgInvitation(name!, slug!, { email: inviteForm.email, role: inviteForm.role }),
+      createOrgInvitation(name!, slug!, {
+        email: inviteForm.email,
+        role: inviteForm.role,
+      }),
     onSuccess: (created) => {
-      queryClient.invalidateQueries({ queryKey: ['org-invitations', name, slug] });
+      queryClient.invalidateQueries({
+        queryKey: ['org-invitations', name, slug],
+      });
       setCreatedInvite({ email: inviteForm.email, ...created });
       setInviteCopied(false);
       setInviteForm({ email: '', role: 'member' });
@@ -174,7 +209,7 @@ export default function OrganizationDetailPage() {
   async function copyInviteToken() {
     if (!createdInvite) return;
     try {
-      await navigator.clipboard.writeText(createdInvite.token);
+      await navigator.clipboard.writeText(createdInvite.acceptUrl);
       setInviteCopied(true);
     } catch {
       setInviteCopied(false);
@@ -233,12 +268,20 @@ export default function OrganizationDetailPage() {
       </div>
 
       {/* Settings */}
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <h2 className="text-lg font-semibold text-fg">Settings</h2>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">Slug</label>
+            <label
+              htmlFor="field-org-slug"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Slug
+            </label>
             <input
               id="field-org-slug"
               type="text"
@@ -248,7 +291,12 @@ export default function OrganizationDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">Name *</label>
+            <label
+              htmlFor="field-org-name"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Name *
+            </label>
             <input
               id="field-org-name"
               type="text"
@@ -262,7 +310,12 @@ export default function OrganizationDetailPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">Display Name</label>
+            <label
+              htmlFor="field-org-displayName"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Display Name
+            </label>
             <input
               id="field-org-displayName"
               type="text"
@@ -272,7 +325,12 @@ export default function OrganizationDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">Logo URL</label>
+            <label
+              htmlFor="field-org-logoUrl"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Logo URL
+            </label>
             <input
               id="field-org-logoUrl"
               type="url"
@@ -284,7 +342,12 @@ export default function OrganizationDetailPage() {
         </div>
 
         <div>
-          <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+          <label
+            htmlFor="field-org-description"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Description
+          </label>
           <textarea
             id="field-org-description"
             rows={3}
@@ -296,7 +359,12 @@ export default function OrganizationDetailPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">Primary Color</label>
+            <label
+              htmlFor="field-org-primaryColor"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Primary Color
+            </label>
             <input
               id="field-org-primaryColor"
               type="color"
@@ -314,7 +382,9 @@ export default function OrganizationDetailPage() {
                 onChange={(e) => set('requireMfa', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm font-medium text-muted">Require MFA</span>
+              <span className="text-sm font-medium text-muted">
+                Require MFA
+              </span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -341,7 +411,9 @@ export default function OrganizationDetailPage() {
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">
+            Read-only: your admin role can't change this realm.
+          </p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -365,10 +437,18 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Username
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Email
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Role
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -429,14 +509,19 @@ export default function OrganizationDetailPage() {
             </table>
           </div>
         ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">No members yet.</div>
+          <div className="px-6 py-8 text-center text-sm text-subtle">
+            No members yet.
+          </div>
         )}
 
         <div className="border-t border-line px-6 py-4">
           <h3 className="mb-3 text-sm font-semibold text-muted">Add Member</h3>
           <form onSubmit={handleAddMember} className="flex items-end gap-3">
             <div className="flex-1">
-              <label htmlFor="field-add-userId" className="mb-1 block text-xs font-medium text-muted">
+              <label
+                htmlFor="field-add-userId"
+                className="mb-1 block text-xs font-medium text-muted"
+              >
                 User ID
               </label>
               <input
@@ -444,18 +529,25 @@ export default function OrganizationDetailPage() {
                 type="text"
                 required
                 value={addForm.userId}
-                onChange={(e) => setAddForm((f) => ({ ...f, userId: e.target.value }))}
+                onChange={(e) =>
+                  setAddForm((f) => ({ ...f, userId: e.target.value }))
+                }
                 className={INPUT_CLS}
               />
             </div>
             <div>
-              <label htmlFor="field-add-role" className="mb-1 block text-xs font-medium text-muted">
+              <label
+                htmlFor="field-add-role"
+                className="mb-1 block text-xs font-medium text-muted"
+              >
                 Role
               </label>
               <select
                 id="field-add-role"
                 value={addForm.role}
-                onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
+                onChange={(e) =>
+                  setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))
+                }
                 className={ROLE_SELECT_CLS}
               >
                 <option value="member">Member</option>
@@ -490,16 +582,29 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Email
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Role
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Status
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Created
+                  </th>
+                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {invitations.map((inv) => (
                   <tr key={inv.id} className="hover:bg-hover">
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg">{inv.email}</td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg">
+                      {inv.email}
+                    </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={inv.role} />
                     </td>
@@ -517,20 +622,38 @@ export default function OrganizationDetailPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {new Date(inv.createdAt).toLocaleDateString()}
                     </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                      {!inv.acceptedAt && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() => setRevokingInvitationId(inv.id)}
+                          aria-label={`Revoke the invitation for ${inv.email}`}
+                          className="text-xs font-medium text-danger-fg hover:underline disabled:opacity-50"
+                        >
+                          Revoke
+                        </button>
+                      )}
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">No invitations yet.</div>
+          <div className="px-6 py-8 text-center text-sm text-subtle">
+            No invitations yet.
+          </div>
         )}
 
         <div className="border-t border-line px-6 py-4">
           <h3 className="mb-3 text-sm font-semibold text-muted">Invite User</h3>
           <form onSubmit={handleInvite} className="flex items-end gap-3">
             <div className="flex-1">
-              <label htmlFor="field-invite-email" className="mb-1 block text-xs font-medium text-muted">
+              <label
+                htmlFor="field-invite-email"
+                className="mb-1 block text-xs font-medium text-muted"
+              >
                 Email
               </label>
               <input
@@ -538,18 +661,28 @@ export default function OrganizationDetailPage() {
                 type="email"
                 required
                 value={inviteForm.email}
-                onChange={(e) => setInviteForm((f) => ({ ...f, email: e.target.value }))}
+                onChange={(e) =>
+                  setInviteForm((f) => ({ ...f, email: e.target.value }))
+                }
                 className={INPUT_CLS}
               />
             </div>
             <div>
-              <label htmlFor="field-invite-role" className="mb-1 block text-xs font-medium text-muted">
+              <label
+                htmlFor="field-invite-role"
+                className="mb-1 block text-xs font-medium text-muted"
+              >
                 Role
               </label>
               <select
                 id="field-invite-role"
                 value={inviteForm.role}
-                onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
+                onChange={(e) =>
+                  setInviteForm((f) => ({
+                    ...f,
+                    role: e.target.value as OrgRole,
+                  }))
+                }
                 className={ROLE_SELECT_CLS}
               >
                 <option value="member">Member</option>
@@ -580,19 +713,20 @@ export default function OrganizationDetailPage() {
                 Invitation created for {createdInvite.email}
               </p>
               <p className="text-xs text-muted">
-                Copy this token now. It is shown only once; Idenplane stores only its hash. Your
-                application accepts the invitation for the signed-in user with{' '}
-                <code>
-                  POST /admin/realms/{name}/organizations/{slug}/invitations/&lt;token&gt;/accept
-                </code>
-                . Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
+                {createdInvite.emailSent
+                  ? `An email with the link to accept was sent to ${createdInvite.email}. `
+                  : 'No email was sent (the realm has no email set up, or sending failed): send this link to the invited user yourself. '}
+                The user signs in, or registers, with that address and accepts
+                the invitation themselves. The link is shown only once;
+                Idenplane stores only a hash of its token. Expires{' '}
+                {new Date(createdInvite.expiresAt).toLocaleString()}.
               </p>
               <div className="flex items-center gap-2">
                 <input
-                  id="field-invite-token"
-                  aria-label="Invitation token"
+                  id="field-invite-link"
+                  aria-label="Invitation link"
                   readOnly
-                  value={createdInvite.token}
+                  value={createdInvite.acceptUrl}
                   onFocus={(e) => e.currentTarget.select()}
                   className={`${INPUT_CLS} font-mono text-xs`}
                 />
@@ -615,6 +749,18 @@ export default function OrganizationDetailPage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={!!revokingInvitationId}
+        title="Revoke Invitation"
+        confirmText="Revoke"
+        message="Revoke this invitation? Its link stops working; you can invite the address again."
+        onConfirm={() =>
+          revokingInvitationId &&
+          revokeInvitationMutation.mutate(revokingInvitationId)
+        }
+        onCancel={() => setRevokingInvitationId(null)}
+      />
 
       <ConfirmDialog
         isOpen={showDelete}

@@ -1,6 +1,7 @@
 import {
   ProtocolMapperExecutor,
   RESERVED_CLAIMS,
+  hasOrganizationMapper,
   mapperAppliesTo,
   withoutReservedClaims,
   type MapperContext,
@@ -541,6 +542,100 @@ describe('ProtocolMapperExecutor', () => {
       executor.executeMappers([mapper], contextWithoutName, payload);
 
       expect(payload).toEqual({});
+    });
+  });
+
+  describe('oidc-organization-membership-mapper', () => {
+    const orgMapper = (
+      config: Record<string, unknown> = {},
+    ): ProtocolMapper => ({
+      id: 'mapper-org',
+      clientScopeId: 'scope-org',
+      protocol: 'openid-connect',
+      mapperType: 'oidc-organization-membership-mapper',
+      name: 'organization',
+      config: {
+        'claim.name': 'organization',
+        'access.token.claim': 'true',
+        'id.token.claim': 'true',
+        'userinfo.token.claim': 'true',
+        ...config,
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const withOrgs: MapperContext = {
+      ...context,
+      organizations: [
+        { id: 'id-a', alias: 'acme', name: 'Acme' },
+        { id: 'id-b', alias: 'beta', name: 'Beta' },
+      ],
+    };
+
+    it('writes the aliases of the organizations in the context', () => {
+      for (const target of ['access', 'id', 'userinfo'] as const) {
+        expect(
+          executor.executeMappers([orgMapper()], withOrgs, {}, target),
+        ).toEqual({ organization: ['acme', 'beta'] });
+      }
+    });
+
+    it('writes an object keyed by alias with addOrganizationId', () => {
+      expect(
+        executor.executeMappers(
+          [orgMapper({ addOrganizationId: 'true' })],
+          withOrgs,
+          {},
+        ),
+      ).toEqual({
+        organization: { acme: { id: 'id-a' }, beta: { id: 'id-b' } },
+      });
+    });
+
+    it('honours another claim name', () => {
+      expect(
+        executor.executeMappers(
+          [orgMapper({ 'claim.name': 'orgs' })],
+          withOrgs,
+          {},
+        ),
+      ).toEqual({ orgs: ['acme', 'beta'] });
+    });
+
+    it('writes nothing without organizations', () => {
+      expect(executor.executeMappers([orgMapper()], context, {})).toEqual({});
+      expect(
+        executor.executeMappers(
+          [orgMapper()],
+          { ...context, organizations: [] },
+          {},
+        ),
+      ).toEqual({});
+    });
+
+    it('follows the per-output switches', () => {
+      expect(
+        executor.executeMappers(
+          [
+            orgMapper({
+              'id.token.claim': 'false',
+              'userinfo.token.claim': 'false',
+            }),
+          ],
+          withOrgs,
+          {},
+          'id',
+        ),
+      ).toEqual({});
+    });
+
+    it('is recognised by hasOrganizationMapper', () => {
+      expect(hasOrganizationMapper([orgMapper()])).toBe(true);
+      expect(
+        hasOrganizationMapper([
+          { mapperType: 'oidc-full-name-mapper' } as ProtocolMapper,
+        ]),
+      ).toBe(false);
     });
   });
 

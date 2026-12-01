@@ -7,6 +7,8 @@ import {
   type TestContext,
 } from './setup';
 import { CryptoService } from '../src/crypto/crypto.service';
+import { EmailService } from '../src/email/email.service';
+import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 
 /**
  * Organization invitations: only a SHA-256 of the token is stored, the raw
@@ -47,6 +49,7 @@ describe('Organization invitations (e2e)', () => {
 
   beforeAll(async () => {
     ctx = await createTestApp();
+    useThemeViews(ctx.app);
     await ctx.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
     seeded = await ctx.seedTestRealm(REALM);
     await ctx.prisma.realm.update({
@@ -162,5 +165,249 @@ describe('Organization invitations (e2e)', () => {
     const [row] = await ctx.prisma.$queryRaw<Array<{ hash: string }>>`
       SELECT encode(sha256(convert_to(${raw}, 'UTF8')), 'hex') AS hash`;
     expect(row.hash).toBe(crypto.sha256(raw));
+  });
+
+  /**
+   * The invited user accepts the invitation themselves: the create call
+   * emails a link (here to a stub mail transport), the user opens it, signs
+   * in with the invited address and accepts. No admin API key is involved.
+   */
+  describe('accepted by the invited user from the email link', () => {
+    const mail: Array<{ to: string; subject: string; html: string }> = [];
+    const PAGE = `/realms/${REALM}/account/organization-invitation`;
+
+    beforeEach(() => {
+      mail.length = 0;
+      const email = ctx.app.get(EmailService);
+      jest.spyOn(email, 'isConfigured').mockResolvedValue(true);
+      jest
+        .spyOn(email, 'sendEmail')
+        .mockImplementation(async (_realm, to, subject, html) => {
+          mail.push({ to, subject, html });
+        });
+    });
+
+    afterEach(async () => {
+      jest.restoreAllMocks();
+      await ctx.prisma.organizationMember.deleteMany({
+        where: { userId: seeded.user.id },
+      });
+      await ctx.prisma.loginSession.deleteMany({
+        where: { userId: seeded.user.id },
+      });
+    });
+
+    /** The link in the last email, as a path the test app serves. */
+    const linkFromMail = () => {
+      const href = /href="([^"]+)"/.exec(mail[mail.length - 1].html)?.[1];
+      expect(href).toBeTruthy();
+      const url = new URL(
+        (href as string).replace(/&#x3D;/g, '=').replace(/&amp;/g, '&'),
+      );
+      return `${url.pathname}${url.search}`;
+    };
+
+    const signIn = async (browser: Browser, username = 'testuser') => {
+      const page = await browser.get(`/realms/${REALM}/login`);
+      const res = await browser.post(`/realms/${REALM}/login`, {
+        username,
+        password: 'TestPassword123!',
+        _csrf: csrfFrom(page.text),
+      });
+      expect(res.status).toBe(302);
+      return res;
+    };
+
+    /** Opens the emailed link, signs in, and lands on the invitation page. */
+    const openAndSignIn = async (browser: Browser, link: string) => {
+      const opened = await browser.get(link);
+      expect(opened.status).toBe(302);
+      expect(opened.headers['location']).toBe(PAGE);
+      expect(browser.jar.has('IDENPLANE_ORG_INVITATION')).toBe(true);
+      expect(browser.raw.get('IDENPLANE_ORG_INVITATION')).toMatch(/HttpOnly/i);
+
+      const unsigned = await browser.get(PAGE);
+      expect(unsigned.headers['location']).toBe(`/realms/${REALM}/login`);
+
+      await signIn(browser);
+      const account = await browser.get(`/realms/${REALM}/account`);
+      expect(account.status).toBe(302);
+      expect(account.headers['location']).toBe(PAGE);
+      return browser.get(PAGE);
+    };
+
+    it('emails the link, and the user signs in and accepts it', async () => {
+      const created = await admin(api().post(`${base}/invitations`))
+        .send({ email: 'TestUser@Example.com', role: 'admin' })
+        .expect(201);
+      expect(created.body).toMatchObject({
+        emailSent: true,
+        acceptUrl: expect.stringContaining(
+          `${PAGE}?token=${(created.body as { token: string }).token}`,
+        ),
+      });
+      expect(mail).toHaveLength(1);
+      expect(mail[0].to).toBe('testuser@example.com');
+      expect(mail[0].subject).toBe("You're invited to join an organization");
+      expect(mail[0].html).toContain('Invite Org');
+
+      const browser = new Browser(ctx.app);
+      const page = await openAndSignIn(browser, linkFromMail());
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('You have been invited to join Invite Org.');
+
+      const accepted = await browser.post(PAGE, {
+        action: 'accept',
+        _csrf: csrfFrom(page.text),
+      });
+      expect(accepted.text).toContain('You are now a member of Invite Org.');
+      expect(browser.jar.has('IDENPLANE_ORG_INVITATION')).toBe(false);
+      await expect(
+        ctx.prisma.organizationMember.findFirst({
+          where: { userId: seeded.user.id },
+        }),
+      ).resolves.toMatchObject({ role: 'admin' });
+
+      // The account page no longer comes back here, and the link is used up.
+      expect((await browser.get(`/realms/${REALM}/account`)).status).toBe(200);
+      await browser.get(linkFromMail());
+      const again = await browser.get(PAGE);
+      expect(again.text).toContain(
+        'This invitation has already been accepted.',
+      );
+    });
+
+    it('refuses an invitation sent to another address', async () => {
+      await admin(api().post(`${base}/invitations`))
+        .send({ email: 'someone-else@example.com' })
+        .expect(201);
+      const browser = new Browser(ctx.app);
+      const page = await openAndSignIn(browser, linkFromMail());
+      expect(page.text).toContain(
+        'This invitation was sent to a different email address.',
+      );
+      expect(page.text).not.toContain('name="_csrf"');
+      await expect(
+        ctx.prisma.organizationMember.count({
+          where: { userId: seeded.user.id },
+        }),
+      ).resolves.toBe(0);
+    });
+
+    it('refuses an accept posted for another address', async () => {
+      // Opened as the invited user would, but the session is someone else's.
+      await admin(api().post(`${base}/invitations`))
+        .send({ email: 'testuser@example.com' })
+        .expect(201);
+      const browser = new Browser(ctx.app);
+      const page = await openAndSignIn(browser, linkFromMail());
+      await ctx.prisma.user.update({
+        where: { id: seeded.user.id },
+        data: { email: 'renamed@example.com' },
+      });
+      try {
+        const res = await browser.post(PAGE, {
+          action: 'accept',
+          _csrf: csrfFrom(page.text),
+        });
+        expect(res.text).toContain(
+          'This invitation was sent to a different email address.',
+        );
+      } finally {
+        await ctx.prisma.user.update({
+          where: { id: seeded.user.id },
+          data: { email: seeded.user.email },
+        });
+      }
+      await expect(
+        ctx.prisma.organizationMember.count({
+          where: { userId: seeded.user.id },
+        }),
+      ).resolves.toBe(0);
+    });
+
+    it('refuses an unverified address', async () => {
+      await admin(api().post(`${base}/invitations`))
+        .send({ email: 'testuser@example.com' })
+        .expect(201);
+      await ctx.prisma.user.update({
+        where: { id: seeded.user.id },
+        data: { emailVerified: false },
+      });
+      try {
+        const page = await openAndSignIn(new Browser(ctx.app), linkFromMail());
+        expect(page.text).toContain('Verify your email address first');
+      } finally {
+        await ctx.prisma.user.update({
+          where: { id: seeded.user.id },
+          data: { emailVerified: true },
+        });
+      }
+    });
+
+    it('refuses an expired invitation', async () => {
+      const created = await admin(api().post(`${base}/invitations`))
+        .send({ email: 'testuser@example.com' })
+        .expect(201);
+      await ctx.prisma.organizationInvitation.update({
+        where: { id: (created.body as { id: string }).id },
+        data: { expiresAt: new Date(Date.now() - 1000) },
+      });
+      const page = await openAndSignIn(new Browser(ctx.app), linkFromMail());
+      expect(page.text).toContain('This invitation has expired.');
+    });
+
+    it('a revoked invitation no longer works; an accepted one cannot be revoked', async () => {
+      const created = await admin(api().post(`${base}/invitations`))
+        .send({ email: 'testuser@example.com' })
+        .expect(201);
+      const { id } = created.body as { id: string };
+      const link = linkFromMail();
+
+      await admin(api().delete(`${base}/invitations/${id}`)).expect(204);
+      await admin(api().delete(`${base}/invitations/${id}`)).expect(404);
+      const list = await admin(api().get(`${base}/invitations`)).expect(200);
+      expect(
+        (list.body as Array<{ id: string }>).map((i) => i.id),
+      ).not.toContain(id);
+      const page = await openAndSignIn(new Browser(ctx.app), link);
+      expect(page.text).toContain('This invitation link is not valid.');
+
+      const accepted = await invite('carol@example.test');
+      const row = await ctx.prisma.organizationInvitation.findFirstOrThrow({
+        where: { tokenHash: crypto.sha256(accepted.token) },
+      });
+      await ctx.prisma.organizationInvitation.update({
+        where: { id: row.id },
+        data: { acceptedAt: new Date() },
+      });
+      await admin(api().delete(`${base}/invitations/${row.id}`)).expect(409);
+    });
+
+    it('refuses an accept without the CSRF token', async () => {
+      await admin(api().post(`${base}/invitations`))
+        .send({ email: 'testuser@example.com' })
+        .expect(201);
+      const browser = new Browser(ctx.app);
+      await openAndSignIn(browser, linkFromMail());
+      const res = await browser.post(PAGE, { action: 'accept' });
+      expect(res.status).toBe(403);
+      await expect(
+        ctx.prisma.organizationMember.count({
+          where: { userId: seeded.user.id },
+        }),
+      ).resolves.toBe(0);
+    });
+
+    it('still creates the invitation when the realm has no email set up', async () => {
+      jest
+        .spyOn(ctx.app.get(EmailService), 'isConfigured')
+        .mockResolvedValue(false);
+      const created = await admin(api().post(`${base}/invitations`))
+        .send({ email: 'nomail@example.com' })
+        .expect(201);
+      expect(created.body).toMatchObject({ emailSent: false });
+      expect(mail).toHaveLength(0);
+    });
   });
 });

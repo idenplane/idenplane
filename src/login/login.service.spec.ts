@@ -1311,6 +1311,61 @@ describe('LoginService', () => {
         });
       });
     });
+
+    // An organization with requireMfa holds its members to the same rule.
+    describe('for a member of an organization that requires MFA', () => {
+      beforeEach(() => {
+        (prisma as any).stepUpRecord = {
+          findMany: jest.fn().mockResolvedValue([]),
+        };
+      });
+
+      it('rejects a password-only session', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:password',
+        });
+        prisma.organizationMember.count.mockResolvedValue(1);
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toBeNull();
+        expect(prisma.organizationMember.count).toHaveBeenCalledWith({
+          where: {
+            userId: validSession.userId,
+            organization: {
+              realmId: realm.id,
+              enabled: true,
+              requireMfa: true,
+            },
+          },
+        });
+      });
+
+      it('accepts a password-only session of a user in no such organization', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:password',
+        });
+        prisma.organizationMember.count.mockResolvedValue(0);
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+      });
+
+      it('does not look up organizations for an MFA-level session', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:mfa',
+        });
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+        expect(prisma.organizationMember.count).not.toHaveBeenCalled();
+      });
+    });
   });
 
   // -----------------------------------------------------------------------

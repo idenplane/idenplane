@@ -1,0 +1,112 @@
+---
+id: organizations
+title: Organizations
+description: Organization membership in tokens, organization MFA policies, and self-service invitations in Idenplane
+---
+
+# Organizations
+
+An organization groups users of a realm: a customer, a partner, a team. It has members (each with a role: `owner`, `admin` or `member`), invitations, verified email domains, its own SSO connections, branding, and a `requireMfa` policy. Organizations are managed under **Organizations** in the admin console, or with the admin API at `/admin/realms/{realm}/organizations`.
+
+Each organization has a `slug`. It is the organization's **alias**, in Keycloak's terms: what tokens and scopes name it by.
+
+## The `organization` claim
+
+Applications learn the user's organizations from the `organization` claim, in the format of Keycloak's organization membership mapper:
+
+```json
+{ "organization": ["acme", "globex"] }
+```
+
+The claim is **opt-in per client**. Every realm has a built-in client scope named `organization` with one protocol mapper of type `oidc-organization-membership-mapper`. The scope is assigned to no client, so no token carries the claim until you assign it:
+
+- as an **optional** scope: the claim is in the tokens when the client asks for `organization` (or `organization:<alias>`) in `scope`;
+- as a **default** scope: the claim is always in the client's tokens.
+
+```bash
+# The organization scope's id
+curl http://localhost:3000/admin/realms/{realm}/client-scopes -H "x-admin-api-key: $KEY"
+
+# Let the client ask for it
+curl -X POST http://localhost:3000/admin/realms/{realm}/clients/{clientId}/optional-client-scopes \
+  -H "x-admin-api-key: $KEY" -H "Content-Type: application/json" \
+  -d '{"clientScopeId": "<organization scope id>"}'
+```
+
+In the admin console: **Clients → (client) → Client Scopes**.
+
+### Asking for organizations
+
+| `scope` value | The claim holds |
+|---------------|-----------------|
+| `organization` | Every organization the user is a member of |
+| `organization:*` | The same |
+| `organization:<alias>` | That organization, when the user is a member of it; otherwise the claim is left out |
+
+Only **enabled** organizations are listed. A user who is a member of none gets no claim. A client without the `organization` scope assigned never gets the claim: the organization scopes are dropped from its tokens, on every grant (authorization code, refresh, password, and so on).
+
+The claim reflects membership when the token is issued: a refreshed token, or a UserInfo call, shows the user's current organizations.
+
+Unlike Keycloak, a plain `organization` scope does not stop the sign-in to ask a user with several organizations which one to use: it lists them all, like `organization:*`. Ask for `organization:<alias>` when the application works with one organization.
+
+### Mapper options
+
+The built-in mapper goes to the access token, the ID token and UserInfo (`access.token.claim`, `id.token.claim`, `userinfo.token.claim`, see [Protocol Mappers](../configuration/options#protocol-mappers)). Its `config` also takes:
+
+| `config` key | Default | Effect |
+|--------------|---------|--------|
+| `claim.name` | `organization` | The claim's name |
+| `addOrganizationId` | `false` | `true`: the claim becomes an object keyed by alias, with each organization's `id` |
+| `addOrganizationAttributes` | `false` | `true`: the same object, with each organization's `name` (Idenplane organizations have no custom attributes) |
+
+```json
+{ "organization": { "acme": { "id": "8f0c…", "name": "Acme Corp" } } }
+```
+
+You can add the mapper to another client scope too (**Client Scopes → (scope) → Add Mapper**, type `oidc-organization-membership-mapper`); without an organization scope in the request, it lists all the user's organizations.
+
+## Requiring MFA for an organization's members
+
+With `requireMfa` on, every member of the organization must sign in with a second factor, as the realm's **Require MFA** setting does, even where the realm does not require it:
+
+- a member with a second factor is asked for it at every sign-in;
+- a member without one is sent to set up an authenticator app before the sign-in completes, and no session is created until then;
+- an existing single-factor session of a member (made before they joined, or before the organization turned `requireMfa` on) no longer signs them in;
+- the password grant is refused for a member without a second factor, and asks for the code (`mfa_required`) for one with it;
+- a member cannot turn off their last second factor in the account console.
+
+The policy applies to **every sign-in of a member in the realm**, whichever application or organization the sign-in is for. An SSO session serves every client of the realm, so a rule applied only to sign-ins that ask for the organization would let a single-factor session made for another application be reused for it.
+
+Disabled organizations require nothing. Removing the member, or turning `requireMfa` off, lifts the requirement at the next sign-in.
+
+## Invitations
+
+An invitation lets a person join an organization with the email address it was sent to.
+
+```bash
+curl -X POST http://localhost:3000/admin/realms/{realm}/organizations/acme/invitations \
+  -H "x-admin-api-key: $KEY" -H "Content-Type: application/json" \
+  -d '{"email": "alice@example.com", "role": "member"}'
+```
+
+```json
+{
+  "id": "6c1e…",
+  "token": "3f9a…",
+  "acceptUrl": "https://id.example.com/realms/{realm}/account/organization-invitation?token=3f9a…",
+  "expiresAt": "2026-12-04T10:00:00.000Z",
+  "emailSent": true
+}
+```
+
+- **The email.** When the realm has email set up, the invited address receives an email with the link (`emailSent: true`). It is the theme's `organization-invitation` email template, with the `orgInvitation*` messages, in every language of the built-in themes. Without email, or when sending fails, the invitation is still created (`emailSent: false`) and you pass the `acceptUrl` on yourself.
+- **The token** is returned once, by this call. Only a SHA-256 hash of it is stored; no other response carries the token or its hash. Invitations expire after 72 hours.
+- **Accepting.** The link opens the account console. The person signs in, or registers, with the invited address, and accepts the invitation on the page; no admin API call is needed. The member gets the invitation's role.
+- **Refused** with an explanation on the page: an unknown or revoked link, an invitation already accepted, an expired one, a signed-in account whose email address is not the invited one, and an address the user has not verified (verify it, then open the link again). A disabled organization's invitations do not work.
+- **Revoking.** `DELETE /admin/realms/{realm}/organizations/{slug}/invitations/{invitationId}` deletes an invitation that has not been accepted; its link stops working. An accepted invitation cannot be revoked (`409`): remove the member instead. The admin console has a **Revoke** button on each pending invitation.
+
+`GET …/invitations` lists an organization's invitations (without tokens). `POST …/invitations/{token}/accept` with a `userId` remains for an application that accepts on a user's behalf with the admin API; it applies the same checks.
+
+### Theme pages
+
+The invitation page is the account theme's `organization-invitation.hbs`, with the `orgInvite*` messages. It receives one of `isPending`, `isJoined`, `isDeclined`, `isInvalid`, `isUsed`, `isExpired`, `isWrongEmail` or `isUnverifiedEmail`, plus `organizationName`, `role` and `csrfToken` when pending. A custom theme without its own copy uses the built-in one.

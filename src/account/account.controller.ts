@@ -43,9 +43,14 @@ import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
+import { ORG_INVITATION_COOKIE } from './organization-invitation.controller.js';
 
 /** The outcome of re-entering the current password on the account page. */
 type CurrentPasswordCheck = 'ok' | 'wrong' | 'locked';
+
+/** Why the last second factor cannot be removed (realm or organization). */
+const MFA_REQUIRED_MESSAGE =
+  'Two-factor authentication is required for your account and cannot be turned off.';
 
 const ACCOUNT_LOCKED_MESSAGE =
   'Your account is temporarily locked after too many failed attempts. Please try again later.';
@@ -172,6 +177,14 @@ export class AccountController {
     const user = await this.getSessionUser(realm, req);
     if (!user) {
       return res.redirect(`/realms/${realm.name}/login`);
+    }
+
+    // An organization invitation link was opened before signing in (or
+    // registering): back to it, now that the user is signed in.
+    if ((req.cookies as Record<string, unknown>)?.[ORG_INVITATION_COOKIE]) {
+      return res.redirect(
+        `/realms/${realm.name}/account/organization-invitation`,
+      );
     }
 
     const query = req.query as Record<string, string>;
@@ -922,14 +935,12 @@ export class AccountController {
         `/realms/${realm.name}/account?error=${encodeURIComponent(message)}`,
       );
 
-    if (realm.mfaRequired) {
+    if (await this.mfaService.isMfaPolicyRequired(realm, user.id)) {
       const others = (await this.mfaService.getEnrolledFactors(user.id)).filter(
         (f) => f !== 'sms',
       );
       if (others.length === 0) {
-        return accountError(
-          'Two-factor authentication is required in this realm and cannot be turned off.',
-        );
+        return accountError(MFA_REQUIRED_MESSAGE);
       }
     }
 
@@ -973,15 +984,16 @@ export class AccountController {
       return res.redirect(`/realms/${realm.name}/login`);
     }
 
-    // A realm that requires MFA may not be left without a second factor;
-    // removing the app is fine while another factor (SMS) remains.
-    if (realm.mfaRequired) {
+    // A user the realm or an organization requires MFA of may not be left
+    // without a second factor; removing the app is fine while another
+    // factor (SMS) remains.
+    if (await this.mfaService.isMfaPolicyRequired(realm, user.id)) {
       const others = (await this.mfaService.getEnrolledFactors(user.id)).filter(
         (f) => f !== 'totp',
       );
       if (others.length === 0) {
         return res.redirect(
-          `/realms/${realm.name}/account?error=${encodeURIComponent('Two-factor authentication is required in this realm and cannot be turned off.')}`,
+          `/realms/${realm.name}/account?error=${encodeURIComponent(MFA_REQUIRED_MESSAGE)}`,
         );
       }
     }

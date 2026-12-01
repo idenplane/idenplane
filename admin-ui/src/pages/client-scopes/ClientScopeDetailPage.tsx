@@ -1,142 +1,161 @@
-import { useState, type FormEvent } from 'react'
-import { useParams, useNavigate } from 'react-router'
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getClientScopeById, updateClientScope, deleteClientScope, addMapper, deleteMapper } from '../../api/clientScopes'
-import ConfirmDialog from '../../components/ConfirmDialog'
-import { useCanWriteRealm } from '../../hooks/usePermissions'
+import { useState, type FormEvent } from 'react';
+import { useParams, useNavigate } from 'react-router';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  getClientScopeById,
+  updateClientScope,
+  deleteClientScope,
+  addMapper,
+  deleteMapper,
+} from '../../api/clientScopes';
+import ConfirmDialog from '../../components/ConfirmDialog';
+import { useCanWriteRealm } from '../../hooks/usePermissions';
 
 export default function ClientScopeDetailPage() {
-  const canWrite = useCanWriteRealm()
-  const { name, scopeId } = useParams<{ name: string; scopeId: string }>()
-  const navigate = useNavigate()
-  const queryClient = useQueryClient()
+  const canWrite = useCanWriteRealm();
+  const { name, scopeId } = useParams<{ name: string; scopeId: string }>();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
 
-  const [form, setForm] = useState({ name: '', description: '' })
+  const [form, setForm] = useState({ name: '', description: '' });
   const [mapperForm, setMapperForm] = useState({
     name: '',
     mapperType: 'oidc-usermodel-attribute-mapper',
-    config: '{}'
-  })
-  const [showDeleteDialog, setShowDeleteDialog] = useState(false)
-  const [showDeleteMapperDialog, setShowDeleteMapperDialog] = useState(false)
-  const [mapperToDelete, setMapperToDelete] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState('')
-  const [errorMessage, setErrorMessage] = useState('')
+    config: '{}',
+  });
+  const [showDeleteDialog, setShowDeleteDialog] = useState(false);
+  const [showDeleteMapperDialog, setShowDeleteMapperDialog] = useState(false);
+  const [mapperToDelete, setMapperToDelete] = useState<string | null>(null);
+  const [successMessage, setSuccessMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState('');
 
   const { data: scope, isLoading } = useQuery({
     queryKey: ['clientScope', name, scopeId],
     queryFn: () => getClientScopeById(name!, scopeId!),
-    enabled: !!name && !!scopeId
-  })
+    enabled: !!name && !!scopeId,
+  });
 
   // Seed the editable form from fetched data when the loaded scope changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
-  const [seededScope, setSeededScope] = useState(scope)
+  const [seededScope, setSeededScope] = useState(scope);
   if (scope && scope !== seededScope) {
-    setSeededScope(scope)
-    setForm({ name: scope.name, description: scope.description || '' })
+    setSeededScope(scope);
+    setForm({ name: scope.name, description: scope.description || '' });
   }
 
   const updateMutation = useMutation({
     mutationFn: (data: { name: string; description: string }) =>
       updateClientScope(name!, scopeId!, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
-      queryClient.invalidateQueries({ queryKey: ['clientScopes', name] })
-      setSuccessMessage('Client scope updated successfully')
-      setErrorMessage('')
-      setTimeout(() => setSuccessMessage(''), 3000)
+      queryClient.invalidateQueries({
+        queryKey: ['clientScope', name, scopeId],
+      });
+      queryClient.invalidateQueries({ queryKey: ['clientScopes', name] });
+      setSuccessMessage('Client scope updated successfully');
+      setErrorMessage('');
+      setTimeout(() => setSuccessMessage(''), 3000);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to update client scope')
-      setSuccessMessage('')
-    }
-  })
+      setErrorMessage(error.message || 'Failed to update client scope');
+      setSuccessMessage('');
+    },
+  });
 
   const deleteMutation = useMutation({
     mutationFn: () => deleteClientScope(name!, scopeId!),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clientScopes', name] })
-      navigate(`/console/realms/${name}/client-scopes`)
+      queryClient.invalidateQueries({ queryKey: ['clientScopes', name] });
+      navigate(`/console/realms/${name}/client-scopes`);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to delete client scope')
-      setSuccessMessage('')
-      setShowDeleteDialog(false)
-    }
-  })
+      setErrorMessage(error.message || 'Failed to delete client scope');
+      setSuccessMessage('');
+      setShowDeleteDialog(false);
+    },
+  });
 
   const addMapperMutation = useMutation({
-    mutationFn: (data: { name: string; mapperType: string; config: Record<string, unknown> }) =>
-      addMapper(name!, scopeId!, data),
+    mutationFn: (data: {
+      name: string;
+      mapperType: string;
+      config: Record<string, unknown>;
+    }) => addMapper(name!, scopeId!, data),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
-      setMapperForm({ name: '', mapperType: 'oidc-usermodel-attribute-mapper', config: '{}' })
-      setSuccessMessage('Mapper added successfully')
-      setErrorMessage('')
-      setTimeout(() => setSuccessMessage(''), 3000)
+      queryClient.invalidateQueries({
+        queryKey: ['clientScope', name, scopeId],
+      });
+      setMapperForm({
+        name: '',
+        mapperType: 'oidc-usermodel-attribute-mapper',
+        config: '{}',
+      });
+      setSuccessMessage('Mapper added successfully');
+      setErrorMessage('');
+      setTimeout(() => setSuccessMessage(''), 3000);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to add mapper')
-      setSuccessMessage('')
-    }
-  })
+      setErrorMessage(error.message || 'Failed to add mapper');
+      setSuccessMessage('');
+    },
+  });
 
   const deleteMapperMutation = useMutation({
     mutationFn: (mapperId: string) => deleteMapper(name!, scopeId!, mapperId),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
-      setSuccessMessage('Mapper deleted successfully')
-      setErrorMessage('')
-      setShowDeleteMapperDialog(false)
-      setMapperToDelete(null)
-      setTimeout(() => setSuccessMessage(''), 3000)
+      queryClient.invalidateQueries({
+        queryKey: ['clientScope', name, scopeId],
+      });
+      setSuccessMessage('Mapper deleted successfully');
+      setErrorMessage('');
+      setShowDeleteMapperDialog(false);
+      setMapperToDelete(null);
+      setTimeout(() => setSuccessMessage(''), 3000);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to delete mapper')
-      setSuccessMessage('')
-      setShowDeleteMapperDialog(false)
-      setMapperToDelete(null)
-    }
-  })
+      setErrorMessage(error.message || 'Failed to delete mapper');
+      setSuccessMessage('');
+      setShowDeleteMapperDialog(false);
+      setMapperToDelete(null);
+    },
+  });
 
   const handleSubmit = (e: FormEvent) => {
-    e.preventDefault()
-    updateMutation.mutate({ name: form.name, description: form.description })
-  }
+    e.preventDefault();
+    updateMutation.mutate({ name: form.name, description: form.description });
+  };
 
   const handleAddMapper = (e: FormEvent) => {
-    e.preventDefault()
+    e.preventDefault();
     try {
-      const config = JSON.parse(mapperForm.config)
+      const config = JSON.parse(mapperForm.config);
       addMapperMutation.mutate({
         name: mapperForm.name,
         mapperType: mapperForm.mapperType,
-        config
-      })
+        config,
+      });
     } catch {
-      setErrorMessage('Invalid JSON in config field')
-      setSuccessMessage('')
+      setErrorMessage('Invalid JSON in config field');
+      setSuccessMessage('');
     }
-  }
+  };
 
   const handleDeleteMapper = (mapperId: string) => {
-    setMapperToDelete(mapperId)
-    setShowDeleteMapperDialog(true)
-  }
+    setMapperToDelete(mapperId);
+    setShowDeleteMapperDialog(true);
+  };
 
   const confirmDeleteMapper = () => {
     if (mapperToDelete) {
-      deleteMapperMutation.mutate(mapperToDelete)
+      deleteMapperMutation.mutate(mapperToDelete);
     }
-  }
+  };
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
         <div className="text-subtle">Loading...</div>
       </div>
-    )
+    );
   }
 
   if (!scope) {
@@ -144,7 +163,7 @@ export default function ClientScopeDetailPage() {
       <div className="flex items-center justify-center py-12">
         <div className="text-subtle">Client scope not found</div>
       </div>
-    )
+    );
   }
 
   return (
@@ -187,7 +206,10 @@ export default function ClientScopeDetailPage() {
         <h2 className="text-lg font-semibold text-fg">Settings</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="name" className="block text-sm font-medium text-muted">
+            <label
+              htmlFor="name"
+              className="block text-sm font-medium text-muted"
+            >
               Name
             </label>
             <input
@@ -200,19 +222,26 @@ export default function ClientScopeDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="description" className="block text-sm font-medium text-muted">
+            <label
+              htmlFor="description"
+              className="block text-sm font-medium text-muted"
+            >
               Description
             </label>
             <textarea
               id="description"
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
               rows={3}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
           {!canWrite && (
-            <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+            <p className="text-xs text-subtle">
+              Read-only: your admin role can't change this realm.
+            </p>
           )}
           <div>
             <button
@@ -280,43 +309,71 @@ export default function ClientScopeDetailPage() {
           <h3 className="mb-4 text-base font-medium text-fg">Add Mapper</h3>
           <form onSubmit={handleAddMapper} className="space-y-4">
             <div>
-              <label htmlFor="mapperName" className="block text-sm font-medium text-muted">
+              <label
+                htmlFor="mapperName"
+                className="block text-sm font-medium text-muted"
+              >
                 Name
               </label>
               <input
                 type="text"
                 id="mapperName"
                 value={mapperForm.name}
-                onChange={(e) => setMapperForm({ ...mapperForm, name: e.target.value })}
+                onChange={(e) =>
+                  setMapperForm({ ...mapperForm, name: e.target.value })
+                }
                 required
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="mapperType" className="block text-sm font-medium text-muted">
+              <label
+                htmlFor="mapperType"
+                className="block text-sm font-medium text-muted"
+              >
                 Mapper Type
               </label>
               <select
                 id="mapperType"
                 value={mapperForm.mapperType}
-                onChange={(e) => setMapperForm({ ...mapperForm, mapperType: e.target.value })}
+                onChange={(e) =>
+                  setMapperForm({ ...mapperForm, mapperType: e.target.value })
+                }
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="oidc-usermodel-attribute-mapper">oidc-usermodel-attribute-mapper</option>
-                <option value="oidc-hardcoded-claim-mapper">oidc-hardcoded-claim-mapper</option>
-                <option value="oidc-role-list-mapper">oidc-role-list-mapper</option>
-                <option value="oidc-audience-mapper">oidc-audience-mapper</option>
-                <option value="oidc-full-name-mapper">oidc-full-name-mapper</option>
+                <option value="oidc-usermodel-attribute-mapper">
+                  oidc-usermodel-attribute-mapper
+                </option>
+                <option value="oidc-hardcoded-claim-mapper">
+                  oidc-hardcoded-claim-mapper
+                </option>
+                <option value="oidc-role-list-mapper">
+                  oidc-role-list-mapper
+                </option>
+                <option value="oidc-audience-mapper">
+                  oidc-audience-mapper
+                </option>
+                <option value="oidc-full-name-mapper">
+                  oidc-full-name-mapper
+                </option>
+                <option value="oidc-organization-membership-mapper">
+                  oidc-organization-membership-mapper
+                </option>
               </select>
             </div>
             <div>
-              <label htmlFor="mapperConfig" className="block text-sm font-medium text-muted">
+              <label
+                htmlFor="mapperConfig"
+                className="block text-sm font-medium text-muted"
+              >
                 Config (JSON)
               </label>
               <textarea
                 id="mapperConfig"
                 value={mapperForm.config}
-                onChange={(e) => setMapperForm({ ...mapperForm, config: e.target.value })}
+                onChange={(e) =>
+                  setMapperForm({ ...mapperForm, config: e.target.value })
+                }
                 rows={4}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
@@ -350,10 +407,10 @@ export default function ClientScopeDetailPage() {
         message="Are you sure you want to delete this mapper? This action cannot be undone."
         onConfirm={confirmDeleteMapper}
         onCancel={() => {
-          setShowDeleteMapperDialog(false)
-          setMapperToDelete(null)
+          setShowDeleteMapperDialog(false);
+          setMapperToDelete(null);
         }}
       />
     </div>
-  )
+  );
 }

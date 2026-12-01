@@ -148,6 +148,10 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
       hasOpenidScope: jest.fn().mockReturnValue(false),
       toString: jest.fn((scopes: string[]) => scopes.join(' ')),
       getScopeMappers,
+      withoutUnassignedOrganizationScopes: jest.fn(
+        (_realmId: string, _clientId: string, scopes: string[]) =>
+          Promise.resolve(scopes),
+      ),
     };
     const lookups = lookupsBackedBy(prisma as any) as any;
     // Accepts exactly one certificate (X5T) for the self-signed client.

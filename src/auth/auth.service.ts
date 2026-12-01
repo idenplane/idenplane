@@ -26,6 +26,7 @@ import { ScopesService } from '../scopes/scopes.service.js';
 import {
   ProtocolMapperExecutor,
   withoutReservedClaims,
+  hasOrganizationMapper,
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
@@ -1754,10 +1755,15 @@ export class AuthService {
       typeof session === 'string' ? session : (session?.id ?? null);
     const signingKey = await this.getActiveSigningKey(realm.id);
 
-    // Parse and validate scopes, default to openid
-    const scopes = this.scopesService
-      .parseAndValidate(scope)
-      .filter((s) => offlineAccess || s !== 'offline_access');
+    // Parse and validate scopes, default to openid. The organization
+    // scopes only for a client the `organization` scope is assigned to.
+    const scopes = (
+      await this.scopesService.withoutUnassignedOrganizationScopes(
+        realm.id,
+        clientId,
+        this.scopesService.parseAndValidate(scope),
+      )
+    ).filter((s) => offlineAccess || s !== 'offline_access');
     const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
     const validatedScope = this.scopesService.toString(effectiveScopes);
 
@@ -1803,6 +1809,17 @@ export class AuthService {
       lastName: user.lastName ?? null,
       realmRoles,
       resourceAccess,
+      // The organization claim's source: one query, and only when a
+      // granted scope has an organization mapper.
+      ...(hasOrganizationMapper(mappers)
+        ? {
+            organizations: await this.scopesService.organizationsForClaim(
+              realm.id,
+              user.id,
+              effectiveScopes,
+            ),
+          }
+        : {}),
     };
     const mapperLog = { realm: realm.name, clientId };
     const mapperClaims = this.protocolMapperExecutor.executeMappers(
