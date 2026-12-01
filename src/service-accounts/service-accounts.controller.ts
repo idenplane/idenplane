@@ -21,6 +21,7 @@ import { ServiceAccountsService } from './service-accounts.service.js';
 import { CreateServiceAccountDto } from './dto/create-service-account.dto.js';
 import { UpdateServiceAccountDto } from './dto/update-service-account.dto.js';
 import { CreateApiKeyDto } from './dto/create-api-key.dto.js';
+import { UpdateApiKeyDto } from './dto/update-api-key.dto.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
@@ -114,6 +115,31 @@ export class ServiceAccountsController {
   @ApiResponse({ status: 404, description: 'Service account not found' })
   listApiKeys(@CurrentRealm() realm: Realm, @Param('id') id: string) {
     return this.serviceAccountsService.listApiKeys(realm, id);
+  }
+
+  @Put(':id/api-keys/:keyId')
+  @ApiOperation({
+    summary: "Change an API key's name, scopes, expiry and restrictions",
+    description:
+      'Fields left out keep their value; null clears one. The secret does not change.',
+  })
+  @ApiResponse({ status: 200, description: 'API key updated' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid request body (for example an invalid IP range)',
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({
+    status: 404,
+    description: 'Service account or API key not found',
+  })
+  updateApiKey(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Param('keyId') keyId: string,
+    @Body() dto: UpdateApiKeyDto,
+  ) {
+    return this.serviceAccountsService.updateApiKey(realm, id, keyId, dto);
   }
 
   @Post(':id/api-keys/:keyId/revoke')
