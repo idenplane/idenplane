@@ -244,6 +244,8 @@ For deployments using continuous verification, the SDK exposes a client for repo
 import { ContinuousVerification } from 'idenplane-sdk';
 ```
 
+Reporting posture is optional. A session that never reports one (any plain browser session without the SDK) has its device posture treated as unknown: it adds no risk to the session's score and does not fire a continuous risk policy on `device_posture`. Only a posture that is reported and fails a check (jailbroken, disk not encrypted, screen lock, antivirus or firewall off, non-compliant) raises the score.
+
 See the [Authentication Guide](/guides/authentication) for how these signals are evaluated.
 
 ---

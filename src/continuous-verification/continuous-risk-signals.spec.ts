@@ -306,6 +306,32 @@ describe('continuous-risk-signals', () => {
           .triggered,
       ).toBe(false);
     });
+
+    it('treats no reported posture as unknown: no score, no weight, not triggered', () => {
+      expect(evaluateDevicePosture(null)).toEqual({
+        name: 'device_posture',
+        score: 0,
+        weight: 0,
+        reason: 'Device posture unknown: none reported',
+        triggered: false,
+        unknown: true,
+      });
+    });
+
+    it('treats no reported posture as unknown even with every requirement on', () => {
+      const s = evaluateDevicePosture(null, true, {
+        minDaysSinceScan: 0,
+        requireEncryption: true,
+        requireLockScreen: true,
+      });
+      expect(s).toMatchObject({ score: 0, triggered: false, unknown: true });
+    });
+
+    it('still scores a reported posture that lacks disk encryption', () => {
+      const s = evaluateDevicePosture(posture({ encryptedDisk: false }));
+      expect(s).toMatchObject({ score: 25, triggered: true });
+      expect(s.unknown).toBeUndefined();
+    });
   });
 
   // ─── Network context ───────────────────────────────────────────────────────
@@ -810,6 +836,21 @@ describe('continuous-risk-signals', () => {
 
     it('caps the aggregate at 100', () => {
       expect(aggregateContinuousSignals([sig(150, 1)])).toBe(100);
+    });
+
+    it('leaves an unknown device posture out of the average', () => {
+      // (50*2.5 + 0) / 3.5 = 35.71 → 36, as without the posture signal
+      expect(
+        aggregateContinuousSignals([
+          evaluateDevicePosture(null),
+          sig(50, 2.5),
+          sig(0, 1),
+        ]),
+      ).toBe(aggregateContinuousSignals([sig(50, 2.5), sig(0, 1)]));
+    });
+
+    it('returns 0 when every signal is unknown (weight 0)', () => {
+      expect(aggregateContinuousSignals([evaluateDevicePosture(null)])).toBe(0);
     });
   });
 

@@ -95,9 +95,13 @@ export class ContinuousRiskAssessmentService {
 
     // ── Gather signal data ──────────────────────────────────────────────────
 
-    // Device posture data from latest record
+    // Device posture data from latest record. A session whose device never
+    // reported one (any browser session without the SDK) has no posture:
+    // unknown, not non-compliant.
     const postureRecord = await this.getLatestDevicePosture(context.sessionId);
-    const postureData = this.buildDevicePostureData(postureRecord);
+    const postureData = postureRecord
+      ? this.buildDevicePostureData(postureRecord)
+      : null;
 
     // Network context data
     const networkData = await this.buildNetworkContextData(context);
@@ -181,7 +185,9 @@ export class ContinuousRiskAssessmentService {
       riskScore: finalScore,
       riskLevel: finalRiskLevel,
       trustScore,
-      devicePosture: postureData as unknown as Prisma.InputJsonValue,
+      devicePosture: postureData
+        ? (postureData as unknown as Prisma.InputJsonValue)
+        : Prisma.DbNull,
       networkContext: networkData as unknown as Prisma.InputJsonValue,
       behavioralSignals:
         currentBiometricData as unknown as Prisma.InputJsonValue,
@@ -331,7 +337,7 @@ export class ContinuousRiskAssessmentService {
       riskScore?: number;
       riskLevel?: string;
       trustScore?: number;
-      devicePosture?: Prisma.InputJsonValue;
+      devicePosture?: Prisma.InputJsonValue | typeof Prisma.DbNull;
       networkContext?: Prisma.InputJsonValue;
       behavioralSignals?: Prisma.InputJsonValue;
       stepUpRequired?: boolean;
@@ -356,38 +362,19 @@ export class ContinuousRiskAssessmentService {
     });
   }
 
-  private buildDevicePostureData(
-    record: {
-      osVersion?: string | null;
-      osBuild?: string | null;
-      securityPatchLevel?: string | null;
-      lastUpdateDate?: Date | null;
-      diskEncrypted?: boolean | null;
-      antivirusEnabled?: boolean | null;
-      firewallEnabled?: boolean | null;
-      screenLockEnabled?: boolean;
-      managedDevice?: boolean;
-      jailbroken?: boolean;
-      complianceStatus?: string | null;
-    } | null,
-  ): DevicePostureData {
-    if (!record) {
-      return {
-        osVersion: null,
-        osBuild: null,
-        patchLevel: null,
-        encryptedDisk: false,
-        screenLockEnabled: false,
-        antivirusActive: false,
-        firewallActive: false,
-        jailbreakRoot: false,
-        customFirmware: false,
-        MDMEnrolled: false,
-        lastSecurityScan: null,
-        complianceStatus: 'UNKNOWN',
-      };
-    }
-
+  private buildDevicePostureData(record: {
+    osVersion?: string | null;
+    osBuild?: string | null;
+    securityPatchLevel?: string | null;
+    lastUpdateDate?: Date | null;
+    diskEncrypted?: boolean | null;
+    antivirusEnabled?: boolean | null;
+    firewallEnabled?: boolean | null;
+    screenLockEnabled?: boolean;
+    managedDevice?: boolean;
+    jailbroken?: boolean;
+    complianceStatus?: string | null;
+  }): DevicePostureData {
     const patchDate = record.securityPatchLevel
       ? new Date(record.securityPatchLevel)
       : record.lastUpdateDate;
@@ -640,7 +627,9 @@ export class ContinuousRiskAssessmentService {
 
     // Signal check: true when that signal was evaluated and triggered
     if (cond.signal && typeof cond.signal === 'string') {
-      return _signalMap.get(cond.signal)?.triggered === true;
+      // An unknown signal (nothing reported to judge) never fires a policy.
+      const signal = _signalMap.get(cond.signal);
+      return signal?.triggered === true && signal.unknown !== true;
     }
 
     return false;

@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { aggregateContinuousSignals } from './continuous-risk-signals.js';
 import {
   ContinuousRiskAssessmentService,
   ContinuousSessionContext,
@@ -305,8 +307,71 @@ describe('ContinuousRiskAssessmentService', () => {
   });
 
   describe('device posture signal', () => {
-    it('treats a missing posture record as an unencrypted device (25, weight 2)', async () => {
+    // A browser session without the SDK reports no posture. It used to be
+    // scored as an unencrypted device (25, weight 2 → 13 for every session).
+    it('treats a missing posture record as unknown: no risk points', async () => {
       prisma.devicePostureRecord.findFirst.mockResolvedValue(null);
+
+      const result = await service.assessContinuousRisk(ctx());
+
+      expect(result.devicePostureSignal).toEqual({
+        name: 'device_posture',
+        score: 0,
+        weight: 0,
+        reason: 'Device posture unknown: none reported',
+        triggered: false,
+        unknown: true,
+      });
+      expect(result.riskScore).toBe(0);
+      expect(result.action).toBe('MONITOR');
+      // No made-up posture snapshot is stored.
+      expect(updateData().devicePosture).toBe(Prisma.DbNull);
+      // The event still says which signal was unknown.
+      expect(eventData().signals[0]).toMatchObject({
+        name: 'device_posture',
+        unknown: true,
+      });
+    });
+
+    it('does not dilute the other signals when the posture is unknown', async () => {
+      prisma.devicePostureRecord.findFirst.mockResolvedValue(null);
+      networkContext.getLastNetworkContext.mockResolvedValue(
+        networkRecord({ isTor: true }),
+      );
+
+      const result = await service.assessContinuousRisk(
+        ctx({ ipAddress: '203.0.113.5' }),
+      );
+
+      // Same score as the network and behavioral signals alone.
+      expect(result.riskScore).toBe(
+        aggregateContinuousSignals([
+          result.networkContextSignal,
+          result.behavioralSignal,
+        ]),
+      );
+      expect(result.riskScore).toBeGreaterThan(0);
+    });
+
+    it('does not fire a device_posture policy when no posture was reported', async () => {
+      prisma.devicePostureRecord.findFirst.mockResolvedValue(null);
+      prisma.continuousRiskPolicy.findMany.mockResolvedValue([
+        policy({ riskScoreContribution: 60 }),
+      ]);
+
+      const result = await service.assessContinuousRisk(ctx());
+
+      expect(eventData().policyEvaluations[0].fired).toBe(false);
+      expect(result.riskScore).toBe(0);
+      expect(result.action).toBe('MONITOR');
+    });
+
+    it('still scores a reported posture without disk encryption and fires the policy', async () => {
+      prisma.devicePostureRecord.findFirst.mockResolvedValue({
+        ...compliantPosture,
+        diskEncrypted: false,
+      });
+      prisma.continuousRiskPolicy.findMany.mockResolvedValue([policy()]);
 
       const result = await service.assessContinuousRisk(ctx());
 
@@ -314,13 +379,13 @@ describe('ContinuousRiskAssessmentService', () => {
         score: 25,
         weight: 2,
         reason: 'Disk encryption not enabled',
+        triggered: true,
       });
-      // (25*2 + 0 + 0) / 4 = 12.5 → 13
-      expect(result.riskScore).toBe(13);
+      // (25*2 + 0 + 0) / 4 = 12.5 → 13, + 25 from the policy
+      expect(result.riskScore).toBe(38);
+      expect(eventData().policyEvaluations[0].fired).toBe(true);
       expect(updateData().devicePosture).toMatchObject({
         encryptedDisk: false,
-        complianceStatus: 'UNKNOWN',
-        lastSecurityScan: null,
       });
     });
 
