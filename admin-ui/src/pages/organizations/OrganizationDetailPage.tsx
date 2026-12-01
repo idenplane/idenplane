@@ -11,6 +11,7 @@ import {
   removeOrgMember,
   getOrgInvitations,
   createOrgInvitation,
+  revokeOrgInvitation,
 } from '../../api/organizations';
 import type { OrgMember } from '../../api/organizations';
 import ConfirmDialog from '../../components/ConfirmDialog';
@@ -157,8 +158,19 @@ export default function OrganizationDetailPage() {
   const [createdInvite, setCreatedInvite] = useState<{
     email: string;
     token: string;
+    acceptUrl: string;
     expiresAt: string;
+    emailSent: boolean;
   } | null>(null);
+  const [revokingInvitationId, setRevokingInvitationId] = useState<string | null>(null);
+
+  const revokeInvitationMutation = useMutation({
+    mutationFn: (invitationId: string) => revokeOrgInvitation(name!, slug!, invitationId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['org-invitations', name, slug] });
+      setRevokingInvitationId(null);
+    },
+  });
   const [inviteCopied, setInviteCopied] = useState(false);
 
   const inviteMutation = useMutation({
@@ -175,7 +187,7 @@ export default function OrganizationDetailPage() {
   async function copyInviteToken() {
     if (!createdInvite) return;
     try {
-      await navigator.clipboard.writeText(createdInvite.token);
+      await navigator.clipboard.writeText(createdInvite.acceptUrl);
       setInviteCopied(true);
     } catch {
       setInviteCopied(false);
@@ -497,6 +509,9 @@ export default function OrganizationDetailPage() {
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+                    <span className="sr-only">Actions</span>
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -519,6 +534,19 @@ export default function OrganizationDetailPage() {
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {new Date(inv.createdAt).toLocaleDateString()}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                      {!inv.acceptedAt && (
+                        <button
+                          type="button"
+                          disabled={!canWrite}
+                          onClick={() => setRevokingInvitationId(inv.id)}
+                          aria-label={`Revoke the invitation for ${inv.email}`}
+                          className="text-xs font-medium text-danger-fg hover:underline disabled:opacity-50"
+                        >
+                          Revoke
+                        </button>
+                      )}
                     </td>
                   </tr>
                 ))}
@@ -583,19 +611,19 @@ export default function OrganizationDetailPage() {
                 Invitation created for {createdInvite.email}
               </p>
               <p className="text-xs text-muted">
-                Copy this token now. It is shown only once; Idenplane stores only its hash. Your
-                application accepts the invitation for the signed-in user with{' '}
-                <code>
-                  POST /admin/realms/{name}/organizations/{slug}/invitations/&lt;token&gt;/accept
-                </code>
-                . Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
+                {createdInvite.emailSent
+                  ? `An email with the link to accept was sent to ${createdInvite.email}. `
+                  : 'No email was sent (the realm has no email set up, or sending failed): send this link to the invited user yourself. '}
+                The user signs in, or registers, with that address and accepts the invitation
+                themselves. The link is shown only once; Idenplane stores only a hash of its token.
+                Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
               </p>
               <div className="flex items-center gap-2">
                 <input
-                  id="field-invite-token"
-                  aria-label="Invitation token"
+                  id="field-invite-link"
+                  aria-label="Invitation link"
                   readOnly
-                  value={createdInvite.token}
+                  value={createdInvite.acceptUrl}
                   onFocus={(e) => e.currentTarget.select()}
                   className={`${INPUT_CLS} font-mono text-xs`}
                 />
@@ -618,6 +646,15 @@ export default function OrganizationDetailPage() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={!!revokingInvitationId}
+        title="Revoke Invitation"
+        confirmText="Revoke"
+        message="Revoke this invitation? Its link stops working; you can invite the address again."
+        onConfirm={() => revokingInvitationId && revokeInvitationMutation.mutate(revokingInvitationId)}
+        onCancel={() => setRevokingInvitationId(null)}
+      />
 
       <ConfirmDialog
         isOpen={showDelete}

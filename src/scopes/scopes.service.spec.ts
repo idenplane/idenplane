@@ -201,4 +201,201 @@ describe('ScopesService', () => {
       ]);
     });
   });
+
+  describe('the organization scope', () => {
+    const client = { id: 'client-1', realmId: 'realm-1' };
+    const row = (name: string, builtIn = false) => ({
+      clientScope: { name, builtIn },
+    });
+    const prismaWith = (assignments: {
+      defaults?: string[];
+      optional?: string[];
+    }) => ({
+      clientDefaultScope: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            (assignments.defaults ?? []).map((name) =>
+              row(name, ['openid', 'organization'].includes(name)),
+            ),
+          ),
+      },
+      clientOptionalScope: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue(
+            (assignments.optional ?? []).map((name) =>
+              row(name, ['openid', 'organization'].includes(name)),
+            ),
+          ),
+      },
+      clientScope: {
+        findMany: jest.fn().mockResolvedValue([
+          { name: 'openid', builtIn: true },
+          { name: 'organization', builtIn: true },
+          { name: 'web-origins', builtIn: true },
+        ]),
+      },
+      organizationMember: { findMany: jest.fn() },
+    });
+
+    it('is not a built-in OIDC scope: parsing keeps only those', () => {
+      expect(
+        service.parseAndValidate('openid organization organization:acme'),
+      ).toEqual(['openid']);
+    });
+
+    it('grants organization and organization:<alias> when the client has the scope as optional', async () => {
+      const svc = new ScopesService(
+        prismaWith({ defaults: ['openid'], optional: ['organization'] }) as any,
+      );
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization:acme', {
+          strict: true,
+        }),
+      ).resolves.toEqual(['openid', 'organization:acme']);
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization:*', {
+          strict: true,
+        }),
+      ).resolves.toEqual(['openid', 'organization:*']);
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization'),
+      ).resolves.toEqual(['openid', 'organization']);
+      await expect(svc.resolveClientScopes(client, 'openid')).resolves.toEqual([
+        'openid',
+      ]);
+    });
+
+    it('always grants it when the client has it as a default', async () => {
+      const svc = new ScopesService(
+        prismaWith({ defaults: ['openid', 'organization'] }) as any,
+      );
+      await expect(svc.resolveClientScopes(client, 'openid')).resolves.toEqual([
+        'openid',
+        'organization',
+      ]);
+    });
+
+    it('refuses organization and organization:<alias> with invalid_scope when the client does not have it', async () => {
+      const svc = new ScopesService(
+        prismaWith({ defaults: ['openid'] }) as any,
+      );
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization', {
+          strict: true,
+        }),
+      ).rejects.toEqual(new InvalidScopeError(['organization']));
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization:acme', {
+          strict: true,
+        }),
+      ).rejects.toEqual(new InvalidScopeError(['organization:acme']));
+      // A grant issued before the assignment was removed: dropped.
+      await expect(
+        svc.resolveClientScopes(client, 'openid organization:acme'),
+      ).resolves.toEqual(['openid']);
+    });
+
+    it('is listed for discovery, unlike the other built-in non-OIDC scopes', async () => {
+      const svc = new ScopesService(prismaWith({}) as any);
+      const names = await svc.realmScopeNames('realm-1');
+      expect(names).toContain('organization');
+      expect(names).not.toContain('web-origins');
+    });
+
+    it('grants organization:<alias> on /authorize when the client has the scope (optional or default)', async () => {
+      for (const assignment of [
+        { defaults: ['openid'], optional: ['organization'] },
+        { defaults: ['openid', 'organization'] },
+      ]) {
+        const prisma = prismaWith(assignment);
+        prisma.clientDefaultScope.findMany.mockResolvedValue(
+          (assignment.defaults ?? []).map((name) => ({
+            clientScope: { name },
+          })),
+        );
+        prisma.clientOptionalScope.findMany.mockResolvedValue(
+          ((assignment as { optional?: string[] }).optional ?? []).map(
+            (name) => ({ clientScope: { name } }),
+          ),
+        );
+        const svc = new ScopesService(prisma as any);
+        await expect(
+          svc.getClientEffectiveScopes('client-1', 'realm-1', [
+            'openid',
+            'organization:acme',
+          ]),
+        ).resolves.toEqual(
+          expect.arrayContaining(['openid', 'organization:acme']),
+        );
+      }
+    });
+
+    it('loads the mappers of organization:<alias> from the organization scope', async () => {
+      const prisma = prismaWith({});
+      const svc = new ScopesService(prisma as any);
+      await svc.getScopeMappers(
+        ['openid', 'organization:acme', 'organization:beta'],
+        'realm-1',
+      );
+      expect(prisma.clientScope.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', name: { in: ['openid', 'organization'] } },
+        include: { protocolMappers: true },
+      });
+    });
+
+    it("loads the user's enabled organizations in the realm, narrowed to the aliases asked for", async () => {
+      const prisma = prismaWith({});
+      prisma.organizationMember.findMany.mockResolvedValue([
+        { organization: { id: 'id-b', slug: 'beta', name: 'Beta' } },
+        { organization: { id: 'id-a', slug: 'acme', name: 'Acme' } },
+      ]);
+      const svc = new ScopesService(prisma as any);
+
+      await expect(
+        svc.organizationsForClaim('realm-1', 'user-1', ['organization']),
+      ).resolves.toEqual([
+        { id: 'id-a', alias: 'acme', name: 'Acme' },
+        { id: 'id-b', alias: 'beta', name: 'Beta' },
+      ]);
+      expect(prisma.organizationMember.findMany).toHaveBeenLastCalledWith({
+        where: {
+          userId: 'user-1',
+          organization: { realmId: 'realm-1', enabled: true },
+        },
+        select: {
+          organization: { select: { id: true, slug: true, name: true } },
+        },
+      });
+
+      await svc.organizationsForClaim('realm-1', 'user-1', [
+        'organization',
+        'organization:acme',
+      ]);
+      expect(prisma.organizationMember.findMany).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: 'user-1',
+            organization: {
+              realmId: 'realm-1',
+              enabled: true,
+              slug: { in: ['acme'] },
+            },
+          },
+        }),
+      );
+    });
+
+    it('leaves the claim out when the organizations cannot be loaded', async () => {
+      const prisma = prismaWith({});
+      prisma.organizationMember.findMany.mockRejectedValue(
+        new Error('db down'),
+      );
+      const svc = new ScopesService(prisma as any);
+      await expect(
+        svc.organizationsForClaim('realm-1', 'user-1', ['organization']),
+      ).resolves.toEqual([]);
+    });
+  });
 });

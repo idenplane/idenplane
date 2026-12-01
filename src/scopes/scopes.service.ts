@@ -1,12 +1,20 @@
-import { Injectable, Optional } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { OIDC_SCOPES, SUPPORTED_SCOPES } from './scopes.constants.js';
 import {
   InvalidScopeError,
   isBuiltInScope,
+  isTokenClientScope,
   splitScopes,
 } from './scope-names.js';
+import {
+  ORGANIZATION_SCOPE,
+  baseScopeName,
+  isOrganizationScope,
+  requestedOrganizations,
+  type OrganizationClaimSource,
+} from './organization-scope.js';
 
 /**
  * The client scopes a client may be granted, by name: its default scopes
@@ -21,6 +29,8 @@ export interface ClientScopeNames {
 
 @Injectable()
 export class ScopesService {
+  private readonly logger = new Logger(ScopesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly lookups?: CachedLookupsService,
@@ -53,6 +63,11 @@ export class ScopesService {
    * assignment was removed). A name that is no client scope of the realm is
    * dropped, as before: RFC 6749 §3.3 lets the server ignore what it does not
    * know, and the token response's `scope` says what was granted.
+   *
+   * `organization:<alias>` and `organization:*` are the `organization`
+   * client scope with a parameter: they are granted, as named, when that
+   * scope is assigned to the client, and refused like it otherwise. The
+   * alias only narrows the `organization` claim.
    */
   async resolveClientScopes(
     client: { id: string; realmId: string },
@@ -66,8 +81,9 @@ export class ScopesService {
     const granted: string[] = [];
     const refused: string[] = [];
     for (const name of requested) {
-      if (isBuiltInScope(name) || allowed.has(name)) granted.push(name);
-      else refused.push(name);
+      if (isBuiltInScope(name) || allowed.has(baseScopeName(name))) {
+        granted.push(name);
+      } else refused.push(name);
     }
     for (const name of assigned.defaults) {
       if (!isBuiltInScope(name) && !granted.includes(name)) granted.push(name);
@@ -75,7 +91,9 @@ export class ScopesService {
 
     if (options.strict && refused.length > 0) {
       const realmScopes = new Set(await this.realmScopeNames(client.realmId));
-      const known = refused.filter((name) => realmScopes.has(name));
+      const known = refused.filter((name) =>
+        realmScopes.has(baseScopeName(name)),
+      );
       if (known.length > 0) throw new InvalidScopeError(known);
     }
     return granted;
@@ -98,7 +116,7 @@ export class ScopesService {
       const names = (rows: typeof defaults) =>
         rows
           .map((r) => r.clientScope)
-          .filter((s) => !s.builtIn || isBuiltInScope(s.name))
+          .filter(isTokenClientScope)
           .map((s) => s.name);
       return { defaults: names(defaults), optional: names(optional) };
     };
@@ -119,7 +137,7 @@ export class ScopesService {
       return [
         ...SUPPORTED_SCOPES,
         ...scopes
-          .filter((s) => !s.builtIn && !isBuiltInScope(s.name))
+          .filter((s) => isTokenClientScope(s) && !isBuiltInScope(s.name))
           .map((s) => s.name),
       ];
     };
@@ -179,10 +197,18 @@ export class ScopesService {
     });
     const optionalNames = optionalScopes.map((os) => os.clientScope.name);
 
-    // Combine: all defaults + any requested scopes that are in optional
+    // Combine: all defaults + any requested scopes that are in optional.
+    // `organization:<alias>` is the `organization` scope with a parameter:
+    // granted when that scope is assigned, as a default or an optional one.
     const effective = new Set(defaultNames);
     for (const s of requestedScopes) {
       if (optionalNames.includes(s)) {
+        effective.add(s);
+      } else if (
+        isOrganizationScope(s) &&
+        (optionalNames.includes(ORGANIZATION_SCOPE) ||
+          defaultNames.includes(ORGANIZATION_SCOPE))
+      ) {
         effective.add(s);
       }
     }
@@ -199,11 +225,54 @@ export class ScopesService {
     const scopes = await this.prisma.clientScope.findMany({
       where: {
         realmId,
-        name: { in: scopeNames },
+        name: { in: [...new Set(scopeNames.map(baseScopeName))] },
       },
       include: { protocolMappers: true },
     });
 
     return scopes.flatMap((s) => s.protocolMappers);
+  }
+
+  /**
+   * The user's organizations the `organization` claim shows for `scopes`:
+   * enabled ones, in the realm, narrowed to `organization:<alias>` when
+   * asked for. Empty (the claim is left out) when the user is a member of
+   * none of them, or when they cannot be loaded (logged).
+   */
+  async organizationsForClaim(
+    realmId: string,
+    userId: string,
+    scopes: string[],
+  ): Promise<OrganizationClaimSource[]> {
+    const wanted = requestedOrganizations(scopes);
+    try {
+      const memberships = await this.prisma.organizationMember.findMany({
+        where: {
+          userId,
+          organization: {
+            realmId,
+            enabled: true,
+            ...(wanted === 'all' ? {} : { slug: { in: wanted } }),
+          },
+        },
+        select: {
+          organization: { select: { id: true, slug: true, name: true } },
+        },
+      });
+      return memberships
+        .map(({ organization: o }) => ({
+          id: o.id,
+          alias: o.slug,
+          name: o.name,
+        }))
+        .sort((a, b) => a.alias.localeCompare(b.alias));
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the organizations of a user in realm ${realmId}; ` +
+          `the organization claim is left out ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+      return [];
+    }
   }
 }

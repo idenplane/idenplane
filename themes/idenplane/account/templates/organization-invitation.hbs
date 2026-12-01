@@ -1,0 +1,52 @@
+<h2 class="auth-subtitle">{{msg "orgInviteTitle"}}</h2>
+
+{{#if isPending}}
+<p style="margin-bottom: 0.5rem;">{{msgArgs "orgInvitePending" organizationName}}</p>
+<p style="color: #6b7280; margin-bottom: 1.25rem; font-size: 0.9rem;">{{msg "orgInviteRole"}}: <strong>{{role}}</strong></p>
+
+<form method="POST" action="/realms/{{realmName}}/account/organization-invitation" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <button type="submit" name="action" value="accept" class="btn-primary">{{msg "orgInviteAccept"}}</button>
+</form>
+<form method="POST" action="/realms/{{realmName}}/account/organization-invitation" class="auth-form" style="margin-top: 0.75rem;">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <button type="submit" name="action" value="decline" class="btn-secondary">{{msg "orgInviteDecline"}}</button>
+</form>
+{{/if}}
+
+{{#if isJoined}}
+<div class="auth-success">{{msgArgs "orgInviteJoined" organizationName}}</div>
+{{/if}}
+
+{{#if isDeclined}}
+<p>{{msg "orgInviteDeclined"}}</p>
+{{/if}}
+
+{{#if isInvalid}}
+<div class="auth-error">{{msg "orgInviteInvalid"}}</div>
+{{/if}}
+
+{{#if isUsed}}
+<div class="auth-error">{{msg "orgInviteUsed"}}</div>
+{{/if}}
+
+{{#if isExpired}}
+<div class="auth-error">{{msg "orgInviteExpired"}}</div>
+{{/if}}
+
+{{#if isWrongEmail}}
+<div class="auth-error">{{msg "orgInviteWrongEmail"}}</div>
+<p style="text-align: center; margin-top: 1rem;">
+  <a href="/realms/{{realmName}}/account/logout" style="color: #4f46e5; text-decoration: none;">{{msg "orgInviteSignOut"}}</a>
+</p>
+{{/if}}
+
+{{#if isUnverifiedEmail}}
+<div class="auth-error">{{msg "orgInviteUnverifiedEmail"}}</div>
+{{/if}}
+
+{{#unless isPending}}
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="color: #4f46e5; text-decoration: none;">{{msg "orgInviteBack"}}</a>
+</p>
+{{/unless}}

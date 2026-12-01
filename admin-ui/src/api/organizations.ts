@@ -147,10 +147,17 @@ export async function getOrgInvitations(
   return data;
 }
 
-/** The create call returns the invitation token, once; it is stored only hashed. */
+/**
+ * The create call returns the invitation token and its accept link, once;
+ * the token is stored only hashed. `emailSent`: the link was emailed to the
+ * invited address (false when the realm has no email set up).
+ */
 export interface CreatedOrgInvitation {
+  id: string;
   token: string;
+  acceptUrl: string;
   expiresAt: string;
+  emailSent: boolean;
 }
 
 export async function createOrgInvitation(
@@ -224,4 +231,15 @@ export async function deleteOrgSsoConnection(
   connectionId: string,
 ): Promise<void> {
   await apiClient.delete(`/realms/${realmName}/organizations/${slug}/sso-connections/${connectionId}`);
+}
+
+/** Revokes an invitation that has not been accepted: its link stops working. */
+export async function revokeOrgInvitation(
+  realmName: string,
+  slug: string,
+  invitationId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/organizations/${slug}/invitations/${invitationId}`,
+  );
 }

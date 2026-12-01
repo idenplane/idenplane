@@ -154,7 +154,13 @@ export class OrganizationsController {
   }
 
   @Post(':slug/invitations')
-  @ApiOperation({ summary: 'Create an invitation to an organization' })
+  @ApiOperation({
+    summary: 'Create an invitation to an organization',
+    description:
+      'Emails the invited address a link to accept (when the realm has ' +
+      'email set up: `emailSent`). The response carries the token and ' +
+      'the link once; only a hash of the token is stored.',
+  })
   @ApiResponse({ status: 201, description: 'Invitation created' })
   @ApiResponse({ status: 400, description: 'Invalid input' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -167,8 +173,41 @@ export class OrganizationsController {
     return this.organizationsService.createInvitation(realm, slug, dto);
   }
 
+  @Delete(':slug/invitations/:invitationId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: 'Revoke an invitation',
+    description:
+      'Deletes an invitation that has not been accepted: its link stops working.',
+  })
+  @ApiResponse({ status: 204, description: 'Revoked' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Not found' })
+  @ApiResponse({
+    status: 409,
+    description: 'Already accepted: remove the member instead',
+  })
+  revokeInvitation(
+    @CurrentRealm() realm: Realm,
+    @Param('slug') slug: string,
+    @Param('invitationId') invitationId: string,
+  ) {
+    return this.organizationsService.revokeInvitation(
+      realm,
+      slug,
+      invitationId,
+    );
+  }
+
   @Post(':slug/invitations/:token/accept')
-  @ApiOperation({ summary: 'Accept an invitation (supply userId in body)' })
+  @ApiOperation({
+    summary:
+      'Accept an invitation on behalf of its user (supply userId in body)',
+    description:
+      'Invited users accept invitations themselves from the link in the ' +
+      'invitation email (the account console); this is for an application ' +
+      'that accepts on their behalf.',
+  })
   @ApiResponse({ status: 201, description: 'Invitation accepted' })
   @ApiResponse({ status: 400, description: 'Invalid or expired token' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

@@ -1,4 +1,5 @@
 import { SUPPORTED_SCOPES } from './scopes.constants.js';
+import { ORGANIZATION_SCOPE } from './organization-scope.js';
 
 /**
  * A request named a client scope of the realm that is not assigned to the
@@ -20,4 +21,20 @@ export function isBuiltInScope(name: string): boolean {
 export function splitScopes(scopeString?: string): string[] {
   if (!scopeString) return [];
   return [...new Set(scopeString.split(' ').filter(Boolean))];
+}
+
+/**
+ * Whether a client scope of the realm can be granted in a token's `scope`:
+ * every scope an admin created, the built-in OIDC scopes, and the built-in
+ * `organization` scope. Not the other built-in ones (`web-origins`).
+ */
+export function isTokenClientScope(scope: {
+  name: string;
+  builtIn: boolean;
+}): boolean {
+  return (
+    !scope.builtIn ||
+    isBuiltInScope(scope.name) ||
+    scope.name === ORGANIZATION_SCOPE
+  );
 }

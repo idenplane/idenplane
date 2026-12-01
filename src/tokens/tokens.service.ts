@@ -16,6 +16,7 @@ import { ScopesService } from '../scopes/scopes.service.js';
 import { splitScopes } from '../scopes/scope-names.js';
 import {
   ProtocolMapperExecutor,
+  hasOrganizationMapper,
   withoutReservedClaims,
 } from '../scopes/protocol-mapper.executor.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
@@ -626,6 +627,16 @@ export class TokensService {
         lastName: user.lastName ?? null,
         realmRoles,
         resourceAccess,
+        // Membership as it is now, for the scopes the token was issued with.
+        ...(hasOrganizationMapper(mappers)
+          ? {
+              organizations: await this.scopesService.organizationsForClaim(
+                realm.id,
+                user.id,
+                effectiveScopes,
+              ),
+            }
+          : {}),
       },
       {},
       'userinfo',

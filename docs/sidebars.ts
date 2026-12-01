@@ -222,6 +222,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/organizations',
+          label: 'Organizations',
+        },
+        {
+          type: 'doc',
           id: 'guides/scim',
           label: 'SCIM 2.0 Provisioning',
         },

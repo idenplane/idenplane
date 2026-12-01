@@ -98,6 +98,9 @@ describe('AccountController', () => {
       isMfaEnabled: jest.fn(),
       isTotpEnabled: jest.fn(),
       getEnrolledFactors: jest.fn().mockResolvedValue([]),
+      isMfaPolicyRequired: jest.fn((r: { mfaRequired?: boolean }) =>
+        Promise.resolve(!!r.mfaRequired),
+      ),
       setupTotp: jest.fn(),
       verifyAndActivateTotp: jest.fn(),
       disableTotp: jest.fn(),
@@ -191,6 +194,26 @@ describe('AccountController', () => {
         }),
         mockReqWithSession,
       );
+    });
+  });
+
+  describe('showAccount with an organization invitation link opened', () => {
+    it('sends the signed-in user back to the invitation page', async () => {
+      await controller.showAccount(
+        realm,
+        {
+          ...mockReqWithSession,
+          cookies: {
+            IDENPLANE_SESSION: 'valid-token',
+            IDENPLANE_ORG_INVITATION: 'tok',
+          },
+        },
+        mockRes as any,
+      );
+      expect(mockRes.redirect).toHaveBeenCalledWith(
+        '/realms/test-realm/account/organization-invitation',
+      );
+      expect(themeRender.render).not.toHaveBeenCalled();
     });
   });
 

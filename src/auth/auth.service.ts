@@ -28,6 +28,7 @@ import {
   accessTokenAudiences,
   ProtocolMapperExecutor,
   withoutReservedClaims,
+  hasOrganizationMapper,
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
 import {
@@ -1946,6 +1947,17 @@ export class AuthService {
       lastName: user.lastName ?? null,
       realmRoles,
       resourceAccess,
+      // The organization claim's source: one query, and only when a
+      // granted scope has an organization mapper.
+      ...(hasOrganizationMapper(mappers)
+        ? {
+            organizations: await this.scopesService.organizationsForClaim(
+              realm.id,
+              user.id,
+              effectiveScopes,
+            ),
+          }
+        : {}),
     };
     const mapperLog = { realm: realm.name, clientId };
     const mapperClaims = this.protocolMapperExecutor.executeMappers(

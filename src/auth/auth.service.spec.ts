@@ -151,6 +151,7 @@ function createMockScopesService() {
     getClientEffectiveScopes: jest.fn().mockResolvedValue(['openid']),
     getScopeMappers: jest.fn().mockResolvedValue([]),
     resolveClientScopes: jest.fn().mockResolvedValue([]),
+    organizationsForClaim: jest.fn().mockResolvedValue([]),
   };
 }
 
@@ -2285,6 +2286,47 @@ describe('AuthService', () => {
         expect(id).toMatchObject({ everywhere: 'e', id_only: 'i' });
         expect(id).not.toHaveProperty('legacy');
         expect(id).not.toHaveProperty('access_only');
+      });
+
+      it('puts the organization claim in both tokens, from the organizations loaded for the granted scopes', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          mapper(
+            'organization',
+            {
+              'claim.name': 'organization',
+              'access.token.claim': 'true',
+              'id.token.claim': 'true',
+            },
+            'oidc-organization-membership-mapper',
+          ),
+        ]);
+        // The client has the organization scope: resolveClientScopes grants
+        // organization:<alias> as asked.
+        scopesService.parseAndValidate.mockReturnValue(['openid']);
+        scopesService.resolveClientScopes.mockResolvedValue([
+          'openid',
+          'organization:acme',
+        ]);
+        scopesService.organizationsForClaim.mockResolvedValue([
+          { id: 'org-1', alias: 'acme', name: 'Acme' },
+        ]);
+
+        const { access, id } = await redeem();
+
+        expect(access['scope']).toBe('openid organization:acme');
+        expect(scopesService.organizationsForClaim).toHaveBeenCalledWith(
+          realm.id,
+          dbUser.id,
+          ['openid', 'organization:acme'],
+        );
+        expect(access['organization']).toEqual(['acme']);
+        expect(id['organization']).toEqual(['acme']);
+      });
+
+      it('does not look up organizations without an organization mapper', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([claim('x', 'y')]);
+        await redeem();
+        expect(scopesService.organizationsForClaim).not.toHaveBeenCalled();
       });
 
       it('never lets a mapper set a claim only the server sets in the ID token', async () => {
