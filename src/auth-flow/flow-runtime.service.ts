@@ -1054,7 +1054,7 @@ export class FlowRuntimeService {
     // counts nowhere: no handler runs, nothing is committed.
     if (submission.endpoint === 'password') {
       // Only the sign-in name and the CAPTCHA answer: never the password.
-      const refused = await this.passwordStepCaptcha(
+      const refused = await this.stepCaptchaRefusal(
         realm,
         active,
         state,
@@ -1814,7 +1814,7 @@ export class FlowRuntimeService {
    * password: null when none is required or it verifies; otherwise the
    * answer, back on the same step with the widget shown.
    */
-  private async passwordStepCaptcha(
+  private async stepCaptchaRefusal(
     realm: Realm,
     active: ActiveTxn,
     state: AuthnTxnState,
@@ -1906,7 +1906,7 @@ export class FlowRuntimeService {
    * none is required: asked for by the last attempt (`captcha=1`), or this
    * IP or the identified user has had enough failures.
    */
-  private async passwordFormCaptcha(
+  private async formCaptchaWidget(
     realm: Realm,
     requested: boolean,
     req: Request,
@@ -2035,7 +2035,7 @@ export class FlowRuntimeService {
     ).toString();
     // The password form's CAPTCHA (captchaOnLogin), as on the built-in page.
     const captcha = passwordStep
-      ? await this.passwordFormCaptcha(
+      ? await this.formCaptchaWidget(
           realm,
           !!messages.captcha,
           req,
