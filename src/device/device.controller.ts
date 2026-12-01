@@ -32,8 +32,9 @@ import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import { findUserByLoginName } from '../login/login-identifier.js';
+import { serverText } from '../theme/server-messages.js';
 
-@ApiTags('Device Authorization')
+@ApiTags(serverText('pageTitleDeviceAuthorization'))
 @Controller('realms/:realmName')
 @UseGuards(RealmGuard)
 @Public()
@@ -154,7 +155,7 @@ export class DeviceController {
       'login',
       'device',
       {
-        pageTitle: 'Device Authorization',
+        pageTitle: serverText('pageTitleDeviceAuthorization'),
         userCode: userCode ?? '',
         csrfToken,
       },
@@ -203,9 +204,9 @@ export class DeviceController {
           'login',
           'device',
           {
-            pageTitle: 'Device Authorization',
+            pageTitle: serverText('pageTitleDeviceAuthorization'),
             userCode: body.user_code,
-            error: 'Username and password are required',
+            error: serverText('msgUsernamePasswordRequired'),
           },
           req,
         );
@@ -228,9 +229,9 @@ export class DeviceController {
           'login',
           'device',
           {
-            pageTitle: 'Device Authorization',
+            pageTitle: serverText('pageTitleDeviceAuthorization'),
             userCode: body.user_code,
-            error: 'Invalid credentials',
+            error: serverText('msgInvalidCredentials'),
           },
           req,
         );
@@ -245,10 +246,9 @@ export class DeviceController {
           'login',
           'device',
           {
-            pageTitle: 'Device Authorization',
+            pageTitle: serverText('pageTitleDeviceAuthorization'),
             userCode: body.user_code,
-            error:
-              'Account is temporarily locked due to too many failed attempts. Please try again later.',
+            error: serverText('msgDeviceAccountLocked'),
           },
           req,
         );
@@ -268,9 +268,9 @@ export class DeviceController {
           'login',
           'device',
           {
-            pageTitle: 'Device Authorization',
+            pageTitle: serverText('pageTitleDeviceAuthorization'),
             userCode: body.user_code,
-            error: 'Invalid credentials',
+            error: serverText('msgInvalidCredentials'),
           },
           req,
         );
@@ -286,8 +286,8 @@ export class DeviceController {
         'login',
         'device-success',
         {
-          pageTitle: 'Device Authorization',
-          message: 'Device authorized successfully. You can close this page.',
+          pageTitle: serverText('pageTitleDeviceAuthorization'),
+          message: serverText('msgDeviceAuthorized'),
         },
         req,
       );
@@ -301,8 +301,8 @@ export class DeviceController {
       'login',
       'device-success',
       {
-        pageTitle: 'Device Authorization',
-        message: 'Device authorization denied.',
+        pageTitle: serverText('pageTitleDeviceAuthorization'),
+        message: serverText('msgDeviceDenied'),
       },
       req,
     );

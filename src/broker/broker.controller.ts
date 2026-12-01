@@ -28,6 +28,7 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { LoginFlowService } from '../login/login-flow.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import { isEnforceAcrOnFreshLoginEnabled } from '../authn-core/acr-enforcement.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** A single string query parameter, or undefined. */
 function queryString(req: Request, name: string): string | undefined {
@@ -140,9 +141,7 @@ export class BrokerController {
           res,
         );
         if (handled) return;
-        throw new ForbiddenException(
-          'This sign-in can only be finished in the browser where it started. Please sign in again.',
-        );
+        throw new ForbiddenException(serverText('msgBrokerOtherBrowser'));
       }
 
       const { user, oauthParams } = await this.brokerService.handleCallback(
@@ -152,7 +151,7 @@ export class BrokerController {
         state,
       );
       if (!user.enabled) {
-        throw new ForbiddenException('This account is disabled.');
+        throw new ForbiddenException(serverText('msgAccountDisabled'));
       }
       // From here a federated sign-in is finished exactly like a password
       // one: the realm's MFA policy applies, and the SSO session, login
@@ -309,19 +308,15 @@ export class BrokerController {
         res,
       );
       if (handled) return;
-      throw new ForbiddenException(
-        'This sign-in can only be finished in the browser where it started. Please sign in again.',
-      );
+      throw new ForbiddenException(serverText('msgBrokerOtherBrowser'));
     }
     if (!identity) {
-      throw new UnauthorizedException(
-        'The identity provider did not sign you in.',
-      );
+      throw new UnauthorizedException(serverText('msgIdpDidNotSignIn'));
     }
     const oauthParams = this.brokerService.oauthParamsOf(state);
     const user = await this.brokerService.resolveFederatedUser(realm, identity);
     if (!user.enabled) {
-      throw new ForbiddenException('This account is disabled.');
+      throw new ForbiddenException(serverText('msgAccountDisabled'));
     }
     await this.loginFlow.continueAfterPrimaryAuth(
       realm,
@@ -348,8 +343,8 @@ export class BrokerController {
       'login',
       'error',
       {
-        pageTitle: 'Sign-in failed',
-        errorTitle: 'Sign-in failed',
+        pageTitle: serverText('pageTitleSignInFailed'),
+        errorTitle: serverText('pageTitleSignInFailed'),
         errorMessage: this.describeBrokerError(err),
       },
       req,
@@ -373,6 +368,6 @@ export class BrokerController {
       }
       return err.message;
     }
-    return 'Sign-in could not be completed. Please try again.';
+    return serverText('msgSignInNotCompleted');
   }
 }

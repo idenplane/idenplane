@@ -106,6 +106,7 @@ import {
   captchaProviderWidget,
   type CaptchaWidget,
 } from '../captcha/captcha-config.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** A submission to one of the existing login endpoints. */
 export type FlowSubmission =
@@ -166,25 +167,19 @@ export const MAX_FLOW_FAILURES = 5;
 const ASSURANCE_STEP_PREFIX = '__assurance_';
 const ASSURANCE_ENROL = `${ASSURANCE_STEP_PREFIX}enrol`;
 
-const MISCONFIGURED_MESSAGE =
-  'Sign-in for this application is not configured correctly. Please contact the administrator.';
-const UNEXPECTED_STEP_MESSAGE =
-  'This sign-in step was not expected. Please sign in again.';
-const CONCURRENT_MESSAGE =
-  'This sign-in is already being processed. Please wait a moment and reload the page.';
+const MISCONFIGURED_MESSAGE = serverText('msgFlowMisconfigured');
+const UNEXPECTED_STEP_MESSAGE = serverText('msgFlowUnexpectedStep');
+const CONCURRENT_MESSAGE = serverText('msgFlowConcurrent');
 /**
  * A password posted on a step the login page renders without a password
  * form (`passwordFormHidden`): a theme that ignores the flag showed one.
  */
 const NO_PASSWORD_STEP_MESSAGES: Readonly<Partial<Record<string, string>>> = {
-  webauthn: 'This step signs in with a passkey. Use your passkey to continue.',
-  social:
-    'This step signs in with an identity provider. Use one of the sign-in buttons to continue.',
+  webauthn: serverText('msgFlowPasskeyStep'),
+  social: serverText('msgFlowSocialStep'),
 };
-const OTHER_BROWSER_MESSAGE =
-  'This sign-in link works only in the browser where you asked for it, while that sign-in is in progress. Open it there, or sign in again.';
-const LINK_SENT_MESSAGE =
-  'If an account with that address exists, we sent it a sign-in link. Open the link in this browser to continue.';
+const OTHER_BROWSER_MESSAGE = serverText('msgFlowOtherBrowser');
+const LINK_SENT_MESSAGE = serverText('msgFlowLinkSent');
 
 /**
  * Why a login started again, shown on the login page. The browser carries
@@ -192,18 +187,14 @@ const LINK_SENT_MESSAGE =
  * restart goes through `/auth`, which relays nothing but OAuth parameters.
  */
 export const LOGIN_NOTICES = {
-  expired: 'Your sign-in expired. Please sign in again.',
-  invalid: 'Your sign-in is no longer valid. Please sign in again.',
-  flow_changed:
-    'The sign-in steps changed while you were signing in. Please sign in again.',
-  failed: 'Sign-in failed. Please sign in again.',
-  locked:
-    'Too many failed attempts, or the account is temporarily locked. Please try again later.',
-  too_many_failures: 'Too many failed attempts. Please sign in again.',
-  user_mismatch:
-    'You must finish signing in with the account you started with.',
-  not_set_up:
-    'Your account is not set up for a sign-in step this application requires. Please contact the administrator.',
+  expired: serverText('msgSignInExpiredAgain'),
+  invalid: serverText('noticeInvalid'),
+  flow_changed: serverText('noticeFlowChanged'),
+  failed: serverText('noticeFailed'),
+  locked: serverText('noticeLocked'),
+  too_many_failures: serverText('noticeTooManyFailures'),
+  user_mismatch: serverText('noticeUserMismatch'),
+  not_set_up: serverText('noticeNotSetUp'),
 } as const;
 export type LoginNotice = keyof typeof LOGIN_NOTICES;
 const LOGIN_NOTICE_COOKIE = 'IDENPLANE_LOGIN_NOTICE';
@@ -371,7 +362,7 @@ export class FlowRuntimeService {
           {
             kind: 'error',
             status: err instanceof HttpException ? err.getStatus() : 400,
-            title: 'We can’t complete this sign-in request',
+            title: serverText('errorTitleCannotComplete'),
             message: describeError(err),
           },
           req,
@@ -463,7 +454,7 @@ export class FlowRuntimeService {
       'login',
       'totp',
       {
-        pageTitle: 'Two-Factor Authentication',
+        pageTitle: serverText('pageTitleTwoFactor'),
         error: query.error ?? '',
         info: query.info ?? '',
         csrfToken,
@@ -517,7 +508,7 @@ export class FlowRuntimeService {
         ipAddress: resolveClientIp(req),
       });
       res.redirect(
-        `/realms/${realm.name}/totp?method=sms&info=${encodeURIComponent(`We sent a code to ${sent.maskedPhone}.`)}`,
+        `/realms/${realm.name}/totp?method=sms&info=${encodeURIComponent(serverText('msgCodeSentTo', sent.maskedPhone))}`,
       );
     } catch (err) {
       if (!(err instanceof SmsOtpError)) throw err;
@@ -611,7 +602,7 @@ export class FlowRuntimeService {
       res.redirect(
         302,
         this.pageOf(realm, active, {
-          info: `We sent a code to ${sent.maskedEmail}.`,
+          info: serverText('msgCodeSentTo', sent.maskedEmail),
         }),
       );
     } catch (err) {
@@ -700,7 +691,7 @@ export class FlowRuntimeService {
     const sends = state.magicLinkSends ?? 0;
     if (sends >= MAX_MAGIC_LINK_SENDS) {
       return keep({
-        error: 'Too many sign-in links were requested. Please sign in again.',
+        error: serverText('msgTooManyLinks'),
       });
     }
     const lastSent = state.magicLinkSentAt
@@ -708,7 +699,10 @@ export class FlowRuntimeService {
       : 0;
     if (lastSent + MAGIC_LINK_RESEND_COOLDOWN_SECONDS * 1000 > Date.now()) {
       return keep({
-        error: `Please wait ${MAGIC_LINK_RESEND_COOLDOWN_SECONDS} seconds before requesting another link.`,
+        error: serverText(
+          'msgWaitBeforeLink',
+          MAGIC_LINK_RESEND_COOLDOWN_SECONDS,
+        ),
       });
     }
 
@@ -717,7 +711,7 @@ export class FlowRuntimeService {
       : null;
     const email = (body.email ?? '').trim();
     if (!pinned && !email) {
-      return keep({ error: 'Enter your email address.' });
+      return keep({ error: serverText('msgEnterEmail') });
     }
     const configured = step.config?.['expirySeconds'];
     const expirySeconds = this.linkExpiry(
@@ -749,12 +743,12 @@ export class FlowRuntimeService {
     state.magicLinkSentAt = new Date().toISOString();
     if (pinned && !link) {
       return keep({
-        error: 'A sign-in link cannot be sent to this account.',
+        error: serverText('msgLinkCannotBeSent'),
       });
     }
     return keep({
       info: pinned?.email
-        ? `We sent a sign-in link to ${EmailOtpService.maskEmail(pinned.email)}. Open it in this browser to continue.`
+        ? serverText('msgLinkSentTo', EmailOtpService.maskEmail(pinned.email))
         : LINK_SENT_MESSAGE,
     });
   }
@@ -778,7 +772,7 @@ export class FlowRuntimeService {
         {
           kind: 'error',
           status: 400,
-          title: 'This sign-in link cannot be used here',
+          title: serverText('errorTitleLinkNotHere'),
           message: OTHER_BROWSER_MESSAGE,
         },
         req,
@@ -1408,7 +1402,7 @@ export class FlowRuntimeService {
         return {
           kind: 'error',
           status: err instanceof HttpException ? err.getStatus() : 400,
-          title: 'We can’t complete this sign-in request',
+          title: serverText('errorTitleCannotComplete'),
           message: describeError(err),
         };
       }
@@ -1470,8 +1464,7 @@ export class FlowRuntimeService {
       }
       if (next === 'deny') {
         await this.end(active.txn.id, realm, res);
-        const description =
-          'This application requires a stronger sign-in method';
+        const description = serverText('msgStrongerSignInRequired');
         if (client) {
           // The request's own essential acr is what failed: say so.
           const unmet = !meetsEssentialAcr(acr, essential);
@@ -1489,7 +1482,7 @@ export class FlowRuntimeService {
         return {
           kind: 'error',
           status: 403,
-          title: 'Sign-in failed',
+          title: serverText('pageTitleSignInFailed'),
           message: description,
         };
       }
@@ -1599,7 +1592,7 @@ export class FlowRuntimeService {
     });
     return {
       kind: 'redirect',
-      url: `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent('Two-factor authentication is required. Please set it up now.')}`,
+      url: `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent(serverText('msgMfaSetupRequired'))}`,
     };
   }
 
@@ -1973,7 +1966,7 @@ export class FlowRuntimeService {
         'login',
         'email-otp',
         {
-          pageTitle: 'Check your email',
+          pageTitle: serverText('pageTitleCheckEmail'),
           error: messages.error,
           info: messages.info,
           csrfToken,
@@ -1999,7 +1992,7 @@ export class FlowRuntimeService {
         'login',
         'magic-link',
         {
-          pageTitle: 'Sign in with a link',
+          pageTitle: serverText('pageTitleSignInWithLink'),
           error: messages.error,
           info: messages.info,
           csrfToken,
@@ -2048,7 +2041,7 @@ export class FlowRuntimeService {
       'login',
       'login',
       {
-        pageTitle: 'Sign In',
+        pageTitle: serverText('pageTitleSignIn'),
         captcha,
         registrationAllowed: realm.registrationAllowed && !pinned,
         webAuthnEnabled: passkey,
@@ -2194,7 +2187,7 @@ export class FlowRuntimeService {
     return {
       kind: 'error',
       status: 400,
-      title: 'Sign-in failed',
+      title: serverText('pageTitleSignInFailed'),
       message: UNEXPECTED_STEP_MESSAGE,
     };
   }
@@ -2203,7 +2196,7 @@ export class FlowRuntimeService {
     return {
       kind: 'error',
       status: 409,
-      title: 'Sign-in in progress',
+      title: serverText('errorTitleSignInInProgress'),
       message: CONCURRENT_MESSAGE,
     };
   }
@@ -2212,7 +2205,7 @@ export class FlowRuntimeService {
     return {
       kind: 'error',
       status: 503,
-      title: 'Sign-in unavailable',
+      title: serverText('errorTitleSignInUnavailable'),
       message: MISCONFIGURED_MESSAGE,
     };
   }
@@ -2393,5 +2386,5 @@ function describeError(err: unknown): string {
     }
     return err.message;
   }
-  return 'The sign-in request could not be processed. Please try again.';
+  return serverText('msgRequestNotProcessed');
 }

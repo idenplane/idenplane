@@ -38,6 +38,7 @@ import {
   acrFromClaimsParam,
   essentialAcrFromClaimsParam,
 } from '../authn-core/flow-assurance.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * Whether a sign-in at `authenticatedAt` is older than the request's
@@ -125,8 +126,8 @@ export class OAuthController {
         'login',
         'error',
         {
-          pageTitle: 'Request error',
-          errorTitle: 'We can’t complete this sign-in request',
+          pageTitle: serverText('pageTitleRequestError'),
+          errorTitle: serverText('errorTitleCannotComplete'),
           errorMessage: this.describeAuthError(err),
         },
         req,
@@ -514,7 +515,7 @@ export class OAuthController {
       }
       return err.message;
     }
-    return 'The sign-in request could not be processed. Please try again.';
+    return serverText('msgRequestNotProcessed');
   }
 
   private redirectWithError(

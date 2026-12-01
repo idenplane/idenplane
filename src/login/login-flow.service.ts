@@ -25,6 +25,7 @@ import {
 import { essentialAcrFromClaimsParam } from '../authn-core/flow-assurance.js';
 import { SessionIssuer } from './session-issuer.service.js';
 import { PostAuthService, authorizationError } from './post-auth.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 export { MFA_CHALLENGE_COOKIE };
 
@@ -182,7 +183,7 @@ export class LoginFlowService {
         path: `/realms/${realm.name}`,
       });
       return res.redirect(
-        `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent('Two-factor authentication is required. Please set it up now.')}`,
+        `/realms/${realm.name}/account/totp-setup?info=${encodeURIComponent(serverText('msgMfaSetupRequired'))}`,
       );
     }
 
