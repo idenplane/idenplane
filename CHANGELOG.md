@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **A session whose device reports no posture is no longer scored as non-compliant.** Continuous verification read "no posture reported" (no SDK attestation, which is every plain browser session) as a device without disk encryption: the `device_posture` signal scored 25, and a continuous risk policy on `device_posture` fired for every browser session (the 0.17.0 upgrade note warned about it). A session without a posture report now has its `device_posture` signal marked unknown: it adds no risk points, does not dilute the other signals in the average, and never fires a `device_posture` policy. The risk event's signals show it with `unknown: true` and the reason "Device posture unknown: none reported", and the profile's posture snapshot stays empty instead of a made-up all-`false` one. A device that does report a bad posture (jailbroken, disk not encrypted, screen lock off, antivirus or firewall off, non-compliant) is scored as before. Browser sessions without the SDK now score 0 where they scored 13 from posture alone, so a policy on `device_posture` can be kept for devices that report one.
+
 ## [0.17.0] - 2026-11-30
 
 Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.
