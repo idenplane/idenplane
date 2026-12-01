@@ -7,12 +7,41 @@ import {
   deleteServiceAccount,
   getApiKeys,
   createApiKey,
+  updateApiKey,
   revokeApiKey,
   rotateApiKey,
+  type ApiKey,
   type ApiKeyCreateResult,
 } from '../../api/serviceAccounts';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { getErrorMessage } from '../../utils/getErrorMessage';
+import ApiKeyForm from './ApiKeyForm';
+import {
+  EMPTY_API_KEY_FORM,
+  apiKeyFormFrom,
+  createApiKeyBody,
+  updateApiKeyBody,
+  type ApiKeyFormValues,
+} from './apiKeyForm';
+
+/** "60/min · 1000/day · IP: 10.0.0.0/8, ::1", or "-". */
+function restrictionsOf(key: ApiKey): string {
+  const parts: string[] = [];
+  if (key.rateLimitPerMinute != null) parts.push(`${key.rateLimitPerMinute}/min`);
+  if (key.maxRequestsPerDay != null) parts.push(`${key.maxRequestsPerDay}/day`);
+  if (key.maxRequestsPerMonth != null) parts.push(`${key.maxRequestsPerMonth}/month`);
+  if (key.requireIpRestriction) {
+    parts.push(`IP: ${key.allowedIpRanges.length ? key.allowedIpRanges.join(', ') : 'none allowed'}`);
+  }
+  return parts.length ? parts.join(' · ') : '-';
+}
+
+function statusOf(key: ApiKey): 'Revoked' | 'Expired' | 'Active' {
+  if (key.revoked) return 'Revoked';
+  if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now()) return 'Expired';
+  return 'Active';
+}
 
 export default function ServiceAccountDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -21,6 +50,7 @@ export default function ServiceAccountDetailPage() {
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
   const [showKeyForm, setShowKeyForm] = useState(false);
+  const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
   const [newKey, setNewKey] = useState<ApiKeyCreateResult | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -39,7 +69,6 @@ export default function ServiceAccountDetailPage() {
   const [form, setForm] = useState({
     name: '',
     description: '',
-    allowedIps: '',
     enabled: true,
   });
 
@@ -49,28 +78,15 @@ export default function ServiceAccountDetailPage() {
     setForm({
       name: account.name,
       description: account.description ?? '',
-      allowedIps: account.allowedIps.join('\n'),
       enabled: account.enabled,
     });
   }
-
-  const [keyForm, setKeyForm] = useState({
-    name: '',
-    scopes: '',
-    expiresAt: '',
-    maxRequestsPerDay: '',
-    maxRequestsPerMonth: '',
-    rateLimitPerMinute: '',
-  });
 
   const updateMutation = useMutation({
     mutationFn: () =>
       updateServiceAccount(name!, id!, {
         name: form.name,
         description: form.description || undefined,
-        allowedIps: form.allowedIps
-          ? form.allowedIps.split('\n').map((s) => s.trim()).filter(Boolean)
-          : [],
         enabled: form.enabled,
       }),
     onSuccess: () => {
@@ -88,20 +104,20 @@ export default function ServiceAccountDetailPage() {
   });
 
   const createKeyMutation = useMutation({
-    mutationFn: () =>
-      createApiKey(name!, id!, {
-        name: keyForm.name || undefined,
-        scopes: keyForm.scopes ? keyForm.scopes.split(',').map((s) => s.trim()).filter(Boolean) : undefined,
-        expiresAt: keyForm.expiresAt || undefined,
-        maxRequestsPerDay: keyForm.maxRequestsPerDay ? Number(keyForm.maxRequestsPerDay) : undefined,
-        maxRequestsPerMonth: keyForm.maxRequestsPerMonth ? Number(keyForm.maxRequestsPerMonth) : undefined,
-        rateLimitPerMinute: keyForm.rateLimitPerMinute ? Number(keyForm.rateLimitPerMinute) : undefined,
-      }),
+    mutationFn: (values: ApiKeyFormValues) => createApiKey(name!, id!, createApiKeyBody(values)),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
       setNewKey(result);
       setShowKeyForm(false);
-      setKeyForm({ name: '', scopes: '', expiresAt: '', maxRequestsPerDay: '', maxRequestsPerMonth: '', rateLimitPerMinute: '' });
+    },
+  });
+
+  const editKeyMutation = useMutation({
+    mutationFn: ({ key, values }: { key: ApiKey; values: ApiKeyFormValues }) =>
+      updateApiKey(name!, id!, key.id, updateApiKeyBody(values, apiKeyFormFrom(key))),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
+      setEditingKey(null);
     },
   });
 
@@ -114,7 +130,7 @@ export default function ServiceAccountDetailPage() {
     mutationFn: (keyId: string) => rotateApiKey(name!, id!, keyId),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
-      setNewKey(result);
+      setNewKey(result.newKey);
     },
   });
 
@@ -123,9 +139,16 @@ export default function ServiceAccountDetailPage() {
     updateMutation.mutate();
   }
 
-  function handleKeyFormSubmit(e: FormEvent) {
-    e.preventDefault();
-    createKeyMutation.mutate();
+  function openCreateForm() {
+    setEditingKey(null);
+    createKeyMutation.reset();
+    setShowKeyForm(true);
+  }
+
+  function openEditForm(key: ApiKey) {
+    setShowKeyForm(false);
+    editKeyMutation.reset();
+    setEditingKey(key);
   }
 
   function handleCopy() {
@@ -139,9 +162,6 @@ export default function ServiceAccountDetailPage() {
 
   const set = (field: string, value: string | boolean) =>
     setForm((f) => ({ ...f, [field]: value }));
-
-  const setKey = (field: string, value: string) =>
-    setKeyForm((f) => ({ ...f, [field]: value }));
 
   if (isLoading) {
     return <div className="text-subtle">Loading service account...</div>;
@@ -195,18 +215,6 @@ export default function ServiceAccountDetailPage() {
             />
           </div>
 
-          <div>
-            <label htmlFor="field-sa-allowedIps" className="mb-1.5 block text-sm font-medium text-muted">Allowed IPs</label>
-            <textarea
-              id="field-sa-allowedIps"
-              rows={4}
-              value={form.allowedIps}
-              onChange={(e) => set('allowedIps', e.target.value)}
-              placeholder="One IP or CIDR per line"
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
@@ -226,7 +234,7 @@ export default function ServiceAccountDetailPage() {
         )}
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to update service account.
+            {getErrorMessage(updateMutation.error, 'Failed to update service account.')}
           </div>
         )}
 
@@ -252,6 +260,7 @@ export default function ServiceAccountDetailPage() {
           <div className="flex items-center gap-2">
             <input
               readOnly
+              aria-label="New API key"
               value={newKey.plainKey}
               className="flex-1 rounded-md border border-warning-soft bg-surface px-3 py-2 font-mono text-sm text-fg focus:outline-none"
             />
@@ -279,7 +288,7 @@ export default function ServiceAccountDetailPage() {
           {!showKeyForm && canWrite && (
             <button
               type="button"
-              onClick={() => setShowKeyForm(true)}
+              onClick={openCreateForm}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
             >
               Generate API Key
@@ -294,106 +303,32 @@ export default function ServiceAccountDetailPage() {
         </p>
 
         {showKeyForm && (
-          <form
-            onSubmit={handleKeyFormSubmit}
-            className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
-          >
-            <h3 className="text-base font-semibold text-fg">New API Key</h3>
+          <ApiKeyForm
+            title="New API Key"
+            submitLabel="Generate"
+            pendingLabel="Generating..."
+            initial={EMPTY_API_KEY_FORM}
+            isPending={createKeyMutation.isPending}
+            error={createKeyMutation.isError ? getErrorMessage(createKeyMutation.error, 'Failed to generate API key.') : null}
+            canWrite={canWrite}
+            onSubmit={(values) => createKeyMutation.mutate(values)}
+            onCancel={() => setShowKeyForm(false)}
+          />
+        )}
 
-            <div className="grid grid-cols-2 gap-4">
-              <div>
-                <label htmlFor="field-key-name" className="mb-1.5 block text-sm font-medium text-muted">Name</label>
-                <input
-                  id="field-key-name"
-                  type="text"
-                  value={keyForm.name}
-                  onChange={(e) => setKey('name', e.target.value)}
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="field-key-scopes" className="mb-1.5 block text-sm font-medium text-muted">Scopes</label>
-                <input
-                  id="field-key-scopes"
-                  type="text"
-                  value={keyForm.scopes}
-                  onChange={(e) => setKey('scopes', e.target.value)}
-                  placeholder="Comma-separated"
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor="field-key-expiresAt" className="mb-1.5 block text-sm font-medium text-muted">Expires At</label>
-              <input
-                id="field-key-expiresAt"
-                type="date"
-                value={keyForm.expiresAt}
-                onChange={(e) => setKey('expiresAt', e.target.value)}
-                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-3 gap-4">
-              <div>
-                <label htmlFor="field-key-rpm" className="mb-1.5 block text-sm font-medium text-muted">Rate limit / min</label>
-                <input
-                  id="field-key-rpm"
-                  type="number"
-                  min={1}
-                  value={keyForm.rateLimitPerMinute}
-                  onChange={(e) => setKey('rateLimitPerMinute', e.target.value)}
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="field-key-rpd" className="mb-1.5 block text-sm font-medium text-muted">Max req / day</label>
-                <input
-                  id="field-key-rpd"
-                  type="number"
-                  min={1}
-                  value={keyForm.maxRequestsPerDay}
-                  onChange={(e) => setKey('maxRequestsPerDay', e.target.value)}
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-              <div>
-                <label htmlFor="field-key-rpm2" className="mb-1.5 block text-sm font-medium text-muted">Max req / month</label>
-                <input
-                  id="field-key-rpm2"
-                  type="number"
-                  min={1}
-                  value={keyForm.maxRequestsPerMonth}
-                  onChange={(e) => setKey('maxRequestsPerMonth', e.target.value)}
-                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-                />
-              </div>
-            </div>
-
-            {createKeyMutation.isError && (
-              <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-                {(createKeyMutation.error as Error)?.message || 'Failed to generate API key.'}
-              </div>
-            )}
-
-            <div className="flex justify-end gap-3 border-t border-line pt-4">
-              <button
-                type="button"
-                onClick={() => setShowKeyForm(false)}
-                className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={!canWrite || createKeyMutation.isPending}
-                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-              >
-                {createKeyMutation.isPending ? 'Generating...' : 'Generate'}
-              </button>
-            </div>
-          </form>
+        {editingKey && (
+          <ApiKeyForm
+            key={editingKey.id}
+            title={`Edit API Key ${editingKey.name ?? editingKey.keyPrefix ?? ''}`.trim()}
+            submitLabel="Save"
+            pendingLabel="Saving..."
+            initial={apiKeyFormFrom(editingKey)}
+            isPending={editKeyMutation.isPending}
+            error={editKeyMutation.isError ? getErrorMessage(editKeyMutation.error, 'Failed to update API key.') : null}
+            canWrite={canWrite}
+            onSubmit={(values) => editKeyMutation.mutate({ key: editingKey, values })}
+            onCancel={() => setEditingKey(null)}
+          />
         )}
 
         {apiKeys && apiKeys.length > 0 && (
@@ -404,65 +339,79 @@ export default function ServiceAccountDetailPage() {
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Prefix</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Scopes</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Restrictions</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
                   <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
-                {apiKeys.map((key) => (
-                  <tr key={key.id} className="hover:bg-hover">
-                    <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-muted">
-                      {key.keyPrefix ?? '-'}
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                      {key.name ?? '-'}
-                    </td>
-                    <td className="px-6 py-4 text-sm text-subtle">
-                      {key.scopes.length > 0 ? key.scopes.join(', ') : '-'}
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm">
-                      <span
-                        className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          key.revoked
-                            ? 'bg-danger-soft text-danger-fg'
-                            : key.enabled
-                            ? 'bg-success-soft text-success-fg'
-                            : 'bg-sunken text-muted'
-                        }`}
-                      >
-                        {key.revoked ? 'Revoked' : key.enabled ? 'Active' : 'Disabled'}
-                      </span>
-                    </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm">
-                      <div className="flex items-center gap-2">
-                        {!key.revoked && canWrite && (
-                          <button
-                            type="button"
-                            onClick={() => revokeMutation.mutate(key.id)}
-                            disabled={revokeMutation.isPending}
-                            className="text-danger hover:text-danger-fg disabled:opacity-50"
-                          >
-                            Revoke
-                          </button>
-                        )}
-                        {!key.revoked && canWrite && (
-                          <button
-                            type="button"
-                            onClick={() => rotateMutation.mutate(key.id)}
-                            disabled={rotateMutation.isPending}
-                            className="text-accent hover:text-indigo-800 disabled:opacity-50"
-                          >
-                            Rotate
-                          </button>
-                        )}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
+                {apiKeys.map((key) => {
+                  const status = statusOf(key);
+                  return (
+                    <tr key={key.id} className="hover:bg-hover">
+                      <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-muted">
+                        {key.keyPrefix ?? '-'}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                        {key.name ?? '-'}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-subtle">
+                        {key.scopes.length > 0 ? key.scopes.join(', ') : '-'}
+                      </td>
+                      <td className="px-6 py-4 text-sm text-subtle">{restrictionsOf(key)}</td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
+                        {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm">
+                        <span
+                          className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                            status === 'Revoked'
+                              ? 'bg-danger-soft text-danger-fg'
+                              : status === 'Active'
+                              ? 'bg-success-soft text-success-fg'
+                              : 'bg-sunken text-muted'
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      </td>
+                      <td className="whitespace-nowrap px-6 py-4 text-sm">
+                        <div className="flex items-center gap-2">
+                          {!key.revoked && canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => openEditForm(key)}
+                              className="text-accent hover:text-accent-hover"
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {!key.revoked && canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => revokeMutation.mutate(key.id)}
+                              disabled={revokeMutation.isPending}
+                              className="text-danger hover:text-danger-fg disabled:opacity-50"
+                            >
+                              Revoke
+                            </button>
+                          )}
+                          {!key.revoked && canWrite && (
+                            <button
+                              type="button"
+                              onClick={() => rotateMutation.mutate(key.id)}
+                              disabled={rotateMutation.isPending}
+                              className="text-accent hover:text-indigo-800 disabled:opacity-50"
+                            >
+                              Rotate
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

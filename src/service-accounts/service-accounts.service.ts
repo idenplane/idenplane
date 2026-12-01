@@ -10,6 +10,7 @@ import { RedisService } from '../redis/redis.service.js';
 import { CreateServiceAccountDto } from './dto/create-service-account.dto.js';
 import { UpdateServiceAccountDto } from './dto/update-service-account.dto.js';
 import { CreateApiKeyDto } from './dto/create-api-key.dto.js';
+import { UpdateApiKeyDto } from './dto/update-api-key.dto.js';
 import { ApiKeyRejectedError, ipInRanges } from './api-key-access.js';
 
 const SERVICE_ACCOUNT_SELECT = {
@@ -43,6 +44,13 @@ const API_KEY_SELECT = {
 
 // Grace period (seconds) during which a rotated-out key keeps working
 const ROTATION_GRACE_SECONDS = 3600;
+
+/** The ranges as stored: trimmed, without blanks or repeats. */
+function cleanRanges(ranges: readonly string[] | null | undefined): string[] {
+  return [
+    ...new Set((ranges ?? []).map((r) => r.trim()).filter((r) => r !== '')),
+  ];
+}
 
 @Injectable()
 export class ServiceAccountsService {
@@ -156,7 +164,7 @@ export class ServiceAccountsService {
         maxRequestsPerMonth: dto.maxRequestsPerMonth,
         rateLimitPerMinute: dto.rateLimitPerMinute,
         requireIpRestriction: dto.requireIpRestriction ?? false,
-        allowedIpRanges: dto.allowedIpRanges ?? [],
+        allowedIpRanges: cleanRanges(dto.allowedIpRanges),
       },
       select: API_KEY_SELECT,
     });
@@ -166,6 +174,49 @@ export class ServiceAccountsService {
       plainKey: rawKey,
       keyWarning: 'Store this key securely. It will not be shown again.',
     };
+  }
+
+  /**
+   * Changes a key's name and restrictions. A field left out keeps its value;
+   * null clears it (a list becomes empty). The secret is unchanged.
+   */
+  async updateApiKey(
+    realm: Realm,
+    serviceAccountId: string,
+    apiKeyId: string,
+    dto: UpdateApiKeyDto,
+  ) {
+    await this.findById(realm, serviceAccountId);
+    const key = await this.prisma.apiKey.findFirst({
+      where: { id: apiKeyId, serviceAccountId },
+      select: { id: true },
+    });
+    if (!key) {
+      throw new NotFoundException(`API key '${apiKeyId}' not found`);
+    }
+
+    return this.prisma.apiKey.update({
+      where: { id: apiKeyId },
+      data: {
+        name: dto.name,
+        scopes: dto.scopes === null ? [] : dto.scopes,
+        expiresAt:
+          dto.expiresAt === undefined
+            ? undefined
+            : dto.expiresAt === null
+              ? null
+              : new Date(dto.expiresAt),
+        maxRequestsPerDay: dto.maxRequestsPerDay,
+        maxRequestsPerMonth: dto.maxRequestsPerMonth,
+        rateLimitPerMinute: dto.rateLimitPerMinute,
+        requireIpRestriction: dto.requireIpRestriction ?? undefined,
+        allowedIpRanges:
+          dto.allowedIpRanges === undefined
+            ? undefined
+            : cleanRanges(dto.allowedIpRanges),
+      },
+      select: API_KEY_SELECT,
+    });
   }
 
   async listApiKeys(realm: Realm, serviceAccountId: string) {
