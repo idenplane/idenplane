@@ -1,5 +1,6 @@
 package com.idenplane.sdk.reactive;
 
+import com.idenplane.sdk.AuthorizationRequestOptions;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.TokenValidationException;
 import com.idenplane.sdk.models.TokenClaims;
@@ -113,6 +114,18 @@ class ReactiveIdenplaneClientTest {
                 .assertNext(url -> {
                     assertThat(url).contains("response_type=code");
                     assertThat(url).contains("client_id=" + CLIENT_ID);
+                })
+                .verifyComplete();
+    }
+
+    @Test
+    void buildAuthorizationUrl_withOptions_emitsUrlContainingThem() {
+        StepVerifier.create(reactiveClient.buildAuthorizationUrl(
+                        "https://app.example.com/cb", "state-1", "challenge-1", List.of(),
+                        AuthorizationRequestOptions.builder().uiLocales("ar").idpHint("google").build()))
+                .assertNext(url -> {
+                    assertThat(url).contains("ui_locales=ar");
+                    assertThat(url).contains("kc_idp_hint=google");
                 })
                 .verifyComplete();
     }

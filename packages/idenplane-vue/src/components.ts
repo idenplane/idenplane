@@ -64,6 +64,8 @@ export const AuthProvider = defineComponent({
       default: 'sessionStorage',
     },
     autoRefresh: { type: Boolean, default: true },
+    /** Language(s) of the hosted login page, sent as `ui_locales` (idenplane-sdk 2.1+). */
+    uiLocales: { type: [String, Array] as PropType<string | string[]>, default: undefined },
   },
 
   setup(props, { slots }) {
@@ -85,6 +87,7 @@ export const AuthProvider = defineComponent({
         scopes: props.scopes,
         storage: props.storage,
         autoRefresh: props.autoRefresh,
+        uiLocales: props.uiLocales,
       };
       client = new IdenplaneClient(config);
     }

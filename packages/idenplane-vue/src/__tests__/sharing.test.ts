@@ -200,6 +200,28 @@ describe('AuthProvider', () => {
     expect(init).toHaveBeenCalledOnce();
   });
 
+  it('passes uiLocales to the client it creates', () => {
+    vi.spyOn(IdenplaneClient.prototype, 'init').mockResolvedValue(false);
+    let provided: IdenplaneClient | undefined;
+    const Probe = defineComponent({
+      setup() {
+        provided = inject<IdenplaneClient>(IDENPLANE_KEY);
+        return () => h('span');
+      },
+    });
+    mount(AuthProvider, {
+      props: {
+        url: 'http://localhost:3000',
+        realm: 'demo',
+        clientId: 'demo-app',
+        redirectUri: 'http://localhost:5173/callback',
+        uiLocales: 'ar',
+      },
+      slots: { default: () => h(Probe) },
+    });
+    expect((provided as unknown as { config: { uiLocales?: string } }).config.uiLocales).toBe('ar');
+  });
+
   it('initialises even when no child uses a composable', async () => {
     const client = makeClient(true);
     mount(AuthProvider, { props: { client: client as never }, slots: { default: () => h('span') } });

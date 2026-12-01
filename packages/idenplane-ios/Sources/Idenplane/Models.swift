@@ -18,6 +18,9 @@ public struct AuthConfig: Sendable {
     public let autoRefresh: Bool
     /// Seconds before expiry to trigger a refresh (default: 30)
     public let refreshBuffer: TimeInterval
+    /// Language(s) of the hosted login page, sent as `ui_locales` on every login
+    /// (default: none, the server decides). `LoginOptions.uiLocales` wins.
+    public let uiLocales: [String]
 
     public init(
         serverUrl: URL,
@@ -26,7 +29,8 @@ public struct AuthConfig: Sendable {
         redirectUri: String,
         scopes: [String] = ["openid", "profile", "email"],
         autoRefresh: Bool = true,
-        refreshBuffer: TimeInterval = 30
+        refreshBuffer: TimeInterval = 30,
+        uiLocales: [String] = []
     ) {
         self.serverUrl = serverUrl
         self.realm = realm
@@ -35,6 +39,7 @@ public struct AuthConfig: Sendable {
         self.scopes = scopes
         self.autoRefresh = autoRefresh
         self.refreshBuffer = refreshBuffer
+        self.uiLocales = uiLocales
     }
 
     /// The OIDC discovery URL for this realm.

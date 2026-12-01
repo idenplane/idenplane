@@ -94,6 +94,7 @@ The `AuthProvider` is the root component that initializes authentication and pro
 | `redirectUri` | `string` | Yes* | Redirect URI after login |
 | `client` | `IdenplaneClient` | Yes* | Pre-built client instance |
 | `scope` | `string[]` | No | OAuth2 scopes (default: `['openid', 'profile', 'email']`) |
+| `uiLocales` | `string \| string[]` | No | Language(s) of the hosted login page, sent as `ui_locales` |
 | `autoHandleCallback` | `boolean` | No | Auto-handle callback when URL has `?code=` (default: `true`) |
 | `onReady` | `(authenticated: boolean) => void` | No | Called when initialization completes |
 | `onLogin` | `(tokens: TokenResponse) => void` | No | Called on successful login |
@@ -184,6 +185,19 @@ function LoginButton() {
   return <button onClick={handleLogin}>Sign In</button>;
 }
 ```
+
+### Example: Open the login page in the app's language
+
+`login()` takes `uiLocales` (`ui_locales`), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` (`idenplane-sdk` 2.1.0+). See [JavaScript SDK: login options](./javascript#open-the-login-page-in-the-apps-language).
+
+```tsx
+function LoginButton({ locale }: { locale: string }) {
+  const { login } = useAuth();
+  return <button onClick={() => login({ uiLocales: locale })}>Sign In</button>;
+}
+```
+
+`<AuthProvider uiLocales="ar">` sends a language on every login. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
 
 ### Example: Accessing the Token
 

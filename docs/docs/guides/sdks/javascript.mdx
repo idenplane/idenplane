@@ -91,6 +91,8 @@ if (success) {
 | `refreshStrategy` | `'rotation' \| 'silent' \| 'eager'` | `'rotation'` | How refreshes are performed |
 | `silentRedirectUri` | `string` | falls back to `redirectUri` | Redirect target for the silent-refresh iframe |
 | `postLogoutRedirectUri` | `string` | — | Where to send the browser after logout |
+| `uiLocales` | `string \| string[]` | — | Language(s) of the hosted login page, sent as `ui_locales` on every `login()` |
+| `useBrowserLocale` | `boolean` | `false` | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
 
 ### Choosing a storage type
 
@@ -142,6 +144,29 @@ await client.login({ state: '/dashboard' });
 ```
 
 Redirects the browser to the authorization endpoint. Nothing after this call runs.
+
+#### Open the login page in the app's language
+
+`login()` also takes the optional authorization request parameters (`idenplane-sdk` 2.1.0+):
+
+```typescript
+await client.login({ uiLocales: 'ar' });                 // ui_locales=ar
+await client.login({ uiLocales: ['fr-CA', 'fr'] });      // ui_locales=fr-CA fr
+await client.login({ loginHint: 'alice@example.com', prompt: 'login' });
+await client.login({ idpHint: 'google' });               // kc_idp_hint=google
+await client.login({ acrValues: 'mfa', extraParams: { max_age: '300' } });
+```
+
+| Option | Sent as | Example |
+|---|---|---|
+| `uiLocales` | `ui_locales` (space-separated) | `'ar'`, `['fr-CA', 'fr']` |
+| `loginHint` | `login_hint` | `'alice@example.com'` |
+| `prompt` | `prompt` | `'login'`, `'consent'`, `'select_account'`, `'none'` |
+| `acrValues` | `acr_values` (space-separated) | `'mfa'` |
+| `idpHint` | `kc_idp_hint` | `'google'` (identity provider alias) |
+| `extraParams` | as given | `{ max_age: '300' }` |
+
+Set `uiLocales` in the client configuration to send it on every login (a `uiLocales` passed to `login()` wins), or `useBrowserLocale: true` to send the browser's languages when nothing else is set. The named options win over an `extraParams` entry of the same name. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws before it navigates. The silent-refresh iframe (`prompt=none`) does not use these options.
 
 ### `handleCallback(url?)`
 

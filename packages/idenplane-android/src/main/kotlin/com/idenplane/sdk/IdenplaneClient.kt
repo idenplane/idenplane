@@ -131,9 +131,14 @@ class IdenplaneClient internal constructor(
      * [AuthConfig.redirectUri]. Call [handleRedirectIntent] in your Activity's
      * `onNewIntent` / `onResume` to complete the flow.
      *
+     * Pass [options] to add authorization request parameters, e.g.
+     * `login(activity, LoginOptions(uiLocales = listOf("ar")))` opens the login page in Arabic.
+     *
      * @param activity The hosting [FragmentActivity].
+     * @param options  Optional authorization request parameters (`ui_locales`, `login_hint`,
+     *                 `prompt`, `acr_values`, `kc_idp_hint`, others).
      */
-    suspend fun login(activity: FragmentActivity) {
+    suspend fun login(activity: FragmentActivity, options: LoginOptions = LoginOptions()) {
         val oidc = fetchDiscovery()
 
         val verifier  = PKCEHelper.generateCodeVerifier()
@@ -143,15 +148,7 @@ class IdenplaneClient internal constructor(
         storage.pkceVerifier = verifier
         storage.authState    = state
 
-        val authUri = Uri.parse(oidc.authorizationEndpoint).buildUpon()
-            .appendQueryParameter("response_type",         "code")
-            .appendQueryParameter("client_id",             config.clientId)
-            .appendQueryParameter("redirect_uri",          config.redirectUri)
-            .appendQueryParameter("scope",                 config.scopes.joinToString(" "))
-            .appendQueryParameter("state",                 state)
-            .appendQueryParameter("code_challenge",        challenge)
-            .appendQueryParameter("code_challenge_method", "S256")
-            .build()
+        val authUri = buildAuthorizationUri(oidc.authorizationEndpoint, config, state, challenge, options)
 
         val customTabsIntent = CustomTabsIntent.Builder()
             .setShowTitle(true)
@@ -572,6 +569,47 @@ class IdenplaneClient internal constructor(
         }
 
     companion object {
+        /**
+         * The authorization request URI of [login], extracted so it is unit-testable without a
+         * Custom Tab. [LoginOptions.extraParams] are added first, then the named options (which
+         * win), then the fixed parameters, which nothing can override.
+         */
+        internal fun buildAuthorizationUri(
+            authorizationEndpoint: String,
+            config: AuthConfig,
+            state: String,
+            codeChallenge: String,
+            options: LoginOptions = LoginOptions(),
+        ): Uri {
+            val params = LinkedHashMap<String, String>()
+            params["response_type"]         = "code"
+            params["client_id"]             = config.clientId
+            params["redirect_uri"]          = config.redirectUri
+            params["scope"]                 = config.scopes.joinToString(" ")
+            params["state"]                 = state
+            params["code_challenge"]        = codeChallenge
+            params["code_challenge_method"] = "S256"
+
+            val optional = LinkedHashMap<String, String>(options.extraParams)
+            val uiLocales = options.uiLocales ?: config.uiLocales
+            fun putNamed(key: String, value: String?) {
+                if (!value.isNullOrBlank()) optional[key] = value
+            }
+            putNamed("ui_locales",  uiLocales.filter { it.isNotBlank() }.joinToString(" "))
+            putNamed("login_hint",  options.loginHint)
+            putNamed("prompt",      options.prompt)
+            putNamed("acr_values",  options.acrValues?.filter { it.isNotBlank() }?.joinToString(" "))
+            putNamed("kc_idp_hint", options.idpHint)
+            for ((key, value) in optional) {
+                // LoginOptions refuses these already; never let them replace a fixed parameter.
+                if (key !in LoginOptions.PROTECTED_PARAMS) params[key] = value
+            }
+
+            val builder = Uri.parse(authorizationEndpoint).buildUpon()
+            for ((key, value) in params) builder.appendQueryParameter(key, value)
+            return builder.build()
+        }
+
         /**
          * Extracted so the logout Custom Tab's URI is unit-testable without needing a real
          * Activity/CustomTabsIntent. Deliberately omits `post_logout_redirect_uri` — see

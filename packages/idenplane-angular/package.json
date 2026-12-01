@@ -1,6 +1,6 @@
 {
   "name": "idenplane-angular",
-  "version": "2.0.1",
+  "version": "2.1.0",
   "description": "Angular SDK for Idenplane Identity and Access Management Server",
   "type": "module",
   "main": "./dist/index.js",

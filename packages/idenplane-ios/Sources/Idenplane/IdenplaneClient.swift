@@ -83,11 +83,18 @@ public final class IdenplaneClient: NSObject {
     /// Open an `ASWebAuthenticationSession` to perform the OAuth 2.0 PKCE login flow.
     ///
     /// On success the tokens are stored in the Keychain and auto-refresh is scheduled.
-    /// - Parameter presentationContextProvider: The window anchor for the auth session.
-    ///   Defaults to the key window on iOS 15+.
+    /// - Parameters:
+    ///   - options: Optional authorization request parameters (`ui_locales`, `login_hint`,
+    ///     `prompt`, `acr_values`, `kc_idp_hint`, others), e.g.
+    ///     `LoginOptions(uiLocales: ["ar"])` to open the login page in Arabic.
+    ///   - presentationContextProvider: The window anchor for the auth session.
+    ///     Defaults to the key window on iOS 15+.
+    /// - Throws: `InvalidLoginOptionError` if `options.extraParams` sets a parameter the SDK sets.
     public func login(
+        options: LoginOptions = LoginOptions(),
         presentationContextProvider: ASWebAuthenticationPresentationContextProviding? = nil
     ) async throws {
+        try AuthorizationRequest.validate(options)
         let oidc = try await fetchDiscovery()
 
         let verifier = PKCEHelper.generateCodeVerifier()
@@ -97,22 +104,13 @@ public final class IdenplaneClient: NSObject {
         storage.pkceVerifier = verifier
         storage.authState    = state
 
-        guard var components = URLComponents(string: oidc.authorizationEndpoint) else {
-            throw IdenplaneError.serverError("Invalid authorization endpoint URL: \(oidc.authorizationEndpoint)")
-        }
-        components.queryItems = [
-            URLQueryItem(name: "response_type",           value: "code"),
-            URLQueryItem(name: "client_id",               value: config.clientId),
-            URLQueryItem(name: "redirect_uri",            value: config.redirectUri),
-            URLQueryItem(name: "scope",                   value: config.scopes.joined(separator: " ")),
-            URLQueryItem(name: "state",                   value: state),
-            URLQueryItem(name: "code_challenge",          value: challenge),
-            URLQueryItem(name: "code_challenge_method",   value: "S256"),
-        ]
-
-        guard let authURL = components.url else {
-            throw IdenplaneError.invalidRedirectURI(config.redirectUri)
-        }
+        let authURL = try AuthorizationRequest.url(
+            authorizationEndpoint: oidc.authorizationEndpoint,
+            config: config,
+            state: state,
+            codeChallenge: challenge,
+            options: options
+        )
 
         guard let callbackScheme = URL(string: config.redirectUri)?.scheme else {
             throw IdenplaneError.invalidRedirectURI(config.redirectUri)

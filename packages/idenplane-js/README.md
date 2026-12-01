@@ -332,6 +332,35 @@ export const config = {
 
 ---
 
+## Login options
+
+`login()` takes optional authorization request parameters, so the hosted login page can open in your app's language, prefill the user, or go straight to an identity provider:
+
+```typescript
+// Open the login page in the app's language
+await idenplane.login({ uiLocales: 'ar' });              // ui_locales=ar
+await idenplane.login({ uiLocales: ['fr-CA', 'fr'] });   // ui_locales=fr-CA fr
+
+// Or once for every login (a uiLocales passed to login() wins)
+const idenplane = new IdenplaneClient({ /* ... */ uiLocales: i18n.language });
+// Opt in to the browser's languages when nothing else is set
+const idenplane = new IdenplaneClient({ /* ... */ useBrowserLocale: true });
+```
+
+| Option | Sent as | Example |
+|--------|---------|---------|
+| `uiLocales` | `ui_locales` (space-separated) | `'ar'`, `['fr-CA', 'fr']` |
+| `loginHint` | `login_hint` | `'alice@example.com'` |
+| `prompt` | `prompt` | `'login'`, `'consent'`, `'select_account'`, `'none'` |
+| `acrValues` | `acr_values` (space-separated) | `'mfa'` |
+| `idpHint` | `kc_idp_hint` | `'google'` (identity provider alias) |
+| `extraParams` | as given | `{ max_age: '300' }` |
+| `scope` | `scope` | `['openid', 'profile']` |
+
+The named options win over an `extraParams` entry of the same name. `extraParams` cannot set the parameters the SDK sets itself (`client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `scope`): `login()` throws before it navigates. The silent-refresh iframe (`prompt=none`) does not use these options. Needs `idenplane-sdk` 2.1.0 or newer.
+
+In React, `useAuth().login({ uiLocales: 'ar' })` takes the same options, and `<AuthProvider uiLocales="ar">` sets the default.
+
 ## Login transaction and logout behavior
 
 Tokens default to memory. Only the PKCE verifier and state are saved in tab-scoped `sessionStorage` during a login redirect. This transaction is isolated by server, realm, client, and callback URI, expires after ten minutes, and is removed after successful login or logout. Login fails before redirecting if the browser cannot save the transaction. Memory tokens are lost on a full page reload; persistent token storage remains an explicit opt-in.
@@ -380,6 +409,8 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `refreshBuffer` | `number` | `30` | Seconds before expiry to trigger refresh |
 | `refreshStrategy` | `'rotation' \| 'silent' \| 'eager'` | `'rotation'` | Token refresh strategy |
 | `postLogoutRedirectUri` | `string` | — | URL to redirect after logout |
+| `uiLocales` | `string \| string[]` | — | Language(s) of the hosted login page, sent as `ui_locales` on every `login()` |
+| `useBrowserLocale` | `boolean` | `false` | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
 | `onLogin` | `(tokens: TokenResponse) => void` | — | Called on successful login |
 | `onLogout` | `() => void` | — | Called on logout |
 | `onError` | `(error: Error) => void` | — | Called on error |
@@ -390,7 +421,7 @@ new IdenplaneClient(config: IdenplaneConfig)
 | Method | Returns | Description |
 |--------|---------|-------------|
 | `init()` | `Promise<boolean>` | Initialize client, restore session. Returns `true` if authenticated |
-| `login(options?)` | `Promise<void>` | Redirect to Idenplane login page |
+| `login(options?)` | `Promise<void>` | Redirect to Idenplane login page (see [Login options](#login-options)) |
 | `handleCallback(url?)` | `Promise<boolean>` | Exchange authorization code for tokens |
 | `logout()` | `Promise<void>` | Clear tokens and call server logout endpoint |
 | `getAccessToken()` | `string \| null` | Current access token (null if expired) |

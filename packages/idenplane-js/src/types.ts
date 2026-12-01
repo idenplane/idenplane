@@ -41,6 +41,18 @@ export interface IdenplaneConfig {
    */
   silentRedirectUri?: string;
   /**
+   * Language(s) for the hosted login page, sent as `ui_locales` on every
+   * `login()` (OpenID Connect Core 3.1.2.1), e.g. `'ar'` or `['fr-CA', 'fr']`.
+   * A `uiLocales` passed to `login()` wins. Default: none, so the server
+   * picks the language (cookie, saved locale, `Accept-Language`, realm default).
+   */
+  uiLocales?: string | string[];
+  /**
+   * When true and neither `login()` nor `uiLocales` sets a language, send the
+   * browser's languages (`navigator.languages`) as `ui_locales`. Default: false.
+   */
+  useBrowserLocale?: boolean;
+  /**
    * Called when the user successfully logs in.
    * Receives the token response.
    */
@@ -57,6 +69,44 @@ export interface IdenplaneConfig {
    * Called when the token is refreshed.
    */
   onTokenRefresh?: (tokens: TokenResponse) => void;
+}
+
+/**
+ * Optional parameters of the authorization request, for `login()`.
+ * Each is sent only when set.
+ */
+export interface AuthorizationParams {
+  /**
+   * Language(s) for the hosted login page, sent as `ui_locales`
+   * (space-separated, most preferred first), e.g. `'ar'` or `['fr-CA', 'fr']`.
+   */
+  uiLocales?: string | string[];
+  /** Prefills the username or email on the login page (`login_hint`). */
+  loginHint?: string;
+  /**
+   * `prompt`: `'login'` forces re-authentication, `'consent'` shows the consent
+   * page, `'select_account'`, or `'none'` (no UI; fails if not signed in).
+   */
+  prompt?: 'none' | 'login' | 'consent' | 'select_account' | (string & {});
+  /** Requested authentication context class(es), sent as `acr_values`. */
+  acrValues?: string | string[];
+  /** Alias of an identity provider to send the user to directly (`kc_idp_hint`). */
+  idpHint?: string;
+  /**
+   * Any other authorization request parameter. The named options above win
+   * over an entry of the same name. `client_id`, `redirect_uri`,
+   * `response_type`, `state`, `nonce`, `code_challenge`,
+   * `code_challenge_method` and `scope` cannot be set here: `login()` throws.
+   */
+  extraParams?: Record<string, string>;
+}
+
+/** Options of `IdenplaneClient.login()`. */
+export interface LoginOptions extends AuthorizationParams {
+  /** Scopes for this login (default: the client's `scopes`). */
+  scope?: string[];
+  /** The `state` value (default: a random value). */
+  state?: string;
 }
 
 /** Raw token response from the token endpoint. */

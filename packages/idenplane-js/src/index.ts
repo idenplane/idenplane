@@ -1,7 +1,9 @@
 export { IdenplaneClient, handleSilentCallback } from './client.js';
 export type {
+  AuthorizationParams,
   IdenplaneConfig,
   IdenplaneEventMap,
+  LoginOptions,
   OpenIDConfiguration,
   TokenClaims,
   TokenResponse,

@@ -194,11 +194,40 @@ The `AuthService` is an injectable service that provides reactive authentication
 
 | Method | Return Type | Description |
 |--------|-------------|-------------|
-| `login(opts?)` | `Promise<void>` | Redirect to login flow |
+| `login(opts?: LoginOptions)` | `Promise<void>` | Redirect to login flow; `opts`: `scope`, `uiLocales`, `loginHint`, `prompt`, `acrValues`, `idpHint`, `extraParams` |
 | `logout()` | `Promise<void>` | Log out and clear tokens |
 | `hasRole(role)` | `boolean` | Check if user has a realm role |
 | `hasPermission(perm)` | `boolean` | Check if user has a permission |
 | `getRoles()` | `string[]` | Get all realm roles |
+
+### Open the login page in the app's language
+
+`login()` takes the authorization request options of `idenplane-sdk` 2.1.0+:
+
+```typescript
+import { Component, Inject, LOCALE_ID } from '@angular/core';
+import { AuthService } from 'idenplane-angular';
+
+@Component({ selector: 'app-sign-in', template: `<button (click)="signIn()">Sign in</button>` })
+export class SignInComponent {
+  constructor(private auth: AuthService, @Inject(LOCALE_ID) private locale: string) {}
+
+  signIn() {
+    return this.auth.login({ uiLocales: this.locale }); // ui_locales=<locale>
+  }
+}
+```
+
+| Option | Sent as | Example |
+|---|---|---|
+| `uiLocales` | `ui_locales` (space-separated) | `'ar'`, `['fr-CA', 'fr']` |
+| `loginHint` | `login_hint` | `'alice@example.com'` |
+| `prompt` | `prompt` | `'login'`, `'consent'`, `'select_account'`, `'none'` |
+| `acrValues` | `acr_values` (space-separated) | `'mfa'` |
+| `idpHint` | `kc_idp_hint` | `'google'` (identity provider alias) |
+| `extraParams` | as given | `{ max_age: '300' }` |
+
+`uiLocales` in `IdenplaneModule.forRoot({ ... })` sends a language on every login (a `uiLocales` passed to `login()` wins); `useBrowserLocale: true` sends the browser's languages. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
 
 ### AuthService Example with Async Pipe
 
