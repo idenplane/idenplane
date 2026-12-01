@@ -178,6 +178,7 @@
   // password form aborts it.
   var _conditional = null;        // AbortController of the pending request
   var _conditionalOptions = null; // its options request, while in flight
+  var _conditionalSeq = 0;         // numbers the options requests; the latest one owns the slot
   var _conditionalRenew = null;   // timer that renews it before the challenge expires
   // The server keeps a challenge (and its cookie) for 5 minutes.
   var CONDITIONAL_RENEW_MS = 4.5 * 60 * 1000;
@@ -257,13 +258,15 @@
     var controller = new AbortController();
     _conditional = controller;
     try {
-      var pending = fetchPasskeyOptions(controller.signal);
-      _conditionalOptions = pending;
+      var seq = ++_conditionalSeq;
+      _conditionalOptions = fetchPasskeyOptions(controller.signal);
       var options;
       try {
-        options = await pending;
+        options = await _conditionalOptions;
       } finally {
-        if (_conditionalOptions === pending) _conditionalOptions = null;
+        // A newer request may have taken the slot meanwhile; only the
+        // latest one clears it.
+        if (_conditionalSeq === seq) _conditionalOptions = null;
       }
       if (controller.signal.aborted) return;
       _conditionalRenew = setTimeout(function() {
