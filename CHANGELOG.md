@@ -9,6 +9,56 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-01
+
+Sign-in gets harder to abuse and easier to use. The sign-in page can ask for a CAPTCHA after failed attempts, and the forgot-password page can always ask for one. Passkeys are offered in the username field's autofill, and a disabled account can no longer sign in with a passkey. Protocol mappers can add claims to the ID token and the UserInfo response. The admin console can set and change an API key's allowed IP ranges and limits. Continuous verification no longer scores a device that reports nothing as non-compliant. A database migration runs at startup: read _Before you upgrade_.
+
+### Added
+
+- **Passkey autofill on the login page.** With passkeys on for the realm (`webAuthnEnabled`), the username field now lists the user's passkeys in the browser's autofill suggestions (WebAuthn conditional mediation), so signing in with a passkey no longer needs the "Sign in with a passkey" button. Picking one signs in at once.
+  - On load, if the browser supports it (`PublicKeyCredential.isConditionalMediationAvailable()`), the page asks for usernameless options (no `allowCredentials`, user verification as the realm requires) and keeps a conditional `navigator.credentials.get()` pending. The assertion goes to the same endpoint as the passkey button and is checked the same way: challenge, origin, RP ID, signature counter, user verification, the account, and the realm's custom flow and the gates that follow a passkey sign-in today.
+  - The challenge is single-use, bound to the browser by the existing cookie, and lives 5 minutes as before; the page renews the pending request shortly before it expires. Using the passkey button or submitting the password form aborts the pending request.
+  - Both built-in themes (`idenplane` and `midnight`). The script is inline with the page nonce, under the existing CSP. No new text, so nothing to translate. No new setting: autofill follows `webAuthnEnabled`.
+  - The verification now also checks the assertion's `userHandle`: when the authenticator sends one, it must be the account that owns the passkey (WebAuthn §7.2), or the sign-in is refused and its challenge spent.
+
+- **CAPTCHA on the sign-in page after failed sign-ins, and on the forgot-password page.** CAPTCHA protected self-registration only. Two new uses share the provider and keys already configured for registration (reCAPTCHA v3 or hCaptcha):
+  - **Sign-in (`captchaOnLogin`):** once the client IP, or the account the username names, has `captchaLoginAfterFailures` (default `3`) failed sign-ins within `failureResetTime`, the hosted sign-in page shows the widget and every sign-in from there must solve it. A person who signs in normally never sees it, and no provider is called while it is not required. Failures are the brute-force records (`login_failures`), unknown usernames included for the IP; they are now recorded for the CAPTCHA even in a realm with brute-force protection or the per-IP lockout off. A required CAPTCHA that is missing or wrong gets the same "Invalid credentials" as a wrong password, and is not counted as a failed password: the password is not checked.
+  - **Forgot password (`captchaOnResetPassword`, off by default):** the page always shows the widget and the request is refused without a valid token, before the address is looked up.
+  - **Fails closed**, like registration: when the provider cannot be reached or the realm's provider settings are incomplete, a sign-in that needs a CAPTCHA, or a password reset request, is refused with a "temporarily unavailable" message.
+  - **The password grant** (`grant_type=password`) cannot show a CAPTCHA and is not affected: it stays protected by the per-account and per-IP lockouts. Custom authentication flows bound to the login are not affected either.
+  - Both built-in themes render the widget, with the provider's origins added to the page's Content Security Policy only while it is shown. A custom `login.hbs` or `forgot-password.hbs` receives `captcha` like `register.hbs` does.
+  - **Defaults:** off in every existing realm. A realm created through the admin API afterwards gets `captchaOnLogin` on when it is created with a complete CAPTCHA provider (provider, site key and secret), off otherwise. `captchaOnResetPassword` is off unless turned on.
+
+  The three settings are in the admin API, the admin console (**Registration Settings → CAPTCHA Protection**), and realm export and import. Turning either one on without a complete provider is refused with `400`, as for registration. See [Self-Registration and CAPTCHA](https://docs.idenplane.com/guides/registration-captcha).
+
+- **Protocol mappers can add their claims to the ID token and the UserInfo response, not only the access token.** Each mapper's `config` now takes Keycloak's switches `access.token.claim`, `id.token.claim` and `userinfo.token.claim` (`true` or `false`, as a boolean or a string; anything else is `400`). A mapper added through the admin API gets `true` for each switch it leaves out, as in the Keycloak admin console, and updating a mapper's config keeps the stored switches it leaves out. The built-in mappers of a new realm go to all three outputs, except `realm roles`, which stays in the access token only, as in Keycloak. Claims only the server sets (`iss`, `sub`, `aud`, `exp`, `nonce`, `auth_time`, `acr`, `at_hash` and the like) cannot be set by a mapper in any of the three. See [Protocol Mappers](https://docs.idenplane.com/configuration/options#protocol-mappers).
+
+  **Upgrading:** nothing changes for mappers you already have. A mapper stored without the switches keeps its claims in the access token only, as before; add `"id.token.claim": "true"` (and, if needed, `"userinfo.token.claim"`) to its config to send them further. The ID token still lives as long as the access token, as in Keycloak.
+
+### Fixed
+
+- **A session whose device reports no posture is no longer scored as non-compliant.** Continuous verification read "no posture reported" (no SDK attestation, which is every plain browser session) as a device without disk encryption: the `device_posture` signal scored 25, and a continuous risk policy on `device_posture` fired for every browser session (the 0.17.0 upgrade note warned about it). A session without a posture report now has its `device_posture` signal marked unknown: it adds no risk points, does not dilute the other signals in the average, and never fires a `device_posture` policy. The risk event's signals show it with `unknown: true` and the reason "Device posture unknown: none reported", and the profile's posture snapshot stays empty instead of a made-up all-`false` one. A device that does report a bad posture (jailbroken, disk not encrypted, screen lock off, antivirus or firewall off, non-compliant) is scored as before. Browser sessions without the SDK now score 0 where they scored 13 from posture alone, so a policy on `device_posture` can be kept for devices that report one.
+
+- **The admin console sets, shows and changes an API key's allowed IP ranges.** The service account form had an "Allowed IPs" field sent as `allowedIps`, a field the API has never had: IP ranges belong to each API key (`requireIpRestriction`, `allowedIpRanges`). With the strict validation the request was refused with 400, so creating a service account failed whenever a range was entered, saving one always failed (the form sent an empty list), and the detail page broke reading `allowedIps` from a response without it. The field is gone from the service account form; the API key form now has **Restrict by IP address** and **Allowed IP ranges** (one IPv4 or IPv6 address or CIDR block per line, checked as you type), and the key list shows each key's ranges, rate limit and quotas.
+  - A key's name, scopes, expiry, IP ranges, rate limit and quotas can be changed with the new `PUT /admin/realms/{realm}/service-accounts/{id}/api-keys/{keyId}` (fields left out are kept, `null` clears one) and **Edit** in the console. The secret does not change.
+  - `allowedIpRanges` entries are validated: one that is not an IPv4 or IPv6 address or CIDR block is refused with 400, naming its position (the value is not echoed back). It used to be stored and silently match nothing. Ranges are stored trimmed and without repeats.
+  - The console showed every active key as "Disabled" (it read a field the API does not return) and showed no secret after **Rotate** (it read the wrong part of the response). Both are fixed; an expired key is shown as "Expired".
+
+- **A failing protocol mapper is logged.** When one mapper threw, the claims of every mapper were left out of the token, without a trace in the log. Now only the failing mapper is left out (with whatever it had written), the others still run, the token is issued as before, and a warning names the mapper, its type, the client and the realm, never a claim value or the user. Mappers that cannot be loaded at all are logged the same way.
+- **`prompt=select_account` shows the sign-in page.** The authorization endpoint ignored it and reused the browser's session silently, so the user could not switch accounts. As in Keycloak, which keeps one account per browser, it now shows the sign-in page like `prompt=login`. `none`, `login` and `consent` work as before, and `none` combined with `select_account` is `invalid_request`.
+- **A client's `grantTypes` only accepts grant types the server supports.** The admin API stored any string, so a typo such as `client-credentials` was saved and then silently refused at the token endpoint. Creating or updating a client now answers `400` for an entry that is not in the discovery document's `grant_types_supported` (including the device code and API key grants), the `device_code` alias or `urn:ietf:params:oauth:grant-type:mfa-otp`. Clients stored with other entries (an imported `implicit`, say) are read and served as before; only writing such an entry again is refused, so the admin console asks you to remove it when you next save that client's grant types.
+- **The admin console builds on Windows and macOS.** `ApiKeyForm.tsx` and `apiKeyForm.ts` sat in the same directory, so on a case-insensitive file system one import could load the other file. The second one is now `apiKeyFormValues.ts`.
+
+### Security
+
+- **A disabled account can no longer sign in with a passkey.** The usernameless passkey sign-in outside a custom flow checked only email verification, so a disabled account with a passkey got a session and an authorization code; it now refuses a disabled account with 403, before the sign-in counts as a use of the passkey, as a custom-flow passkey step already did.
+
+### Before you upgrade
+
+- **CAPTCHA on sign-in and password reset:** a database migration adds three columns to `realms`: `captcha_on_login` and `captcha_on_reset_password` (both `false` for every existing realm) and `captcha_login_after_failures` (`3`). Nothing changes for existing realms until an admin turns them on. A custom `login.hbs` or `forgot-password.hbs` must render the widget (see the guide) before you turn them on, or users who need a CAPTCHA cannot sign in or reset their password.
+- **API key IP ranges:** `allowedIpRanges` entries that are not an IPv4 or IPv6 address or CIDR block are now refused with `400` when a key is created or changed. Keys already stored with such entries keep working as before (those entries match nothing).
+- **Client grant types:** saving a client whose `grantTypes` lists a grant type the server does not support (for example `implicit`, which some importers stored) is now refused with `400`. Such clients keep working; remove the value before saving them again.
+
 ## [0.17.0] - 2026-11-30
 
 Sign-in gets harder to attack and features that did nothing now work. Sign-in through an external OIDC provider uses PKCE and a nonce and verifies the ID token. Passwords can be checked against Have I Been Pwned, and one IP address trying many accounts is locked out. Service account API keys can be exchanged for access tokens. Continuous verification watches new sessions, "remember me" keeps the user signed in, users can sign in with their e-mail address, and the request throttle is shared by all instances through Redis. Database migrations run at startup: read _Before you upgrade_.
@@ -1242,7 +1292,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/idenplane/idenplane/releases/tag/v0.18.0
 [0.17.0]: https://github.com/idenplane/idenplane/releases/tag/v0.17.0
 [0.16.0]: https://github.com/idenplane/idenplane/releases/tag/v0.16.0
 [0.15.0]: https://github.com/idenplane/idenplane/releases/tag/v0.15.0

@@ -233,10 +233,14 @@ export class WebAuthnController {
       realm,
       body.response as AuthenticationResponseJSON,
       binding,
-      // The same account gate as a password sign-in, checked before the
-      // sign-in counts as a use of the passkey. (Password expiry does not
-      // apply: no password was used.)
+      // The same account gates as a password sign-in, checked before the
+      // sign-in counts as a use of the passkey: a disabled account and an
+      // unverified email are refused. (Password expiry does not apply: no
+      // password was used.)
       (candidate) => {
+        if (!candidate.enabled) {
+          throw new ForbiddenException('This account is disabled.');
+        }
         if (
           realm.requireEmailVerification &&
           candidate.email &&

@@ -169,6 +169,12 @@ model Realm {
   hcaptchaSiteKey       String? @map("hcaptcha_site_key")
   hcaptchaSecretKey     String? @map("hcaptcha_secret_key")
   captchaScoreThreshold Float   @default(0.5) @map("captcha_score_threshold")
+  /// CAPTCHA on the hosted sign-in page once the client IP or the account has
+  /// captchaLoginAfterFailures failed sign-ins within failureResetTime.
+  captchaOnLogin            Boolean @default(false) @map("captcha_on_login")
+  captchaLoginAfterFailures Int     @default(3) @map("captcha_login_after_failures")
+  /// CAPTCHA on the hosted forgot-password page, always shown when on.
+  captchaOnResetPassword    Boolean @default(false) @map("captcha_on_reset_password")
 
   // Email verification
   requireEmailVerification Boolean @default(false) @map("require_email_verification")

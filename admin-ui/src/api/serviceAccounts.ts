@@ -6,41 +6,50 @@ export interface ServiceAccount {
   name: string;
   description: string | null;
   enabled: boolean;
-  allowedIps: string[];
   createdAt: string;
   updatedAt: string;
 }
 
+/** An API key as the server returns it (its secret only once, at creation). */
 export interface ApiKey {
   id: string;
   serviceAccountId: string;
   name: string | null;
   keyPrefix: string | null;
   scopes: string[];
-  enabled: boolean;
   revoked: boolean;
+  revokedAt: string | null;
   expiresAt: string | null;
+  lastUsedAt: string | null;
+  requestCount: number;
   maxRequestsPerDay: number | null;
   maxRequestsPerMonth: number | null;
   rateLimitPerMinute: number | null;
+  /** When true, only clients in `allowedIpRanges` may exchange the key. */
+  requireIpRestriction: boolean;
+  /** IPv4/IPv6 addresses and CIDR blocks. */
+  allowedIpRanges: string[];
   createdAt: string;
-  updatedAt: string;
 }
 
 export interface ApiKeyCreateResult extends ApiKey {
   plainKey: string;
 }
 
+export interface ApiKeyRotateResult {
+  newKey: ApiKeyCreateResult;
+  oldKeyId: string;
+  gracePeriodEndsAt: string;
+}
+
 export interface CreateServiceAccountDto {
   name: string;
   description?: string;
-  allowedIps?: string[];
 }
 
 export interface UpdateServiceAccountDto {
   name?: string;
   description?: string;
-  allowedIps?: string[];
   enabled?: boolean;
 }
 
@@ -51,6 +60,20 @@ export interface CreateApiKeyDto {
   maxRequestsPerDay?: number;
   maxRequestsPerMonth?: number;
   rateLimitPerMinute?: number;
+  requireIpRestriction?: boolean;
+  allowedIpRanges?: string[];
+}
+
+/** Fields left out keep their value; null clears one. */
+export interface UpdateApiKeyDto {
+  name?: string | null;
+  scopes?: string[] | null;
+  expiresAt?: string | null;
+  maxRequestsPerDay?: number | null;
+  maxRequestsPerMonth?: number | null;
+  rateLimitPerMinute?: number | null;
+  requireIpRestriction?: boolean;
+  allowedIpRanges?: string[] | null;
 }
 
 export async function getServiceAccounts(realmName: string): Promise<ServiceAccount[]> {
@@ -90,12 +113,25 @@ export async function createApiKey(realmName: string, accountId: string, dto: Cr
   return data;
 }
 
+export async function updateApiKey(
+  realmName: string,
+  accountId: string,
+  keyId: string,
+  dto: UpdateApiKeyDto,
+): Promise<ApiKey> {
+  const { data } = await apiClient.put<ApiKey>(
+    `/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}`,
+    dto,
+  );
+  return data;
+}
+
 export async function revokeApiKey(realmName: string, accountId: string, keyId: string): Promise<void> {
   await apiClient.post(`/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}/revoke`);
 }
 
-export async function rotateApiKey(realmName: string, accountId: string, keyId: string): Promise<ApiKeyCreateResult> {
-  const { data } = await apiClient.post<ApiKeyCreateResult>(
+export async function rotateApiKey(realmName: string, accountId: string, keyId: string): Promise<ApiKeyRotateResult> {
+  const { data } = await apiClient.post<ApiKeyRotateResult>(
     `/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}/rotate`,
   );
   return data;

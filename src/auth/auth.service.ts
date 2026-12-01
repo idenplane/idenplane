@@ -25,6 +25,7 @@ import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import {
   ProtocolMapperExecutor,
+  withoutReservedClaims,
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
@@ -44,7 +45,7 @@ import { UserFederationService } from '../user-federation/user-federation.servic
 import { StepUpService } from '../step-up/step-up.service.js';
 import { ACR_PASSWORD, ACR_MFA } from '../authn-core/acr.js';
 import type { PluginManagerService } from '../plugins/plugin-manager.service.js';
-import type { Client, Prisma, Realm } from '@prisma/client';
+import type { Client, Prisma, ProtocolMapper, Realm } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type { JWTPayload } from 'jose';
 import {
@@ -1776,34 +1777,41 @@ export class AuthService {
     // Include roles by default (backward compat) or when 'roles' scope is granted
     const includeRoles = !scope || allowedClaims.has('realm_access');
 
-    // Try to apply protocol mappers from DB scopes
-    let mapperClaims: Record<string, unknown> = {};
+    // The protocol mappers of the granted scopes. If they cannot be loaded
+    // the tokens are issued with the standard claims alone; a mapper that
+    // fails is left out by the executor, which logs it.
+    let mappers: ProtocolMapper[] = [];
     try {
-      const mappers = structuredClone(
+      mappers = structuredClone(
         await this.lookups.scopeMappers(realm.id, effectiveScopes, () =>
           this.scopesService.getScopeMappers(effectiveScopes, realm.id),
         ),
       );
-      if (mappers.length > 0) {
-        const mapperContext: MapperContext = {
-          userId: user.id,
-          username: user.username ?? '',
-          email: user.email ?? null,
-          emailVerified: user.emailVerified ?? false,
-          firstName: user.firstName ?? null,
-          lastName: user.lastName ?? null,
-          realmRoles,
-          resourceAccess,
-        };
-        mapperClaims = this.protocolMapperExecutor.executeMappers(
-          mappers,
-          mapperContext,
-          {},
-        );
-      }
-    } catch {
-      // If mappers fail, fall back to standard claims
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the protocol mappers for client '${clientId}' in ` +
+          `realm '${realm.name}'; tokens are issued without them ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
     }
+    const mapperContext: MapperContext = {
+      userId: user.id,
+      username: user.username ?? '',
+      email: user.email ?? null,
+      emailVerified: user.emailVerified ?? false,
+      firstName: user.firstName ?? null,
+      lastName: user.lastName ?? null,
+      realmRoles,
+      resourceAccess,
+    };
+    const mapperLog = { realm: realm.name, clientId };
+    const mapperClaims = this.protocolMapperExecutor.executeMappers(
+      mappers,
+      mapperContext,
+      {},
+      'access',
+      mapperLog,
+    );
 
     // Claims the server decides. Protocol mappers and enrichment plugins run
     // after them and may add claims, but never change or remove these.
@@ -1835,7 +1843,10 @@ export class AuthService {
             resource_access: resourceAccess,
           }
         : {}),
-      ...mapperClaims,
+      // withProtectedClaims below restores the server's claims after the
+      // plugins too; the mappers are also kept from the ones it leaves to
+      // signing (exp, iat, jti) and to the ID token (at_hash, c_hash).
+      ...withoutReservedClaims(mapperClaims),
     };
 
     // Allow token-enrichment plugins to add custom claims (non-blocking)
@@ -1971,6 +1982,15 @@ export class AuthService {
         amr,
         code,
         attributeClaims,
+        // Their own copy of the context: the enrichment plugins above were
+        // handed the access token's payload, which shares the role lists.
+        mapperClaims: this.protocolMapperExecutor.executeMappers(
+          mappers,
+          structuredClone(mapperContext),
+          {},
+          'id',
+          mapperLog,
+        ),
       });
     }
 
@@ -1999,6 +2019,8 @@ export class AuthService {
     amr?: string[];
     code?: string;
     attributeClaims: Record<string, string>;
+    /** What the protocol mappers that go to the ID token produced. */
+    mapperClaims: Record<string, unknown>;
   }): Promise<string> {
     const allowedClaims = this.scopesService.getClaimsForScopes(params.scopes);
     const userClaims = resolveUserClaims(
@@ -2012,10 +2034,12 @@ export class AuthService {
     //  - Otherwise default to ACR_PASSWORD ("urn:idenplane:acr:password")
     const resolvedAcr = params.acr ?? ACR_PASSWORD;
 
-    // User claims first: an attribute mapped to a registered claim name must
-    // not replace the server's value.
+    // User and mapper claims first, without the claims only the server sets:
+    // an attribute or a mapper naming a registered claim must neither
+    // replace the server's value nor add one the server left out (a nonce
+    // the request did not send, say).
     const idTokenPayload: JWTPayload = {
-      ...userClaims,
+      ...withoutReservedClaims({ ...userClaims, ...params.mapperClaims }),
       iss: this.getIssuer(params.realm),
       sub: params.user.id,
       aud: params.clientId,
@@ -2037,6 +2061,8 @@ export class AuthService {
       idTokenPayload['nonce'] = params.nonce;
     }
 
+    // The ID token lives as long as the access token, as in Keycloak: it is
+    // read once at sign-in, and there is no separate lifespan to configure.
     return this.jwkService.signJwt(
       idTokenPayload,
       params.signingKey.privateKey,

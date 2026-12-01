@@ -8,6 +8,7 @@ import {
   IsBoolean,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { IsIpRange } from './is-ip-range.decorator.js';
 
 export class CreateApiKeyDto {
   @ApiPropertyOptional({ example: 'ci-pipeline-key' })
@@ -63,11 +64,13 @@ export class CreateApiKeyDto {
   requireIpRestriction?: boolean;
 
   @ApiPropertyOptional({
-    example: ['10.0.0.0/8', '192.168.1.1'],
-    description: 'Allowed IP ranges (CIDR notation or exact IPs)',
+    example: ['203.0.113.0/24', '198.51.100.7', '2001:db8::/32'],
+    description:
+      'Allowed IP ranges: IPv4 or IPv6 addresses or CIDR blocks. Enforced only when requireIpRestriction is true. An invalid entry is refused (400).',
   })
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @IsIpRange({ each: true })
   allowedIpRanges?: string[];
 }

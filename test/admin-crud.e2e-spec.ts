@@ -198,6 +198,76 @@ describe('Admin CRUD API (e2e)', () => {
       );
       expect(found).toBeDefined();
     });
+
+    it('POST /admin/realms/:name/clients — refuses a grant type the server does not support', async () => {
+      const res = await withKey(
+        adminRequest()
+          .post(`/admin/realms/${REALM_NAME}/clients`)
+          .send({
+            clientId: 'e2e-client-implicit',
+            clientType: 'PUBLIC',
+            redirectUris: ['http://localhost:4000/callback'],
+            grantTypes: ['authorization_code', 'implicit'],
+          }),
+      ).expect(400);
+
+      expect(JSON.stringify(res.body)).toContain(
+        'each value in grantTypes must be one of',
+      );
+    });
+
+    it('PUT /admin/realms/:name/clients/:id — refuses an unknown grant type and keeps the stored ones', async () => {
+      await withKey(
+        adminRequest()
+          .put(`/admin/realms/${REALM_NAME}/clients/e2e-client`)
+          .send({ grantTypes: ['client_credentials', 'bogus'] }),
+      ).expect(400);
+
+      const res = await withKey(
+        adminRequest().get(`/admin/realms/${REALM_NAME}/clients/e2e-client`),
+      ).expect(200);
+      expect(res.body.grantTypes).toEqual([
+        'authorization_code',
+        'client_credentials',
+      ]);
+    });
+
+    it('accepts the API key, device code and alias grant types', async () => {
+      const res = await withKey(
+        adminRequest()
+          .put(`/admin/realms/${REALM_NAME}/clients/e2e-client`)
+          .send({
+            grantTypes: [
+              'client_credentials',
+              'urn:ietf:params:oauth:grant-type:device_code',
+              'device_code',
+              'urn:idenplane:params:oauth:grant-type:api-key',
+            ],
+          }),
+      ).expect(200);
+      expect(res.body.grantTypes).toContain('device_code');
+    });
+
+    it('still reads, and updates other fields of, a client stored with a grant type now refused', async () => {
+      const realm = await ctx.prisma.realm.findUniqueOrThrow({
+        where: { name: REALM_NAME },
+      });
+      await ctx.prisma.client.updateMany({
+        where: { realmId: realm.id, clientId: 'e2e-client' },
+        data: { grantTypes: ['authorization_code', 'implicit'] },
+      });
+
+      const read = await withKey(
+        adminRequest().get(`/admin/realms/${REALM_NAME}/clients/e2e-client`),
+      ).expect(200);
+      expect(read.body.grantTypes).toEqual(['authorization_code', 'implicit']);
+
+      await withKey(
+        adminRequest()
+          .put(`/admin/realms/${REALM_NAME}/clients/e2e-client`)
+          .send({ name: 'Renamed E2E Client' }),
+      ).expect(200);
+    });
   });
 
   // ─── ROLES ─────────────────────────────────────────────────

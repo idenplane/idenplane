@@ -76,6 +76,41 @@ describe('ScopeSeedService', () => {
       );
     });
 
+    it('sends the built-in claims to every output, and the roles to the access token only', async () => {
+      prisma.clientScope.findUnique.mockResolvedValue(null);
+      prisma.clientScope.create.mockResolvedValue({});
+
+      await service.seedDefaultScopes('realm-1');
+
+      const mappers = prisma.clientScope.create.mock.calls.flatMap(
+        (call) =>
+          (
+            call[0] as {
+              data: {
+                protocolMappers: {
+                  create: { name: string; config: Record<string, string> }[];
+                };
+              };
+            }
+          ).data.protocolMappers.create,
+      );
+      const config = (name: string) =>
+        mappers.find((m) => m.name === name)?.config;
+      expect(config('email')).toEqual({
+        'user.attribute': 'email',
+        'claim.name': 'email',
+        'access.token.claim': 'true',
+        'id.token.claim': 'true',
+        'userinfo.token.claim': 'true',
+      });
+      expect(config('realm roles')).toEqual({
+        'claim.name': 'realm_access',
+        'access.token.claim': 'true',
+        'id.token.claim': 'false',
+        'userinfo.token.claim': 'false',
+      });
+    });
+
     it('should check for existing scopes by realmId and name', async () => {
       prisma.clientScope.findUnique.mockResolvedValue(null);
       prisma.clientScope.create.mockResolvedValue({});

@@ -78,21 +78,44 @@ export function ipInRanges(
   const type = family === 4 ? 'ipv4' : 'ipv6';
   const list = new BlockList();
   for (const raw of ranges) {
-    const range = raw.trim();
-    const slash = range.indexOf('/');
-    const base = normalizeIp(slash === -1 ? range : range.slice(0, slash));
-    const baseFamily = isIP(base);
-    if (baseFamily === 0) continue;
-    const baseType = baseFamily === 4 ? 'ipv4' : 'ipv6';
-    if (slash === -1) {
-      list.addAddress(base, baseType);
-      continue;
+    const range = parseIpRange(raw);
+    if (!range) continue;
+    if (range.prefix === undefined) {
+      list.addAddress(range.base, range.type);
+    } else {
+      list.addSubnet(range.base, range.prefix, range.type);
     }
-    const prefixText = range.slice(slash + 1);
-    const prefix = Number(prefixText);
-    if (!/^\d{1,3}$/.test(prefixText) || prefix > (baseFamily === 4 ? 32 : 128))
-      continue;
-    list.addSubnet(base, prefix, baseType);
   }
   return list.check(address, type);
+}
+
+/**
+ * True when `value` is an entry {@link ipInRanges} can use: an IPv4 or IPv6
+ * address, or a CIDR block (`10.0.0.0/8`, `2001:db8::/32`). The admin API
+ * refuses any other entry, since it would match nothing.
+ */
+export function isIpRange(value: unknown): boolean {
+  return typeof value === 'string' && parseIpRange(value) !== null;
+}
+
+function parseIpRange(raw: string): {
+  base: string;
+  type: 'ipv4' | 'ipv6';
+  prefix?: number;
+} | null {
+  const range = raw.trim();
+  // A zone id (fe80::1%eth0) names an interface, not a network.
+  if (range.includes('%')) return null;
+  const slash = range.indexOf('/');
+  const base = normalizeIp(slash === -1 ? range : range.slice(0, slash));
+  const family = isIP(base);
+  if (family === 0) return null;
+  const type = family === 4 ? 'ipv4' : 'ipv6';
+  if (slash === -1) return { base, type };
+  const prefixText = range.slice(slash + 1);
+  const prefix = Number(prefixText);
+  if (!/^\d{1,3}$/.test(prefixText) || prefix > (family === 4 ? 32 : 128)) {
+    return null;
+  }
+  return { base, type, prefix };
 }

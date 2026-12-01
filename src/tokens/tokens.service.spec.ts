@@ -1,5 +1,9 @@
 import { lookupsBackedBy } from '../cache/cached-lookups.mock.js';
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  UnauthorizedException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 
 // Mock JwkService and ScopesService modules to avoid importing jose (ESM-only)
 jest.mock('../crypto/jwk.service.js', () => ({
@@ -16,6 +20,7 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 import { CertificateBindingError } from '../mtls/certificate-binding.js';
+import { ProtocolMapperExecutor } from '../scopes/protocol-mapper.executor.js';
 
 /**
  * The real JwkService returns what was signed; every access token is signed
@@ -41,6 +46,7 @@ describe('TokensService', () => {
   let scopesService: {
     parseAndValidate: jest.Mock;
     getClaimsForScopes: jest.Mock;
+    getScopeMappers: jest.Mock;
   };
   let certificateResolvers: { bindingActive: jest.Mock };
   let backchannelLogoutService: {
@@ -85,6 +91,7 @@ describe('TokensService', () => {
     scopesService = {
       parseAndValidate: jest.fn(),
       getClaimsForScopes: jest.fn(),
+      getScopeMappers: jest.fn().mockResolvedValue([]),
     };
     const blacklistService = {
       isBlacklisted: jest.fn().mockReturnValue(false),
@@ -116,6 +123,7 @@ describe('TokensService', () => {
       eventsService as any,
       customAttributesService as any,
       certificateResolvers as any,
+      new ProtocolMapperExecutor(),
     );
   });
 
@@ -642,6 +650,112 @@ describe('TokensService', () => {
       await expect(service.userinfo(mockRealm, 'valid-token')).rejects.toThrow(
         UnauthorizedException,
       );
+    });
+
+    describe('protocol mappers', () => {
+      const claim = (name: string, value: string, targets = {}) => ({
+        id: `mapper-${name}`,
+        clientScopeId: 'scope-profile',
+        protocol: 'openid-connect',
+        mapperType: 'oidc-hardcoded-claim-mapper',
+        name,
+        config: { 'claim.name': name, 'claim.value': value, ...targets },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+
+      beforeEach(() => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          azp: 'web-app',
+          scope: 'openid profile',
+        });
+        prisma.user.findUnique.mockResolvedValue(mockUser);
+        scopesService.parseAndValidate.mockReturnValue(['openid', 'profile']);
+        scopesService.getClaimsForScopes.mockReturnValue(
+          new Set(['sub', 'preferred_username']),
+        );
+      });
+
+      it('adds the claims of the mappers that go to UserInfo, and only those', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          claim('legacy', 'l'),
+          claim('everywhere', 'e', {
+            'access.token.claim': 'true',
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'true',
+          }),
+          // As in Keycloak: a missing userinfo switch follows the ID token's.
+          claim('via_id', 'v', { 'id.token.claim': 'true' }),
+          claim('id_not_userinfo', 'x', {
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'false',
+          }),
+        ]);
+
+        const result = await service.userinfo(mockRealm, 'valid-token');
+
+        expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
+          ['openid', 'profile'],
+          'realm-1',
+        );
+        expect(result).toEqual({
+          sub: 'user-1',
+          preferred_username: 'testuser',
+          everywhere: 'e',
+          via_id: 'v',
+        });
+      });
+
+      it('never lets a mapper replace sub or add a claim only the server sets', async () => {
+        scopesService.getScopeMappers.mockResolvedValue(
+          ['sub', 'iss', 'aud', 'exp', 'nonce', 'acr'].map((name) =>
+            claim(name, 'forged', { 'userinfo.token.claim': 'true' }),
+          ),
+        );
+
+        const result = await service.userinfo(mockRealm, 'valid-token');
+
+        expect(result).toEqual({
+          sub: 'user-1',
+          preferred_username: 'testuser',
+        });
+      });
+
+      it('answers without a mapper that fails, logging the mapper and client', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => {});
+        const executeMapper = jest
+          .spyOn(ProtocolMapperExecutor.prototype as any, 'executeMapper')
+          .mockImplementationOnce(() => {
+            throw new Error('claim-value');
+          });
+        scopesService.getScopeMappers.mockResolvedValue([
+          claim('broken', 'b', { 'userinfo.token.claim': 'true' }),
+          claim('working', 'w', { 'userinfo.token.claim': 'true' }),
+        ]);
+
+        try {
+          const result = await service.userinfo(mockRealm, 'valid-token');
+
+          expect(result).toEqual({
+            sub: 'user-1',
+            preferred_username: 'testuser',
+            working: 'w',
+          });
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining(
+              "Protocol mapper 'broken' (oidc-hardcoded-claim-mapper) failed for the userinfo claims of client 'web-app' in realm 'test-realm'",
+            ),
+          );
+          expect(String(warn.mock.calls[0][0])).not.toContain('claim-value');
+        } finally {
+          warn.mockRestore();
+          executeMapper.mockRestore();
+        }
+      });
     });
 
     it('rejects a session-less token whose user has been disabled', async () => {
