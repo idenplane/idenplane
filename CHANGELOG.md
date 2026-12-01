@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-12-01
+
+Sign-in gets harder to abuse and easier to use. The sign-in page can ask for a CAPTCHA after failed attempts, and the forgot-password page can always ask for one. Passkeys are offered in the username field's autofill, and a disabled account can no longer sign in with a passkey. Protocol mappers can add claims to the ID token and the UserInfo response. The admin console can set and change an API key's allowed IP ranges and limits. Continuous verification no longer scores a device that reports nothing as non-compliant. A database migration runs at startup: read _Before you upgrade_.
+
 ### Added
 
 - **Passkey autofill on the login page.** With passkeys on for the realm (`webAuthnEnabled`), the username field now lists the user's passkeys in the browser's autofill suggestions (WebAuthn conditional mediation), so signing in with a passkey no longer needs the "Sign in with a passkey" button. Picking one signs in at once.
@@ -43,6 +47,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **A failing protocol mapper is logged.** When one mapper threw, the claims of every mapper were left out of the token, without a trace in the log. Now only the failing mapper is left out (with whatever it had written), the others still run, the token is issued as before, and a warning names the mapper, its type, the client and the realm, never a claim value or the user. Mappers that cannot be loaded at all are logged the same way.
 - **`prompt=select_account` shows the sign-in page.** The authorization endpoint ignored it and reused the browser's session silently, so the user could not switch accounts. As in Keycloak, which keeps one account per browser, it now shows the sign-in page like `prompt=login`. `none`, `login` and `consent` work as before, and `none` combined with `select_account` is `invalid_request`.
 - **A client's `grantTypes` only accepts grant types the server supports.** The admin API stored any string, so a typo such as `client-credentials` was saved and then silently refused at the token endpoint. Creating or updating a client now answers `400` for an entry that is not in the discovery document's `grant_types_supported` (including the device code and API key grants), the `device_code` alias or `urn:ietf:params:oauth:grant-type:mfa-otp`. Clients stored with other entries (an imported `implicit`, say) are read and served as before; only writing such an entry again is refused, so the admin console asks you to remove it when you next save that client's grant types.
+- **The admin console builds on Windows and macOS.** `ApiKeyForm.tsx` and `apiKeyForm.ts` sat in the same directory, so on a case-insensitive file system one import could load the other file. The second one is now `apiKeyFormValues.ts`.
 
 ### Security
 
@@ -51,6 +56,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Before you upgrade
 
 - **CAPTCHA on sign-in and password reset:** a database migration adds three columns to `realms`: `captcha_on_login` and `captcha_on_reset_password` (both `false` for every existing realm) and `captcha_login_after_failures` (`3`). Nothing changes for existing realms until an admin turns them on. A custom `login.hbs` or `forgot-password.hbs` must render the widget (see the guide) before you turn them on, or users who need a CAPTCHA cannot sign in or reset their password.
+- **API key IP ranges:** `allowedIpRanges` entries that are not an IPv4 or IPv6 address or CIDR block are now refused with `400` when a key is created or changed. Keys already stored with such entries keep working as before (those entries match nothing).
+- **Client grant types:** saving a client whose `grantTypes` lists a grant type the server does not support (for example `implicit`, which some importers stored) is now refused with `400`. Such clients keep working; remove the value before saving them again.
 
 ## [0.17.0] - 2026-11-30
 
@@ -1285,7 +1292,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.17.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.18.0...HEAD
+[0.18.0]: https://github.com/idenplane/idenplane/releases/tag/v0.18.0
 [0.17.0]: https://github.com/idenplane/idenplane/releases/tag/v0.17.0
 [0.16.0]: https://github.com/idenplane/idenplane/releases/tag/v0.16.0
 [0.15.0]: https://github.com/idenplane/idenplane/releases/tag/v0.15.0
