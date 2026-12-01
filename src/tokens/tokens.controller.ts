@@ -24,6 +24,7 @@ import { Public } from '../common/decorators/public.decorator.js';
 import {
   ClientAuthenticator,
   ClientAuthError,
+  type AuthenticatedClient,
   type ClientAuthFailure,
 } from '../client-auth/client-authenticator.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
@@ -85,6 +86,43 @@ function withTokensEndpointWording(err: unknown): never {
   throw err;
 }
 
+/** The string values of a token's `aud` claim. */
+function audienceList(aud: unknown): string[] {
+  const values = Array.isArray(aud) ? aud : [aud];
+  return values.filter((a): a is string => typeof a === 'string');
+}
+
+/**
+ * Whether the authenticated `caller` may see an active token's details
+ * (RFC 7662 §4: the server decides which clients may introspect which
+ * tokens):
+ *
+ * - the client the token was issued to: its `azp` or, for a token without
+ *   one, its `aud`;
+ * - a resource server the token is meant for: a client whose client_id or
+ *   resource identifier is in the token's `aud` (an audience mapper or an
+ *   RFC 8707 `resource` put it there). This one must authenticate with a
+ *   credential (a secret or a certificate), not a bare client_id, since it
+ *   is not the token's own client.
+ */
+export function mayIntrospect(
+  token: Record<string, unknown>,
+  caller: Pick<AuthenticatedClient, 'clientId' | 'method'> & {
+    client: Pick<AuthenticatedClient['client'], 'resourceIdentifier'>;
+  },
+): boolean {
+  const azp = typeof token['azp'] === 'string' ? token['azp'] : undefined;
+  const aud = audienceList(token['aud']);
+  const issuedTo = azp ? [azp] : aud;
+  if (issuedTo.length === 0 || issuedTo.includes(caller.clientId)) return true;
+
+  if (caller.method === 'none') return false;
+  const names = [caller.clientId, caller.client.resourceIdentifier].filter(
+    (n): n is string => !!n,
+  );
+  return aud.some((a) => names.includes(a));
+}
+
 @ApiTags('Tokens')
 @Controller('realms/:realmName/protocol/openid-connect')
 @SkipThrottle()
@@ -120,7 +158,7 @@ export class TokensController {
   ) {
     // RFC 7662 §2.1 / RFC 7009 §2.1: the same client authentication as the
     // token endpoint; a public client sends only its client_id.
-    const { clientId: callerClientId } = await this.clientAuthenticator
+    const caller = await this.clientAuthenticator
       .authenticate({
         realm,
         body,
@@ -130,26 +168,10 @@ export class TokensController {
       .catch(withTokensEndpointWording);
     const result = await this.tokensService.introspect(realm, body.token);
 
-    // If the token is active, verify it was issued to the calling client.
-    // The azp (authorized party) claim is the canonical audience for OIDC
-    // tokens; fall back to aud when azp is absent (plain OAuth2 access tokens).
-    if (result.active) {
-      const tokenAzp = (result as Record<string, unknown>)['azp'] as
-        string | undefined;
-      const tokenAud = (result as Record<string, unknown>)['aud'];
-      const audiences: string[] = tokenAzp
-        ? [tokenAzp]
-        : Array.isArray(tokenAud)
-          ? (tokenAud as string[])
-          : tokenAud
-            ? [tokenAud as string]
-            : [];
-
-      if (audiences.length > 0 && !audiences.includes(callerClientId)) {
-        // Token does not belong to this client — return inactive to prevent
-        // one public client from probing tokens issued to another client.
-        return { active: false };
-      }
+    if (result.active && !mayIntrospect(result, caller)) {
+      // Neither issued to this client nor meant for it: inactive, so that
+      // one client cannot probe tokens issued to another.
+      return { active: false };
     }
 
     return result;

@@ -1,5 +1,11 @@
 import { randomBytes } from 'node:crypto';
-import { HttpException, Injectable, Logger } from '@nestjs/common';
+import {
+  HttpException,
+  Injectable,
+  Logger,
+  Optional,
+  UnauthorizedException,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { AuthenticationFlow, Client, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -89,6 +95,17 @@ import {
 } from '../magic-link/magic-link.service.js';
 import { BrokerService } from '../broker/broker.service.js';
 import { MAX_EMAIL_STEP_EXPIRY_SECONDS } from './flow-validator.js';
+import {
+  LoginCaptchaService,
+  LoginCaptchaUnavailableException,
+  captchaTokenFrom,
+  hostedPageHostname,
+} from '../captcha/login-captcha.service.js';
+import {
+  captchaCspSources,
+  captchaProviderWidget,
+  type CaptchaWidget,
+} from '../captcha/captcha-config.js';
 
 /** A submission to one of the existing login endpoints. */
 export type FlowSubmission =
@@ -239,6 +256,7 @@ export class FlowRuntimeService {
     private readonly emailOtp: EmailOtpService,
     private readonly magicLinks: MagicLinkService,
     private readonly broker: BrokerService,
+    @Optional() private readonly loginCaptcha?: LoginCaptchaService,
   ) {}
 
   // ─── Entry: the authorization endpoint ─────────────────────
@@ -328,6 +346,10 @@ export class FlowRuntimeService {
       // a link step's password fallback, or the link form of a password
       // step's link fallback. Display only; the POST decides.
       view: query['password'] ? 'password' : query['link'] ? 'link' : undefined,
+      // Show the CAPTCHA widget (captchaOnLogin): the last password attempt
+      // left this IP or its account needing one. Display only; every
+      // password POST decides again.
+      captcha: query['captcha'] === '1',
     };
 
     if (query['client_id']) {
@@ -1026,6 +1048,24 @@ export class FlowRuntimeService {
       state.social = null;
     }
 
+    // After failed sign-ins (captchaOnLogin), a password step asks for the
+    // CAPTCHA before the password is checked, as the built-in login page
+    // does. A missing or wrong one is answered like a wrong password and
+    // counts nowhere: no handler runs, nothing is committed.
+    if (submission.endpoint === 'password') {
+      // Only the sign-in name and the CAPTCHA answer: never the password.
+      const refused = await this.stepCaptchaRefusal(
+        realm,
+        active,
+        state,
+        step,
+        (submission.username ?? '').trim(),
+        captchaTokenFrom(realm, submission.form),
+        req,
+      );
+      if (refused) return refused;
+    }
+
     // Optimistic lock: of two concurrent submissions only one runs.
     const txn = await this.store.begin(active.txn);
     if (!txn) return this.concurrent();
@@ -1064,9 +1104,9 @@ export class FlowRuntimeService {
         await this.end(txn.id, realm, res);
         return this.restartReply(realm, state, 'locked');
 
-      case 'failed':
+      case 'failed': {
         this.recordStepError(realm, state, step, ip, outcome.message);
-        return this.onFailed(
+        const reply = await this.onFailed(
           realm,
           { ...active, txn },
           state,
@@ -1074,6 +1114,11 @@ export class FlowRuntimeService {
           outcome,
           res,
         );
+        // The next password attempt needs a CAPTCHA: have the page show it.
+        return submission.endpoint === 'password'
+          ? this.withCaptchaHint(realm, reply, ip, submission.username)
+          : reply;
+      }
 
       case 'passed':
         return this.onPassed(
@@ -1106,7 +1151,12 @@ export class FlowRuntimeService {
         // cookie rotation.
         return this.handlers.totp(realm, pinned.id, submission, txn.id, ip);
       case 'webauthn':
-        return this.handlers.webauthn(realm, submission, pinned?.id ?? null);
+        return this.handlers.webauthn(
+          realm,
+          submission,
+          pinned?.id ?? null,
+          ip,
+        );
       case 'email_otp':
         if (!pinned) {
           throw new Error('An email_otp step needs an identified user');
@@ -1759,6 +1809,122 @@ export class FlowRuntimeService {
     return active.graph.step(state.currentStepId);
   }
 
+  /**
+   * The CAPTCHA check of a password step (captchaOnLogin), before the
+   * password: null when none is required or it verifies; otherwise the
+   * answer, back on the same step with the widget shown.
+   */
+  private async stepCaptchaRefusal(
+    realm: Realm,
+    active: ActiveTxn,
+    state: AuthnTxnState,
+    step: RuntimeStep,
+    loginName: string,
+    token: unknown,
+    req: Request,
+  ): Promise<Reply | null> {
+    if (!realm.captchaOnLogin || !this.loginCaptcha) return null;
+    const ip = resolveClientIp(req);
+    try {
+      if (state.userId) {
+        await this.loginCaptcha.enforce(
+          realm,
+          ip,
+          state.userId,
+          token,
+          hostedPageHostname(),
+        );
+      } else {
+        await this.loginCaptcha.enforceFor(
+          realm,
+          ip,
+          loginName,
+          token,
+          hostedPageHostname(),
+        );
+      }
+      return null;
+    } catch (err) {
+      const message =
+        err instanceof UnauthorizedException ||
+        err instanceof LoginCaptchaUnavailableException
+          ? err.message
+          : null;
+      if (message === null) throw err;
+      this.recordStepError(realm, state, step, ip, message);
+      const qs = new URLSearchParams({ error: message, captcha: '1' });
+      // A password fallback of the current step keeps its password form.
+      if (step.id !== this.currentStep(active)?.id) qs.set('password', '1');
+      return {
+        kind: 'redirect',
+        url: `/realms/${realm.name}/login?${qs.toString()}`,
+      };
+    }
+  }
+
+  /**
+   * Adds `captcha=1` to a redirect back to the login page when the next
+   * sign-in from `ip` (or for the account `loginName` names) must solve a
+   * CAPTCHA. Only decides what the page shows.
+   */
+  private async withCaptchaHint(
+    realm: Realm,
+    reply: Reply,
+    ip: string,
+    loginName: string | undefined,
+  ): Promise<Reply> {
+    if (
+      reply.kind !== 'redirect' ||
+      !realm.captchaOnLogin ||
+      !this.loginCaptcha ||
+      !reply.url.startsWith(`/realms/${realm.name}/login`)
+    ) {
+      return reply;
+    }
+    try {
+      if (
+        !(await this.loginCaptcha.isRequiredFor(
+          realm,
+          ip,
+          (loginName ?? '').trim(),
+        ))
+      ) {
+        return reply;
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Could not tell whether sign-in needs a CAPTCHA in realm "${realm.name}": ${(err as Error).message}`,
+      );
+      return reply;
+    }
+    const sep = reply.url.includes('?') ? '&' : '?';
+    return { ...reply, url: `${reply.url}${sep}captcha=1` };
+  }
+
+  /**
+   * The CAPTCHA widget a password form shows (captchaOnLogin), or null while
+   * none is required: asked for by the last attempt (`captcha=1`), or this
+   * IP or the identified user has had enough failures.
+   */
+  private async formCaptchaWidget(
+    realm: Realm,
+    requested: boolean,
+    req: Request,
+    userId: string | null,
+  ): Promise<CaptchaWidget | null> {
+    if (!realm.captchaOnLogin || !this.loginCaptcha) return null;
+    const widget = captchaProviderWidget(realm);
+    if (!widget) return null;
+    if (requested) return widget;
+    return (await this.loginCaptcha.isRequired(
+      realm,
+      resolveClientIp(req),
+      userId,
+    ))
+      ? widget
+      : null;
+  }
+
   /** The page of the transaction's current step. */
   private pageOf(
     realm: Realm,
@@ -1867,6 +2033,15 @@ export class FlowRuntimeService {
     const registerQs = new URLSearchParams(
       pickOAuthParams(state.oauthParams, OAUTH_FORM_PARAM_KEYS),
     ).toString();
+    // The password form's CAPTCHA (captchaOnLogin), as on the built-in page.
+    const captcha = passwordStep
+      ? await this.formCaptchaWidget(
+          realm,
+          !!messages.captcha,
+          req,
+          pinned?.id ?? null,
+        )
+      : null;
     this.themeRender.render(
       res,
       realm,
@@ -1874,6 +2049,7 @@ export class FlowRuntimeService {
       'login',
       {
         pageTitle: 'Sign In',
+        captcha,
         registrationAllowed: realm.registrationAllowed && !pinned,
         webAuthnEnabled: passkey,
         // A passkey step with no password fallback: the built-in themes
@@ -1905,6 +2081,7 @@ export class FlowRuntimeService {
         csrfToken,
       },
       req,
+      captcha ? { cspSources: captchaCspSources(captcha.provider) } : undefined,
     );
   }
 
@@ -2178,6 +2355,8 @@ interface PageMessages {
   error: string;
   info: string;
   view?: 'password' | 'link';
+  /** The last password attempt asked for the CAPTCHA widget (captcha=1). */
+  captcha?: boolean;
 }
 
 /** Steps with the same key check the same thing (see canAttempt). */

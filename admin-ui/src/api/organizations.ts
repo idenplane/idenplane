@@ -11,6 +11,11 @@ export interface Organization {
   logoUrl: string | null;
   primaryColor: string | null;
   requireMfa: boolean;
+  verifiedDomains?: string[];
+  /** Home-realm discovery: send addresses in a verified domain to the SSO connection. */
+  ssoRedirectByEmailDomain?: boolean;
+  /** Add users with a verified address in a verified domain (or via the SSO connection). */
+  autoAssignMembers?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -77,6 +82,8 @@ export async function updateOrganization(
     logoUrl?: string;
     primaryColor?: string;
     requireMfa?: boolean;
+    ssoRedirectByEmailDomain?: boolean;
+    autoAssignMembers?: boolean;
   },
 ): Promise<Organization> {
   const { data } = await apiClient.put<Organization>(
@@ -140,10 +147,17 @@ export async function getOrgInvitations(
   return data;
 }
 
-/** The create call returns the invitation token, once; it is stored only hashed. */
+/**
+ * The create call returns the invitation token and its accept link, once;
+ * the token is stored only hashed. `emailSent`: the link was emailed to the
+ * invited address (false when the realm has no email set up).
+ */
 export interface CreatedOrgInvitation {
+  id: string;
   token: string;
+  acceptUrl: string;
   expiresAt: string;
+  emailSent: boolean;
 }
 
 export async function createOrgInvitation(
@@ -156,4 +170,76 @@ export async function createOrgInvitation(
     payload,
   );
   return data;
+}
+
+export interface OrgSsoConnection {
+  id: string;
+  organizationId: string;
+  type: 'oidc' | 'saml';
+  name: string;
+  enabled: boolean;
+  /** The realm identity provider the connection signs in through. */
+  identityProviderAlias: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export async function getOrgSsoConnections(
+  realmName: string,
+  slug: string,
+): Promise<OrgSsoConnection[]> {
+  const { data } = await apiClient.get<OrgSsoConnection[]>(
+    `/realms/${realmName}/organizations/${slug}/sso-connections`,
+  );
+  return data;
+}
+
+export async function createOrgSsoConnection(
+  realmName: string,
+  slug: string,
+  payload: {
+    type: 'oidc' | 'saml';
+    name: string;
+    enabled?: boolean;
+    config: Record<string, unknown>;
+    identityProviderAlias?: string;
+  },
+): Promise<OrgSsoConnection> {
+  const { data } = await apiClient.post<OrgSsoConnection>(
+    `/realms/${realmName}/organizations/${slug}/sso-connections`,
+    payload,
+  );
+  return data;
+}
+
+export async function updateOrgSsoConnection(
+  realmName: string,
+  slug: string,
+  connectionId: string,
+  payload: { name?: string; enabled?: boolean; identityProviderAlias?: string | null },
+): Promise<OrgSsoConnection> {
+  const { data } = await apiClient.put<OrgSsoConnection>(
+    `/realms/${realmName}/organizations/${slug}/sso-connections/${connectionId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function deleteOrgSsoConnection(
+  realmName: string,
+  slug: string,
+  connectionId: string,
+): Promise<void> {
+  await apiClient.delete(`/realms/${realmName}/organizations/${slug}/sso-connections/${connectionId}`);
+}
+
+/** Revokes an invitation that has not been accepted: its link stops working. */
+export async function revokeOrgInvitation(
+  realmName: string,
+  slug: string,
+  invitationId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/organizations/${slug}/invitations/${invitationId}`,
+  );
 }

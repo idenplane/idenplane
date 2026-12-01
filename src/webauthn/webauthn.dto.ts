@@ -62,6 +62,11 @@ export class VerifyAuthenticationDto {
   @IsString()
   prompt?: string;
 
+  // RFC 8707 resource indicators (space-separated), carried like prompt.
+  @IsOptional()
+  @IsString()
+  resource?: string;
+
   // With ENFORCE_ACR_ON_FRESH_LOGIN: what the request asks of `acr`.
   @IsOptional()
   @IsString()

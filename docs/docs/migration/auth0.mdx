@@ -267,6 +267,9 @@ The Management API does not return password hashes; Auth0 provides them on reque
 | `password` | `password` |
 | `refresh_token` | `refresh_token` |
 | `urn:ietf:params:oauth:grant-type:device_code` | `urn:ietf:params:oauth:grant-type:device_code` |
+| anything else (`implicit`, `http://auth0.com/oauth/grant-type/password-realm`, …) | Not imported: listed in `warnings` |
+
+Idenplane serves only the grant types above, so any other one is left out of the client (it would make the client one the admin API refuses to save) and the migration report has a warning naming the client and the grant types that were dropped. A client whose only grant types are dropped is imported with none; add the ones it needs in the admin console.
 
 ### Public vs Confidential Clients
 

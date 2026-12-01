@@ -45,6 +45,10 @@ export interface KeycloakClient {
   serviceAccountsEnabled?: boolean;
   consentRequired?: boolean;
   protocol?: string;
+  /** `client-secret` (default), `client-jwt`, `client-secret-jwt`, `client-x509`. */
+  clientAuthenticatorType?: string;
+  /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`. */
+  attributes?: Record<string, string>;
   defaultClientScopes?: string[];
   optionalClientScopes?: string[];
 }

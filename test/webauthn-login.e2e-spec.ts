@@ -10,6 +10,7 @@ import {
   type RequestOptions,
 } from './helpers/soft-authenticator';
 import { RiskAssessmentService } from '../src/risk-assessment/risk-assessment.service.js';
+import { BruteForceService } from '../src/brute-force/brute-force.service.js';
 
 /**
  * A passkey registered through the account endpoints signs in without a
@@ -112,7 +113,7 @@ describe('WebAuthn passwordless login (e2e)', () => {
     });
     await ctx.prisma.user.update({
       where: { id: seeded.user.id },
-      data: { emailVerified: true, enabled: true },
+      data: { emailVerified: true, enabled: true, lockedUntil: null },
     });
   });
 
@@ -333,7 +334,9 @@ describe('WebAuthn passwordless login (e2e)', () => {
     const page = await new Browser(app).get(
       `/realms/${REALM}/login?${new URLSearchParams({ ...oauthBody, prompt: 'consent' }).toString()}`,
     );
-    expect(page.text).toContain("['prompt', 'acr_values', 'claims'].forEach");
+    expect(page.text).toContain(
+      "['prompt', 'acr_values', 'claims', 'resource'].forEach",
+    );
     expect(page.text).toContain("body.rememberMe = 'true'");
   });
 
@@ -388,6 +391,57 @@ describe('WebAuthn passwordless login (e2e)', () => {
     expect(res.status).toBe(403);
     expect((res.body as { message: string }).message).toBe(
       'This account is disabled.',
+    );
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+  });
+
+  it('refuses a brute-force-locked account, as the password sign-in does, without creating a session', async () => {
+    await ctx.prisma.realm.update({
+      where: { id: seeded.realm.id },
+      data: { bruteForceEnabled: true },
+    });
+    await ctx.prisma.user.update({
+      where: { id: seeded.user.id },
+      data: { lockedUntil: new Date(Date.now() + 15 * 60_000) },
+    });
+    const before = await ctx.prisma.webAuthnCredential.findFirst({
+      where: { userId: seeded.user.id },
+    });
+    const browser = new Browser(app);
+
+    const res = await passkeySignIn(browser);
+
+    expect(res.status).toBe(401);
+    expect((res.body as { message: string }).message).toBe(
+      'Account is temporarily locked. Please try again later.',
+    );
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    // Refused before the sign-in counts as a use of the passkey.
+    const after = await ctx.prisma.webAuthnCredential.findFirst({
+      where: { userId: seeded.user.id },
+    });
+    expect(after?.lastUsedAt).toEqual(before?.lastUsedAt);
+
+    // Once the lock is over, the same passkey signs in again.
+    await ctx.prisma.user.update({
+      where: { id: seeded.user.id },
+      data: { lockedUntil: new Date(Date.now() - 1000) },
+    });
+    const again = await passkeySignIn(new Browser(app));
+    expect(again.status).toBe(200);
+  });
+
+  it('refuses a sign-in from a blocked IP with the generic answer, before the passkey is checked', async () => {
+    jest
+      .spyOn(app.get(BruteForceService), 'checkIpLocked')
+      .mockResolvedValue({ locked: true });
+    const browser = new Browser(app);
+
+    const res = await passkeySignIn(browser);
+
+    expect(res.status).toBe(401);
+    expect((res.body as { message: string }).message).toBe(
+      'Invalid credentials',
     );
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
   });

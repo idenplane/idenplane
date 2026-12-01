@@ -18,7 +18,7 @@ info:
     ## Rate Limiting
 
     Some endpoints are rate-limited. See specific endpoint documentation for details.
-  version: 0.18.0
+  version: 0.19.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -3072,6 +3072,15 @@ components:
         tokenEndpointAuthMethod:
           type: string
           nullable: true
+        jwks:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: private_key_jwt public keys (JWK Set)
+        jwksUri:
+          type: string
+          nullable: true
+          description: private_key_jwt JWK Set URL
         requiredAcr:
           type: string
           nullable: true
@@ -3146,6 +3155,16 @@ components:
             - none
             - tls_client_auth
             - self_signed_tls_client_auth
+            - private_key_jwt
+        jwks:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: private_key_jwt - the client's public keys as a JWK Set (exactly one of jwks and jwksUri)
+        jwksUri:
+          type: string
+          nullable: true
+          description: private_key_jwt - https URL of the client's JWK Set (exactly one of jwks and jwksUri)
 
     UpdateClientRequest:
       type: object

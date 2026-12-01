@@ -13,8 +13,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { splitScopes } from '../scopes/scope-names.js';
 import {
   ProtocolMapperExecutor,
+  hasOrganizationMapper,
   withoutReservedClaims,
 } from '../scopes/protocol-mapper.executor.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
@@ -584,7 +586,9 @@ export class TokensService {
     }
 
     const scopeString = payload['scope'] as string | undefined;
-    const scopes = this.scopesService.parseAndValidate(scopeString);
+    // The token's scopes were checked when it was issued: its client's own
+    // client scopes count too, so their UserInfo mappers run.
+    const scopes = splitScopes(scopeString);
     const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
     const allowedClaims =
       this.scopesService.getClaimsForScopes(effectiveScopes);
@@ -623,6 +627,16 @@ export class TokensService {
         lastName: user.lastName ?? null,
         realmRoles,
         resourceAccess,
+        // Membership as it is now, for the scopes the token was issued with.
+        ...(hasOrganizationMapper(mappers)
+          ? {
+              organizations: await this.scopesService.organizationsForClaim(
+                realm.id,
+                user.id,
+                effectiveScopes,
+              ),
+            }
+          : {}),
       },
       {},
       'userinfo',

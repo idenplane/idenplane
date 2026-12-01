@@ -44,4 +44,6 @@ export const lookupsBackedBy = (prisma: {
     _scopes: string[],
     load: () => Promise<unknown>,
   ) => load(),
+  clientScopes: (_clientDbId: string, load: () => Promise<unknown>) => load(),
+  realmScopeNames: (_realmId: string, load: () => Promise<unknown>) => load(),
 });

@@ -162,6 +162,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/organization-sso',
+          label: 'Organization SSO',
+        },
+        {
+          type: 'doc',
           id: 'guides/authorization',
           label: 'Authorization',
         },
@@ -187,6 +192,16 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/private-key-jwt',
+          label: 'private_key_jwt Client Authentication',
+        },
+        {
+          type: 'doc',
+          id: 'guides/protecting-an-api',
+          label: 'Protecting an API',
+        },
+        {
+          type: 'doc',
           id: 'guides/service-account-api-keys',
           label: 'Service Account API Keys',
         },
@@ -204,6 +219,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/webhooks',
           label: 'Webhooks',
+        },
+        {
+          type: 'doc',
+          id: 'guides/organizations',
+          label: 'Organizations',
         },
         {
           type: 'doc',

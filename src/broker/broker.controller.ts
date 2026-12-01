@@ -91,6 +91,7 @@ export class BrokerController {
       nonce,
       code_challenge: codeChallenge,
       code_challenge_method: codeChallengeMethod,
+      login_hint: queryString(req, 'login_hint'),
       ...acrRequest,
     });
 

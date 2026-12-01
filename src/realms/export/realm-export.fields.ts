@@ -268,6 +268,9 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanIp: 'String?',
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
+      jwks: 'Json?',
+      jwksUri: 'String?',
+      resourceIdentifier: 'String?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },
@@ -608,6 +611,8 @@ export const EXPORT_MODELS = {
       primaryColor: 'String?',
       requireMfa: 'Boolean @default',
       verifiedDomains: 'String[] @default',
+      ssoRedirectByEmailDomain: 'Boolean @default',
+      autoAssignMembers: 'Boolean @default',
     },
     excluded: {
       id: ID,
@@ -623,6 +628,7 @@ export const EXPORT_MODELS = {
       type: 'String',
       name: 'String',
       enabled: 'Boolean @default',
+      identityProviderAlias: 'String?',
     },
     // Provider configuration of free shape, which holds client secrets; the
     // secret-named keys are encrypted at rest.
@@ -932,6 +938,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   SamlRequestId: 'SAML replay check; ' + RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
+  ClientAssertionJti:
+    'private_key_jwt client assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,
   OtpAttempt: RUNTIME,
   ImpersonationSession: RUNTIME,

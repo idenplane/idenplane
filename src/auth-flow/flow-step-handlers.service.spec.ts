@@ -25,7 +25,11 @@ const ldap: RuntimeStep = {
 };
 
 describe('FlowStepHandlers', () => {
-  let login: { validateCredentials: jest.Mock };
+  let login: {
+    validateCredentials: jest.Mock;
+    assertIpNotLocked: jest.Mock;
+    assertAccountNotLocked: jest.Mock;
+  };
   let verifier: { verify: jest.Mock };
   let webAuthn: { verifyAuthentication: jest.Mock };
   let emailOtp: { verify: jest.Mock };
@@ -38,7 +42,11 @@ describe('FlowStepHandlers', () => {
   let handlers: FlowStepHandlers;
 
   beforeEach(() => {
-    login = { validateCredentials: jest.fn().mockResolvedValue(alice) };
+    login = {
+      validateCredentials: jest.fn().mockResolvedValue(alice),
+      assertIpNotLocked: jest.fn().mockResolvedValue(undefined),
+      assertAccountNotLocked: jest.fn(),
+    };
     verifier = { verify: jest.fn() };
     webAuthn = { verifyAuthentication: jest.fn() };
     emailOtp = { verify: jest.fn() };
@@ -415,15 +423,67 @@ describe('FlowStepHandlers', () => {
         realm,
         { response: {} as never, binding: 'b' },
         'u-alice',
+        '203.0.113.9',
       );
       expect(webAuthn.verifyAuthentication).toHaveBeenCalledWith(
         realm,
         {},
         'b',
-        undefined,
+        expect.any(Function),
         'u-alice',
       );
+      expect(login.assertIpNotLocked).toHaveBeenCalledWith(
+        realm,
+        '203.0.113.9',
+      );
       expect(out).toMatchObject({ kind: 'passed', amr: ['hwk'] });
+    });
+
+    it('refuses a blocked IP with the generic answer, before the assertion is looked at', async () => {
+      login.assertIpNotLocked.mockRejectedValue(
+        new UnauthorizedException('Invalid credentials'),
+      );
+      const out = await handlers.webauthn(
+        realm,
+        { response: {} as never, binding: 'b' },
+        null,
+        '203.0.113.9',
+      );
+      expect(out).toEqual({ kind: 'failed', message: 'Invalid credentials' });
+      expect(webAuthn.verifyAuthentication).not.toHaveBeenCalled();
+    });
+
+    it('refuses a brute-force-locked account as locked, once the passkey is proven', async () => {
+      const locked = { ...alice, lockedUntil: new Date(Date.now() + 60_000) };
+      login.assertAccountNotLocked.mockImplementation(() => {
+        throw new UnauthorizedException(
+          'Account is temporarily locked. Please try again later.',
+        );
+      });
+      // The verifier runs the check on the passkey's owner after the
+      // signature and before the passkey counts as used.
+      webAuthn.verifyAuthentication.mockImplementation(
+        async (
+          _realm: unknown,
+          _response: unknown,
+          _binding: unknown,
+          assertAllowed: (user: unknown) => void,
+        ) => {
+          assertAllowed(locked);
+          return { user: locked };
+        },
+      );
+      const out = await handlers.webauthn(
+        realm,
+        { response: {} as never, binding: 'b' },
+        null,
+        'ip',
+      );
+      expect(out).toEqual({
+        kind: 'locked',
+        message: 'Account is temporarily locked. Please try again later.',
+      });
+      expect(login.assertAccountNotLocked).toHaveBeenCalledWith(realm, locked);
     });
 
     it('maps another user’s passkey to user_mismatch', async () => {
@@ -436,6 +496,7 @@ describe('FlowStepHandlers', () => {
             realm,
             { response: {} as never, binding: 'b' },
             'u',
+            'ip',
           )
         ).kind,
       ).toBe('user_mismatch');
@@ -451,6 +512,7 @@ describe('FlowStepHandlers', () => {
             realm,
             { response: {} as never, binding: 'b' },
             null,
+            'ip',
           )
         ).kind,
       ).toBe('failed');
@@ -463,6 +525,7 @@ describe('FlowStepHandlers', () => {
             realm,
             { response: {} as never, binding: 'b' },
             null,
+            'ip',
           )
         ).kind,
       ).toBe('locked');
@@ -475,6 +538,7 @@ describe('FlowStepHandlers', () => {
             realm,
             { response: {} as never, binding: undefined },
             null,
+            'ip',
           )
         ).kind,
       ).toBe('failed');

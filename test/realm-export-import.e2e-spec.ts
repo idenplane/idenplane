@@ -290,6 +290,26 @@ describe('Realm export/import, format 2 (e2e)', () => {
         clientType: 'PUBLIC',
         tokenEndpointAuthMethod: 'none',
       },
+      {
+        clientId: 'signer-inline',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwks: {
+          keys: [
+            {
+              kty: 'EC',
+              crv: 'P-256',
+              x: Buffer.alloc(32, 1).toString('base64url'),
+              y: Buffer.alloc(32, 2).toString('base64url'),
+              kid: 'k1',
+            },
+          ],
+        },
+      },
+      {
+        clientId: 'signer-uri',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwksUri: 'https://signer.example.com/jwks.json',
+      },
     ];
     const clients = new Map<string, string>();
     for (const [i, c] of clientRows.entries()) {
@@ -300,9 +320,13 @@ describe('Realm export/import, format 2 (e2e)', () => {
         'tlsClientAuthSanUri',
         'tlsClientAuthSanIp',
         'tlsClientAuthSanEmail',
+        'jwksUri',
       ]) {
         g[rule] = null;
       }
+      // Keys only for the private_key_jwt clients (a Json column takes no
+      // plain null).
+      delete g['jwks'];
       const row = await p.client.create({
         data: {
           ...g,

@@ -27,6 +27,13 @@ import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
+import {
+  LoginCaptchaService,
+  LoginCaptchaUnavailableException,
+  captchaTokenFrom,
+  hostedPageHostname,
+} from '../captcha/login-captcha.service.js';
+import { captchaProviderWidget } from '../captcha/captcha-config.js';
 
 @ApiTags('Step-Up Authentication')
 @Controller('realms/:realmName/step-up')
@@ -44,6 +51,7 @@ export class StepUpController {
     private readonly webAuthnService: WebAuthnService,
     private readonly bruteForceService: BruteForceService,
     private readonly smsOtp: SmsOtpService,
+    private readonly loginCaptcha: LoginCaptchaService,
   ) {}
 
   /**
@@ -170,10 +178,18 @@ export class StepUpController {
     }
 
     if (requiredAcr === ACR_PASSWORD) {
+      // After failed sign-ins (captchaOnLogin) the password must come with
+      // a CAPTCHA answer: the widget to render, as the sign-in page does.
+      const captcha = await this.passwordCaptcha(
+        realm,
+        resolveClientIp(req),
+        user.id,
+      );
       return {
         status: 'challenge_required',
         challenge_type: 'password',
         acr: requiredAcr,
+        ...(captcha ? { captcha } : {}),
       };
     }
 
@@ -304,6 +320,12 @@ export class StepUpController {
       /** 'sms' when `otp` is a texted code; otherwise authenticator/recovery. */
       method?: string;
       password?: string;
+      /**
+       * The CAPTCHA answer of a password step-up, when the challenge asked
+       * for one (`captcha`). The provider's own form field
+       * (`g-recaptcha-response` / `h-captcha-response`) is read too.
+       */
+      captcha_token?: string;
       // WebAuthn assertion fields (AuthenticationResponseJSON shape)
       id?: string;
       rawId?: string;
@@ -465,9 +487,24 @@ export class StepUpController {
           user.username,
           password,
           ip,
+          {
+            // After failed sign-ins (captchaOnLogin), a CAPTCHA before the
+            // password, as on the sign-in page. A missing or wrong one gets
+            // the answer a wrong password gets and is not counted as one.
+            beforePasswordCheck: () =>
+              this.loginCaptcha.enforce(
+                realm,
+                ip,
+                user.id,
+                body.captcha_token ?? captchaTokenFrom(realm, body),
+                hostedPageHostname(),
+              ),
+          },
         );
-      } catch {
-        throw new UnauthorizedException('Invalid password');
+      } catch (err) {
+        // Fails closed when the CAPTCHA cannot be verified.
+        if (err instanceof LoginCaptchaUnavailableException) throw err;
+        throw await this.invalidPassword(realm, ip, user.id);
       }
 
       await this.stepUpService.recordStepUp(
@@ -571,6 +608,65 @@ export class StepUpController {
   }
 
   // ── Private helpers ────────────────────────────────────────────────────────
+
+  /**
+   * The CAPTCHA a password step-up must answer (captchaOnLogin), or null
+   * while none is required: the provider, its site key and the field the
+   * answer may be posted in (`captcha_token` is always accepted).
+   */
+  private async passwordCaptcha(
+    realm: Realm,
+    ip: string,
+    userId: string,
+  ): Promise<{
+    provider: string;
+    site_key: string;
+    script_url: string;
+    token_field: string;
+  } | null> {
+    if (!realm.captchaOnLogin) return null;
+    const widget = captchaProviderWidget(realm);
+    if (!widget) return null;
+    if (!(await this.loginCaptcha.isRequired(realm, ip, userId))) return null;
+    return {
+      provider: widget.provider,
+      site_key: widget.siteKey,
+      script_url: widget.scriptUrl,
+      token_field: widget.tokenField,
+    };
+  }
+
+  /**
+   * "Invalid password" (401). When the next attempt must come with a
+   * CAPTCHA answer (captchaOnLogin), it says so (`captcha_required`) and
+   * carries the widget to render (`captcha`), as the sign-in page then
+   * shows it.
+   */
+  private async invalidPassword(
+    realm: Realm,
+    ip: string,
+    userId: string,
+  ): Promise<UnauthorizedException> {
+    let captcha: Awaited<ReturnType<StepUpController['passwordCaptcha']>> =
+      null;
+    try {
+      captcha = await this.passwordCaptcha(realm, ip, userId);
+    } catch (err) {
+      // Only a hint: the next attempt checks again.
+      this.logger.warn(
+        `Could not tell whether step-up needs a CAPTCHA in realm "${realm.name}": ${(err as Error).message}`,
+      );
+    }
+    return captcha
+      ? new UnauthorizedException({
+          statusCode: 401,
+          message: 'Invalid password',
+          error: 'Unauthorized',
+          captcha_required: true,
+          captcha,
+        })
+      : new UnauthorizedException('Invalid password');
+  }
 
   private async getLoginSessionByToken(sessionToken: string) {
     const tokenHash = this.crypto.sha256(sessionToken);

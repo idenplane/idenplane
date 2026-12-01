@@ -313,6 +313,11 @@ export function createMockPrismaService(): MockPrismaService {
       updateMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    clientAssertionJti: {
+      create: jest.fn(),
+      updateMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     userFederation: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
@@ -465,6 +470,7 @@ export function createMockPrismaService(): MockPrismaService {
     organizationMember: {
       findUnique: jest.fn(),
       findMany: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
@@ -472,8 +478,10 @@ export function createMockPrismaService(): MockPrismaService {
     },
     organizationInvitation: {
       findUnique: jest.fn(),
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
+      deleteMany: jest.fn(),
       update: jest.fn(),
       updateMany: jest.fn(),
     },

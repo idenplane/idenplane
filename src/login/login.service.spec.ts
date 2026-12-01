@@ -768,6 +768,45 @@ describe('LoginService', () => {
     });
 
     // -----------------------------------------------------------------------
+    // The lockout checks a passkey sign-in shares with the password sign-in
+    // -----------------------------------------------------------------------
+
+    describe('assertIpNotLocked / assertAccountNotLocked', () => {
+      it('refuses a blocked IP with the generic answer', async () => {
+        bruteForce.checkIpLocked.mockResolvedValue({ locked: true });
+        await expect(
+          service.assertIpNotLocked(realm, '203.0.113.9'),
+        ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+        expect(bruteForce.checkIpLocked).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+      });
+
+      it('lets an IP that is not blocked through', async () => {
+        await expect(
+          service.assertIpNotLocked(realm, '203.0.113.9'),
+        ).resolves.toBeUndefined();
+      });
+
+      it('refuses a locked account with the answer the password sign-in gives', () => {
+        bruteForce.checkLocked.mockReturnValue({ locked: true });
+        expect(() => service.assertAccountNotLocked(realm, dbUser)).toThrow(
+          new UnauthorizedException(
+            'Account is temporarily locked. Please try again later.',
+          ),
+        );
+        expect(bruteForce.checkLocked).toHaveBeenCalledWith(realm, dbUser);
+      });
+
+      it('lets an account that is not locked through', () => {
+        expect(() =>
+          service.assertAccountNotLocked(realm, dbUser),
+        ).not.toThrow();
+      });
+    });
+
+    // -----------------------------------------------------------------------
     // validateCredentials — user with no passwordHash (non-federated)
     // -----------------------------------------------------------------------
 
@@ -1309,6 +1348,61 @@ describe('LoginService', () => {
           },
           select: { acrLevel: true },
         });
+      });
+    });
+
+    // An organization with requireMfa holds its members to the same rule.
+    describe('for a member of an organization that requires MFA', () => {
+      beforeEach(() => {
+        (prisma as any).stepUpRecord = {
+          findMany: jest.fn().mockResolvedValue([]),
+        };
+      });
+
+      it('rejects a password-only session', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:password',
+        });
+        prisma.organizationMember.count.mockResolvedValue(1);
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toBeNull();
+        expect(prisma.organizationMember.count).toHaveBeenCalledWith({
+          where: {
+            userId: validSession.userId,
+            organization: {
+              realmId: realm.id,
+              enabled: true,
+              requireMfa: true,
+            },
+          },
+        });
+      });
+
+      it('accepts a password-only session of a user in no such organization', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:password',
+        });
+        prisma.organizationMember.count.mockResolvedValue(0);
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+      });
+
+      it('does not look up organizations for an MFA-level session', async () => {
+        prisma.loginSession.findUnique.mockResolvedValue({
+          ...validSession,
+          satisfiedAcr: 'urn:idenplane:acr:mfa',
+        });
+
+        await expect(
+          service.validateLoginSession(realm, 'raw-session-token'),
+        ).resolves.toEqual(dbUser);
+        expect(prisma.organizationMember.count).not.toHaveBeenCalled();
       });
     });
   });

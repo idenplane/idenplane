@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Script } from 'node:vm';
 import { registerHandlebarsHelpers } from './handlebars-helpers.js';
@@ -91,27 +92,110 @@ describe('login page passkey autofill', () => {
     });
   });
 
-  it('idenplane: the passkey button aborts the pending conditional request first', async () => {
-    const html = await render('idenplane', { webAuthnEnabled: true });
-    const code = autofillScript(html)![2];
-    const button = code.slice(code.indexOf('async function passkeyLogin()'));
-    expect(button.indexOf('abortConditional();')).toBeGreaterThan(-1);
-    expect(button.indexOf('abortConditional();')).toBeLessThan(
-      button.indexOf('navigator.credentials.get('),
-    );
-    // The modal request is not a conditional one.
-    expect(button).toContain(
-      'navigator.credentials.get({ publicKey: options })',
-    );
-  });
+  const passkeyButton = (html: string) =>
+    /<button[^>]*id="passkey-login-btn"[^>]*>([\s\S]*?)<\/button>/.exec(html);
 
-  it('midnight: no autofill script on a step without the password form', async () => {
+  describe.each(['idenplane', 'midnight'])(
+    '%s theme: passkey button',
+    (theme) => {
+      it('with passkeys on, shows a "Sign in with a passkey" button', async () => {
+        const html = await render(theme, {
+          webAuthnEnabled: true,
+          _messages: {
+            loginWithPasskey: 'Sign in with a passkey',
+            loginPasskeyWaiting: 'Waiting for your device...',
+          },
+        });
+        const button = passkeyButton(html);
+        expect(button).not.toBeNull();
+        expect(button![0]).toContain('type="button"');
+        expect(button![1]).toContain('Sign in with a passkey');
+      });
+
+      it('with passkeys off, shows no passkey button', async () => {
+        const html = await render(theme, { webAuthnEnabled: false });
+        expect(passkeyButton(html)).toBeNull();
+      });
+
+      it('the button aborts the pending conditional request first, then asks with a modal request', async () => {
+        const html = await render(theme, { webAuthnEnabled: true });
+        const code = autofillScript(html)![2];
+        expect(code).toContain("getElementById('passkey-login-btn')");
+        const button = code.slice(
+          code.indexOf('async function passkeyLogin()'),
+        );
+        expect(button.indexOf('abortConditional();')).toBeGreaterThan(-1);
+        expect(button.indexOf('abortConditional();')).toBeLessThan(
+          button.indexOf('navigator.credentials.get('),
+        );
+        // It waits for a conditional request's options first, so their
+        // challenge cookie cannot replace the button's.
+        expect(
+          button.indexOf('await settleConditionalOptions();'),
+        ).toBeLessThan(button.indexOf('fetchPasskeyOptions()'));
+        // The modal request is not a conditional one.
+        expect(button).toContain(
+          'navigator.credentials.get({ publicKey: options })',
+        );
+        // It signs in through the same endpoint as autofill.
+        expect(button).toContain('await finishPasskeyLogin(assertion);');
+      });
+
+      it('a passkey step without the password form shows the button and no username field', async () => {
+        const html = await render(theme, {
+          webAuthnEnabled: true,
+          passwordFormHidden: true,
+          passkeyOnly: true,
+        });
+        expect(html).not.toContain('id="username"');
+        expect(passkeyButton(html)).not.toBeNull();
+        const code = autofillScript(html)![2];
+        // Autofill needs the username field: without it only the button works.
+        expect(code).toContain(
+          'if (!document.querySelector(\'input[autocomplete~="webauthn"]\')) return;',
+        );
+        expect(() => new Script(code)).not.toThrow();
+      });
+    },
+  );
+
+  it('midnight: the button label and its waiting text come from the theme messages', async () => {
     const html = await render('midnight', {
       webAuthnEnabled: true,
-      passwordFormHidden: true,
-      passkeyOnly: true,
+      _messages: {
+        loginWithPasskey: 'Mit einem Passkey anmelden',
+        loginPasskeyWaiting: 'Warten auf Ihr Gerät...',
+      },
     });
-    expect(html).not.toContain('id="username"');
-    expect(autofillScript(html)).toBeNull();
+    const button = passkeyButton(html)!;
+    expect(button[0]).toContain('data-label="Mit einem Passkey anmelden"');
+    expect(button[0]).toContain('data-waiting="Warten auf Ihr Gerät..."');
+    expect(button[1]).toContain('Mit einem Passkey anmelden');
+    const code = autofillScript(html)![2];
+    expect(code).toContain("getAttribute('data-waiting')");
+    expect(code).toContain("getAttribute('data-label')");
   });
+
+  it.each(['ar', 'de', 'en', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'zh'])(
+    'midnight: messages_%s translates the passkey button',
+    (locale) => {
+      const file = readFileSync(
+        join(
+          process.cwd(),
+          'themes/midnight/login/messages',
+          `messages_${locale}.properties`,
+        ),
+        'utf-8',
+      );
+      for (const key of ['loginWithPasskey', 'loginPasskeyWaiting']) {
+        const line = file.split('\n').find((l) => l.startsWith(`${key}=`));
+        expect(line).toBeDefined();
+        expect(line!.slice(key.length + 1).trim()).not.toBe('');
+      }
+      if (locale !== 'en') {
+        // A translation, not the English text.
+        expect(file).not.toContain('loginWithPasskey=Sign in with a passkey');
+      }
+    },
+  );
 });

@@ -45,7 +45,10 @@ const CLIENT_SELECT = {
   tlsClientAuthSanIp: true,
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
+  jwks: true,
+  jwksUri: true,
   nhiIdentityId: true,
+  resourceIdentifier: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -65,6 +68,8 @@ const NHI_LOCKED_FIELDS = [
   'tlsClientAuthSanIp',
   'tlsClientAuthSanEmail',
   'tlsClientCertificateBoundAccessTokens',
+  'jwks',
+  'jwksUri',
   'grantTypes',
 ] as const;
 
@@ -84,6 +89,8 @@ const AUTH_FIELDS = [
   'tlsClientAuthSanUri',
   'tlsClientAuthSanIp',
   'tlsClientAuthSanEmail',
+  'jwks',
+  'jwksUri',
 ] as const;
 
 type AuthFieldValues = Pick<ClientAuthSettings, (typeof AUTH_FIELDS)[number]>;
@@ -98,6 +105,22 @@ function authFieldsFrom(dto: UpdateClientDto): Partial<AuthFieldValues> {
     }
   }
   return values;
+}
+
+/**
+ * The authentication fields as Prisma data: a `null` JWK Set clears the
+ * Json column (Prisma.DbNull), which a plain null cannot.
+ */
+function authData(values: Partial<AuthFieldValues>) {
+  const { jwks, ...rest } = values;
+  return {
+    ...rest,
+    ...(jwks === undefined
+      ? {}
+      : {
+          jwks: jwks === null ? Prisma.DbNull : (jwks as Prisma.InputJsonValue),
+        }),
+  };
 }
 
 /**
@@ -181,6 +204,10 @@ export class ClientsService {
     }
 
     const grantTypes = dto.grantTypes ?? ['authorization_code'];
+    const resourceIdentifier = await this.resourceIdentifierFor(
+      realm,
+      dto.resourceIdentifier,
+    );
 
     // Create service account user if client_credentials grant is enabled
     let serviceAccountUserId: string | undefined;
@@ -217,12 +244,13 @@ export class ClientsService {
         requireConsent: dto.requireConsent ?? false,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        resourceIdentifier,
         serviceAccountUserId,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
-        ...auth,
+        ...authData(auth),
       },
       select: CLIENT_SELECT,
     });
@@ -415,6 +443,8 @@ export class ClientsService {
           tlsClientAuthSanUri: true,
           tlsClientAuthSanIp: true,
           tlsClientAuthSanEmail: true,
+          jwks: true,
+          jwksUri: true,
         },
       });
       if (!stored)
@@ -425,6 +455,12 @@ export class ClientsService {
         ...auth,
       });
     }
+
+    const resourceIdentifier = await this.resourceIdentifierFor(
+      realm,
+      dto.resourceIdentifier,
+      existing.id,
+    );
 
     const updated = await this.prisma.client.update({
       where: {
@@ -444,11 +480,12 @@ export class ClientsService {
         requireConsent: dto.requireConsent,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        resourceIdentifier,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
-        ...auth,
+        ...authData(auth),
       },
       select: CLIENT_SELECT,
     });
@@ -558,6 +595,35 @@ export class ClientsService {
           'Specify explicit origins (e.g. "https://app.example.com") instead.',
       );
     }
+  }
+
+  /**
+   * The resource identifier a create or update stores: undefined when the
+   * request leaves it out, null when it clears it (null or an empty string).
+   * Another client of the realm with the same identifier is a 409: a
+   * `resource` must name exactly one resource server.
+   */
+  private async resourceIdentifierFor(
+    realm: Realm,
+    value: string | null | undefined,
+    clientDbId?: string,
+  ): Promise<string | null | undefined> {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const taken = await this.prisma.client.findFirst({
+      where: {
+        realmId: realm.id,
+        resourceIdentifier: value,
+        ...(clientDbId ? { id: { not: clientDbId } } : {}),
+      },
+      select: { clientId: true },
+    });
+    if (taken) {
+      throw new ConflictException(
+        `Client '${taken.clientId}' already has the resource identifier '${value}'`,
+      );
+    }
+    return value;
   }
 
   private async assignBuiltInScopes(realmId: string, clientDbId: string) {

@@ -21,6 +21,10 @@ import {
   type ClientAuthSettings,
 } from '../../clients/client-auth-settings.js';
 import { validateFlowSteps } from '../../auth-flow/flow-validator.js';
+import {
+  CLIENT_SCOPE_NAME_RULE,
+  isValidClientScopeName,
+} from '../../scopes/scope-names.js';
 import { policyProblems } from '../../authorization/policy-engine.js';
 import { SECRET_PLACEHOLDER } from '../secret-placeholder.js';
 import {
@@ -392,6 +396,18 @@ export function validateV2Import(payload: Item): ValidatedImport {
   });
   unique(scopes, 'clientScopes', (s) => s['name'], 'scope name');
   const scopeNames = new Set(scopes.map((s) => s['name']));
+  // A name the admin API would refuse (client scope names are public, in
+  // discovery) is not imported, and neither are the assignments to it. A
+  // warning, not a failed import; the name is not repeated in it.
+  const skippedScopes = new Set<unknown>();
+  scopes.forEach((s, i) => {
+    if (typeof s['name'] === 'string' && !isValidClientScopeName(s['name'])) {
+      skippedScopes.add(s['name']);
+      warnings.push(
+        `clientScopes[${i}]: not imported, its name ${CLIENT_SCOPE_NAME_RULE}; the clients that had it assigned do not get it`,
+      );
+    }
+  });
 
   // ─── Clients ─────────────────────────────────────────────────────────
 
@@ -426,7 +442,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
 
     for (const key of ['defaultScopes', 'optionalScopes']) {
       names(c, key, `${path}.${key}`).forEach((n, j) => {
-        if (!scopeNames.has(n))
+        if (!scopeNames.has(n) && !skippedScopes.has(n))
           fail(`${path}.${key}[${j}]`, `no client scope named '${n}'`);
       });
     }
@@ -465,6 +481,8 @@ export function validateV2Import(payload: Item): ValidatedImport {
         tlsClientAuthSanIp: (c['tlsClientAuthSanIp'] ?? null) as string | null,
         tlsClientAuthSanEmail: (c['tlsClientAuthSanEmail'] ?? null) as
           string | null,
+        jwks: c['jwks'] ?? null,
+        jwksUri: (c['jwksUri'] ?? null) as string | null,
       });
       if (problem) fail(`${path}.tokenEndpointAuthMethod`, problem);
     }

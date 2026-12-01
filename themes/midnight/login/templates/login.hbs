@@ -18,7 +18,12 @@
 
   <div class="form-group">
     <label for="password">{{msg "loginPassword"}}</label>
-    <input type="password" id="password" name="password" required autocomplete="current-password" placeholder="{{msg "loginPassword"}}">
+    <input type="password" id="password" name="password" {{#unless organizationSso}}required{{/unless}} autocomplete="current-password" placeholder="{{msg "loginPassword"}}">
+    {{#if organizationSso}}
+    {{!-- Home-realm discovery: an address in an organization's verified domain
+          goes to its SSO without a password. --}}
+    <small id="organization-sso-hint" style="display: block; margin-top: 0.35rem; color: #6b7280; font-size: 0.8rem;">{{msg "loginOrganizationSsoHint"}}</small>
+    {{/if}}
   </div>
 
   <div class="auth-row">
@@ -39,6 +44,7 @@
   <input type="hidden" name="code_challenge" value="{{code_challenge}}">
   <input type="hidden" name="code_challenge_method" value="{{code_challenge_method}}">
   <input type="hidden" name="prompt" value="{{prompt}}">
+  {{#if resource}}<input type="hidden" name="resource" value="{{resource}}">{{/if}}
   {{#if acr_values}}<input type="hidden" name="acr_values" value="{{acr_values}}">{{/if}}
   {{#if claims}}<input type="hidden" name="claims" value="{{claims}}">{{/if}}
 
@@ -111,11 +117,20 @@
 {{/if}}
 {{/unless}}
 
-{{!-- Passkey autofill: with passkeys on, the username field offers the
-      user's passkeys (WebAuthn conditional mediation). --}}
+{{!-- Passkeys: with passkeys on, a "Sign in with a passkey" button, and the
+      username field offers the user's passkeys (WebAuthn conditional
+      mediation). A passkey step without a password form has the button only. --}}
 {{#if webAuthnEnabled}}
 {{#unless passwordFormHidden}}
+<div class="auth-divider" style="margin-top: 1rem;"><span>or</span></div>
+{{/unless}}
 <div id="passkey-login-status" class="auth-error" style="display: none; margin-top: 1rem;"></div>
+<button type="button" id="passkey-login-btn" class="btn-secondary" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 0.75rem;" data-label="{{msg "loginWithPasskey"}}" data-waiting="{{msg "loginPasskeyWaiting"}}">
+  <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
+  </svg>
+  <span id="passkey-login-label">{{msg "loginWithPasskey"}}</span>
+</button>
 <script nonce="{{scriptNonce}}" data-passkey-autofill>
 (function() {
   var realmName = '{{realmName}}';
@@ -132,7 +147,7 @@
   // The rest of the request the password form carries (prompt, and what is
   // asked of acr), read from its hidden fields.
   var _authForm = document.querySelector('form.auth-form');
-  ['prompt', 'acr_values', 'claims'].forEach(function(name) {
+  ['prompt', 'acr_values', 'claims', 'resource'].forEach(function(name) {
     var field = _authForm && _authForm.querySelector('input[name="' + name + '"]');
     if (field && field.value) oauthParams[name] = field.value;
   });
@@ -144,9 +159,12 @@
   }
 
   // A pending request offers the user's passkeys in the username field's
-  // autofill list; submitting the password form aborts it.
-  var _conditional = null;      // AbortController of the pending request
-  var _conditionalRenew = null; // timer that renews it before the challenge expires
+  // autofill list; the passkey button and submitting the password form
+  // abort it.
+  var _conditional = null;        // AbortController of the pending request
+  var _conditionalOptions = null; // its options request, while in flight
+  var _conditionalSeq = 0;         // numbers the options requests; the latest one owns the slot
+  var _conditionalRenew = null;   // timer that renews it before the challenge expires
   // The server keeps a challenge (and its cookie) for 5 minutes.
   var CONDITIONAL_RENEW_MS = 4.5 * 60 * 1000;
   // Failed autofill attempts are offered again, a few times at most.
@@ -155,6 +173,49 @@
   function abortConditional() {
     if (_conditionalRenew) { clearTimeout(_conditionalRenew); _conditionalRenew = null; }
     if (_conditional) { _conditional.abort(); _conditional = null; }
+  }
+
+  // Each options request sets the browser's challenge cookie: wait for a
+  // conditional request's options before asking for new ones, so its cookie
+  // cannot arrive after (and replace) the new one.
+  async function settleConditionalOptions() {
+    if (_conditionalOptions) {
+      try { await _conditionalOptions; } catch (e) { /* aborted or failed */ }
+    }
+  }
+
+  async function fetchPasskeyOptions(signal) {
+    var optRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/options', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+      credentials: 'same-origin',
+      signal: signal,
+    });
+    if (!optRes.ok) throw new Error((await optRes.json()).message);
+    var options = await optRes.json();
+    options.challenge = base64urlToBuffer(options.challenge);
+    if (options.allowCredentials) {
+      options.allowCredentials = options.allowCredentials.map(function(c) {
+        return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
+      });
+    }
+    return options;
+  }
+
+  async function finishPasskeyLogin(assertion) {
+    var body = Object.assign({}, oauthParams, { response: encodeAssertion(assertion) });
+    var rememberMe = document.getElementById('rememberMe');
+    if (rememberMe && rememberMe.checked) body.rememberMe = 'true';
+    var verifyRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'same-origin',
+    });
+    var data = await verifyRes.json();
+    if (!verifyRes.ok) throw new Error(data.message);
+    window.location.href = data.redirectUrl || ('/realms/' + realmName + '/account');
   }
 
   async function startConditionalPasskey() {
@@ -170,20 +231,15 @@
     var controller = new AbortController();
     _conditional = controller;
     try {
-      var optRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/options', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({}),
-        credentials: 'same-origin',
-        signal: controller.signal,
-      });
-      if (!optRes.ok) throw new Error((await optRes.json()).message);
-      var options = await optRes.json();
-      options.challenge = base64urlToBuffer(options.challenge);
-      if (options.allowCredentials) {
-        options.allowCredentials = options.allowCredentials.map(function(c) {
-          return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
-        });
+      var seq = ++_conditionalSeq;
+      _conditionalOptions = fetchPasskeyOptions(controller.signal);
+      var options;
+      try {
+        options = await _conditionalOptions;
+      } finally {
+        // A newer request may have taken the slot meanwhile; only the
+        // latest one clears it.
+        if (_conditionalSeq === seq) _conditionalOptions = null;
       }
       if (controller.signal.aborted) return;
       _conditionalRenew = setTimeout(function() {
@@ -200,19 +256,7 @@
       clearTimeout(_conditionalRenew);
       _conditionalRenew = null;
       _conditional = null;
-
-      var body = Object.assign({}, oauthParams, { response: encodeAssertion(assertion) });
-      var rememberMe = document.getElementById('rememberMe');
-      if (rememberMe && rememberMe.checked) body.rememberMe = 'true';
-      var verifyRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/verify', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-        credentials: 'same-origin',
-      });
-      var data = await verifyRes.json();
-      if (!verifyRes.ok) throw new Error(data.message);
-      window.location.href = data.redirectUrl || ('/realms/' + realmName + '/account');
+      await finishPasskeyLogin(assertion);
     } catch (err) {
       if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
       if (_conditional === controller) _conditional = null;
@@ -224,7 +268,34 @@
 
   if (_authForm) { _authForm.addEventListener('submit', abortConditional); }
 
+  var _passkeyBtn = document.getElementById('passkey-login-btn');
+  var _passkeyLabel = document.getElementById('passkey-login-label');
+  if (_passkeyBtn) { _passkeyBtn.addEventListener('click', function() { passkeyLogin(); }); }
+
+  // The passkey button: a modal (not conditional) request, usernameless.
+  async function passkeyLogin() {
+    _passkeyBtn.disabled = true;
+    _passkeyLabel.textContent = _passkeyBtn.getAttribute('data-waiting');
+    showPasskeyError('');
+    abortConditional();
+
+    try {
+      await settleConditionalOptions();
+      var options = await fetchPasskeyOptions();
+      var assertion = await navigator.credentials.get({ publicKey: options });
+      if (!assertion) throw new Error('Passkey authentication was cancelled');
+      await finishPasskeyLogin(assertion);
+    } catch (err) {
+      showPasskeyError((err && err.message) || 'Passkey authentication failed');
+      _passkeyBtn.disabled = false;
+      _passkeyLabel.textContent = _passkeyBtn.getAttribute('data-label');
+      // Offer the passkeys in the username field again.
+      startConditionalPasskey();
+    }
+  }
+
   function base64urlToBuffer(base64url) {
+    if (base64url instanceof ArrayBuffer) return base64url;
     var b64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
     var bin = atob(b64);
     var buf = new Uint8Array(bin.length);
@@ -257,7 +328,6 @@
   startConditionalPasskey();
 })();
 </script>
-{{/unless}}
 {{/if}}
 
 {{#if identityProviders.length}}

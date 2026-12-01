@@ -11,6 +11,10 @@ import { Public } from '../common/decorators/public.decorator.js';
 import { ACR_VALUES_SUPPORTED } from '../authn-core/acr.js';
 import { MTLS_CONFIG, type MtlsConfig } from '../mtls/mtls-config.js';
 import { SUPPORTED_GRANT_TYPES } from '../clients/grant-types.js';
+import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
+import { ScopesService } from '../scopes/scopes.service.js';
+import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
+import { isValidClientScopeName } from '../scopes/scope-names.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -30,6 +34,7 @@ export class WellKnownController {
     @Optional()
     @Inject(MTLS_CONFIG)
     private readonly mtls?: Pick<MtlsConfig, 'enabled' | 'baseUrl'>,
+    @Optional() private readonly scopes?: ScopesService,
   ) {}
 
   /**
@@ -73,11 +78,24 @@ export class WellKnownController {
     description: 'OpenID Connect discovery document',
   })
   @ApiResponse({ status: 404, description: 'Realm not found' })
-  discovery(@CurrentRealm() realm: Realm) {
+  async discovery(@CurrentRealm() realm: Realm) {
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
     const realmUrl = `${baseUrl}/realms/${realm.name}`;
     const protocolUrl = `${realmUrl}/protocol/openid-connect`;
     const mtls = this.mtlsMetadata(realm);
+    // Every endpoint that authenticates a client takes the same methods.
+    const clientAuthMethods = [
+      'client_secret_post',
+      'client_secret_basic',
+      'private_key_jwt',
+      'none',
+      ...mtls.methods,
+    ];
+    const clientAuthAlgs = [...CLIENT_ASSERTION_ALGORITHMS];
+    // The built-in OIDC scopes, then the realm's own client scopes.
+    const scopesSupported = this.scopes
+      ? await this.scopes.realmScopeNames(realm.id)
+      : SUPPORTED_SCOPES;
 
     return {
       issuer: realmUrl,
@@ -94,23 +112,19 @@ export class WellKnownController {
       grant_types_supported: [...SUPPORTED_GRANT_TYPES],
       subject_types_supported: ['public'],
       id_token_signing_alg_values_supported: ['RS256'],
-      scopes_supported: [
-        'openid',
-        'profile',
-        'email',
-        'roles',
-        'offline_access',
-      ],
+      // Only names the admin API accepts today: a name stored before the
+      // rule existed is never echoed in this public document.
+      scopes_supported: scopesSupported.filter(isValidClientScopeName),
       // Request objects are not supported; request_uri defaults to true, so
       // it must be stated.
       request_parameter_supported: false,
       request_uri_parameter_supported: false,
-      token_endpoint_auth_methods_supported: [
-        'client_secret_post',
-        'client_secret_basic',
-        'none',
-        ...mtls.methods,
-      ],
+      token_endpoint_auth_methods_supported: clientAuthMethods,
+      token_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
+      introspection_endpoint_auth_methods_supported: clientAuthMethods,
+      introspection_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
+      revocation_endpoint_auth_methods_supported: clientAuthMethods,
+      revocation_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
       ...mtls.boundTokens,
       ...mtls.aliases,
       claims_supported: [

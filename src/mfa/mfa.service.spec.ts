@@ -516,16 +516,14 @@ describe('MfaService', () => {
       const result = await service.verifyRecoveryCode('user-1', 'ABCD1234');
 
       expect(result).toBe(true);
-      expect((prisma.recoveryCode as any).updateMany).toHaveBeenLastCalledWith(
-        {
-          where: {
-            id: 'rc-b',
-            codeHash: 'rc1a$argon-of-hashed_abcd1234',
-            used: false,
-          },
-          data: { used: true },
+      expect((prisma.recoveryCode as any).updateMany).toHaveBeenLastCalledWith({
+        where: {
+          id: 'rc-b',
+          codeHash: 'rc1a$argon-of-hashed_abcd1234',
+          used: false,
         },
-      );
+        data: { used: true },
+      });
     });
 
     it('spends no Argon2 work on input that is not in the old 8-hex shape', async () => {
@@ -841,6 +839,44 @@ describe('MfaService', () => {
       (prisma.userCredential as any).findMany.mockResolvedValue([]);
 
       expect(await service.isMfaRequired(realm, 'user-1')).toBe(false);
+    });
+
+    it('should return true when an organization of the user requires MFA', async () => {
+      const realm = { id: 'realm-1', mfaRequired: false } as Realm;
+      (prisma.userCredential as any).findMany.mockResolvedValue([]);
+      prisma.organizationMember.count.mockResolvedValue(1);
+
+      expect(await service.isMfaRequired(realm, 'user-1')).toBe(true);
+      expect(prisma.organizationMember.count).toHaveBeenCalledWith({
+        where: {
+          userId: 'user-1',
+          organization: { realmId: 'realm-1', enabled: true, requireMfa: true },
+        },
+      });
+    });
+  });
+
+  describe('isMfaPolicyRequired', () => {
+    it("is the realm's setting, without a lookup, when it is on", async () => {
+      const realm = { id: 'realm-1', mfaRequired: true } as Realm;
+      expect(await service.isMfaPolicyRequired(realm, 'user-1')).toBe(true);
+      expect(prisma.organizationMember.count).not.toHaveBeenCalled();
+    });
+
+    it("is an organization's requireMfa otherwise", async () => {
+      const realm = { id: 'realm-1', mfaRequired: false } as Realm;
+      prisma.organizationMember.count.mockResolvedValueOnce(1);
+      expect(await service.isMfaPolicyRequired(realm, 'user-1')).toBe(true);
+      prisma.organizationMember.count.mockResolvedValueOnce(0);
+      expect(await service.isMfaPolicyRequired(realm, 'user-1')).toBe(false);
+    });
+
+    it('does not count a factor the user merely has', async () => {
+      const realm = { id: 'realm-1', mfaRequired: false } as Realm;
+      (prisma.userCredential as any).findMany.mockResolvedValue([
+        { type: 'totp' },
+      ]);
+      expect(await service.isMfaPolicyRequired(realm, 'user-1')).toBe(false);
     });
   });
 

@@ -1,6 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { ProtocolMapper } from '@prisma/client';
 import { CERTIFICATE_BINDING_CLAIMS } from '../client-auth/client-certificate-resolver.js';
+import {
+  ORGANIZATION_CLAIM,
+  ORGANIZATION_MAPPER_TYPE,
+  organizationClaimValue,
+  type OrganizationClaimSource,
+} from './organization-scope.js';
 
 /**
  * Where a mapper's claims go. Keycloak's per-mapper switches, under its
@@ -93,6 +99,41 @@ export function withoutReservedClaims(
   );
 }
 
+/** Keycloak's audience mapper (`oidc-audience-mapper`). */
+export const AUDIENCE_MAPPER_TYPE = 'oidc-audience-mapper';
+
+/**
+ * The audiences the audience mappers among `mappers` add to the access
+ * token, in order and without repeats: each mapper's
+ * `included.client.audience` (a client_id) and `included.custom.audience`
+ * (any string, such as an API's URI), as in Keycloak. Only mappers that go
+ * to the access token count.
+ *
+ * `aud` is a claim only the server sets: the server reads these from the
+ * mapper configuration itself, so no other mapper (a hardcoded claim named
+ * `aud`, say) and no enrichment plugin can change a token's audience.
+ */
+export function accessTokenAudiences(
+  mappers: Pick<ProtocolMapper, 'mapperType' | 'config'>[],
+): string[] {
+  const audiences: string[] = [];
+  for (const mapper of mappers) {
+    if (mapper.mapperType !== AUDIENCE_MAPPER_TYPE) continue;
+    if (!mapperAppliesTo(mapper, 'access')) continue;
+    const config = (mapper.config ?? {}) as Record<string, unknown>;
+    for (const key of [
+      'included.client.audience',
+      'included.custom.audience',
+    ]) {
+      const value = config[key];
+      if (typeof value !== 'string') continue;
+      const audience = value.trim();
+      if (audience && !audiences.includes(audience)) audiences.push(audience);
+    }
+  }
+  return audiences;
+}
+
 /** Names the token or response in a failed mapper's log line; no user data. */
 export interface MapperLogContext {
   realm: string;
@@ -108,6 +149,18 @@ export interface MapperContext {
   lastName: string | null;
   realmRoles: string[];
   resourceAccess: Record<string, { roles: string[] }>;
+  /**
+   * The user's organizations for the `organization` claim, loaded only
+   * when an organization mapper runs (see {@link hasOrganizationMapper}).
+   */
+  organizations?: OrganizationClaimSource[];
+}
+
+/** Whether any of `mappers` writes the `organization` claim. */
+export function hasOrganizationMapper(
+  mappers: Pick<ProtocolMapper, 'mapperType'>[],
+): boolean {
+  return mappers.some((m) => m.mapperType === ORGANIZATION_MAPPER_TYPE);
 }
 
 @Injectable()
@@ -170,6 +223,9 @@ export class ProtocolMapperExecutor {
         break;
       case 'oidc-full-name-mapper':
         this.executeFullNameMapper(config, context, payload);
+        break;
+      case ORGANIZATION_MAPPER_TYPE:
+        this.executeOrganizationMembershipMapper(config, context, payload);
         break;
       default:
         break;
@@ -235,6 +291,26 @@ export class ProtocolMapperExecutor {
     } else {
       payload['aud'] = audience;
     }
+  }
+
+  /**
+   * Keycloak's organization membership mapper: the organizations in
+   * `context.organizations`, as a list of aliases or, with
+   * `addOrganizationId`, an object keyed by alias. Nothing when there are
+   * none, so a user outside any organization gets no claim.
+   */
+  private executeOrganizationMembershipMapper(
+    config: Record<string, unknown>,
+    context: MapperContext,
+    payload: Record<string, unknown>,
+  ): void {
+    const value = organizationClaimValue(context.organizations ?? [], config);
+    if (value === undefined) return;
+    const claimName =
+      typeof config['claim.name'] === 'string' && config['claim.name']
+        ? config['claim.name']
+        : ORGANIZATION_CLAIM;
+    payload[claimName] = value;
   }
 
   private executeFullNameMapper(

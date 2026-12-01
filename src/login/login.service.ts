@@ -15,9 +15,17 @@ import {
   notIdleWhere,
 } from '../sessions/session-lifetime.js';
 import { findUserByLoginName } from './login-identifier.js';
+import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
 export type LoginSessionAuthContext = AuthContext;
+
+/** What a failed sign-in answers, and a sign-in from a blocked IP. */
+export const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
+
+/** What a sign-in to a brute-force-locked account answers. */
+export const ACCOUNT_LOCKED_MESSAGE =
+  'Account is temporarily locked. Please try again later.';
 
 @Injectable()
 export class LoginService {
@@ -46,9 +54,7 @@ export class LoginService {
   ): Promise<User> {
     // Per-IP lockout: refused before the account is even looked up, with
     // the answer any failed sign-in gets.
-    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
-      throw new UnauthorizedException('Invalid credentials');
-    }
+    await this.assertIpNotLocked(realm, ip);
 
     const user = await findUserByLoginName(this.prisma, realm.id, username);
     await options.beforePasswordCheck?.(user);
@@ -59,12 +65,7 @@ export class LoginService {
         throw new UnauthorizedException('Invalid credentials');
       }
 
-      const lockStatus = this.bruteForceService.checkLocked(realm, user);
-      if (lockStatus.locked) {
-        throw new UnauthorizedException(
-          'Account is temporarily locked. Please try again later.',
-        );
-      }
+      this.assertAccountNotLocked(realm, user);
 
       // The directory knows the account by its username, not the address
       // the user may have typed.
@@ -85,12 +86,7 @@ export class LoginService {
 
     // Local user with password hash
     if (user && user.enabled && user.passwordHash) {
-      const lockStatus = this.bruteForceService.checkLocked(realm, user);
-      if (lockStatus.locked) {
-        throw new UnauthorizedException(
-          'Account is temporarily locked. Please try again later.',
-        );
-      }
+      this.assertAccountNotLocked(realm, user);
 
       // Argon2, bcrypt or a migrated PBKDF2 hash; a migrated one is moved
       // to Argon2id on success. Never throws on a malformed hash.
@@ -129,6 +125,29 @@ export class LoginService {
     await this.passwords.equalizeTiming(password);
     await this.bruteForceService.recordIpFailure(realm, ip);
     throw new UnauthorizedException('Invalid credentials');
+  }
+
+  /**
+   * The per-IP lockout (brute-force protection): a sign-in from a blocked
+   * IP is refused with the answer any failed sign-in gets (401 "Invalid
+   * credentials"). The password sign-in checks it first; a passkey sign-in
+   * checks it before its assertion.
+   */
+  async assertIpNotLocked(realm: Realm, ip?: string | null): Promise<void> {
+    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
+      throw new UnauthorizedException(INVALID_CREDENTIALS_MESSAGE);
+    }
+  }
+
+  /**
+   * The per-account lockout (brute-force protection): a locked account is
+   * refused with 401 "Account is temporarily locked", whatever proves the
+   * user (a password or a passkey).
+   */
+  assertAccountNotLocked(realm: Realm, user: User): void {
+    if (this.bruteForceService.checkLocked(realm, user).locked) {
+      throw new UnauthorizedException(ACCOUNT_LOCKED_MESSAGE);
+    }
   }
 
   async createLoginSession(
@@ -242,7 +261,15 @@ export class LoginService {
       return null;
     }
 
-    if (realm.mfaRequired && !(await this.sessionSatisfiesMfa(session))) {
+    // A second factor the realm or one of the user's organizations
+    // requires: a single-factor session (made before the user joined such
+    // an organization, or before it turned requireMfa on) no longer signs
+    // the user in. The organization check only runs for such a session.
+    const mfaRequired =
+      realm.mfaRequired ||
+      (acrStrength(session.satisfiedAcr) < acrStrength(ACR_MFA) &&
+        (await organizationRequiresMfa(this.prisma, realm.id, session.userId)));
+    if (mfaRequired && !(await this.sessionSatisfiesMfa(session))) {
       return null;
     }
 

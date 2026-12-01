@@ -150,6 +150,8 @@ function createMockScopesService() {
       .mockImplementation((scopes: string[]) => scopes.join(' ')),
     getClientEffectiveScopes: jest.fn().mockResolvedValue(['openid']),
     getScopeMappers: jest.fn().mockResolvedValue([]),
+    resolveClientScopes: jest.fn().mockResolvedValue([]),
+    organizationsForClaim: jest.fn().mockResolvedValue([]),
   };
 }
 
@@ -2286,6 +2288,47 @@ describe('AuthService', () => {
         expect(id).not.toHaveProperty('access_only');
       });
 
+      it('puts the organization claim in both tokens, from the organizations loaded for the granted scopes', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          mapper(
+            'organization',
+            {
+              'claim.name': 'organization',
+              'access.token.claim': 'true',
+              'id.token.claim': 'true',
+            },
+            'oidc-organization-membership-mapper',
+          ),
+        ]);
+        // The client has the organization scope: resolveClientScopes grants
+        // organization:<alias> as asked.
+        scopesService.parseAndValidate.mockReturnValue(['openid']);
+        scopesService.resolveClientScopes.mockResolvedValue([
+          'openid',
+          'organization:acme',
+        ]);
+        scopesService.organizationsForClaim.mockResolvedValue([
+          { id: 'org-1', alias: 'acme', name: 'Acme' },
+        ]);
+
+        const { access, id } = await redeem();
+
+        expect(access['scope']).toBe('openid organization:acme');
+        expect(scopesService.organizationsForClaim).toHaveBeenCalledWith(
+          realm.id,
+          dbUser.id,
+          ['openid', 'organization:acme'],
+        );
+        expect(access['organization']).toEqual(['acme']);
+        expect(id['organization']).toEqual(['acme']);
+      });
+
+      it('does not look up organizations without an organization mapper', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([claim('x', 'y')]);
+        await redeem();
+        expect(scopesService.organizationsForClaim).not.toHaveBeenCalled();
+      });
+
       it('never lets a mapper set a claim only the server sets in the ID token', async () => {
         const everywhere = {
           'access.token.claim': 'true',
@@ -3314,6 +3357,315 @@ describe('AuthService', () => {
       expect(accessTokenPayload.iss).toBe(
         'http://localhost:3000/realms/test-realm',
       );
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // Protecting an API: client scopes, audiences and resources (0.19.0)
+  // -----------------------------------------------------------------------
+
+  describe('protecting an API', () => {
+    const API = 'https://api.example.com';
+    const accessPayload = () =>
+      jwkService.signJwt.mock.calls[0][0] as Record<string, unknown>;
+    const audienceMapper = (config: Record<string, unknown>) => ({
+      id: 'mapper-aud',
+      clientScopeId: 'scope-orders',
+      protocol: 'openid-connect',
+      mapperType: 'oidc-audience-mapper',
+      name: 'orders audience',
+      config,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const passwordRequest = (extra: Record<string, unknown> = {}) =>
+      service.handleTokenRequest(realm, {
+        grant_type: 'password',
+        client_id: 'my-client',
+        client_secret: 'correct-secret',
+        username: 'testuser',
+        password: 'correct-password',
+        scope: 'openid',
+        ...extra,
+      } as Record<string, string>);
+
+    beforeEach(() => {
+      setupForTokenIssuance();
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      crypto.verifyPassword.mockResolvedValue(true);
+      prisma.client.findMany.mockResolvedValue([{ resourceIdentifier: API }]);
+    });
+
+    it('issues the same access token as before to a client without resource or audience mapper', async () => {
+      await passwordRequest();
+
+      const payload = accessPayload();
+      // The client itself, as a string, and the scope as requested.
+      expect(payload['aud']).toBe('my-client');
+      expect(payload['azp']).toBe('my-client');
+      expect(payload['scope']).toBe('openid');
+      // No resource is looked up and none is stored with the refresh token.
+      expect(prisma.client.findMany).not.toHaveBeenCalled();
+      const stored = (prisma.session.create.mock.calls[0][0] as any).data
+        .refreshTokens.create;
+      expect(stored).not.toHaveProperty('resource');
+    });
+
+    it('adds the audiences of the audience mappers, keeping the client first', async () => {
+      scopesService.getScopeMappers.mockResolvedValue([
+        audienceMapper({ 'included.client.audience': 'orders-api' }),
+        audienceMapper({ 'included.custom.audience': API }),
+        // Not for the access token: left out.
+        audienceMapper({
+          'included.custom.audience': 'https://id-only.example.com',
+          'access.token.claim': 'false',
+        }),
+      ]);
+
+      await passwordRequest();
+
+      expect(accessPayload()['aud']).toEqual(['my-client', 'orders-api', API]);
+      expect(accessPayload()['azp']).toBe('my-client');
+    });
+
+    it('lets no other mapper set the audience', async () => {
+      scopesService.getScopeMappers.mockResolvedValue([
+        {
+          ...audienceMapper({ 'claim.name': 'aud', 'claim.value': 'evil' }),
+          mapperType: 'oidc-hardcoded-claim-mapper',
+        },
+      ]);
+
+      await passwordRequest();
+
+      expect(accessPayload()['aud']).toBe('my-client');
+    });
+
+    it('issues the token for the requested resource (RFC 8707)', async () => {
+      scopesService.getScopeMappers.mockResolvedValue([
+        audienceMapper({ 'included.client.audience': 'orders-api' }),
+      ]);
+
+      await passwordRequest({ resource: API });
+
+      expect(prisma.client.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: realm.id,
+          resourceIdentifier: { in: [API] },
+          enabled: true,
+        },
+        select: { resourceIdentifier: true },
+      });
+      // The resource alone: the token is for that API.
+      expect(accessPayload()['aud']).toBe(API);
+      expect(accessPayload()['azp']).toBe('my-client');
+      // The refresh token keeps it for the tokens it is refreshed into.
+      const stored = (prisma.session.create.mock.calls[0][0] as any).data
+        .refreshTokens.create;
+      expect(stored.resource).toEqual([API]);
+    });
+
+    it('refuses a resource the realm has no resource server for, before checking the password', async () => {
+      prisma.client.findMany.mockResolvedValue([]);
+
+      await expectOAuthError(
+        passwordRequest({ resource: 'https://unknown.example.com' }),
+        'invalid_target',
+        400,
+      );
+      // Only the client secret was checked, not the user's password.
+      expect(crypto.verifyPassword).not.toHaveBeenCalledWith(
+        dbUser.passwordHash,
+        expect.anything(),
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('refuses a resource that is not an absolute URI', async () => {
+      await expectOAuthError(
+        passwordRequest({ resource: 'orders-api' }),
+        'invalid_target',
+      );
+      expect(prisma.client.findMany).not.toHaveBeenCalled();
+    });
+
+    it("refuses a client scope that is not the client's with invalid_scope", async () => {
+      const { InvalidScopeError } = await import('../scopes/scope-names.js');
+      scopesService.resolveClientScopes.mockRejectedValue(
+        new InvalidScopeError(['orders:write']),
+      );
+
+      await expectOAuthError(
+        passwordRequest({ scope: 'openid orders:write' }),
+        'invalid_scope',
+        400,
+      );
+      expect(scopesService.resolveClientScopes).toHaveBeenCalledWith(
+        expect.objectContaining({ id: dbClient.id }),
+        'openid orders:write',
+        { strict: true },
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it("grants the client's own client scopes after the built-in ones", async () => {
+      scopesService.parseAndValidate.mockReturnValue(['openid']);
+      scopesService.resolveClientScopes.mockResolvedValue([
+        'openid',
+        'orders:read',
+      ]);
+
+      const result = await passwordRequest({ scope: 'openid orders:read' });
+
+      expect(accessPayload()['scope']).toBe('openid orders:read');
+      expect(result.scope).toBe('openid orders:read');
+      // Their mappers run too.
+      expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
+        ['openid', 'orders:read'],
+        realm.id,
+      );
+    });
+
+    describe('client_credentials', () => {
+      const ccRequest = (extra: Record<string, unknown> = {}) =>
+        service.handleTokenRequest(realm, {
+          grant_type: 'client_credentials',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          ...extra,
+        } as Record<string, string>);
+
+      it('gives a client without a service account the resource as aud', async () => {
+        await ccRequest({ resource: API });
+
+        expect(accessPayload()).toMatchObject({
+          aud: API,
+          azp: 'my-client',
+          sub: dbClient.id,
+        });
+      });
+
+      it('keeps the client as aud without a resource', async () => {
+        await ccRequest();
+
+        expect(accessPayload()['aud']).toBe('my-client');
+        expect(accessPayload()['scope']).toBe('openid');
+      });
+
+      it('gives a service account token the resource as aud', async () => {
+        setupValidClient({
+          ...dbClient,
+          serviceAccountUserId: dbUser.id,
+        } as typeof dbClient);
+
+        await ccRequest({ resource: API, scope: 'openid' });
+
+        expect(accessPayload()['aud']).toBe(API);
+        expect(accessPayload()['sub']).toBe(dbUser.id);
+      });
+    });
+
+    describe('refresh', () => {
+      const stored = {
+        id: 'rt-1',
+        sessionId: 'session-1',
+        tokenHash: FAKE_REFRESH_TOKEN_HASH,
+        clientId: 'my-client',
+        scope: 'openid',
+        revoked: false,
+        resource: [API],
+        expiresAt: new Date(Date.now() + 3600 * 1000),
+        session: {
+          id: 'session-1',
+          user: dbUser,
+          satisfiedAcr: null as string | null,
+          amr: [] as string[],
+        },
+      };
+      const refresh = (extra: Record<string, unknown> = {}) =>
+        service.handleTokenRequest(realm, {
+          grant_type: 'refresh_token',
+          refresh_token: 'orig-opaque-rt',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          ...extra,
+        } as Record<string, string>);
+
+      beforeEach(() => {
+        prisma.refreshToken.findUnique.mockResolvedValue(stored);
+        prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+      });
+
+      it('keeps the resources of the refresh token', async () => {
+        await refresh();
+
+        expect(accessPayload()['aud']).toBe(API);
+        expect(prisma.refreshToken.create).toHaveBeenCalledWith({
+          data: expect.objectContaining({ resource: [API] }),
+        });
+      });
+
+      it('refuses a resource the refresh token was not issued for', async () => {
+        prisma.client.findMany.mockResolvedValue([
+          { resourceIdentifier: 'https://other.example.com' },
+        ]);
+
+        await expectOAuthError(
+          refresh({ resource: 'https://other.example.com' }),
+          'invalid_target',
+        );
+        // Refused before the token is rotated.
+        expect(prisma.refreshToken.updateMany).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('authorization_code', () => {
+      const code = {
+        id: 'authcode-1',
+        code: 'valid-auth-code',
+        clientId: dbClient.id,
+        userId: dbUser.id,
+        redirectUri: 'https://app.example.com/callback',
+        scope: 'openid',
+        nonce: null,
+        codeChallenge: null,
+        codeChallengeMethod: null,
+        acrValues: null as string | null,
+        satisfiedAcr: null as string | null,
+        amr: [] as string[],
+        resource: [API, 'https://billing.example.com'],
+        used: true,
+        expiresAt: new Date(Date.now() + 60_000),
+        createdAt: new Date(),
+      };
+      const exchange = (extra: Record<string, unknown> = {}) =>
+        service.handleTokenRequest(realm, {
+          grant_type: 'authorization_code',
+          code: 'valid-auth-code',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          redirect_uri: 'https://app.example.com/callback',
+          ...extra,
+        } as Record<string, string>);
+
+      beforeEach(() => {
+        prisma.authorizationCode.update.mockResolvedValue(code);
+      });
+
+      it('issues the token for the resources of the authorization request', async () => {
+        await exchange();
+
+        expect(accessPayload()['aud']).toEqual([
+          API,
+          'https://billing.example.com',
+        ]);
+      });
+
+      it('narrows them to the resource of the token request', async () => {
+        await exchange({ resource: API });
+
+        expect(accessPayload()['aud']).toBe(API);
+      });
     });
   });
 });

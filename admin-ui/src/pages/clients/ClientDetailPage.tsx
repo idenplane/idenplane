@@ -15,6 +15,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
+import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 
 export default function ClientDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -69,6 +70,7 @@ export default function ClientDetailPage() {
     backchannelLogoutUri: '',
     backchannelLogoutSessionRequired: true,
     allowInsecureWildcardRedirectUris: false,
+    resourceIdentifier: '',
   });
 
   // Seed the editable form from fetched data when the loaded client changes.
@@ -87,6 +89,7 @@ export default function ClientDetailPage() {
       backchannelLogoutUri: client.backchannelLogoutUri || '',
       backchannelLogoutSessionRequired: client.backchannelLogoutSessionRequired ?? true,
       allowInsecureWildcardRedirectUris: client.allowInsecureWildcardRedirectUris ?? false,
+      resourceIdentifier: client.resourceIdentifier || '',
     });
   }
 
@@ -119,6 +122,8 @@ export default function ClientDetailPage() {
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
+        // Empty clears it: the client is then no longer a resource server.
+        resourceIdentifier: form.resourceIdentifier.trim() || null,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['client', name, id] });
@@ -382,6 +387,27 @@ export default function ClientDetailPage() {
         </div>
 
         <div className="border-t border-line pt-4">
+          <h3 className="mb-3 text-sm font-semibold text-fg">API (resource server)</h3>
+          <div>
+            <label htmlFor="field-client-resourceIdentifier" className="mb-1.5 block text-sm font-medium text-muted">
+              Resource identifier
+            </label>
+            <input
+              id="field-client-resourceIdentifier"
+              type="url"
+              value={form.resourceIdentifier}
+              onChange={(e) => setForm({ ...form, resourceIdentifier: e.target.value })}
+              placeholder="https://api.example.com"
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <p className="mt-1 text-xs text-subtle">
+              Set this when the client is an API. A token requested with <code>resource</code> set to this URI has it
+              as its audience, and this client may introspect such tokens. Leave empty for an ordinary client.
+            </p>
+          </div>
+        </div>
+
+        <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">Backchannel Logout</h3>
           <div>
             <label htmlFor="field-client-backchannelLogoutUri" className="mb-1.5 block text-sm font-medium text-muted">
@@ -474,6 +500,15 @@ export default function ClientDetailPage() {
             {regenerateMutation.isPending ? 'Regenerating...' : 'Regenerate Secret'}
           </button>
         </div>
+      )}
+
+      {client.clientType === 'CONFIDENTIAL' && !client.nhiIdentityId && (
+        <ClientAuthenticationPanel
+          key={client.updatedAt}
+          realm={name!}
+          client={client}
+          canWrite={canWrite}
+        />
       )}
 
       {/* Client Scopes */}

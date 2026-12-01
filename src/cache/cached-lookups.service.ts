@@ -175,4 +175,24 @@ export class CachedLookupsService {
   ): Promise<T> {
     return this.cache.localScopeMappers(realmId, scopeNames, load);
   }
+
+  /**
+   * The client scopes a client may be granted (its default and optional
+   * ones), read by `load` on a miss. Dropped whenever a client scope or an
+   * assignment changes.
+   */
+  clientScopes<T extends object>(
+    clientDbId: string,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    return this.cache.localClientScopes(clientDbId, load);
+  }
+
+  /** The names of a realm's client scopes, read by `load` on a miss. */
+  realmScopeNames<T extends object>(
+    realmId: string,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    return this.cache.localRealmScopeNames(realmId, load);
+  }
 }

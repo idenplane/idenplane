@@ -214,7 +214,8 @@ All lifetimes are integers in seconds.
 | `postLogoutRedirectUris` | string[] | — | Allowed `post_logout_redirect_uri` values; falls back to `redirectUris` when empty |
 | `webOrigins` | string[] | — | Allowed CORS origins (`*` is refused) |
 | `grantTypes` | string[] | `["authorization_code"]` | Allowed grants: `authorization_code`, `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` |
-| `tokenEndpointAuthMethod` | string | — | `client_secret_basic`, `client_secret_post`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `tokenEndpointAuthMethod` | string | — | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `jwks` / `jwksUri` | object / string | — | `private_key_jwt`: the client's public keys, inline or at a URL (exactly one); see [private_key_jwt](../guides/private-key-jwt.mdx) |
 | `backchannelLogoutUri` | string | — | OIDC back-channel logout URL |
 | `requiredAcr` | string | — | Minimum ACR for this client |
 
@@ -338,12 +339,13 @@ Brute-force protection locks an account for a while after repeated failed sign-i
 2. While it is locked, sign-in is refused before the password is checked, with the same answer for a right and a wrong password.
 3. The lock ends by itself. Failures stay counted for the rest of the window, so a wrong password right after the lock locks it again (progressive lockout).
 4. A successful sign-in clears the failures.
+5. A locked account cannot sign in with a passkey either (the **Sign in with a passkey** button, passkey autofill, or a passkey step in a custom authentication flow): once the passkey is verified, the sign-in is refused with the same "Account is temporarily locked" answer, before it counts as a use of the passkey (since 0.19.0).
 
 ### Per-IP lockout
 
 The account lockout does not stop password spraying: one client trying a common password against many usernames, a few guesses each. The per-IP lockout counts the failed sign-ins of each client IP across all usernames of the realm, unknown usernames included:
 
-1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page, the password grant, device approval and (for `master`) the admin console.
+1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page (password and passkey sign-in, custom authentication flows included), the password grant, device approval and (for `master`) the admin console.
 2. A blocked attempt gets the same "Invalid credentials" answer as any failed sign-in, before the username or password is looked at, so the block reveals nothing about accounts. It is not counted, so it does not extend the block.
 3. No account is locked. The cost is that everyone signing in from the blocked IP, for example behind one office NAT, is refused until the block ends. Raise `ipLockoutMaxFailures` for realms with many users behind one address, or turn the lockout off.
 4. The client IP is the one used for the rate limits: `X-Forwarded-For` counts only from a trusted proxy (`TRUSTED_PROXIES`).
@@ -418,6 +420,8 @@ A client scope's protocol mappers add claims when the scope is granted. Each map
 A switch is `true` or `false` (a boolean or the string, as in a Keycloak export); any other value is refused with `400`. A mapper added through the API gets `"true"` for each switch it leaves out, as the Keycloak admin console does. Updating a mapper's `config` keeps the stored switches the new config leaves out.
 
 A mapper stored before 0.18.0 has no switches and keeps what it did then: its claims go to the access token only. As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`. The built-in mappers of a new realm go to all three, except `realm roles`, which goes to the access token only.
+
+In the admin console (**Client Scopes**, a scope, **Protocol Mappers**), the switches are the checkboxes **Add to access token**, **Add to ID token** and **Add to userinfo**, all on for a new mapper; the rest of the config stays a JSON field. The mapper list shows where each mapper's claims go, read as above, and **Edit** changes a mapper's name, switches and config.
 
 ```bash
 # Add a hardcoded claim to the ID token and UserInfo, not the access token

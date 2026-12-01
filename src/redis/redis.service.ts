@@ -111,6 +111,21 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     await this.client!.set(key, value, 'EX', ttlSeconds);
   }
 
+  /**
+   * Sets the key only if it does not exist (SET NX EX), atomically: true
+   * when this call set it, false when it was already there, null when Redis
+   * is not available.
+   */
+  async setIfAbsent(
+    key: string,
+    value: string,
+    ttlSeconds: number,
+  ): Promise<boolean | null> {
+    if (!this.isAvailable()) return null;
+    const result = await this.client!.set(key, value, 'EX', ttlSeconds, 'NX');
+    return result === 'OK';
+  }
+
   async del(key: string): Promise<void> {
     if (!this.isAvailable()) return;
     await this.client!.del(key);

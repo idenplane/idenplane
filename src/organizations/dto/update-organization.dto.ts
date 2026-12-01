@@ -45,4 +45,22 @@ export class UpdateOrganizationDto {
   @IsOptional()
   @IsBoolean()
   requireMfa?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Home-realm discovery: a sign-in with an email address in one of the organization's verified domains goes to its SSO connection (the linked identity provider) instead of asking for a password.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  ssoRedirectByEmailDomain?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Add users as members when their verified email address is in one of the organization's verified domains, or when they sign in through one of its SSO connections (with a verified address).",
+  })
+  @IsOptional()
+  @IsBoolean()
+  autoAssignMembers?: boolean;
 }

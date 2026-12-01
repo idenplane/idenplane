@@ -7,6 +7,8 @@ import type { RuntimeStep } from './flow-graph.js';
 import { ACR_MFA, ACR_PASSWORD } from '../authn-core/acr.js';
 import { AUTHN_TXN_COOKIE } from '../authn-core/cookies.js';
 import { mintFlowSessionProof } from '../authn-core/flow-contracts.js';
+import { UnauthorizedException } from '@nestjs/common';
+import { LoginCaptchaUnavailableException } from '../captcha/login-captcha.service.js';
 
 const ENV = 'AUTH_FLOW_RUNTIME_ENABLED';
 
@@ -524,8 +526,165 @@ describe('FlowRuntimeService.dispatch', () => {
         realm,
         expect.anything(),
         alice.id,
+        expect.any(String),
       );
       expect(store.destroy).toHaveBeenCalledWith('txn-1');
+    });
+  });
+
+  describe('CAPTCHA on a password step (captchaOnLogin)', () => {
+    const captchaRealm = {
+      ...(realm as object),
+      captchaOnLogin: true,
+      captchaProvider: 'hcaptcha',
+      hcaptchaSiteKey: 'hc-site',
+    } as never;
+    let loginCaptcha: {
+      enforce: jest.Mock;
+      enforceFor: jest.Mock;
+      isRequired: jest.Mock;
+      isRequiredFor: jest.Mock;
+    };
+    const dispatchIn = (
+      r: never,
+      submission: Parameters<FlowRuntimeService['dispatch']>[1],
+    ) => runtime.dispatch(r, submission, req as never, res as never);
+    const withToken = () => ({
+      ...password(),
+      form: { 'h-captcha-response': 'hc-token' },
+    });
+
+    beforeEach(() => {
+      loginCaptcha = {
+        enforce: jest.fn().mockResolvedValue(undefined),
+        enforceFor: jest.fn().mockResolvedValue(undefined),
+        isRequired: jest.fn().mockResolvedValue(false),
+        isRequiredFor: jest.fn().mockResolvedValue(false),
+      };
+      Object.assign(runtime, { loginCaptcha });
+    });
+
+    it('checks the CAPTCHA for the named account before the password', async () => {
+      await dispatchIn(captchaRealm, withToken());
+      expect(loginCaptcha.enforceFor).toHaveBeenCalledWith(
+        captchaRealm,
+        expect.any(String),
+        'alice',
+        'hc-token',
+        expect.any(String),
+      );
+      expect(handlers.password).toHaveBeenCalled();
+      expect(loginCaptcha.enforceFor.mock.invocationCallOrder[0]).toBeLessThan(
+        handlers.password.mock.invocationCallOrder[0],
+      );
+    });
+
+    it('checks it for the identified user on a later password step', async () => {
+      steps = [
+        step({ id: 'pk', type: 'webauthn', order: 1 }),
+        step({ id: 'pw', type: 'password', order: 2 }),
+      ];
+      current.state = txnState({
+        userId: alice.id,
+        mainStepId: 'pw',
+        currentStepId: 'pw',
+        receipts: [{ stepId: 'pk', amr: ['hwk'], at: 1 }] as never,
+      });
+      await dispatchIn(captchaRealm, withToken());
+      expect(loginCaptcha.enforce).toHaveBeenCalledWith(
+        captchaRealm,
+        expect.any(String),
+        alice.id,
+        'hc-token',
+        expect.any(String),
+      );
+      expect(loginCaptcha.enforceFor).not.toHaveBeenCalled();
+    });
+
+    it('refuses a missing or wrong CAPTCHA like a wrong password, without checking or counting anything', async () => {
+      loginCaptcha.enforceFor.mockRejectedValue(
+        new UnauthorizedException('Invalid credentials'),
+      );
+      await dispatchIn(captchaRealm, password());
+      expect(handlers.password).not.toHaveBeenCalled();
+      expect(store.begin).not.toHaveBeenCalled();
+      expect(store.commit).not.toHaveBeenCalled();
+      expect(store.destroy).not.toHaveBeenCalled();
+      const url = new URL(redirectedTo(), 'https://idp.example');
+      expect(url.pathname).toBe('/realms/acme/login');
+      expect(url.searchParams.get('error')).toBe('Invalid credentials');
+      expect(url.searchParams.get('captcha')).toBe('1');
+    });
+
+    it('fails closed when the CAPTCHA cannot be verified', async () => {
+      loginCaptcha.enforceFor.mockRejectedValue(
+        new LoginCaptchaUnavailableException(),
+      );
+      await dispatchIn(captchaRealm, password());
+      expect(handlers.password).not.toHaveBeenCalled();
+      const url = new URL(redirectedTo(), 'https://idp.example');
+      expect(url.searchParams.get('error')).toBe(
+        'Sign-in is temporarily unavailable. Please try again later.',
+      );
+    });
+
+    it('asks for the widget after a failed password once one is required', async () => {
+      handlers.password.mockResolvedValue({
+        kind: 'failed',
+        message: 'Invalid credentials',
+      });
+      loginCaptcha.isRequiredFor.mockResolvedValue(true);
+      await dispatchIn(captchaRealm, password());
+      expect(loginCaptcha.isRequiredFor).toHaveBeenCalledWith(
+        captchaRealm,
+        expect.any(String),
+        'alice',
+      );
+      const url = new URL(redirectedTo(), 'https://idp.example');
+      expect(url.searchParams.get('error')).toBe('Invalid credentials');
+      expect(url.searchParams.get('captcha')).toBe('1');
+    });
+
+    it('does nothing with captchaOnLogin off', async () => {
+      handlers.password.mockResolvedValue({
+        kind: 'failed',
+        message: 'Invalid credentials',
+      });
+      await dispatch(password());
+      expect(loginCaptcha.enforceFor).not.toHaveBeenCalled();
+      expect(loginCaptcha.isRequiredFor).not.toHaveBeenCalled();
+      expect(redirectedTo()).not.toContain('captcha=1');
+    });
+
+    it('renders the widget on the password step, with the provider in the page CSP', async () => {
+      await runtime.showLoginPage(
+        captchaRealm,
+        { captcha: '1' },
+        req as never,
+        res as never,
+      );
+      const [, , , view, locals, , options] = theme.render.mock.calls.at(
+        -1,
+      ) as unknown[];
+      expect(view).toBe('login');
+      expect(locals).toMatchObject({
+        captcha: { provider: 'hcaptcha', siteKey: 'hc-site' },
+      });
+      expect(
+        (options as { cspSources: Record<string, string[]> }).cspSources[
+          'script-src'
+        ],
+      ).toContain('https://hcaptcha.com');
+    });
+
+    it('renders no widget while none is required', async () => {
+      await runtime.showLoginPage(captchaRealm, {}, req as never, res as never);
+      expect(loginCaptcha.isRequired).toHaveBeenCalled();
+      const [, , , , locals, , options] = theme.render.mock.calls.at(
+        -1,
+      ) as unknown[];
+      expect(locals).toMatchObject({ captcha: null });
+      expect(options).toBeUndefined();
     });
   });
 

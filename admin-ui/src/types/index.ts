@@ -156,6 +156,15 @@ export interface User {
   updatedAt: string;
 }
 
+/** RFC 7591 token_endpoint_auth_method values the server accepts. */
+export type TokenEndpointAuthMethod =
+  | 'client_secret_basic'
+  | 'client_secret_post'
+  | 'none'
+  | 'tls_client_auth'
+  | 'self_signed_tls_client_auth'
+  | 'private_key_jwt';
+
 export interface Client {
   id: string;
   realmId: string;
@@ -177,7 +186,20 @@ export interface Client {
   requireConsent: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
+  /**
+   * Set on a resource server (an API): its RFC 8707 resource identifier. A
+   * token requested with `resource` set to it has it as its `aud`.
+   */
+  resourceIdentifier?: string | null;
   serviceAccountUserId: string | null;
+  /** null: inferred from clientType (a secret method, or none). */
+  tokenEndpointAuthMethod?: TokenEndpointAuthMethod | null;
+  /** private_key_jwt: the client’s public keys, inline. */
+  jwks?: Record<string, unknown> | null;
+  /** private_key_jwt: where the client publishes its public keys. */
+  jwksUri?: string | null;
+  /** Set for the OAuth client of an NHI identity (managed there). */
+  nhiIdentityId?: string | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -33,4 +33,6 @@ export const SENSITIVE_BODY_FIELDS = [
   // A webhook's signing secret and an NHI credential's private key.
   'secret',
   'privateKeyPem',
+  // A private_key_jwt client assertion: a bearer credential until it expires.
+  'client_assertion',
 ] as const;

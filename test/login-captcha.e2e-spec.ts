@@ -22,6 +22,14 @@ import {
 } from '../src/captcha/captcha.service';
 import { EmailService } from '../src/email/email.service';
 import { CacheService } from '../src/cache/cache.service';
+import {
+  PASSWORD_ONLY,
+  authorizeUrl,
+  bindRealm,
+  createFlow,
+  isCodeResponse,
+  withRuntimeEnv,
+} from './helpers/auth-flow';
 
 const REALM = 'login-captcha-e2e';
 const RIGHT = 'TestPassword123!';
@@ -326,6 +334,154 @@ describe('CAPTCHA on sign-in and forgot password (e2e)', () => {
       } finally {
         await configure({ captchaOnLogin: true });
       }
+    });
+  });
+
+  /** Failed sign-ins of the seeded account, from another IP. */
+  const accountFailures = () =>
+    ctx.prisma.loginFailure.createMany({
+      data: Array.from({ length: AFTER }, () => ({
+        realmId: seeded.realm.id,
+        userId: seeded.user.id,
+        ipAddress: '198.51.100.7',
+      })),
+    });
+
+  describe('custom authentication flow password step', () => {
+    let restoreEnv: () => void;
+
+    beforeAll(async () => {
+      restoreEnv = withRuntimeEnv('true');
+      const flow = await createFlow(
+        ctx.prisma,
+        seeded.realm.id,
+        'captcha-pw-only',
+        PASSWORD_ONLY,
+      );
+      await bindRealm(ctx.prisma, seeded.realm.id, flow.id);
+    });
+
+    afterAll(async () => {
+      await bindRealm(ctx.prisma, seeded.realm.id, null, false);
+      restoreEnv();
+    });
+
+    /** /auth, then the flow's password step. */
+    const startFlow = async () => {
+      const browser = new Browser(ctx.app);
+      const auth = await browser.get(authorizeUrl(REALM));
+      expect(auth.status).toBe(302);
+      const page = await browser.get(`/realms/${REALM}/login`);
+      expect(page.status).toBe(200);
+      return { browser, page };
+    };
+
+    it('asks for the CAPTCHA before the password once the account needs one, and signs in with it', async () => {
+      await accountFailures();
+      const before = await failureCount();
+      const { browser, page } = await startFlow();
+      expect(hasWidget(page.text)).toBe(false);
+
+      // No answer: refused like a wrong password, nothing counted, widget asked for.
+      const refused = await browser.post(`/realms/${REALM}/login`, {
+        username: 'testuser',
+        password: RIGHT,
+        _csrf: csrfFrom(page.text),
+      });
+      expect(refused.status).toBe(302);
+      const location = String(refused.headers.location);
+      expect(errorOf(location)).toBe('Invalid credentials');
+      expect(location).toContain('captcha=1');
+      expect(await failureCount()).toBe(before);
+      expect(received).toHaveLength(0);
+
+      // The step comes back with the widget, under the provider's CSP.
+      const again = await browser.get(location);
+      expect(again.status).toBe(200);
+      expect(hasWidget(again.text)).toBe(true);
+      expect(again.headers['content-security-policy']).toContain(
+        'https://hcaptcha.com',
+      );
+
+      // With a good answer the same transaction goes on to the code.
+      const ok = await browser.post(`/realms/${REALM}/login`, {
+        username: 'testuser',
+        password: RIGHT,
+        _csrf: csrfFrom(again.text),
+        'h-captcha-response': 'good',
+      });
+      expect(isCodeResponse(String(ok.headers.location))).toBe(true);
+      expect(received).toHaveLength(1);
+      expect(received[0].provider).toBe('hcaptcha');
+    });
+
+    it('shows the widget after the failures that make it required', async () => {
+      const { browser, page } = await startFlow();
+      let csrf = csrfFrom(page.text);
+      let last = '';
+      for (let i = 1; i <= AFTER; i++) {
+        const res = await browser.post(`/realms/${REALM}/login`, {
+          username: 'testuser',
+          password: WRONG,
+          _csrf: csrf,
+        });
+        last = String(res.headers.location);
+        expect(errorOf(last)).toBe('Invalid credentials');
+        expect(last.includes('captcha=1')).toBe(i === AFTER);
+        const next = await browser.get(last);
+        csrf = csrfFrom(next.text);
+        expect(hasWidget(next.text)).toBe(i === AFTER);
+      }
+      expect(received).toHaveLength(0);
+    });
+  });
+
+  describe('password step-up', () => {
+    const PASSWORD_ACR = 'urn:idenplane:acr:password';
+
+    it('refuses the password without the CAPTCHA once the account needs one, and says which widget to show', async () => {
+      const { browser } = await signIn(RIGHT);
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(true);
+      const verify = (body: Record<string, unknown>) =>
+        browser.postJson(`/realms/${REALM}/step-up/verify`, {
+          acr: PASSWORD_ACR,
+          client_id: 'test-client',
+          ...body,
+        });
+
+      // Not required yet: a wrong password is a plain "Invalid password".
+      const wrong = await verify({ password: WRONG });
+      expect(wrong.status).toBe(401);
+      expect(wrong.body).not.toHaveProperty('captcha_required');
+      await ctx.prisma.loginFailure.deleteMany({
+        where: { realm: { name: REALM } },
+      });
+
+      await accountFailures();
+      const before = await failureCount();
+      const refused = await verify({ password: RIGHT });
+      expect(refused.status).toBe(401);
+      expect(refused.body).toMatchObject({
+        message: 'Invalid password',
+        captcha_required: true,
+        captcha: {
+          provider: 'hcaptcha',
+          site_key: 'hc-site-key',
+          token_field: 'h-captcha-response',
+        },
+      });
+      // Not counted as a failed sign-in; no provider called.
+      expect(await failureCount()).toBe(before);
+      expect(received).toHaveLength(0);
+
+      const bad = await verify({ password: RIGHT, captcha_token: 'bad' });
+      expect(bad.status).toBe(401);
+      expect(await failureCount()).toBe(before);
+
+      const ok = await verify({ password: RIGHT, captcha_token: 'good' });
+      expect(ok.status).toBe(201);
+      expect(ok.body).toMatchObject({ status: 'success', acr: PASSWORD_ACR });
+      expect(received).toHaveLength(2);
     });
   });
 

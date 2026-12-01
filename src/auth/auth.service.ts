@@ -23,11 +23,20 @@ import {
 } from '../client-auth/client-certificate-resolver.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { InvalidScopeError, isBuiltInScope } from '../scopes/scope-names.js';
 import {
+  accessTokenAudiences,
   ProtocolMapperExecutor,
   withoutReservedClaims,
+  hasOrganizationMapper,
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
+import {
+  INVALID_TARGET,
+  InvalidTargetError,
+  narrowResources,
+  resolveResources,
+} from '../authn-core/resource-indicators.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { MfaService } from '../mfa/mfa.service.js';
@@ -113,6 +122,12 @@ interface IssueTokensOptions {
    * refresh grant). A refresh token never outlives its session.
    */
   sessionExpiresAt?: Date;
+  /**
+   * The RFC 8707 resources the access token is for, already checked: they
+   * become its `aud`, and the refresh token keeps them. Empty or left out:
+   * the client itself, plus what its audience mappers add.
+   */
+  resources?: string[];
 }
 
 /**
@@ -208,6 +223,43 @@ export function withProtectedClaims(
     }
   }
   return result;
+}
+
+/**
+ * The `aud` of an access token issued to `clientId`:
+ *
+ * - the resources the request named (RFC 8707), when it named any: the
+ *   token is for those APIs only;
+ * - otherwise the client itself, then the audiences its audience mappers
+ *   add. Without such a mapper that is the client's id alone, a string, as
+ *   before 0.19.0.
+ *
+ * The client stays the token's `azp` either way.
+ */
+export function accessTokenAudience(
+  clientId: string,
+  resources: string[],
+  mappers: Pick<ProtocolMapper, 'mapperType' | 'config'>[],
+): string | string[] {
+  const audience =
+    resources.length > 0
+      ? resources
+      : [
+          clientId,
+          ...accessTokenAudiences(mappers).filter((a) => a !== clientId),
+        ];
+  return audience.length === 1 ? audience[0] : audience;
+}
+
+/** The `error` and HTTP status of a refused scope or resource. */
+function asTokenError(err: unknown): unknown {
+  if (err instanceof InvalidScopeError) {
+    return new OAuthTokenError('invalid_scope', err.message);
+  }
+  if (err instanceof InvalidTargetError) {
+    return new OAuthTokenError(INVALID_TARGET, err.message);
+  }
+  return err;
 }
 
 /**
@@ -380,12 +432,13 @@ export class AuthService {
 
     const { client_id, username, password, scope } = body;
 
-    const { binding } = await this.validateClientForTokens(
+    const { client, binding } = await this.validateClientForTokens(
       realm,
       body,
       'password',
       { ctx },
     );
+    const resources = await this.checkTokenRequest(realm, client, body);
 
     if (!username || !password) {
       throw new OAuthTokenError(
@@ -604,7 +657,7 @@ export class AuthService {
       ['pwd'],
       undefined,
       false,
-      { binding },
+      { binding, resources },
     );
   }
 
@@ -624,12 +677,13 @@ export class AuthService {
     // also permitted by passing undefined (skipping the grant-type allowlist check)
     // because the user has already authenticated via the password grant and is
     // simply completing the second factor here.
-    const { binding } = await this.validateClientForTokens(
+    const { client, binding } = await this.validateClientForTokens(
       realm,
       body,
       'urn:ietf:params:oauth:grant-type:mfa-otp',
       { ctx },
     );
+    const resources = await this.checkTokenRequest(realm, client, body);
 
     if (!mfa_token || !otp) {
       throw new OAuthTokenError(
@@ -756,7 +810,7 @@ export class AuthService {
       ['pwd', 'otp'],
       undefined,
       false,
-      { binding },
+      { binding, resources },
     );
   }
 
@@ -773,6 +827,7 @@ export class AuthService {
       'client_credentials',
       { ctx },
     );
+    const resources = await this.checkTokenRequest(realm, client, body);
 
     // If client has a service account user, issue tokens through that user
     if (client.serviceAccountUserId) {
@@ -796,7 +851,7 @@ export class AuthService {
           undefined,
           undefined,
           false,
-          { binding },
+          { binding, resources },
         );
       }
     }
@@ -804,16 +859,16 @@ export class AuthService {
     // Fallback: basic client_credentials token without user context. The
     // scope is validated like any other grant's, never copied as sent.
     const signingKey = await this.getActiveSigningKey(realm.id);
-    const scopes = this.scopesService.parseAndValidate(scope);
     const grantedScope = this.scopesService.toString(
-      scopes.length > 0 ? scopes : ['openid'],
+      await this.grantedScopes(realm, client_id, scope, false),
     );
 
     const accessToken = await this.jwkService.signJwt(
       {
         iss: this.getIssuer(realm),
         sub: client.id,
-        aud: client_id,
+        // No mapper runs on this path: the client, or the resources.
+        aud: accessTokenAudience(client_id, resources, []),
         scope: grantedScope,
         typ: 'Bearer',
         azp: client_id,
@@ -1123,6 +1178,12 @@ export class AuthService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    // The same for its resources (RFC 8707 §2.2).
+    const resources = await this.grantResources(
+      realm,
+      storedToken.resource ?? [],
+      body,
+    );
 
     // Rotate: the revocation is the claim. Only one request can revoke a
     // live token; a concurrent one using the same token loses, and is
@@ -1185,7 +1246,7 @@ export class AuthService {
       storedToken.isOffline,
       // RFC 8705 §3.1: the refreshed access token is bound to the
       // certificate presented now (for a public client, the same one).
-      { binding, sessionExpiresAt: session.expiresAt },
+      { binding, sessionExpiresAt: session.expiresAt, resources },
     );
   }
 
@@ -1303,6 +1364,13 @@ export class AuthService {
       }
     }
 
+    // The authorization request's resources, narrowed by this request's.
+    const resources = await this.grantResources(
+      realm,
+      authCode.resource ?? [],
+      body,
+    );
+
     const user = await this.prisma.user.findUnique({
       where: { id: authCode.userId },
     });
@@ -1371,7 +1439,7 @@ export class AuthService {
       amr,
       authCode.code,
       await this.clientAllowsOfflineAccess(client.id),
-      { binding },
+      { binding, resources },
     );
   }
 
@@ -1398,6 +1466,7 @@ export class AuthService {
       'urn:ietf:params:oauth:grant-type:device_code',
       { ctx },
     );
+    const resources = await this.grantResources(realm, [], body);
 
     const deviceCode = await this.prisma.deviceCode.findUnique({
       where: { deviceCode: device_code },
@@ -1550,7 +1619,7 @@ export class AuthService {
       undefined,
       undefined,
       await this.clientAllowsOfflineAccess(client.id),
-      { binding },
+      { binding, resources },
     );
   }
 
@@ -1723,6 +1792,79 @@ export class AuthService {
     });
   }
 
+  /**
+   * Checks what a new token request asks for, before any user is verified
+   * or session written: its scope may name only the client's own client
+   * scopes (`invalid_scope`), and its resources must be resource servers of
+   * the realm (`invalid_target`). Returns the resources.
+   */
+  private async checkTokenRequest(
+    realm: Realm,
+    client: Pick<Client, 'id' | 'realmId'>,
+    body: Record<string, unknown>,
+  ): Promise<string[]> {
+    try {
+      const scope = body['scope'];
+      await this.scopesService.resolveClientScopes(
+        client,
+        typeof scope === 'string' ? scope : undefined,
+        { strict: true },
+      );
+      return await resolveResources(this.prisma, realm.id, body['resource']);
+    } catch (err) {
+      throw asTokenError(err);
+    }
+  }
+
+  /**
+   * The resources of a grant that already named some (the authorization
+   * request's, or a refresh token's), narrowed by the token request's own
+   * `resource` (RFC 8707 §2.2).
+   */
+  private async grantResources(
+    realm: Realm,
+    granted: string[],
+    body: Record<string, unknown>,
+  ): Promise<string[]> {
+    try {
+      const requested = await resolveResources(
+        this.prisma,
+        realm.id,
+        body['resource'],
+      );
+      return narrowResources(granted, requested);
+    } catch (err) {
+      throw asTokenError(err);
+    }
+  }
+
+  /**
+   * The scopes a token gets: the built-in OIDC scopes the request names
+   * (`openid` if none; `offline_access` only where allowed), then the
+   * client's own client scopes (ScopesService.resolveClientScopes). The
+   * built-in part is what every token had before 0.19.0.
+   */
+  private async grantedScopes(
+    realm: Realm,
+    clientId: string,
+    scope: string | undefined,
+    offlineAccess: boolean,
+  ): Promise<string[]> {
+    const builtIn = this.scopesService
+      .parseAndValidate(scope)
+      .filter((s) => offlineAccess || s !== 'offline_access');
+    const client = await this.lookups.client(realm.id, clientId);
+    const custom = client
+      ? (
+          await this.scopesService.resolveClientScopes(
+            { id: client.id, realmId: realm.id },
+            scope,
+          )
+        ).filter((s) => !isBuiltInScope(s))
+      : [];
+    return [...(builtIn.length > 0 ? builtIn : ['openid']), ...custom];
+  }
+
   private async issueTokens(
     realm: Realm,
     user: UserClaimSource,
@@ -1750,15 +1892,17 @@ export class AuthService {
     options: IssueTokensOptions = {},
   ): Promise<TokenResponse> {
     const binding = options.binding ?? null;
+    const resources = options.resources ?? [];
     const sessionId =
       typeof session === 'string' ? session : (session?.id ?? null);
     const signingKey = await this.getActiveSigningKey(realm.id);
 
-    // Parse and validate scopes, default to openid
-    const scopes = this.scopesService
-      .parseAndValidate(scope)
-      .filter((s) => offlineAccess || s !== 'offline_access');
-    const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
+    const effectiveScopes = await this.grantedScopes(
+      realm,
+      clientId,
+      scope,
+      offlineAccess,
+    );
     const validatedScope = this.scopesService.toString(effectiveScopes);
 
     // Resolve scope-filtered user claims
@@ -1803,6 +1947,17 @@ export class AuthService {
       lastName: user.lastName ?? null,
       realmRoles,
       resourceAccess,
+      // The organization claim's source: one query, and only when a
+      // granted scope has an organization mapper.
+      ...(hasOrganizationMapper(mappers)
+        ? {
+            organizations: await this.scopesService.organizationsForClaim(
+              realm.id,
+              user.id,
+              effectiveScopes,
+            ),
+          }
+        : {}),
     };
     const mapperLog = { realm: realm.name, clientId };
     const mapperClaims = this.protocolMapperExecutor.executeMappers(
@@ -1818,7 +1973,7 @@ export class AuthService {
     const protectedClaims: JWTPayload = {
       iss: this.getIssuer(realm),
       sub: user.id,
-      aud: clientId,
+      aud: accessTokenAudience(clientId, resources, mappers),
       scope: validatedScope,
       typ: 'Bearer',
       azp: clientId,
@@ -1910,6 +2065,8 @@ export class AuthService {
       // RFC 8705 §4: a public client's refresh token is bound too, so only
       // the holder of the certificate can refresh it.
       ...(binding?.refreshToken ? { cnfX5tS256: binding.x5tS256 } : {}),
+      // A refresh issues access tokens for the same resources (RFC 8707).
+      ...(resources.length > 0 ? { resource: resources } : {}),
     };
     if (typeof session === 'string') {
       try {
