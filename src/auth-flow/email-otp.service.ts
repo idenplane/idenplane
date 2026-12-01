@@ -246,14 +246,17 @@ export class EmailOtpService {
     }
 
     const minutes = Math.max(1, Math.round(expirySeconds / 60));
-    const html = this.themeEmail.renderEmail(realm, 'email-otp', {
-      code,
-      minutes,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { userId: user.id });
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'email-otp',
+      { code, minutes },
+      locale,
+    );
     await this.emailService.sendEmail(
       realm.name,
       user.email,
-      this.themeEmail.getSubject(realm, 'emailOtpSubject'),
+      this.themeEmail.getSubject(realm, 'emailOtpSubject', locale),
       html,
     );
     this.logger.log(`Sign-in code sent by email to user ${user.id}`);

@@ -9,6 +9,25 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **The chosen language is remembered, and saved for the user (Keycloak-style).** The hosted pages (login, registration, password reset, MFA, consent, device, account console) now resolve their language in this order: `ui_locales` on the authorization request (OIDC), `?kc_locale` / `?lang` (the language switcher), the new locale cookie, the signed-in user's saved locale, `Accept-Language`, the realm's `defaultLocale`, then English.
+  - Choosing a language (`?lang`, `?kc_locale` or `ui_locales`) sets the `IDENPLANE_LOCALE` cookie (path `/realms/<realm>`, `SameSite=Lax`, HttpOnly, `Secure` over HTTPS, one year), so the next page and every form post keep it.
+  - Users have a saved language (`locale`, Keycloak's `locale` attribute): set when they pick one in the account console, when they sign in or register after picking one on the sign-in pages, or by an admin (`locale` on the user in the admin API). Exported and imported with the realm's users; the Keycloak importer takes it from the user's `locale` attribute, and maps the realm's `internationalizationEnabled`, `supportedLocales` and `defaultLocale`.
+  - The language switcher lists only the realm's supported locales, and is hidden when there is one.
+- **Emails in the recipient's language.** Every email (email verification, password reset, magic link, sign-in code, welcome, organization invitation, and the security emails below) is written in the recipient's saved language, else the realm's `defaultLocale`, else English, and carries `lang` and the text direction (right to left for Arabic). An invitation to someone without an account uses the realm's default.
+- **Themed security emails.** The account lockout, password changed and suspicious sign-in emails were English HTML written in code; they are now the `account-locked`, `password-changed` and `suspicious-login` templates of the email theme, with message keys in all ten languages of both bundled email themes, and a custom email theme can override them like any other email. The sign-in code (`email-otp`) messages, and the magic link messages of the `midnight` theme, were English in every language; they are now translated.
+- **Admin console:** the realm's **Locale** tab picks the default locale from the bundled languages and the supported locales with a checkbox each (none = every language).
+
+### Fixed
+
+- **The language picked on a hosted page was lost at the next form post.** Someone whose browser asks for English who picked Arabic got English again after submitting the login form (or any other form), because only `?lang` and `Accept-Language` were read. The locale cookie now keeps the choice.
+- **A realm's `supportedLocales` and `defaultLocale` were ignored.** Pages now use only the realm's supported locales and fall back to its default locale, and emails, which were always English, use the user's language or the realm's default.
+
+### Before you upgrade
+
+- **Languages:** a database migration adds `users.locale` (null) and changes the default of `realms.supported_locales` to empty, which now means "every bundled language"; realms that had the old default, `{en}`, are changed to empty, so they keep offering every language. A realm whose `supportedLocales` lists other languages now offers only those (plus its default locale) on its pages and in emails. A realm whose `defaultLocale` is not English now shows that language to visitors whose browser asks for none of its languages (before: English), and sends its emails in it to users with no saved language (before: always English). Custom email themes: the three security emails now come from the `account-locked`, `password-changed` and `suspicious-login` templates (inherited from the default theme unless the custom theme has its own), and every email is wrapped in an element that sets `lang` and `dir`.
+
 ## [0.19.0] - 2026-12-01
 
 Idenplane can now protect your APIs and serve B2B customers. An application can get an access token for one of your APIs with its own scopes (`orders:read`), the token's audience is that API, and the API can introspect it. Confidential clients can authenticate with a signed JWT (`private_key_jwt`) instead of a secret. Organizations come into sign-in: a user's organizations can be in the tokens, an organization's `requireMfa` is enforced, invitations are emailed and accepted by the user, and a work address can go straight to the organization's identity provider. Sign-in hardening from 0.18.0 is completed: a locked account cannot sign in with a passkey, and the CAPTCHA covers custom flows and step-up. Database migrations run at startup, and members of organizations with `requireMfa` must use a second factor: read _Before you upgrade_.

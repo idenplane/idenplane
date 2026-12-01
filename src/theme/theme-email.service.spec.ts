@@ -122,7 +122,9 @@ describe('ThemeEmailService', () => {
       );
 
       const result = service.renderEmail(realmNoDisplay, 'test', {});
-      expect(result).toBe('test-realm');
+      expect(result).toBe(
+        '<div dir="ltr" lang="en" style="direction:ltr;text-align:left">test-realm</div>',
+      );
     });
   });
 
@@ -137,6 +139,95 @@ describe('ThemeEmailService', () => {
       const subject = service.getSubject(mockRealm, 'nonExistentKey');
 
       expect(subject).toBe('nonExistentKey');
+    });
+  });
+
+  describe('languages', () => {
+    const realm = {
+      ...mockRealm,
+      id: 'realm-1',
+      defaultLocale: 'fr',
+      supportedLocales: [],
+    } as any;
+
+    it("renders in the realm's default locale when no locale is given", () => {
+      service.renderEmail(realm, 'verify-email', {});
+      service.getSubject(realm, 'verifyEmailSubject');
+      expect(messageService.getMessages).toHaveBeenCalledWith(
+        'idenplane',
+        'email',
+        'fr',
+      );
+      expect(messageService.getMessages).not.toHaveBeenCalledWith(
+        'idenplane',
+        'email',
+        'en',
+      );
+    });
+
+    it('renders Arabic right to left with lang and dir', () => {
+      mockedReadFileSync.mockReturnValue('<p>{{locale}} {{dir}}</p>');
+      service = new ThemeEmailService(
+        themeService as any,
+        templateService as any,
+        messageService as any,
+      );
+      const html = service.renderEmail(realm, 'verify-email', {}, 'ar');
+      expect(messageService.getMessages).toHaveBeenCalledWith(
+        'idenplane',
+        'email',
+        'ar',
+      );
+      expect(html).toBe(
+        '<div dir="rtl" lang="ar" style="direction:rtl;text-align:right"><p>ar rtl</p></div>',
+      );
+    });
+
+    it('fills subject arguments', () => {
+      messageService.getMessages.mockReturnValue({ s: 'Join {0} as {1}' });
+      expect(service.getSubject(realm, 's', 'en', ['Acme', 'admin'])).toBe(
+        'Join Acme as admin',
+      );
+    });
+
+    it("finds the recipient's saved locale by user id or email", async () => {
+      const prisma = {
+        user: {
+          findUnique: jest.fn().mockResolvedValue({ locale: 'ar' }),
+          findFirst: jest.fn().mockResolvedValue({ locale: 'de' }),
+        },
+      };
+      const withDb = new ThemeEmailService(
+        themeService as any,
+        templateService as any,
+        messageService as any,
+        undefined,
+        prisma as any,
+      );
+      expect(await withDb.localeFor(realm, { userId: 'u1' })).toBe('ar');
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'u1' },
+        select: { locale: true },
+      });
+      expect(await withDb.localeFor(realm, { email: 'a@example.com' })).toBe(
+        'de',
+      );
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', email: 'a@example.com' },
+        select: { locale: true },
+      });
+      // Known locale: no lookup. None saved, or unsupported: the realm default.
+      expect(await withDb.localeFor(realm, { locale: 'ja' })).toBe('ja');
+      expect(await withDb.localeFor(realm, { locale: null })).toBe('fr');
+      expect(
+        await withDb.localeFor(
+          { ...realm, supportedLocales: ['fr'] },
+          { locale: 'ar' },
+        ),
+      ).toBe('fr');
+      expect(await withDb.localeFor(realm)).toBe('fr');
+      prisma.user.findUnique.mockRejectedValue(new Error('db down'));
+      expect(await withDb.localeFor(realm, { userId: 'u1' })).toBe('fr');
     });
   });
 });

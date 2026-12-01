@@ -105,8 +105,8 @@ export class PrimaryAuthGatesService {
         // Send email notification if user has an email address
         if (user.email) {
           void this.riskAssessmentService.sendBlockedLoginEmail(
-            realm.name,
-            user.email,
+            realm,
+            { email: user.email, locale: user.locale },
             riskContext,
             assessment.geoLocation,
           );

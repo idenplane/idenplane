@@ -1,0 +1,9 @@
+{{#if permanent}}
+<h2>{{msg "accountLockedPermanentTitle"}}</h2>
+<p>{{msgArgs "accountLockedPermanentBody" username realmDisplayName}}</p>
+<p>{{msg "accountLockedPermanentFooter"}}</p>
+{{else}}
+<h2>{{msg "accountLockedTemporaryTitle"}}</h2>
+<p>{{msgArgs "accountLockedTemporaryBody" username realmDisplayName}}</p>
+<p>{{msg "accountLockedTemporaryFooter"}}</p>
+{{/if}}

@@ -236,8 +236,11 @@ model Realm {
   emailTheme   String @default("idenplane") @map("email_theme") @db.VarChar(50)
 
   // Internationalization (i18n)
+  /// Used when nothing else picks a language (after Accept-Language), and
+  /// for emails to users with no saved locale.
   defaultLocale    String   @default("en") @map("default_locale") @db.VarChar(10)
-  supportedLocales String[] @default(["en"]) @map("supported_locales")
+  /// The bundled locales pages and emails may use; empty = all of them.
+  supportedLocales String[] @default([]) @map("supported_locales")
 
   // Session management
   maxSessionsPerUser              Int @default(10) @map("max_sessions_per_user")
@@ -349,6 +352,10 @@ model User {
 
   passwordChangedAt DateTime? @map("password_changed_at")
   lockedUntil       DateTime? @map("locked_until")
+
+  /// The user's language (Keycloak's `locale` attribute): set when they
+  /// pick one on a page, used for the pages and the emails they get.
+  locale String? @db.VarChar(10)
 
   /// SCIM `externalId`: the provisioning client's own id for the user
   /// (RFC 7643 §3.1). Set and read only by SCIM; caseExact.

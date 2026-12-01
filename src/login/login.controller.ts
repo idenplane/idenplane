@@ -12,6 +12,7 @@ import {
   BadRequestException,
   ForbiddenException,
   HttpException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -66,6 +67,7 @@ import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { CaptchaService } from '../captcha/captcha.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
+import { I18nService } from '../theme/i18n.service.js';
 import {
   CAPTCHA_TOKEN_FIELD,
   captchaCspSources,
@@ -132,6 +134,7 @@ export class LoginController {
     private readonly sessions: SessionsService,
     private readonly loginCaptcha: LoginCaptchaService,
     private readonly homeRealm: OrganizationHomeRealmService,
+    @Optional() private readonly i18n?: I18nService,
   ) {}
 
   /**
@@ -1470,6 +1473,8 @@ export class LoginController {
           enabled: !requiresApproval,
           passwordHash,
           passwordChangedAt: new Date(),
+          // The language picked on these pages, if any (as Keycloak does).
+          locale: this.i18n?.chosenLocale(req, realm) ?? undefined,
         },
       });
     } catch (error) {
@@ -1537,14 +1542,19 @@ export class LoginController {
             where: { name: realm.name },
           });
           if (fullRealm) {
+            const locale = await this.themeEmail.localeFor(fullRealm, {
+              locale: user.locale ?? null,
+            });
             const subject = this.themeEmail.getSubject(
               fullRealm,
               'verifyEmailSubject',
+              locale,
             );
             const html = this.themeEmail.renderEmail(
               fullRealm,
               'verify-email',
               { verifyUrl },
+              locale,
             );
             await this.emailService.sendEmail(realm.name, email, subject, html);
           }
@@ -1729,14 +1739,19 @@ export class LoginController {
               where: { name: realm.name },
             });
             if (fullRealm) {
+              const locale = await this.themeEmail.localeFor(fullRealm, {
+                locale: user.locale ?? null,
+              });
               const subject = this.themeEmail.getSubject(
                 fullRealm,
                 'resetPasswordSubject',
+                locale,
               );
               const html = this.themeEmail.renderEmail(
                 fullRealm,
                 'reset-password',
                 { resetUrl },
+                locale,
               );
               await this.emailService.sendEmail(
                 realm.name,

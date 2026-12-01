@@ -134,6 +134,10 @@ export interface KeycloakRealmExport {
   bruteForceProtected?: boolean;
   maxFailureWaitSeconds?: number;
   failureFactor?: number;
+  /** Off: the realm has one language (defaultLocale, else English). */
+  internationalizationEnabled?: boolean;
+  supportedLocales?: string[];
+  defaultLocale?: string;
   users?: KeycloakUser[];
   clients?: KeycloakClient[];
   roles?: {

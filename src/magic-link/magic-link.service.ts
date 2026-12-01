@@ -227,13 +227,20 @@ export class MagicLinkService {
       return { success: false, message: 'Realm not found' };
     }
 
+    const locale = await this.themeEmail.localeFor(fullRealm, {
+      userId: user.id,
+    });
     const emailSubject = this.themeEmail.getSubject(
       fullRealm,
       'magicLinkSubject',
+      locale,
     );
-    const html = this.themeEmail.renderEmail(fullRealm, 'magic-link', {
-      magicLinkUrl: magicLinkFullUrl,
-    });
+    const html = this.themeEmail.renderEmail(
+      fullRealm,
+      'magic-link',
+      { magicLinkUrl: magicLinkFullUrl },
+      locale,
+    );
 
     await this.emailService.sendEmail(
       realm.name,
@@ -431,13 +438,17 @@ export class MagicLinkService {
 
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
     const url = `${baseUrl}/realms/${encodeURIComponent(realm.name)}/login/magic-link?token=${rawToken}`;
-    const html = this.themeEmail.renderEmail(realm, 'magic-link', {
-      magicLinkUrl: url,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { userId: user.id });
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'magic-link',
+      { magicLinkUrl: url },
+      locale,
+    );
     await this.emailService.sendEmail(
       realm.name,
       user.email,
-      this.themeEmail.getSubject(realm, 'magicLinkSubject'),
+      this.themeEmail.getSubject(realm, 'magicLinkSubject', locale),
       html,
     );
     this.logger.log(`Sign-in link sent to user ${user.id} (flow step)`);

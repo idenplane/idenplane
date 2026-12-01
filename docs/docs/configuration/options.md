@@ -41,8 +41,8 @@ Realms are top-level tenants in Idenplane, each with isolated user pools, client
 | `name` | string | — | Unique realm name, used in URLs. Set at creation; it cannot be changed |
 | `displayName` | string | — | Human-readable name shown in UI |
 | `enabled` | boolean | `true` | Whether the realm is active |
-| `defaultLocale` | string | `en` | Default locale of the hosted pages |
-| `supportedLocales` | string[] | `["en"]` | Locales the hosted pages offer |
+| `defaultLocale` | string | `en` | Language of the hosted pages when nothing else picks one, and of emails to users with no saved language. See [Languages](../guides/custom-themes.mdx#languages) |
+| `supportedLocales` | string[] | `[]` | Languages the hosted pages and emails may use; empty = every bundled language |
 
 ### API Endpoints
 

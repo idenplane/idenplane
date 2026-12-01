@@ -106,3 +106,50 @@ The values the login template receives, on the built-in login and on a bound flo
 Inline scripts without the nonce are blocked: the hosted pages' Content Security Policy never allows `unsafe-inline` or `unsafe-eval` scripts.
 
 Since 0.10.0 the same applies to `<style>` elements: one without the nonce is ignored by the browser, so a custom template that has its own `<style>` block must add `nonce="{{scriptNonce}}"` to it. The built-in layouts already do, including the block that holds the theme's custom CSS. `style="..."` attributes are still allowed. A page that loads a CAPTCHA widget keeps `'unsafe-inline'` for style elements, because the widget inserts its own.
+
+## Languages
+
+The bundled themes are translated into English (`en`), Spanish (`es`), French (`fr`), German (`de`), Portuguese (`pt`), Chinese (`zh`), Japanese (`ja`), Korean (`ko`), Arabic (`ar`) and Russian (`ru`). A theme's strings live in `<type>/messages/messages_<locale>.properties` (`login`, `account` and `email`); a key a language does not have falls back to English.
+
+### Which language a page uses
+
+A hosted page (login, registration, password reset, MFA, consent, device, account console) takes the first of:
+
+1. `ui_locales` on the authorization request (OIDC Core §3.1.2.1): the first of its space-separated tags that the realm supports;
+2. `?kc_locale=` or `?lang=` on the page's URL (the language switcher uses `lang`);
+3. the `IDENPLANE_LOCALE` cookie, a language picked earlier in this browser;
+4. the signed-in user's saved language;
+5. the browser's `Accept-Language`;
+6. the realm's `defaultLocale`;
+7. English.
+
+Tags are matched on their language: `fr-CA` is `fr`. Only the realm's **supported locales** count at steps 1 to 5: the realm's `supportedLocales` plus its `defaultLocale`, or every bundled language when `supportedLocales` is empty (the default). The language switcher lists the same languages, and is not shown when there is only one.
+
+Choosing a language (steps 1 and 2) sets the `IDENPLANE_LOCALE` cookie (path `/realms/<realm>`, `SameSite=Lax`, HttpOnly, `Secure` over HTTPS, one year), so the next page and every form post stay in that language without carrying it. For a signed-in user it is also saved as their language, as Keycloak's `locale` user attribute is: when they pick it in the account console, or when they sign in or register after picking it on the sign-in pages. An admin can set it too, as `locale` on the user in the admin API (an empty string clears it).
+
+Set a realm's languages in the admin console (realm, **Locale** tab) or the admin API:
+
+```bash
+curl -X PUT https://auth.example.com/admin/realms/my-realm   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json"   -d '{"defaultLocale": "fr", "supportedLocales": ["fr", "en", "ar"]}'
+```
+
+Every page gets `locale`, `dir` (`rtl` for Arabic, else `ltr`) and `isRtl`; the bundled layouts write `<html lang="{{locale}}" dir="{{dir}}">`, and a custom layout should too.
+
+### Emails
+
+Every email is written in the recipient's saved language, else the realm's `defaultLocale`, else English. The subject comes from the theme's message bundle (`verifyEmailSubject`, `resetPasswordSubject`, ...), and the body from a template of the email theme, rendered with `locale`, `dir` and `isRtl` and wrapped in an element that carries `lang` and `dir` (and an inline `direction` style, for mail clients that drop the attributes).
+
+| Template | Sent when |
+|----------|-----------|
+| `verify-email` | An address must be verified (registration, an admin creates a user) |
+| `welcome` | A user registered and needs no verification |
+| `reset-password` | A password reset was requested |
+| `magic-link` | A sign-in link was requested |
+| `email-otp` | A custom flow's email code step |
+| `organization-invitation` | A user is invited to an organization |
+| `account-locked` | Brute-force protection locked the account (`permanent` tells which lock) |
+| `password-changed` | The user changed their password in the account console (`time`, `ipAddress`, `device`) |
+| `suspicious-login` | Adaptive authentication blocked a sign-in (`time`, `ipAddress`, `location`, `device`) |
+| `test-email` | An admin sends a test email |
+
+Use `{{msg "key"}}` for a string and `{{msgArgs "key" arg0 arg1}}` for one with `{0}`, `{1}` placeholders. A custom email theme overrides any of these by having a template of the same name; the others come from the default theme.
