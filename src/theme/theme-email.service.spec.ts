@@ -1,4 +1,4 @@
-import { ThemeEmailService } from './theme-email.service.js';
+import { ThemeEmailService, withLanguage } from './theme-email.service.js';
 
 jest.mock('fs', () => ({
   readFileSync: jest.fn().mockReturnValue('Hello {{username}}, visit {{url}}'),
@@ -228,6 +228,29 @@ describe('ThemeEmailService', () => {
       expect(await withDb.localeFor(realm)).toBe('fr');
       prisma.user.findUnique.mockRejectedValue(new Error('db down'));
       expect(await withDb.localeFor(realm, { userId: 'u1' })).toBe('fr');
+    });
+  });
+
+  describe('withLanguage', () => {
+    it('wraps a fragment in an element with lang, dir and the direction style', () => {
+      expect(withLanguage('<p>x</p>', 'ar', true)).toBe(
+        '<div dir="rtl" lang="ar" style="direction:rtl;text-align:right"><p>x</p></div>',
+      );
+    });
+
+    it('sets lang and dir on the <html> of a full document, without wrapping it', () => {
+      const doc = '<!DOCTYPE html>\n<html>\n<body><p>x</p></body>\n</html>';
+      expect(withLanguage(doc, 'ar', true)).toBe(
+        '<!DOCTYPE html>\n<html lang="ar" dir="rtl">\n<body><p>x</p></body>\n</html>',
+      );
+    });
+
+    it("keeps a document's own lang and dir", () => {
+      const doc = '<html lang="fr" dir="ltr"><body>x</body></html>';
+      expect(withLanguage(doc, 'ar', true)).toBe(doc);
+      expect(
+        withLanguage('<HTML Lang="fr"><body>x</body></HTML>', 'ar', true),
+      ).toBe('<HTML dir="rtl" Lang="fr"><body>x</body></HTML>');
     });
   });
 });

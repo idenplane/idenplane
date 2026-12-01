@@ -18,6 +18,46 @@ export type EmailRecipient =
   | { email: string; locale?: undefined }
   | { locale: string | null };
 
+/** The opening `<html>` tag of a full-document template. */
+const HTML_TAG = /<html\b[^>]*>/i;
+
+/**
+ * Gives a rendered email its language and text direction.
+ *
+ * - A full document (the template has its own `<html>`): `lang` and
+ *   `dir` are added to its `<html>` tag when the template does not set
+ *   them; a template that sets them keeps its own. Nothing is wrapped
+ *   around the document.
+ * - A fragment (the bundled templates): wrapped in a `<div>` with `lang`,
+ *   `dir` and an inline `direction`/`text-align` style, for mail clients
+ *   that ignore the attributes.
+ */
+export function withLanguage(
+  body: string,
+  lang: string,
+  isRtl: boolean,
+): string {
+  const dir = isRtl ? 'rtl' : 'ltr';
+  const htmlTag = HTML_TAG.exec(body);
+  if (htmlTag) {
+    const tag = htmlTag[0];
+    let attrs = '';
+    if (!/\slang\s*=/i.test(tag)) attrs += ` lang="${lang}"`;
+    if (!/\sdir\s*=/i.test(tag)) attrs += ` dir="${dir}"`;
+    if (!attrs) return body;
+    const updated = tag.replace(/^<html\b/i, (open) => open + attrs);
+    return (
+      body.slice(0, htmlTag.index) +
+      updated +
+      body.slice(htmlTag.index + tag.length)
+    );
+  }
+  const style = isRtl
+    ? 'direction:rtl;text-align:right'
+    : 'direction:ltr;text-align:left';
+  return `<div dir="${dir}" lang="${lang}" style="${style}">${body}</div>`;
+}
+
 @Injectable()
 export class ThemeEmailService {
   private readonly logger = new Logger(ThemeEmailService.name);
@@ -77,8 +117,8 @@ export class ThemeEmailService {
    * @param data - Template data (URLs, user info, etc.)
    * @param locale - The recipient's language (see `localeFor`); the realm's
    *                 default when omitted.
-   * @returns Rendered HTML string, wrapped in an element that carries the
-   *          language and text direction.
+   * @returns Rendered HTML string with the language and text direction
+   *          (see `withLanguage`).
    */
   renderEmail(
     realm: Realm,
@@ -109,12 +149,7 @@ export class ThemeEmailService {
       isRtl,
       dir: isRtl ? 'rtl' : 'ltr',
     });
-    // `dir`/`lang` for mail clients that keep them; the inline style for
-    // the ones (and the sanitizer) that keep only `style`.
-    const style = isRtl
-      ? 'direction:rtl;text-align:right'
-      : 'direction:ltr;text-align:left';
-    return `<div dir="${isRtl ? 'rtl' : 'ltr'}" lang="${lang}" style="${style}">${body}</div>`;
+    return withLanguage(body, lang, isRtl);
   }
 
   /**

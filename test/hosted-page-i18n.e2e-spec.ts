@@ -70,7 +70,11 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(arabic.text).not.toContain(RESET_SENT_EN);
     expect(titleOf(arabic.text)).toContain('نسيت كلمة المرور');
 
-    const english = await browser.get(location);
+    // ?lang=ar is remembered in the locale cookie, so this browser stays
+    // Arabic; a browser that never picked a language gets English.
+    const remembered = await browser.get(location);
+    expect(remembered.text).toContain(RESET_SENT_AR);
+    const english = await new Browser(app).get(location);
     expect(english.status).toBe(200);
     expect(english.text).toContain(RESET_SENT_EN);
     expect(titleOf(english.text)).toContain('Forgot Password');
