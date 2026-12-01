@@ -141,6 +141,30 @@ describe('WellKnownController', () => {
         'orders:read',
       ]);
     });
+
+    it('never lists a stored name that client scope names may no longer have', async () => {
+      const scopes = {
+        realmScopeNames: jest
+          .fn()
+          .mockResolvedValue([
+            'openid',
+            '<script>x</script>',
+            'legacy name',
+            'orders:read',
+          ]),
+      };
+      const withScopes = new WellKnownController(
+        prisma as any,
+        mockJwkService as any,
+        mockCacheService as any,
+        undefined,
+        scopes as any,
+      );
+
+      const result = await withScopes.discovery(realm);
+
+      expect(result.scopes_supported).toEqual(['openid', 'orders:read']);
+    });
   });
 
   describe('WebAuthn metadata', () => {

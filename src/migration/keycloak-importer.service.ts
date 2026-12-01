@@ -19,6 +19,10 @@ import {
 } from './idp-import.js';
 import { REALM_BRUTE_FORCE_DEFAULTS } from '../realms/realm-security-defaults.js';
 import { wildcardRedirectUris } from '../common/redirect-uri.utils.js';
+import {
+  CLIENT_SCOPE_NAME_RULE,
+  isValidClientScopeName,
+} from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
 
 type PrismaTx = Prisma.TransactionClient;
@@ -351,7 +355,18 @@ export class KeycloakImporterService {
     tx?: PrismaTx,
   ): Promise<void> {
     const db = tx ?? this.prisma;
-    for (const scope of data.clientScopes ?? []) {
+    for (const [i, scope] of (data.clientScopes ?? []).entries()) {
+      // A name the admin API would refuse is skipped, not imported: client
+      // scope names are public (discovery). The name is not repeated in
+      // the report.
+      if (!isValidClientScopeName(scope.name)) {
+        report.summary.scopes.skipped++;
+        report.warnings.push({
+          entity: 'scope',
+          message: `clientScopes[${i}]: not imported, its name ${CLIENT_SCOPE_NAME_RULE}`,
+        });
+        continue;
+      }
       try {
         const existing = await db.clientScope.findFirst({
           where: { realmId, name: scope.name },

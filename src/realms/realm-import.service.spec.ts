@@ -637,4 +637,39 @@ describe('RealmImportService', () => {
       );
     });
   });
+
+  describe('client scope names', () => {
+    it('version 1: skips a scope whose name the admin API would refuse, and its assignments, with a warning', async () => {
+      prisma.clientScope.create.mockImplementation(
+        async (args: { data: { name: string } }) => ({
+          id: `scope-${args.data.name}`,
+        }),
+      );
+
+      const result = (await service.importRealm({
+        ...validPayload,
+        clientScopes: [
+          ...validPayload.clientScopes,
+          { name: '<script>x</script>', protocol: 'openid-connect' },
+        ],
+        clientScopeAssignments: [
+          {
+            clientId: 'app-1',
+            defaultScopes: ['openid', '<script>x</script>'],
+            optionalScopes: [],
+          },
+        ],
+      })) as { scopesImported: number; warnings?: string[] };
+
+      const created = prisma.clientScope.create.mock.calls.map(
+        (c: any[]) => c[0].data.name,
+      );
+      expect(created).toEqual(['openid']);
+      expect(result.scopesImported).toBe(1);
+      expect(prisma.clientDefaultScope.create).toHaveBeenCalledTimes(1);
+      expect(result.warnings).toEqual([
+        'clientScopes[1]: not imported, its name may contain only letters, digits and : . _ - / * (1 to 255 characters)',
+      ]);
+    });
+  });
 });

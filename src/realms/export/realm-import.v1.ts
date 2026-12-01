@@ -9,6 +9,10 @@ import {
   unsupportedIdpTypeReason,
 } from '../../identity-providers/idp-provider-types.js';
 import {
+  CLIENT_SCOPE_NAME_RULE,
+  isValidClientScopeName,
+} from '../../scopes/scope-names.js';
+import {
   SAML_UNUSED_OAUTH_COLUMNS,
   validateSamlConfig,
 } from '../../identity-providers/saml-config.js';
@@ -222,7 +226,16 @@ export async function importV1(
   // 2. Create client scopes
   const scopeIdMap = new Map<string, string>(); // name → id
   const scopes = section<ImportedScope>(payload, 'clientScopes');
-  for (const s of scopes) {
+  // A name the admin API would refuse (client scope names are public, in
+  // discovery) is skipped with a warning; assignments to it are dropped.
+  const warnings: string[] = [];
+  for (const [i, s] of scopes.entries()) {
+    if (!isValidClientScopeName(s.name)) {
+      warnings.push(
+        `clientScopes[${i}]: not imported, its name ${CLIENT_SCOPE_NAME_RULE}`,
+      );
+      continue;
+    }
     const scope = await tx.clientScope.create({
       data: {
         realmId: realm.id,
@@ -342,7 +355,6 @@ export async function importV1(
   // 5. Create identity providers of a type the broker supports; skip the
   // rest (unknown types, SAML ones with unusable settings) with a warning
   // instead of storing them.
-  const warnings: string[] = [];
   const idps: Array<ImportedIdp & { providerType: IdpProviderType }> = [];
   for (const idp of section<ImportedIdp>(payload, 'identityProviders')) {
     const providerType = supportedIdpProviderType(idp.providerType ?? 'oidc');
@@ -473,7 +485,7 @@ export async function importV1(
     clientsImported: clients.length,
     rolesImported: roles.length,
     groupsImported: groups.length,
-    scopesImported: scopes.length,
+    scopesImported: scopeIdMap.size,
     idpsImported: idps.length,
     usersImported: users.length,
     ...(warnings.length ? { warnings } : {}),

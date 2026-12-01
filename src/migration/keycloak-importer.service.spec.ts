@@ -441,4 +441,41 @@ describe('KeycloakImporterService', () => {
       expect(report.summary.users.created).toBe(0);
     });
   });
+
+  describe('client scope names', () => {
+    it('skips a scope whose name the admin API would refuse, with a warning', async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      prisma.realm.create.mockResolvedValue({ id: 'realm-1' });
+      prisma.role.findFirst.mockResolvedValue(null);
+      prisma.group.findFirst.mockResolvedValue(null);
+      prisma.clientScope.findFirst.mockResolvedValue(null);
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.identityProvider.findFirst.mockResolvedValue(null);
+
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clientScopes: [
+            { name: '<script>x</script>', protocol: 'openid-connect' },
+            ...(mockKeycloakExport.clientScopes ?? []),
+          ],
+        },
+        { dryRun: true },
+      );
+
+      expect(report.summary.scopes.created).toBe(1);
+      expect(report.summary.scopes.skipped).toBe(1);
+      expect(report.summary.scopes.failed).toBe(0);
+      const warnings = report.warnings.filter((w) => w.entity === 'scope');
+      expect(warnings).toEqual([
+        {
+          entity: 'scope',
+          message:
+            'clientScopes[0]: not imported, its name may contain only letters, digits and : . _ - / * (1 to 255 characters)',
+        },
+      ]);
+      expect(JSON.stringify(report)).not.toContain('<script>');
+    });
+  });
 });
