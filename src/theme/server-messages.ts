@@ -247,6 +247,13 @@ export const SERVER_MESSAGES = {
   msgDeletionAlreadyPending: 'Account deletion is already pending',
   msgDeletionProcessing: 'Account deletion is currently being processed',
   msgNoPendingDeletion: 'No pending deletion found for this user',
+  msgPasswordlessLinkSent:
+    'If an account matches what you entered, we emailed it a sign-in link. Open the link to continue.',
+  msgPasswordlessCodeSent:
+    'If an account matches what you entered, we emailed it a sign-in code. Enter the code below.',
+  msgPasswordlessUnavailable: 'This sign-in method is not available.',
+  msgEnterEmailOrUsername: 'Enter your email address or username.',
+  pageTitleFinishSignIn: 'Finish signing in',
 } as const;
 
 export type ServerMessageKey = keyof typeof SERVER_MESSAGES;

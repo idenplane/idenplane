@@ -167,6 +167,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/passwordless',
+          label: 'Passwordless Sign-in',
+        },
+        {
+          type: 'doc',
           id: 'guides/authorization',
           label: 'Authorization',
         },

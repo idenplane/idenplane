@@ -40,8 +40,9 @@ export class FlowMagicLinkError extends Error {
  * transaction can only ever resume that transaction.
  */
 const HMAC_FLOW_LINK = 'flow-magic-link';
-/** The per-address window of `magicLinkRateLimitPerEmail`. */
-const EMAIL_WINDOW_MS = 900 * 1000;
+/** What `POST /magic-link/request` answers whenever no error occurred. */
+export const MAGIC_LINK_SENT_MESSAGE =
+  'If an account exists with this email, a magic link has been sent';
 
 export interface MagicLinkRequestResult {
   success: boolean;
@@ -90,7 +91,7 @@ export class MagicLinkService {
         magicLinkEnabled: true,
         magicLinkExpirySeconds: true,
         magicLinkRateLimitPerEmail: true,
-        magicLinkEmailSubject: true,
+        magicLinkRateLimitWindowSeconds: true,
       },
     });
 
@@ -164,38 +165,32 @@ export class MagicLinkService {
       select: { id: true, email: true, enabled: true },
     });
 
+    // An unknown address, a disabled account and an address that reached
+    // its limit all get the same answer, so the answer tells nothing about
+    // which addresses have an account.
+    const notSent: MagicLinkRequestResult = {
+      success: true,
+      message: MAGIC_LINK_SENT_MESSAGE,
+    };
     if (!user) {
       this.logger.log(
-        `Magic link requested for unknown email ${email} in realm ${realm.name}`,
+        `Magic link requested for an unknown address in realm ${realm.name}`,
       );
-      return {
-        success: true,
-        message:
-          'If an account exists with this email, a magic link has been sent',
-      };
+      return notSent;
     }
 
     if (!user.enabled) {
-      return { success: false, message: 'User account is disabled' };
+      this.logger.log(
+        `Magic link not sent to disabled user ${user.id} in realm ${realm.name}`,
+      );
+      return notSent;
     }
 
-    const recentCount = await this.prisma.magicLinkRequest.count({
-      where: {
-        realmId,
-        email: normalizedEmail,
-        createdAt: { gte: new Date(Date.now() - 900 * 1000) },
-      },
-    });
-
-    const emailLimit = realm.magicLinkRateLimitPerEmail ?? 5;
-    if (recentCount >= emailLimit) {
+    if (await this.emailLimitReached(realm, normalizedEmail)) {
       this.logger.warn(
-        `Rate limit exceeded for email ${email} in realm ${realmId}`,
+        `Magic link limit reached for user ${user.id} in realm ${realm.name}`,
       );
-      return {
-        success: false,
-        message: serverText('msgTooManyRequests'),
-      };
+      return notSent;
     }
 
     await this.cancelPendingRequests(user.id, realmId);
@@ -228,34 +223,24 @@ export class MagicLinkService {
       return { success: false, message: 'Realm not found' };
     }
 
-    const locale = await this.themeEmail.localeFor(fullRealm, {
-      userId: user.id,
-    });
-    const emailSubject = this.themeEmail.getSubject(
+    const { subject, html } = await this.renderLinkEmail(
       fullRealm,
-      'magicLinkSubject',
-      locale,
+      user.id,
+      normalizedEmail,
+      magicLinkFullUrl,
     );
-    const html = this.themeEmail.renderEmail(
-      fullRealm,
-      'magic-link',
-      { magicLinkUrl: magicLinkFullUrl },
-      locale,
-    );
-
     await this.emailService.sendEmail(
       realm.name,
       normalizedEmail,
-      emailSubject,
+      subject,
       html,
     );
 
-    this.logger.log(`Magic link sent to ${user.email} for realm ${realm.name}`);
+    this.logger.log(
+      `Magic link sent to user ${user.id} in realm ${realm.name}`,
+    );
 
-    return {
-      success: true,
-      message: 'Magic link sent successfully',
-    };
+    return { success: true, message: MAGIC_LINK_SENT_MESSAGE };
   }
 
   /**
@@ -406,14 +391,7 @@ export class MagicLinkService {
     }
     const email = user.email.toLowerCase();
 
-    const recent = await this.prisma.magicLinkRequest.count({
-      where: {
-        realmId: realm.id,
-        email,
-        createdAt: { gte: new Date(now.getTime() - EMAIL_WINDOW_MS) },
-      },
-    });
-    if (recent >= (realm.magicLinkRateLimitPerEmail ?? 5)) {
+    if (await this.emailLimitReached(realm, email, now)) {
       this.logger.warn(
         `Sign-in link limit reached for user ${user.id} in realm ${realm.name}`,
       );
@@ -437,19 +415,13 @@ export class MagicLinkService {
 
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
     const url = `${baseUrl}/realms/${encodeURIComponent(realm.name)}/login/magic-link?token=${rawToken}`;
-    const locale = await this.themeEmail.localeFor(realm, { userId: user.id });
-    const html = this.themeEmail.renderEmail(
+    const { subject, html } = await this.renderLinkEmail(
       realm,
-      'magic-link',
-      { magicLinkUrl: url },
-      locale,
-    );
-    await this.emailService.sendEmail(
-      realm.name,
+      user.id,
       user.email,
-      this.themeEmail.getSubject(realm, 'magicLinkSubject', locale),
-      html,
+      url,
     );
+    await this.emailService.sendEmail(realm.name, user.email, subject, html);
     this.logger.log(`Sign-in link sent to user ${user.id} (flow step)`);
 
     return {
@@ -515,6 +487,54 @@ export class MagicLinkService {
       take: 2,
     });
     return users.length === 1 ? users[0] : null;
+  }
+
+  /**
+   * Whether `email` (lower case) was sent `magicLinkRateLimitPerEmail`
+   * links or codes within the last `magicLinkRateLimitWindowSeconds`:
+   * every sign-in email (the API, flow steps and the hosted page) is a
+   * `magic_link_requests` row and counts towards it.
+   */
+  async emailLimitReached(
+    realm: Pick<
+      Realm,
+      'id' | 'magicLinkRateLimitPerEmail' | 'magicLinkRateLimitWindowSeconds'
+    >,
+    email: string,
+    now = new Date(),
+  ): Promise<boolean> {
+    const windowSeconds = realm.magicLinkRateLimitWindowSeconds ?? 900;
+    const recent = await this.prisma.magicLinkRequest.count({
+      where: {
+        realmId: realm.id,
+        email,
+        createdAt: { gte: new Date(now.getTime() - windowSeconds * 1000) },
+      },
+    });
+    return recent >= (realm.magicLinkRateLimitPerEmail ?? 5);
+  }
+
+  /**
+   * The sign-in link email for `url`, in the user's language: the email
+   * theme's `magic-link` template and `magicLinkSubject`, or the realm's
+   * own `magicLinkEmailTemplate` and `magicLinkEmailSubject` where set.
+   */
+  async renderLinkEmail(
+    realm: Realm,
+    userId: string,
+    email: string,
+    url: string,
+  ): Promise<{ subject: string; html: string }> {
+    const locale = await this.themeEmail.localeFor(realm, { userId });
+    const data = { magicLinkUrl: url, link: url, email };
+    const template = realm.magicLinkEmailTemplate?.trim();
+    const html = template
+      ? this.themeEmail.renderEmailSource(realm, template, data, locale)
+      : this.themeEmail.renderEmail(realm, 'magic-link', data, locale);
+    const subject =
+      realm.magicLinkEmailSubject?.trim() ||
+      this.themeEmail.getSubject(realm, 'magicLinkSubject', locale);
+    return { subject, html };
   }
 
   // ── Private helpers ─────────────────────────────────────

@@ -65,6 +65,21 @@
   {{/if}}
 
   <button type="submit" class="btn-primary">{{msg "loginSignIn"}}</button>
+  {{#if passwordless}}
+  {{!-- Passwordless sign-in (magicLinkEnabled / emailOtpLoginEnabled): these
+        buttons post this same form (the username or address above, the OAuth
+        request, remember-me, the CAPTCHA) to /login/passwordless. A typed
+        password is ignored. --}}
+  <div id="passwordless-options" style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem;">
+    <p style="margin: 0.25rem 0 0; text-align: center; color: #6b7280; font-size: 0.8rem;">{{msg "loginPasswordlessHint"}}</p>
+    {{#if passwordlessLink}}
+    <button type="submit" name="passwordless" value="link" formaction="/realms/{{realmName}}/login/passwordless" formnovalidate class="btn-secondary" style="width: 100%;">{{msg "magicLinkSend"}}</button>
+    {{/if}}
+    {{#if passwordlessCode}}
+    <button type="submit" name="passwordless" value="code" formaction="/realms/{{realmName}}/login/passwordless" formnovalidate class="btn-secondary" style="width: 100%;">{{msg "loginEmailCode"}}</button>
+    {{/if}}
+  </div>
+  {{/if}}
 </form>
 {{#if captcha}}
 <script src="{{captcha.scriptUrl}}" async defer nonce="{{scriptNonce}}"></script>
@@ -87,6 +102,9 @@
       box.textContent = text;
     }
     form.addEventListener('submit', function (event) {
+      // The button that submitted (Sign in, or a passwordless one with its
+      // own formaction), kept when the form is submitted again below.
+      var submitter = event.submitter;
       if (provider === 'hcaptcha') {
         var answer = form.querySelector('[name="h-captcha-response"]');
         if (!answer || !answer.value) {
@@ -107,6 +125,16 @@
       window.grecaptcha.ready(function () {
         window.grecaptcha.execute(siteKey, { action: 'login' }).then(function (token) {
           document.getElementById('g-recaptcha-response').value = token;
+          if (submitter && submitter.name) {
+            var chosen = document.createElement('input');
+            chosen.type = 'hidden';
+            chosen.name = submitter.name;
+            chosen.value = submitter.value;
+            form.appendChild(chosen);
+          }
+          if (submitter && submitter.hasAttribute('formaction')) {
+            form.action = submitter.formAction;
+          }
           HTMLFormElement.prototype.submit.call(form);
         }, function () {
           pending = false;

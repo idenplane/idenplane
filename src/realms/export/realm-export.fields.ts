@@ -101,6 +101,7 @@ export const EXPORT_MODELS = {
       magicLinkRateLimitWindowSeconds: 'Int @default',
       magicLinkEmailSubject: 'String?',
       magicLinkEmailTemplate: 'String?',
+      emailOtpLoginEnabled: 'Boolean @default',
       passwordMinLength: 'Int @default',
       passwordRequireUppercase: 'Boolean @default',
       passwordRequireLowercase: 'Boolean @default',

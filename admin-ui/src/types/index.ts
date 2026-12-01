@@ -126,6 +126,7 @@ export interface Realm {
   magicLinkRateLimitWindowSeconds: number;
   magicLinkEmailSubject: string | null;
   magicLinkEmailTemplate: string | null;
+  emailOtpLoginEnabled?: boolean;
   scimEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -432,6 +433,7 @@ export interface MagicLinkSettings {
   rateLimitWindowSeconds: number;
   emailSubject: string | null;
   emailTemplate: string | null;
+  emailOtpLoginEnabled: boolean;
 }
 
 export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';

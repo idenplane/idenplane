@@ -3,7 +3,10 @@ jest.mock('../crypto/jwk.service.js', () => ({
   JwkService: jest.fn(),
 }));
 
-import { MagicLinkService } from './magic-link.service.js';
+import {
+  MAGIC_LINK_SENT_MESSAGE,
+  MagicLinkService,
+} from './magic-link.service.js';
 import {
   createMockPrismaService,
   MockPrismaService,
@@ -30,6 +33,7 @@ const mockEmail = {
 const mockThemeEmail = {
   getSubject: jest.fn().mockReturnValue('Sign in to Idenplane'),
   localeFor: jest.fn().mockResolvedValue('en'),
+  renderEmailSource: jest.fn(),
   renderEmail: jest
     .fn()
     .mockReturnValue(
@@ -43,7 +47,7 @@ const mockRealmSlim = {
   magicLinkEnabled: true,
   magicLinkExpirySeconds: 600,
   magicLinkRateLimitPerEmail: 5,
-  magicLinkEmailSubject: 'Test Subject',
+  magicLinkEmailSubject: null,
 };
 
 const mockRealmFull = {
@@ -180,6 +184,8 @@ describe('MagicLinkService', () => {
         {
           magicLinkUrl:
             'https://app.example.com/magic-link?token=dummy-magic-link-token',
+          link: 'https://app.example.com/magic-link?token=dummy-magic-link-token',
+          email: 'test@example.com',
         },
         'en',
       );
@@ -222,7 +228,7 @@ describe('MagicLinkService', () => {
       expect(mockEmail.sendEmail).not.toHaveBeenCalled();
     });
 
-    it('should return error when user is disabled', async () => {
+    it('answers a disabled account as an unknown one (no enumeration), sending nothing', async () => {
       prisma.realm.findUnique.mockResolvedValueOnce(mockRealmSlim);
       prisma.client.findFirst.mockResolvedValue(mockClient);
       prisma.user.findFirst.mockResolvedValue({ ...mockUser, enabled: false });
@@ -235,8 +241,10 @@ describe('MagicLinkService', () => {
         '192.168.1.1',
       );
 
-      expect(result.success).toBe(false);
-      expect(result.message).toBe('User account is disabled');
+      expect(result).toEqual({
+        success: true,
+        message: MAGIC_LINK_SENT_MESSAGE,
+      });
       expect(mockEmail.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -264,22 +272,74 @@ describe('MagicLinkService', () => {
       expect(mockEmail.sendEmail).not.toHaveBeenCalled();
     });
 
-    it('should return error when rate limited by email', async () => {
-      prisma.realm.findUnique.mockResolvedValueOnce(mockRealmSlim);
+    it('sends nothing over the per-address limit, answering as for an unknown address', async () => {
+      prisma.realm.findUnique.mockResolvedValueOnce({
+        ...mockRealmSlim,
+        magicLinkRateLimitWindowSeconds: 1800,
+      });
       prisma.client.findFirst.mockResolvedValue(mockClient);
       prisma.user.findFirst.mockResolvedValue(mockUser);
       mockRateLimit.checkIpLimit.mockResolvedValue(okRateLimit);
       prisma.magicLinkRequest.count.mockResolvedValue(5);
 
+      const before = Date.now();
       const result = await service.requestMagicLink(
         'test@example.com',
         mockRealmSlim.id,
         'my-client',
       );
 
-      expect(result.success).toBe(false);
-      expect(result.message).toBe('Too many requests. Please try again later.');
+      expect(result).toEqual({
+        success: true,
+        message: MAGIC_LINK_SENT_MESSAGE,
+      });
       expect(mockEmail.sendEmail).not.toHaveBeenCalled();
+      // The window is the realm's magicLinkRateLimitWindowSeconds.
+      const since = prisma.magicLinkRequest.count.mock.calls[0][0].where
+        .createdAt.gte as Date;
+      expect(before - since.getTime()).toBeGreaterThanOrEqual(1800 * 1000);
+      expect(before - since.getTime()).toBeLessThan(1801 * 1000);
+    });
+
+    it("uses the realm's own subject and template when set", async () => {
+      const realm = {
+        ...mockRealmFull,
+        magicLinkEmailSubject: 'Your link to Acme',
+        magicLinkEmailTemplate: '<p>{{link}} for {{email}}</p>',
+      };
+      prisma.realm.findUnique
+        .mockResolvedValueOnce(mockRealmSlim)
+        .mockResolvedValueOnce(realm);
+      prisma.client.findFirst.mockResolvedValue(mockClient);
+      prisma.user.findFirst.mockResolvedValue(mockUser);
+      mockRateLimit.checkIpLimit.mockResolvedValue(okRateLimit);
+      prisma.magicLinkRequest.count.mockResolvedValue(0);
+      prisma.magicLinkRequest.create.mockResolvedValue({});
+      mockThemeEmail.renderEmailSource.mockReturnValue('<p>custom</p>');
+
+      await service.requestMagicLink(
+        'test@example.com',
+        mockRealmSlim.id,
+        'my-client',
+      );
+
+      expect(mockThemeEmail.renderEmail).not.toHaveBeenCalled();
+      expect(mockThemeEmail.renderEmailSource).toHaveBeenCalledWith(
+        realm,
+        '<p>{{link}} for {{email}}</p>',
+        expect.objectContaining({
+          magicLinkUrl:
+            'https://app.example.com/magic-link?token=dummy-magic-link-token',
+          email: 'test@example.com',
+        }),
+        'en',
+      );
+      expect(mockEmail.sendEmail).toHaveBeenCalledWith(
+        mockRealmSlim.name,
+        'test@example.com',
+        'Your link to Acme',
+        '<p>custom</p>',
+      );
     });
 
     it('should generate token and send themed email on successful allowlisted request', async () => {
@@ -303,7 +363,8 @@ describe('MagicLinkService', () => {
       );
 
       expect(result.success).toBe(true);
-      expect(result.message).toBe('Magic link sent successfully');
+      // The same answer as for an unknown address.
+      expect(result.message).toBe(MAGIC_LINK_SENT_MESSAGE);
       expect(mockCrypto.generateSecret).toHaveBeenCalledWith(32);
       expect(mockCrypto.sha256).toHaveBeenCalledWith('dummy-magic-link-token');
       expect(prisma.magicLinkRequest.create).toHaveBeenCalled();
@@ -318,6 +379,8 @@ describe('MagicLinkService', () => {
         {
           magicLinkUrl:
             'https://app.example.com/magic-link?token=dummy-magic-link-token',
+          link: 'https://app.example.com/magic-link?token=dummy-magic-link-token',
+          email: 'test@example.com',
         },
         'en',
       );
@@ -731,11 +794,11 @@ describe('MagicLinkService', () => {
       expect(mockThemeEmail.renderEmail).toHaveBeenCalledWith(
         realm,
         'magic-link',
-        {
+        expect.objectContaining({
           magicLinkUrl: expect.stringMatching(
             /\/realms\/test-realm\/login\/magic-link\?token=dummy-magic-link-token$/,
           ),
-        },
+        }),
         'en',
       );
       expect(mockEmail.sendEmail).toHaveBeenCalledTimes(1);

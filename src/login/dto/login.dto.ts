@@ -1,4 +1,5 @@
-import { IsString, IsOptional, Matches } from 'class-validator';
+import { PartialType } from '@nestjs/swagger';
+import { IsIn, IsString, IsOptional, Matches } from 'class-validator';
 
 const NO_HTML = /^[^<>]*$/;
 const NO_HTML_MSG = 'must not contain HTML tags';
@@ -133,6 +134,42 @@ export class MagicLinkSendDto {
   @IsString()
   @Matches(NO_HTML, { message: `email ${NO_HTML_MSG}` })
   email?: string;
+}
+
+/**
+ * "Email me a sign-in link" / "Email me a code" on the sign-in page: the
+ * login form (its buttons post it to `/login/passwordless`), where
+ * `passwordless` says which and a password, if typed, is ignored.
+ */
+export class PasswordlessStartDto extends PartialType(LoginDto) {
+  @IsOptional()
+  @IsString()
+  @IsIn(['link', 'code'])
+  passwordless?: string;
+}
+
+/** The emailed code of a passwordless sign-in. */
+export class PasswordlessCodeDto {
+  @IsOptional()
+  @IsString()
+  _csrf?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9s]{0,16}$/, { message: 'code must be digits' })
+  code?: string;
+}
+
+/** The confirmation of an emailed sign-in link (the page it opens). */
+export class PasswordlessLinkDto {
+  @IsOptional()
+  @IsString()
+  _csrf?: string;
+
+  @IsOptional()
+  @IsString()
+  @Matches(/^[0-9a-f.-]{0,200}$/, { message: 'token is malformed' })
+  token?: string;
 }
 
 // All login-flow forms (TOTP, change-password, etc.) include the same
