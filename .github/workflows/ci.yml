@@ -135,13 +135,21 @@ jobs:
           ADMIN_API_KEY: test-admin-key
           BASE_URL: http://localhost:3000
           NODE_ENV: test
-          # The suite runs in one process (maxWorkers: 1) and, at ~750 tests,
-          # outgrew Node's default heap; it then stalled instead of failing.
+          # Each run is one process (maxWorkers: 1) whose heap grows from
+          # suite to suite; at ~750 tests it outgrew Node's default heap.
           NODE_OPTIONS: --max-old-space-size=6144
           # The pg_dump/pg_restore specs fail instead of skipping without
           # the client installed above.
           REQUIRE_PG_TOOLS: '1'
-        run: npm run test:e2e -- --no-cache
+        # Two shards, one after the other: a fresh process for each half, so
+        # the heap no longer has to hold the whole suite (at ~1100 tests one
+        # process ran out of memory even with 6 GB). Both halves always run,
+        # and the step fails if either does.
+        run: |
+          rc=0
+          npm run test:e2e -- --no-cache --shard=1/2 || rc=1
+          npm run test:e2e -- --no-cache --shard=2/2 || rc=1
+          exit "$rc"
 
   admin-ui-tests:
     name: Admin UI Tests
