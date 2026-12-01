@@ -1,7 +1,7 @@
 ---
 sidebar_position: 9
 title: Self-Registration and CAPTCHA
-description: Let users create their own accounts, and protect sign-up with reCAPTCHA v3 or hCaptcha.
+description: Let users create their own accounts, and protect sign-up, sign-in after failed attempts and password reset with reCAPTCHA v3 or hCaptcha.
 ---
 
 # Self-Registration and CAPTCHA
@@ -36,10 +36,12 @@ curl -X PATCH "https://idp.example.com/admin/realms/my-realm" \
 | `recaptchaSiteKey`, `recaptchaSecretKey` | reCAPTCHA v3 keys. |
 | `hcaptchaSiteKey`, `hcaptchaSecretKey` | hCaptcha keys. |
 | `captchaScoreThreshold` | reCAPTCHA v3 only: the lowest score accepted, from 0 to 1. Default `0.5`. |
+| `captchaOnLogin`, `captchaLoginAfterFailures` | CAPTCHA on the sign-in page after failed sign-ins. See [CAPTCHA on sign-in](#captcha-on-sign-in). |
+| `captchaOnResetPassword` | CAPTCHA on the forgot-password page. See [CAPTCHA on the forgot-password page](#captcha-on-the-forgot-password-page). |
 
 Secret keys are encrypted at rest. If a realm has no secret for its provider, the server falls back to the environment variable `RECAPTCHA_SECRET_KEY` or `HCAPTCHA_SECRET_KEY` (see [Environment Variables](/configuration/environment-variables)). The site key always comes from the realm.
 
-Turning CAPTCHA on without a provider, without that provider's site key, or without a secret (in the realm or the environment) is refused with `400`. Keys set for the other provider don't count.
+Turning CAPTCHA on (`captchaEnabled`, `captchaOnLogin` or `captchaOnResetPassword`) without a provider, without that provider's site key, or without a secret (in the realm or the environment) is refused with `400`. Keys set for the other provider don't count. The three settings share the same provider and keys.
 
 ## How tokens are checked
 
@@ -90,6 +92,35 @@ A name that cannot be a realm path segment (empty, `.`, `..`, or with characters
 ### Custom themes
 
 A custom `register.hbs` receives `captcha` when CAPTCHA is on. It has these fields: `provider`, `siteKey`, `scriptUrl`, `isHcaptcha`, `isRecaptcha` and `tokenField`. Render the widget the way the built-in `register.hbs` does. Without it, nobody can register on a realm with CAPTCHA on.
+
+## CAPTCHA on sign-in
+
+With `captchaOnLogin`, the hosted sign-in page (`/realms/<realm>/login`) asks for the realm's CAPTCHA after failed sign-ins, so a person who signs in normally never sees it.
+
+| Field | Description |
+|-------|-------------|
+| `captchaOnLogin` | Ask for the CAPTCHA after failed sign-ins. |
+| `captchaLoginAfterFailures` | How many failed sign-ins, from 1 to 100. Default `3`. |
+
+- **When it is required.** Once the client IP, or the account the username (or e-mail address) names, has `captchaLoginAfterFailures` failed sign-ins within the brute-force window `failureResetTime`. The failures are the ones brute-force protection records: wrong passwords, and for the IP also unknown usernames. With `captchaOnLogin` on they are recorded even when brute-force protection or the per-IP lockout is off. A successful sign-in clears the account's failures, as it always has.
+- **The widget.** The page shows it once this IP needs a CAPTCHA, and after an attempt whose account needs one (the browser is sent back with `captcha=1`, which only shows the widget: the server decides on every sign-in whether a CAPTCHA is required). Until then the page and its Content Security Policy are the same as without CAPTCHA. With reCAPTCHA v3 the token is generated with the action `login`.
+- **The check.** Runs before the password is checked. A missing or refused token gets the same "Invalid credentials" as a wrong password, and is **not** counted as a failed sign-in. The hostname check of the hosted page applies. While no CAPTCHA is required, nothing is verified and no provider is called.
+- **Fails closed**, like registration: when the provider can't be reached or the realm's provider settings are incomplete, a sign-in that needs a CAPTCHA is refused with "Sign-in is temporarily unavailable. Please try again later." Sign-ins that need none go through.
+- **Defaults.** Off for realms that existed before 0.18.0. A realm created through the admin API from then on gets it on when it is created with a complete provider (provider, site key and secret), off otherwise.
+
+:::note What it does not cover
+The **password grant** (`grant_type=password` at the token endpoint) has no page to show a widget on, so it never asks for a CAPTCHA. It stays protected by the per-account lockout and the per-IP lockout. A **custom authentication flow** bound to the login renders its own steps and is not affected either.
+
+A page that shows the widget only after an account's failures also tells whoever tries that account that it has recent failures, and so that it exists. That person has usually caused those failures themselves, and their own IP needs the CAPTCHA by then too.
+:::
+
+## CAPTCHA on the forgot-password page
+
+With `captchaOnResetPassword` (off by default), the hosted forgot-password page always shows the widget, and a request without a valid token is refused (`CAPTCHA required` or `CAPTCHA verification failed`) before the address is looked up, so the answer reveals nothing about accounts. With reCAPTCHA v3 the action is `reset_password`. It fails closed like the other pages: "Password reset is temporarily unavailable. Please try again later."
+
+### Custom themes
+
+A custom `login.hbs` receives `captcha` while the sign-in page needs a CAPTCHA, and a custom `forgot-password.hbs` while `captchaOnResetPassword` is on, with the same fields as on the register page. Render the widget the way the built-in templates do before you turn these settings on; without it, users who need a CAPTCHA cannot sign in or ask for a reset.
 
 ## The registration API
 

@@ -139,6 +139,71 @@ describe('LoginService', () => {
   // -----------------------------------------------------------------------
 
   describe('validateCredentials', () => {
+    describe('beforePasswordCheck (sign-in CAPTCHA)', () => {
+      it('runs with the account before the password is checked', async () => {
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        crypto.verifyPassword.mockResolvedValue(true);
+        const check = jest.fn().mockResolvedValue(undefined);
+
+        await service.validateCredentials(
+          realm,
+          'testuser',
+          'pass',
+          '1.2.3.4',
+          {
+            beforePasswordCheck: check,
+          },
+        );
+
+        expect(check).toHaveBeenCalledWith(dbUser);
+        expect(check.mock.invocationCallOrder[0]).toBeLessThan(
+          crypto.verifyPassword.mock.invocationCallOrder[0],
+        );
+      });
+
+      it('runs with null for an unknown username', async () => {
+        prisma.user.findUnique.mockResolvedValue(null);
+        federation.authenticateViaFederation.mockResolvedValue({
+          authenticated: false,
+        });
+        const check = jest.fn().mockResolvedValue(undefined);
+
+        await expect(
+          service.validateCredentials(realm, 'nobody', 'pass', '1.2.3.4', {
+            beforePasswordCheck: check,
+          }),
+        ).rejects.toThrow('Invalid credentials');
+        expect(check).toHaveBeenCalledWith(null);
+      });
+
+      it('answers with what it throws, without checking the password or counting a failure', async () => {
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        crypto.verifyPassword.mockResolvedValue(false);
+
+        await expect(
+          service.validateCredentials(realm, 'testuser', 'wrong', '1.2.3.4', {
+            beforePasswordCheck: () =>
+              Promise.reject(new UnauthorizedException('Invalid credentials')),
+          }),
+        ).rejects.toThrow('Invalid credentials');
+        expect(crypto.verifyPassword).not.toHaveBeenCalled();
+        expect(bruteForce.recordFailure).not.toHaveBeenCalled();
+        expect(bruteForce.recordIpFailure).not.toHaveBeenCalled();
+      });
+
+      it('is not reached while the client IP is locked out', async () => {
+        bruteForce.checkIpLocked.mockResolvedValue({ locked: true });
+        const check = jest.fn();
+
+        await expect(
+          service.validateCredentials(realm, 'testuser', 'pass', '1.2.3.4', {
+            beforePasswordCheck: check,
+          }),
+        ).rejects.toThrow('Invalid credentials');
+        expect(check).not.toHaveBeenCalled();
+      });
+    });
+
     describe('successful local login', () => {
       it('should return the user when credentials are valid', async () => {
         prisma.user.findUnique.mockResolvedValue(dbUser);

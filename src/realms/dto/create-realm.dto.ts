@@ -741,6 +741,34 @@ export class CreateRealmDto {
   @Max(1)
   captchaScoreThreshold?: number;
 
+  @ApiPropertyOptional({
+    description:
+      "Ask for the realm's CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  captchaOnLogin?: boolean;
+
+  @ApiPropertyOptional({
+    default: 3,
+    description:
+      'Failed sign-ins (of the client IP or of the account, within failureResetTime) after which the sign-in page asks for a CAPTCHA.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(100)
+  captchaLoginAfterFailures?: number;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      "Ask for the realm's CAPTCHA on every use of the hosted forgot-password page. Uses the provider and keys configured for registration (required when true).",
+  })
+  @IsOptional()
+  @IsBoolean()
+  captchaOnResetPassword?: boolean;
+
   // SCIM provisioning
   @ApiPropertyOptional({
     default: false,

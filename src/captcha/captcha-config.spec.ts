@@ -1,12 +1,16 @@
 import {
   captchaConfigProblem,
   captchaCspSources,
+  captchaInUse,
+  captchaProviderWidget,
   captchaWidget,
   type CaptchaRealmFields,
 } from './captcha-config.js';
 
 const base: CaptchaRealmFields = {
   captchaEnabled: true,
+  captchaOnLogin: false,
+  captchaOnResetPassword: false,
   captchaProvider: 'hcaptcha',
   recaptchaSiteKey: null,
   recaptchaSecretKey: null,
@@ -104,5 +108,45 @@ describe('captchaCspSources', () => {
       'script-src': rc,
       'frame-src': rc,
     });
+  });
+});
+
+describe('CAPTCHA on sign-in and password reset', () => {
+  const unused = {
+    ...base,
+    captchaEnabled: false,
+    captchaOnLogin: false,
+    captchaOnResetPassword: false,
+  };
+
+  it('is in use when any page turns it on', () => {
+    expect(captchaInUse(unused)).toBe(false);
+    expect(captchaInUse({ ...unused, captchaEnabled: true })).toBe(true);
+    expect(captchaInUse({ ...unused, captchaOnLogin: true })).toBe(true);
+    expect(captchaInUse({ ...unused, captchaOnResetPassword: true })).toBe(
+      true,
+    );
+  });
+
+  it.each(['captchaOnLogin', 'captchaOnResetPassword'] as const)(
+    'needs a complete provider with only %s on',
+    (field) => {
+      const realm = { ...unused, [field]: true };
+      expect(captchaConfigProblem(realm, noEnv)).toBeNull();
+      expect(
+        captchaConfigProblem({ ...realm, captchaProvider: null }, noEnv),
+      ).toMatch(/captchaProvider/);
+      expect(
+        captchaConfigProblem({ ...realm, hcaptchaSiteKey: null }, noEnv),
+      ).toMatch(/hcaptchaSiteKey/);
+    },
+  );
+
+  it('describes the provider widget whatever registration says', () => {
+    expect(captchaProviderWidget(unused)?.provider).toBe('hcaptcha');
+    expect(captchaWidget(unused)).toBeNull();
+    expect(
+      captchaProviderWidget({ ...unused, hcaptchaSiteKey: ' ' }),
+    ).toBeNull();
   });
 });

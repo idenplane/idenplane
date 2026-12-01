@@ -72,6 +72,9 @@ export interface Realm {
   hcaptchaSiteKey: string;
   hcaptchaSecretKey: string;
   captchaScoreThreshold: number;
+  captchaOnLogin?: boolean;
+  captchaLoginAfterFailures?: number;
+  captchaOnResetPassword?: boolean;
   mfaRequired: boolean;
   webAuthnEnabled: boolean;
   webAuthnRpName: string | null;
