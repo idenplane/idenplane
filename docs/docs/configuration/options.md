@@ -420,6 +420,8 @@ A switch is `true` or `false` (a boolean or the string, as in a Keycloak export)
 
 A mapper stored before 0.18.0 has no switches and keeps what it did then: its claims go to the access token only. As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`. The built-in mappers of a new realm go to all three, except `realm roles`, which goes to the access token only.
 
+In the admin console (**Client Scopes**, a scope, **Protocol Mappers**), the switches are the checkboxes **Add to access token**, **Add to ID token** and **Add to userinfo**, all on for a new mapper; the rest of the config stays a JSON field. The mapper list shows where each mapper's claims go, read as above, and **Edit** changes a mapper's name, switches and config.
+
 ```bash
 # Add a hardcoded claim to the ID token and UserInfo, not the access token
 curl -X POST http://localhost:3000/admin/realms/{realm}/client-scopes/{scopeId}/protocol-mappers \

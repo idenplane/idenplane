@@ -19,6 +19,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
   See [Self-Registration and CAPTCHA](https://docs.idenplane.com/guides/registration-captcha).
 
+- **The admin console sets where a protocol mapper's claims go.** 0.18.0 added the mapper switches `access.token.claim`, `id.token.claim` and `userinfo.token.claim`, but the console's mapper form only had a raw JSON config field, so they could only be set by typing them in. The form now has the checkboxes **Add to access token**, **Add to ID token** and **Add to userinfo**, all on for a new mapper as the API defaults it, with the rest of the config still edited as JSON (a switch typed there is overridden by its checkbox). The mapper list shows where each mapper's claims go (a mapper stored before 0.18.0 without switches shows "Access", as the server reads it), and a new **Edit** button changes an existing mapper's name, switches and config (`PUT .../client-scopes/{scopeId}/protocol-mappers/{mapperId}`).
+
 ### Security
 
 - **A brute-force-locked account can no longer sign in with a passkey, and a blocked IP cannot either.** The brute-force protection locks an account after too many failed sign-ins (including failed passkey assertions), and since 0.17.0 blocks an IP after too many failures from it, but no passkey path checked either lock: a locked account, or anyone at a blocked IP, could still sign in with a passkey. The passkey sign-in now applies both, with the answers the password sign-in gives, on the login page's **Sign in with a passkey** button, passkey autofill (usernameless) and passkey steps in custom authentication flows:
