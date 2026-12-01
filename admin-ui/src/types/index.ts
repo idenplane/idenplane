@@ -186,6 +186,11 @@ export interface Client {
   requireConsent: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
+  /**
+   * Set on a resource server (an API): its RFC 8707 resource identifier. A
+   * token requested with `resource` set to it has it as its `aud`.
+   */
+  resourceIdentifier?: string | null;
   serviceAccountUserId: string | null;
   /** null: inferred from clientType (a secret method, or none). */
   tokenEndpointAuthMethod?: TokenEndpointAuthMethod | null;

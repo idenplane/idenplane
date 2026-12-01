@@ -192,6 +192,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/protecting-an-api',
+          label: 'Protecting an API',
+        },
+        {
+          type: 'doc',
           id: 'guides/service-account-api-keys',
           label: 'Service Account API Keys',
         },

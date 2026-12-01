@@ -41,6 +41,7 @@
   <input type="hidden" name="code_challenge" value="{{code_challenge}}">
   <input type="hidden" name="code_challenge_method" value="{{code_challenge_method}}">
   <input type="hidden" name="prompt" value="{{prompt}}">
+  {{#if resource}}<input type="hidden" name="resource" value="{{resource}}">{{/if}}
   {{#if acr_values}}<input type="hidden" name="acr_values" value="{{acr_values}}">{{/if}}
   {{#if claims}}<input type="hidden" name="claims" value="{{claims}}">{{/if}}
 
@@ -149,7 +150,7 @@
   // The rest of the request the password form carries (prompt, and what is
   // asked of acr), read from its hidden fields.
   var _authForm = document.querySelector('form.auth-form');
-  ['prompt', 'acr_values', 'claims'].forEach(function(name) {
+  ['prompt', 'acr_values', 'claims', 'resource'].forEach(function(name) {
     var field = _authForm && _authForm.querySelector('input[name="' + name + '"]');
     if (field && field.value) oauthParams[name] = field.value;
   });

@@ -25,6 +25,9 @@ const KEY = {
   grants: (userId: string) => `${GRANTS_PREFIX}${userId}`,
   scopeMappers: (realmId: string, scopes: string) =>
     `${SCOPES_PREFIX}${realmId}:${scopes}`,
+  // Under the same prefix, so a 'scopes' announcement drops them too.
+  clientScopes: (clientDbId: string) => `${SCOPES_PREFIX}client:${clientDbId}`,
+  realmScopeNames: (realmId: string) => `${SCOPES_PREFIX}names:${realmId}`,
 } as const;
 
 /** Bound on the in-process cache; realm names and client ids come from callers. */
@@ -258,6 +261,32 @@ export class CacheService {
   ): Promise<T> {
     const key = KEY.scopeMappers(realmId, [...scopeNames].sort().join(' '));
     return (await this.local(key, 'scope_mappers', 300, load))!;
+  }
+
+  /** A client's assigned client scopes; dropped with the scope mappers. */
+  async localClientScopes<T extends object>(
+    clientDbId: string,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    return (await this.local(
+      KEY.clientScopes(clientDbId),
+      'client_scopes',
+      300,
+      load,
+    ))!;
+  }
+
+  /** A realm's client scope names; dropped with the scope mappers. */
+  async localRealmScopeNames<T extends object>(
+    realmId: string,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    return (await this.local(
+      KEY.realmScopeNames(realmId),
+      'client_scopes',
+      300,
+      load,
+    ))!;
   }
 
   // ─── Database announcements ──────────────────────────────────────────────

@@ -93,6 +93,41 @@ export function withoutReservedClaims(
   );
 }
 
+/** Keycloak's audience mapper (`oidc-audience-mapper`). */
+export const AUDIENCE_MAPPER_TYPE = 'oidc-audience-mapper';
+
+/**
+ * The audiences the audience mappers among `mappers` add to the access
+ * token, in order and without repeats: each mapper's
+ * `included.client.audience` (a client_id) and `included.custom.audience`
+ * (any string, such as an API's URI), as in Keycloak. Only mappers that go
+ * to the access token count.
+ *
+ * `aud` is a claim only the server sets: the server reads these from the
+ * mapper configuration itself, so no other mapper (a hardcoded claim named
+ * `aud`, say) and no enrichment plugin can change a token's audience.
+ */
+export function accessTokenAudiences(
+  mappers: Pick<ProtocolMapper, 'mapperType' | 'config'>[],
+): string[] {
+  const audiences: string[] = [];
+  for (const mapper of mappers) {
+    if (mapper.mapperType !== AUDIENCE_MAPPER_TYPE) continue;
+    if (!mapperAppliesTo(mapper, 'access')) continue;
+    const config = (mapper.config ?? {}) as Record<string, unknown>;
+    for (const key of [
+      'included.client.audience',
+      'included.custom.audience',
+    ]) {
+      const value = config[key];
+      if (typeof value !== 'string') continue;
+      const audience = value.trim();
+      if (audience && !audiences.includes(audience)) audiences.push(audience);
+    }
+  }
+  return audiences;
+}
+
 /** Names the token or response in a failed mapper's log line; no user data. */
 export interface MapperLogContext {
   realm: string;

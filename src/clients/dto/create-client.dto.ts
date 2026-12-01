@@ -6,6 +6,7 @@ import {
   IsInt,
   IsArray,
   IsIn,
+  MaxLength,
   MinLength,
   registerDecorator,
   ValidationOptions,
@@ -27,6 +28,7 @@ import {
   clientJwksProblem,
   clientJwksUriProblem,
 } from '../../client-auth/client-jwks.js';
+import { isResourceUri } from '../../authn-core/resource-indicators.js';
 
 /** A string the predicate accepts. */
 function Satisfies(
@@ -198,6 +200,21 @@ export class CreateClientDto {
   @NotNullIfPresent()
   @IsBoolean()
   backchannelLogoutSessionRequired?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.',
+    example: 'https://api.example.com',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  @Satisfies(
+    (v) => v === '' || (typeof v === 'string' && isResourceUri(v)),
+    'must be an absolute URI without a fragment',
+  )
+  resourceIdentifier?: string | null;
 
   @ApiPropertyOptional({
     description:

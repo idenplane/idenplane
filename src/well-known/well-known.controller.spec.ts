@@ -54,14 +54,14 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
-    it('should return an OIDC discovery document with correct issuer', () => {
-      const result = controller.discovery(realm);
+    it('should return an OIDC discovery document with correct issuer', async () => {
+      const result = await controller.discovery(realm);
 
       expect(result.issuer).toBe('https://auth.example.com/realms/test-realm');
     });
 
-    it('should return correct endpoint URLs based on realm name', () => {
-      const result = controller.discovery(realm);
+    it('should return correct endpoint URLs based on realm name', async () => {
+      const result = await controller.discovery(realm);
       const protocolUrl =
         'https://auth.example.com/realms/test-realm/protocol/openid-connect';
 
@@ -76,8 +76,8 @@ describe('WellKnownController', () => {
       expect(result.end_session_endpoint).toBe(`${protocolUrl}/logout`);
     });
 
-    it('should include expected supported values', () => {
-      const result = controller.discovery(realm);
+    it('should include expected supported values', async () => {
+      const result = await controller.discovery(realm);
 
       expect(result.response_types_supported).toEqual(['code']);
       expect(result.grant_types_supported).toContain('authorization_code');
@@ -88,8 +88,11 @@ describe('WellKnownController', () => {
       expect(result.id_token_signing_alg_values_supported).toEqual(['RS256']);
     });
 
-    it('advertises private_key_jwt at every client-authenticating endpoint', () => {
-      const result = controller.discovery(realm) as Record<string, unknown>;
+    it('advertises private_key_jwt at every client-authenticating endpoint', async () => {
+      const result = (await controller.discovery(realm)) as Record<
+        string,
+        unknown
+      >;
       for (const endpoint of ['token', 'introspection', 'revocation']) {
         expect(result[`${endpoint}_endpoint_auth_methods_supported`]).toEqual([
           'client_secret_post',
@@ -102,14 +105,50 @@ describe('WellKnownController', () => {
         ).toEqual(['RS256', 'PS256', 'ES256']);
       }
     });
+
+    it('lists the five built-in scopes without a scopes service', async () => {
+      const result = await controller.discovery(realm);
+
+      expect(result.scopes_supported).toEqual([
+        'openid',
+        'profile',
+        'email',
+        'roles',
+        'offline_access',
+      ]);
+    });
+
+    it("lists the realm's client scopes in scopes_supported", async () => {
+      const scopes = {
+        realmScopeNames: jest
+          .fn()
+          .mockResolvedValue(['openid', 'profile', 'orders:read']),
+      };
+      const withScopes = new WellKnownController(
+        prisma as any,
+        mockJwkService as any,
+        mockCacheService as any,
+        undefined,
+        scopes as any,
+      );
+
+      const result = await withScopes.discovery(realm);
+
+      expect(scopes.realmScopeNames).toHaveBeenCalledWith('realm-1');
+      expect(result.scopes_supported).toEqual([
+        'openid',
+        'profile',
+        'orders:read',
+      ]);
+    });
   });
 
   describe('WebAuthn metadata', () => {
-    it('advertises only WebAuthn endpoints that are served', () => {
-      const result = controller.discovery({
+    it('advertises only WebAuthn endpoints that are served', async () => {
+      const result = (await controller.discovery({
         ...realm,
         webAuthnEnabled: true,
-      } as Realm) as Record<string, unknown>;
+      } as Realm)) as Record<string, unknown>;
       const realmUrl = 'https://auth.example.com/realms/test-realm';
 
       expect(result['webauthn_registration_endpoint']).toBe(
@@ -134,11 +173,11 @@ describe('WellKnownController', () => {
         mtls,
       );
 
-    it('advertises the certificate methods and aliases when both switches are on', () => {
-      const result = make({
+    it('advertises the certificate methods and aliases when both switches are on', async () => {
+      const result = (await make({
         enabled: true,
         baseUrl: 'https://mtls.example.com',
-      }).discovery(mtlsRealm) as Record<string, any>;
+      }).discovery(mtlsRealm)) as Record<string, any>;
       expect(result.token_endpoint_auth_methods_supported).toEqual([
         'client_secret_post',
         'client_secret_basic',
@@ -162,11 +201,10 @@ describe('WellKnownController', () => {
       expect(result.tls_client_certificate_bound_access_tokens).toBe(true);
     });
 
-    it('advertises the methods without aliases when MTLS_BASE_URL is unset', () => {
-      const result = make({ enabled: true }).discovery(mtlsRealm) as Record<
-        string,
-        any
-      >;
+    it('advertises the methods without aliases when MTLS_BASE_URL is unset', async () => {
+      const result = (await make({ enabled: true }).discovery(
+        mtlsRealm,
+      )) as Record<string, any>;
       expect(result.token_endpoint_auth_methods_supported).toContain(
         'tls_client_auth',
       );
@@ -185,11 +223,11 @@ describe('WellKnownController', () => {
         false,
       ],
       ['no mTLS config', undefined, true],
-    ])('advertises nothing with %s', (_label, mtls, realmFlag) => {
-      const result = make(mtls).discovery({
+    ])('advertises nothing with %s', async (_label, mtls, realmFlag) => {
+      const result = (await make(mtls).discovery({
         ...realm,
         mtlsClientAuthEnabled: realmFlag,
-      } as Realm) as Record<string, any>;
+      } as Realm)) as Record<string, any>;
       expect(result.token_endpoint_auth_methods_supported).toEqual([
         'client_secret_post',
         'client_secret_basic',
@@ -202,11 +240,10 @@ describe('WellKnownController', () => {
       );
     });
 
-    it('advertises bound tokens without aliases when MTLS_BASE_URL is unset', () => {
-      const result = make({ enabled: true }).discovery(mtlsRealm) as Record<
-        string,
-        any
-      >;
+    it('advertises bound tokens without aliases when MTLS_BASE_URL is unset', async () => {
+      const result = (await make({ enabled: true }).discovery(
+        mtlsRealm,
+      )) as Record<string, any>;
       expect(result.tls_client_certificate_bound_access_tokens).toBe(true);
     });
   });

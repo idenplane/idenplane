@@ -1,0 +1,312 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type SeededRealm,
+  type TestContext,
+} from './setup';
+import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import {
+  PASSWORD,
+  REDIRECT_URI,
+  authorizeUrl,
+  codeFrom,
+  createUser,
+} from './helpers/auth-flow';
+
+/**
+ * Protecting an API (0.19.0): a frontend client asks for a token for an API
+ * (RFC 8707 `resource`) with one of the API's scopes (a client scope), the
+ * API introspects it (RFC 7662), and any other client is told it is
+ * inactive. A client that asks for neither gets the same token as before.
+ */
+describe('Protecting an API (e2e)', () => {
+  let app: INestApplication<App>;
+  let ctx: TestContext;
+  let seeded: SeededRealm;
+
+  const REALM = 'e2e-api-protection';
+  const API = 'https://api.example.com';
+  const PROTOCOL = `/realms/${REALM}/protocol/openid-connect`;
+  const secrets: Record<string, string> = {};
+  let username: string;
+
+  const admin = (method: 'post' | 'get', path: string) =>
+    request(app.getHttpServer())
+      [method](`/admin/realms/${REALM}${path}`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY);
+
+  const createClient = async (body: Record<string, unknown>) => {
+    const res = await admin('post', '/clients')
+      .send({ clientType: 'CONFIDENTIAL', ...body })
+      .expect(201);
+    secrets[body['clientId'] as string] = (
+      res.body as { clientSecret: string }
+    ).clientSecret;
+  };
+
+  const createScope = async (name: string) =>
+    (
+      (await admin('post', '/client-scopes').send({ name }).expect(201))
+        .body as { id: string }
+    ).id;
+
+  const claims = (jwt: string) =>
+    JSON.parse(
+      Buffer.from(jwt.split('.')[1], 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+
+  /** /auth → the login page → its form, with the hidden fields it renders. */
+  const signIn = async (params: Record<string, string>) => {
+    const browser = new Browser(app);
+    const auth = await browser.get(
+      authorizeUrl(REALM, { client_id: 'web-app', ...params }),
+    );
+    expect(auth.status).toBe(302);
+    const page = await browser.get(auth.headers['location'] as string);
+    expect(page.status).toBe(200);
+    const form: Record<string, string> = {
+      username,
+      password: PASSWORD,
+      _csrf: csrfFrom(page.text),
+    };
+    for (const m of page.text.matchAll(
+      /<input type="hidden" name="([^"]+)" value="([^"]*)">/g,
+    )) {
+      if (m[1] !== '_csrf') {
+        form[m[1]] = m[2].replaceAll('&#x3D;', '=').replaceAll('&amp;', '&');
+      }
+    }
+    const res = await browser.post(`/realms/${REALM}/login`, form);
+    return { page, code: codeFrom(res.headers['location']) };
+  };
+
+  const exchange = async (code: string, extra: Record<string, string> = {}) =>
+    (
+      await request(app.getHttpServer())
+        .post(`${PROTOCOL}/token`)
+        .type('form')
+        .send({
+          grant_type: 'authorization_code',
+          code,
+          redirect_uri: REDIRECT_URI,
+          client_id: 'web-app',
+          client_secret: secrets['web-app'],
+          ...extra,
+        })
+        .expect(200)
+    ).body as Record<string, string>;
+
+  const introspectAs = async (clientId: string, token: string) =>
+    (
+      await request(app.getHttpServer())
+        .post(`${PROTOCOL}/token/introspect`)
+        .type('form')
+        .send({ token, client_id: clientId, client_secret: secrets[clientId] })
+        .expect(200)
+    ).body as Record<string, unknown>;
+
+  /** The error an authorization request is redirected back with. */
+  const authorizeError = async (params: Record<string, string>) => {
+    const res = await new Browser(app).get(
+      authorizeUrl(REALM, { client_id: 'web-app', ...params }),
+    );
+    expect(res.status).toBe(302);
+    const url = new URL(res.headers['location'] as string);
+    expect(`${url.origin}${url.pathname}`).toBe(REDIRECT_URI);
+    expect(url.searchParams.get('code')).toBeNull();
+    return url.searchParams.get('error');
+  };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app as INestApplication<App>;
+    useThemeViews(app);
+    await ctx.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
+    seeded = await ctx.seedTestRealm(REALM);
+    username = (await createUser(ctx.prisma, seeded.realm.id, 'api-user'))
+      .username;
+
+    // The API: a resource server, named by its resource identifier.
+    await createClient({
+      clientId: 'orders-api',
+      grantTypes: ['client_credentials'],
+      resourceIdentifier: API,
+    });
+    // The frontend that calls it, and a client that has nothing to do with it.
+    await createClient({
+      clientId: 'web-app',
+      grantTypes: ['authorization_code', 'refresh_token'],
+      redirectUris: [REDIRECT_URI],
+    });
+    await createClient({
+      clientId: 'third-party',
+      grantTypes: ['client_credentials'],
+    });
+
+    // The API's permission, which the frontend may ask for, and one it may not.
+    const ordersRead = await createScope('orders:read');
+    await createScope('orders:write');
+    await admin('post', '/clients/web-app/optional-client-scopes')
+      .send({ clientScopeId: ordersRead })
+      .expect(201);
+  }, 30_000);
+
+  afterAll(async () => {
+    await ctx.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
+    await ctx.cleanup();
+  });
+
+  it('issues the frontend a token for the API, which the API can introspect and no one else', async () => {
+    const { page, code } = await signIn({
+      scope: 'openid orders:read',
+      resource: API,
+    });
+    // The login form carries the resource through the sign-in.
+    expect(page.text).toContain(`name="resource" value="${API}"`);
+
+    const body = await exchange(code);
+    const token = claims(body.access_token);
+    expect(token['aud']).toBe(API);
+    expect(token['azp']).toBe('web-app');
+    expect((token['scope'] as string).split(' ')).toContain('orders:read');
+    expect(body.scope.split(' ')).toContain('orders:read');
+
+    // The API: a resource server named in aud.
+    const asApi = await introspectAs('orders-api', body.access_token);
+    expect(asApi).toMatchObject({
+      active: true,
+      aud: API,
+      azp: 'web-app',
+      sub: expect.any(String),
+    });
+    expect((asApi['scope'] as string).split(' ')).toContain('orders:read');
+    // The client the token was issued to, still.
+    expect((await introspectAs('web-app', body.access_token)).active).toBe(
+      true,
+    );
+    // Anyone else.
+    expect(await introspectAs('third-party', body.access_token)).toEqual({
+      active: false,
+    });
+
+    // A refresh keeps the audience.
+    const refreshed = (
+      await request(app.getHttpServer())
+        .post(`${PROTOCOL}/token`)
+        .type('form')
+        .send({
+          grant_type: 'refresh_token',
+          refresh_token: body.refresh_token,
+          client_id: 'web-app',
+          client_secret: secrets['web-app'],
+        })
+        .expect(200)
+    ).body as Record<string, string>;
+    expect(claims(refreshed.access_token)['aud']).toBe(API);
+  });
+
+  it('accepts the resource on the token request too', async () => {
+    const { code } = await signIn({ scope: 'openid orders:read' });
+
+    const body = await exchange(code, { resource: API });
+
+    expect(claims(body.access_token)['aud']).toBe(API);
+    expect((await introspectAs('orders-api', body.access_token)).active).toBe(
+      true,
+    );
+  });
+
+  it('issues a client that asks for neither the same token as before', async () => {
+    const { page, code } = await signIn({ scope: 'openid profile email' });
+    expect(page.text).not.toContain('name="resource"');
+
+    const body = await exchange(code);
+    const token = claims(body.access_token);
+    // The client itself, as a string; the scope of its built-in scopes.
+    expect(token['aud']).toBe('web-app');
+    expect(token['azp']).toBe('web-app');
+    // Built-in scopes only: the client's optional orders:read is not added.
+    const scopes = (token['scope'] as string).split(' ');
+    expect(scopes).toEqual(expect.arrayContaining(['openid', 'profile']));
+    expect(
+      scopes.every((s) =>
+        ['openid', 'profile', 'email', 'roles', 'offline_access'].includes(s),
+      ),
+    ).toBe(true);
+    expect(body.scope).toBe(token['scope']);
+    // Only the client may introspect it, as before.
+    expect((await introspectAs('web-app', body.access_token)).active).toBe(
+      true,
+    );
+    expect(await introspectAs('orders-api', body.access_token)).toEqual({
+      active: false,
+    });
+  });
+
+  it('gives a client_credentials token for the API to that API', async () => {
+    const body = (
+      await request(app.getHttpServer())
+        .post(`${PROTOCOL}/token`)
+        .type('form')
+        .send({
+          grant_type: 'client_credentials',
+          client_id: 'third-party',
+          client_secret: secrets['third-party'],
+          resource: API,
+        })
+        .expect(200)
+    ).body as Record<string, string>;
+
+    expect(claims(body.access_token)).toMatchObject({
+      aud: API,
+      azp: 'third-party',
+    });
+    expect((await introspectAs('orders-api', body.access_token)).active).toBe(
+      true,
+    );
+  });
+
+  it('refuses an unknown resource with invalid_target', async () => {
+    expect(
+      await authorizeError({ resource: 'https://unknown.example.com' }),
+    ).toBe('invalid_target');
+
+    const res = await request(app.getHttpServer())
+      .post(`${PROTOCOL}/token`)
+      .type('form')
+      .send({
+        grant_type: 'client_credentials',
+        client_id: 'third-party',
+        client_secret: secrets['third-party'],
+        resource: 'https://unknown.example.com',
+      })
+      .expect(400);
+    expect(res.body).toMatchObject({ error: 'invalid_target' });
+  });
+
+  it("refuses a client scope that is not the client's with invalid_scope", async () => {
+    expect(await authorizeError({ scope: 'openid orders:write' })).toBe(
+      'invalid_scope',
+    );
+  });
+
+  it("lists the realm's client scopes in discovery", async () => {
+    const res = await request(app.getHttpServer())
+      .get(`/realms/${REALM}/.well-known/openid-configuration`)
+      .expect(200);
+
+    expect(res.body.scopes_supported).toEqual(
+      expect.arrayContaining(['openid', 'profile', 'orders:read']),
+    );
+    expect(res.body.scopes_supported).not.toContain('web-origins');
+  });
+
+  it('refuses a second client with the same resource identifier', async () => {
+    await admin('post', '/clients')
+      .send({ clientId: 'orders-api-2', resourceIdentifier: API })
+      .expect(409);
+  });
+});

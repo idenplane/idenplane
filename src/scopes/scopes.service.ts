@@ -1,10 +1,30 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { OIDC_SCOPES, SUPPORTED_SCOPES } from './scopes.constants.js';
+import {
+  InvalidScopeError,
+  isBuiltInScope,
+  splitScopes,
+} from './scope-names.js';
+
+/**
+ * The client scopes a client may be granted, by name: its default scopes
+ * (always granted, as in Keycloak) and its optional ones (granted when
+ * requested). Built-in scopes that are not OIDC scopes (`web-origins`) are
+ * left out: they never appear in a token's `scope`.
+ */
+export interface ClientScopeNames {
+  defaults: string[];
+  optional: string[];
+}
 
 @Injectable()
 export class ScopesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly lookups?: CachedLookupsService,
+  ) {}
 
   /**
    * Parse a space-delimited scope string, filter to only recognized scopes,
@@ -14,6 +34,96 @@ export class ScopesService {
     if (!scopeString) return [];
     const requested = scopeString.split(' ').filter(Boolean);
     return requested.filter((s) => SUPPORTED_SCOPES.includes(s));
+  }
+
+  /**
+   * The scopes a token of the client gets for `scopeString`:
+   *
+   * - the built-in OIDC scopes it names, as before 0.19.0 (one the client
+   *   cannot have is dropped later by the grant, as `offline_access` is);
+   * - the other scopes it names that are assigned to the client, as default
+   *   or optional client scopes;
+   * - the client's other default client scopes, requested or not, as
+   *   Keycloak grants them.
+   *
+   * A requested name that is a client scope of the realm but not assigned to
+   * the client is refused with {@link InvalidScopeError} when `strict` (a
+   * new request: authorization, password, client credentials), and dropped
+   * otherwise (a code, device code or refresh token issued before the
+   * assignment was removed). A name that is no client scope of the realm is
+   * dropped, as before: RFC 6749 §3.3 lets the server ignore what it does not
+   * know, and the token response's `scope` says what was granted.
+   */
+  async resolveClientScopes(
+    client: { id: string; realmId: string },
+    scopeString: string | undefined,
+    options: { strict?: boolean } = {},
+  ): Promise<string[]> {
+    const requested = splitScopes(scopeString);
+    const assigned = await this.clientScopeNames(client.id);
+    const allowed = new Set([...assigned.defaults, ...assigned.optional]);
+
+    const granted: string[] = [];
+    const refused: string[] = [];
+    for (const name of requested) {
+      if (isBuiltInScope(name) || allowed.has(name)) granted.push(name);
+      else refused.push(name);
+    }
+    for (const name of assigned.defaults) {
+      if (!isBuiltInScope(name) && !granted.includes(name)) granted.push(name);
+    }
+
+    if (options.strict && refused.length > 0) {
+      const realmScopes = new Set(await this.realmScopeNames(client.realmId));
+      const known = refused.filter((name) => realmScopes.has(name));
+      if (known.length > 0) throw new InvalidScopeError(known);
+    }
+    return granted;
+  }
+
+  /** {@link ClientScopeNames} of a client, from the in-process cache. */
+  async clientScopeNames(clientDbId: string): Promise<ClientScopeNames> {
+    const load = async (): Promise<ClientScopeNames> => {
+      const select = { clientScope: { select: { name: true, builtIn: true } } };
+      const [defaults, optional] = await Promise.all([
+        this.prisma.clientDefaultScope.findMany({
+          where: { clientId: clientDbId },
+          select,
+        }),
+        this.prisma.clientOptionalScope.findMany({
+          where: { clientId: clientDbId },
+          select,
+        }),
+      ]);
+      const names = (rows: typeof defaults) =>
+        rows
+          .map((r) => r.clientScope)
+          .filter((s) => !s.builtIn || isBuiltInScope(s.name))
+          .map((s) => s.name);
+      return { defaults: names(defaults), optional: names(optional) };
+    };
+    return this.lookups ? this.lookups.clientScopes(clientDbId, load) : load();
+  }
+
+  /**
+   * The scopes a realm's discovery document lists: the built-in OIDC scopes,
+   * then the realm's other client scopes by name.
+   */
+  async realmScopeNames(realmId: string): Promise<string[]> {
+    const load = async (): Promise<string[]> => {
+      const scopes = await this.prisma.clientScope.findMany({
+        where: { realmId },
+        select: { name: true, builtIn: true },
+        orderBy: { name: 'asc' },
+      });
+      return [
+        ...SUPPORTED_SCOPES,
+        ...scopes
+          .filter((s) => !s.builtIn && !isBuiltInScope(s.name))
+          .map((s) => s.name),
+      ];
+    };
+    return this.lookups ? this.lookups.realmScopeNames(realmId, load) : load();
   }
 
   /**

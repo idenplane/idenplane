@@ -270,6 +270,7 @@ export const EXPORT_MODELS = {
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
       jwks: 'Json?',
       jwksUri: 'String?',
+      resourceIdentifier: 'String?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },

@@ -719,4 +719,83 @@ describe('ClientsService', () => {
       expect(prisma.client.update).not.toHaveBeenCalled();
     });
   });
+
+  describe('resource identifier (a resource server)', () => {
+    const API = 'https://api.example.com';
+
+    it('stores it on a new client', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue(mockClient);
+
+      await service.create(mockRealm, {
+        clientId: 'orders-api',
+        clientType: 'PUBLIC',
+        resourceIdentifier: API,
+      });
+
+      expect(prisma.client.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', resourceIdentifier: API },
+        select: { clientId: true },
+      });
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ resourceIdentifier: API }),
+        }),
+      );
+    });
+
+    it('refuses one another client of the realm has', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.findFirst.mockResolvedValue({ clientId: 'billing-api' });
+
+      await expect(
+        service.create(mockRealm, {
+          clientId: 'orders-api',
+          clientType: 'PUBLIC',
+          resourceIdentifier: API,
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.client.create).not.toHaveBeenCalled();
+    });
+
+    it('compares with the other clients only on update', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: API });
+
+      expect(prisma.client.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          resourceIdentifier: API,
+          id: { not: mockClient.id },
+        },
+        select: { clientId: true },
+      });
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ resourceIdentifier: API }),
+        }),
+      );
+    });
+
+    it('clears it with null or an empty string, and leaves it alone when absent', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: '' });
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: null });
+      await service.update(mockRealm, 'my-app', { name: 'x' });
+
+      const data = prisma.client.update.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      );
+      expect(data[0]['resourceIdentifier']).toBeNull();
+      expect(data[1]['resourceIdentifier']).toBeNull();
+      expect(data[2]['resourceIdentifier']).toBeUndefined();
+      expect(prisma.client.findFirst).not.toHaveBeenCalled();
+    });
+  });
 });
