@@ -23,7 +23,10 @@ import { LoginService } from '../login/login.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
-import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
+import {
+  PasswordPolicyService,
+  passwordInputMinLength,
+} from '../password-policy/password-policy.service.js';
 import { MfaService, MFA_ENROLLMENT_COOKIE } from '../mfa/mfa.service.js';
 import {
   SmsOtpService,
@@ -44,16 +47,15 @@ import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { ORG_INVITATION_COOKIE } from './organization-invitation.controller.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** The outcome of re-entering the current password on the account page. */
 type CurrentPasswordCheck = 'ok' | 'wrong' | 'locked';
 
 /** Why the last second factor cannot be removed (realm or organization). */
-const MFA_REQUIRED_MESSAGE =
-  'Two-factor authentication is required for your account and cannot be turned off.';
+const MFA_REQUIRED_MESSAGE = serverText('msgMfaRequiredCannotDisable');
 
-const ACCOUNT_LOCKED_MESSAGE =
-  'Your account is temporarily locked after too many failed attempts. Please try again later.';
+const ACCOUNT_LOCKED_MESSAGE = serverText('msgAccountLockedAttempts');
 
 @ApiExcludeController()
 @Controller('realms/:realmName/account')
@@ -232,7 +234,8 @@ export class AccountController {
         smsAvailable,
         smsEnabled: !!smsPhone,
         smsPhone: smsPhone ? SmsOtpService.maskPhone(smsPhone) : '',
-        pageTitle: 'My Account',
+        pageTitle: serverText('pageTitleMyAccount'),
+        passwordMinLength: passwordInputMinLength(realm),
         username: user.username,
         email: user.email ?? '',
         emailVerified: user.emailVerified,
@@ -301,7 +304,7 @@ export class AccountController {
     const htmlPattern = /[<>]/;
     if (htmlPattern.test(firstName) || htmlPattern.test(lastName)) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Fields must not contain HTML tags or angle brackets.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgNoHtmlInFields'))}`,
       );
     }
 
@@ -314,7 +317,7 @@ export class AccountController {
     });
 
     res.redirect(
-      `/realms/${realm.name}/account?success=${encodeURIComponent('Profile updated successfully.')}`,
+      `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgProfileUpdated'))}`,
     );
   }
 
@@ -339,13 +342,13 @@ export class AccountController {
 
     if (!currentPassword || !newPassword) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('All password fields are required.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgAllPasswordFieldsRequired'))}`,
       );
     }
 
     if (newPassword !== confirmPassword) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('New passwords do not match.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgNewPasswordsMismatch'))}`,
       );
     }
 
@@ -363,7 +366,7 @@ export class AccountController {
     // Verify current password
     if (!user.passwordHash) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Cannot change password for this account.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgCannotChangePassword'))}`,
       );
     }
 
@@ -375,7 +378,7 @@ export class AccountController {
     );
     if (check !== 'ok') {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : 'Current password is incorrect.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : serverText('msgCurrentPasswordIncorrect'))}`,
       );
     }
 
@@ -389,7 +392,7 @@ export class AccountController {
       );
       if (inHistory) {
         return res.redirect(
-          `/realms/${realm.name}/account?error=${encodeURIComponent('Password was used recently. Choose a different password.')}`,
+          `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
         );
       }
     }
@@ -425,7 +428,7 @@ export class AccountController {
     void this.sendPasswordChangedEmail(realm.name, user, req);
 
     res.redirect(
-      `/realms/${realm.name}/account?success=${encodeURIComponent('Password changed successfully.')}`,
+      `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgPasswordChanged'))}`,
     );
   }
 
@@ -505,7 +508,7 @@ export class AccountController {
         'account',
         'totp-setup',
         {
-          pageTitle: 'Two-Factor Authentication Enabled',
+          pageTitle: serverText('pageTitleTwoFactorEnabled'),
           activated: true,
           continueAction: this.enrollmentContinueAction(realm),
           csrfToken,
@@ -515,7 +518,7 @@ export class AccountController {
     }
     if (totpEnabled) {
       return res.redirect(
-        `/realms/${realm.name}/account?info=${encodeURIComponent('Two-factor authentication is already enabled.')}`,
+        `/realms/${realm.name}/account?info=${encodeURIComponent(serverText('msgTwoFactorAlreadyEnabled'))}`,
       );
     }
 
@@ -532,7 +535,7 @@ export class AccountController {
       'account',
       'totp-setup',
       {
-        pageTitle: 'Set Up Two-Factor Authentication',
+        pageTitle: serverText('pageTitleSetUpTwoFactor'),
         qrCodeDataUrl: setup.qrCodeDataUrl,
         secret: setup.secret,
         error: query['error'] ?? '',
@@ -569,7 +572,7 @@ export class AccountController {
     const code = body['code'];
     if (!code) {
       return res.redirect(
-        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent('Please enter the verification code.')}`,
+        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent(serverText('msgEnterVerificationCode'))}`,
       );
     }
 
@@ -579,7 +582,7 @@ export class AccountController {
     );
     if (!recoveryCodes) {
       return res.redirect(
-        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent('Invalid code. Please try again.')}`,
+        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent(serverText('msgInvalidCodeTryAgain'))}`,
       );
     }
 
@@ -596,7 +599,7 @@ export class AccountController {
       'account',
       'totp-setup',
       {
-        pageTitle: 'Two-Factor Authentication Enabled',
+        pageTitle: serverText('pageTitleTwoFactorEnabled'),
         activated: true,
         recoveryCodes,
         continueAction: enrollmentToken
@@ -664,7 +667,7 @@ export class AccountController {
         'account',
         'sms-setup',
         {
-          pageTitle: 'Text Message Verification Enabled',
+          pageTitle: serverText('pageTitleSmsEnabled'),
           activated: true,
           continueAction: this.enrollmentContinueAction(realm),
           csrfToken,
@@ -675,7 +678,7 @@ export class AccountController {
 
     if (!SmsOtpService.canEnroll(realm)) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Text message verification is not available.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgSmsUnavailable'))}`,
       );
     }
 
@@ -687,7 +690,7 @@ export class AccountController {
       'account',
       'sms-setup',
       {
-        pageTitle: 'Text Message Verification',
+        pageTitle: serverText('pageTitleSms'),
         verifyStep: !!pending?.data.maskedPhone,
         maskedPhone: pending?.data.maskedPhone ?? '',
         currentPhone: currentPhone ? SmsOtpService.maskPhone(currentPhone) : '',
@@ -728,7 +731,7 @@ export class AccountController {
     const { user, enrollmentToken } = setupUser;
     if (!SmsOtpService.canEnroll(realm)) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Text message verification is not available.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgSmsUnavailable'))}`,
       );
     }
 
@@ -743,7 +746,7 @@ export class AccountController {
           realm,
           res,
           'error',
-          'Please enter your phone number again.',
+          serverText('msgEnterPhoneAgain'),
         );
       }
     } else {
@@ -753,7 +756,7 @@ export class AccountController {
           realm,
           res,
           'error',
-          'Enter the number in international format, for example +201012345678.',
+          serverText('msgPhoneFormat'),
         );
       }
       if (!enrollmentToken) {
@@ -771,7 +774,7 @@ export class AccountController {
               'error',
               check === 'locked'
                 ? ACCOUNT_LOCKED_MESSAGE
-                : 'Password is incorrect.',
+                : serverText('msgPasswordIncorrect'),
             );
           }
         } else if (
@@ -783,7 +786,7 @@ export class AccountController {
             realm,
             res,
             'error',
-            'Your second factor can only be changed by an administrator for this account.',
+            serverText('msgSecondFactorAdminOnly'),
           );
         }
       }
@@ -812,7 +815,7 @@ export class AccountController {
         realm,
         res,
         'info',
-        `We sent a code to ${sent.maskedPhone}.`,
+        serverText('msgCodeSentTo', sent.maskedPhone),
       );
     } catch (err) {
       if (err instanceof SmsOtpError) {
@@ -841,7 +844,7 @@ export class AccountController {
     // the code was sent before.
     if (!SmsOtpService.canEnroll(realm)) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Text message verification is not available.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgSmsUnavailable'))}`,
       );
     }
     const pending = await this.getSmsEnrollment(realm, req, user.id);
@@ -850,7 +853,7 @@ export class AccountController {
         realm,
         res,
         'error',
-        'Your code expired. Please enter your phone number again.',
+        serverText('msgCodeExpiredEnterPhone'),
       );
     }
 
@@ -867,7 +870,10 @@ export class AccountController {
           realm,
           res,
           'error',
-          `Invalid code. ${result.remainingAttempts} attempt(s) remaining.`,
+          serverText(
+            'msgInvalidCodeAttempts',
+            String(result.remainingAttempts),
+          ),
         );
       }
       // Locked, expired or already used: this enrolment is over.
@@ -878,8 +884,8 @@ export class AccountController {
         res,
         'error',
         result.reason === 'locked'
-          ? 'Too many incorrect codes. Please start again.'
-          : 'Your code expired. Please enter your phone number again.',
+          ? serverText('msgTooManyIncorrectCodesRestart')
+          : serverText('msgCodeExpiredEnterPhone'),
       );
     }
 
@@ -904,7 +910,7 @@ export class AccountController {
       'account',
       'sms-setup',
       {
-        pageTitle: 'Text Message Verification Enabled',
+        pageTitle: serverText('pageTitleSmsEnabled'),
         activated: true,
         recoveryCodes,
         continueAction: enrollmentToken
@@ -946,9 +952,7 @@ export class AccountController {
 
     // Same bar as turning off the authenticator app: a password is required.
     if (!user.passwordHash) {
-      return accountError(
-        'Your second factor can only be changed by an administrator for this account.',
-      );
+      return accountError(serverText('msgSecondFactorAdminOnly'));
     }
     const check = await this.checkCurrentPassword(
       realm,
@@ -957,11 +961,11 @@ export class AccountController {
       req,
     );
     if (check === 'locked') return accountError(ACCOUNT_LOCKED_MESSAGE);
-    if (check !== 'ok') return accountError('Password is incorrect.');
+    if (check !== 'ok') return accountError(serverText('msgPasswordIncorrect'));
 
     await this.mfaService.disableSms(user.id);
     return res.redirect(
-      `/realms/${realm.name}/account?success=${encodeURIComponent('Text message verification has been turned off.')}`,
+      `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgSmsTurnedOff'))}`,
     );
   }
 
@@ -1001,7 +1005,7 @@ export class AccountController {
     const currentPassword = body['currentPassword'];
     if (!currentPassword || !user.passwordHash) {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Password is required to disable two-factor authentication.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgPasswordRequiredDisable2fa'))}`,
       );
     }
 
@@ -1013,14 +1017,14 @@ export class AccountController {
     );
     if (check !== 'ok') {
       return res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : 'Password is incorrect.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : serverText('msgPasswordIncorrect'))}`,
       );
     }
 
     await this.mfaService.disableTotp(user.id);
 
     res.redirect(
-      `/realms/${realm.name}/account?success=${encodeURIComponent('Two-factor authentication has been disabled.')}`,
+      `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgTwoFactorDisabled'))}`,
     );
   }
 
@@ -1049,7 +1053,7 @@ export class AccountController {
       res.send(exportData);
     } catch {
       res.redirect(
-        `/realms/${realm.name}/account?error=${encodeURIComponent('Failed to export data. Please try again.')}`,
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgExportFailed'))}`,
       );
     }
   }
@@ -1079,7 +1083,7 @@ export class AccountController {
       'account',
       'delete-account',
       {
-        pageTitle: 'Delete Account',
+        pageTitle: serverText('pageTitleDeleteAccount'),
         deletionStatus,
         error: query['error'] ?? '',
         success: query['success'] ?? '',
@@ -1107,7 +1111,7 @@ export class AccountController {
     const currentPassword = body['currentPassword'];
     if (!currentPassword || !user.passwordHash) {
       return res.redirect(
-        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent('Password is required to delete your account.')}`,
+        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(serverText('msgPasswordRequiredDelete'))}`,
       );
     }
 
@@ -1119,7 +1123,7 @@ export class AccountController {
     );
     if (check !== 'ok') {
       return res.redirect(
-        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : 'Password is incorrect.')}`,
+        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : serverText('msgPasswordIncorrect'))}`,
       );
     }
 
@@ -1130,13 +1134,13 @@ export class AccountController {
         gracePeriodDays,
       );
       res.redirect(
-        `/realms/${realm.name}/account/delete-account?success=${encodeURIComponent(`Account deletion requested. Your account will be permanently deleted after ${gracePeriodDays} days unless cancelled.`)}`,
+        `/realms/${realm.name}/account/delete-account?success=${encodeURIComponent(serverText('msgDeletionRequested', gracePeriodDays))}`,
       );
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : 'Failed to request account deletion.';
+          : serverText('msgDeletionRequestFailed');
       res.redirect(
         `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(message)}`,
       );
@@ -1161,7 +1165,7 @@ export class AccountController {
     const currentPassword = body['currentPassword'];
     if (!currentPassword || !user.passwordHash) {
       return res.redirect(
-        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent('Password is required to cancel account deletion.')}`,
+        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(serverText('msgPasswordRequiredCancelDeletion'))}`,
       );
     }
 
@@ -1173,20 +1177,20 @@ export class AccountController {
     );
     if (check !== 'ok') {
       return res.redirect(
-        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : 'Password is incorrect.')}`,
+        `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(check === 'locked' ? ACCOUNT_LOCKED_MESSAGE : serverText('msgPasswordIncorrect'))}`,
       );
     }
 
     try {
       await this.accountDeletionService.cancelDeletion(user.id);
       res.redirect(
-        `/realms/${realm.name}/account/delete-account?success=${encodeURIComponent('Account deletion has been cancelled. Your account is safe.')}`,
+        `/realms/${realm.name}/account/delete-account?success=${encodeURIComponent(serverText('msgDeletionCancelled'))}`,
       );
     } catch (error) {
       const message =
         error instanceof Error
           ? error.message
-          : 'Failed to cancel account deletion.';
+          : serverText('msgDeletionCancelFailed');
       res.redirect(
         `/realms/${realm.name}/account/delete-account?error=${encodeURIComponent(message)}`,
       );

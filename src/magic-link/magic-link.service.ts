@@ -9,6 +9,7 @@ import type { RateLimitResult } from '../rate-limit/rate-limit.dto.js';
 import { MagicLinkStatus } from '@prisma/client';
 import type { Realm, User } from '@prisma/client';
 import { timingSafeEqual } from 'node:crypto';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * A sign-in link sent by a `magic_link` flow step. It lives in the login
@@ -151,7 +152,7 @@ export class MagicLinkService {
       if (!ipRateLimit.allowed) {
         return {
           success: false,
-          message: 'Too many requests. Please try again later.',
+          message: serverText('msgTooManyRequests'),
           rateLimit: ipRateLimit,
         };
       }
@@ -193,7 +194,7 @@ export class MagicLinkService {
       );
       return {
         success: false,
-        message: 'Too many requests. Please try again later.',
+        message: serverText('msgTooManyRequests'),
       };
     }
 
@@ -385,9 +386,7 @@ export class MagicLinkService {
         realm.id,
       );
       if (!ipLimit.allowed) {
-        throw new FlowMagicLinkError(
-          'Too many requests. Please try again later.',
-        );
+        throw new FlowMagicLinkError(serverText('msgTooManyRequests'));
       }
     }
 

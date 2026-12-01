@@ -6,6 +6,7 @@ import { randomInt, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { SmsService } from './sms.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** What a code was sent for. A code is only accepted for the same purpose and binding. */
 export type SmsOtpPurpose = 'enroll' | 'login' | 'step_up';
@@ -319,33 +320,21 @@ export class SmsOtpService {
     let phone: string | null;
     if (purpose === 'enroll') {
       if (!SmsOtpService.canEnroll(realm)) {
-        throw new SmsOtpError(
-          'unavailable',
-          'Text message verification is not available.',
-        );
+        throw new SmsOtpError('unavailable', serverText('msgSmsUnavailable'));
       }
       phone = SmsOtpService.normalizePhone(params.phone);
       if (!phone) {
-        throw new SmsOtpError(
-          'invalid_phone',
-          'Enter the number in international format, for example +201012345678.',
-        );
+        throw new SmsOtpError('invalid_phone', serverText('msgPhoneFormat'));
       }
     } else {
       // Existing enrolments keep working when the switch is turned off; only
       // a missing provider stops them, because nothing could be delivered.
       if (!SmsOtpService.canDeliver(realm)) {
-        throw new SmsOtpError(
-          'unavailable',
-          'Text message verification is not available.',
-        );
+        throw new SmsOtpError('unavailable', serverText('msgSmsUnavailable'));
       }
       phone = await this.getEnrolledPhone(userId);
       if (!phone) {
-        throw new SmsOtpError(
-          'unavailable',
-          'No phone number is set up for this account.',
-        );
+        throw new SmsOtpError('unavailable', serverText('msgNoPhone'));
       }
     }
 
@@ -362,21 +351,18 @@ export class SmsOtpService {
       (existing.userId !== userId || existing.realmId !== realm.id)
     ) {
       // A binding is a secret token of one user's flow; a mismatch is misuse.
-      throw new SmsOtpError(
-        'unavailable',
-        'Text message verification is not available.',
-      );
+      throw new SmsOtpError('unavailable', serverText('msgSmsUnavailable'));
     }
     if (existing && existing.attempts >= SMS_OTP_MAX_ATTEMPTS) {
       throw new SmsOtpError(
         'locked',
-        'Too many incorrect codes. Please start again.',
+        serverText('msgTooManyIncorrectCodesRestart'),
       );
     }
     if (existing && existing.sendCount >= SMS_OTP_MAX_SENDS) {
       throw new SmsOtpError(
         'too_many_sends',
-        'Too many codes were requested. Please start again.',
+        serverText('msgTooManyCodesRestart'),
       );
     }
     if (existing) {
@@ -389,7 +375,7 @@ export class SmsOtpService {
       if (wait > 0) {
         throw new SmsOtpError(
           'cooldown',
-          `Please wait ${wait} seconds before requesting another code.`,
+          serverText('msgWaitBeforeCode', wait),
           wait,
         );
       }
@@ -468,7 +454,7 @@ export class SmsOtpService {
         await reject(
           new SmsOtpError(
             'cooldown',
-            `Please wait ${SMS_OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`,
+            serverText('msgWaitBeforeCode', SMS_OTP_RESEND_COOLDOWN_SECONDS),
             SMS_OTP_RESEND_COOLDOWN_SECONDS,
           ),
         );
@@ -487,7 +473,7 @@ export class SmsOtpService {
           await reject(
             new SmsOtpError(
               'cooldown',
-              `Please wait ${SMS_OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`,
+              serverText('msgWaitBeforeCode', SMS_OTP_RESEND_COOLDOWN_SECONDS),
               SMS_OTP_RESEND_COOLDOWN_SECONDS,
             ),
           );
@@ -511,10 +497,7 @@ export class SmsOtpService {
       this.logger.error(
         `SMS code delivery failed (realm ${realm.name}, log ${log.id}): ${errorMessage}`,
       );
-      throw new SmsOtpError(
-        'send_failed',
-        'The text message could not be sent. Please try again later.',
-      );
+      throw new SmsOtpError('send_failed', serverText('msgSmsSendFailed'));
     }
     await this.prisma.smsDeliveryLog.update({
       where: { id: log.id },
@@ -591,10 +574,7 @@ export class SmsOtpService {
       byIp > SMS_OTP_MAX_SENDS_PER_IP ||
       byRealm > realmHourlyLimit
     ) {
-      return new SmsOtpError(
-        'rate_limited',
-        'Too many text messages were requested. Please try again later.',
-      );
+      return new SmsOtpError('rate_limited', serverText('msgTooManySms'));
     }
     return null;
   }

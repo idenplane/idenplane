@@ -6,6 +6,17 @@ import {
 } from '../crypto/password-verification.service.js';
 import type { Realm, User } from '@prisma/client';
 import { BreachedPasswordService } from './breached-password.service.js';
+import { serverText } from '../theme/server-messages.js';
+
+/**
+ * The `minlength` of a new-password field on the hosted pages (registration,
+ * reset, expired password, account console): the realm's minimum length.
+ */
+export function passwordInputMinLength(
+  realm: Pick<Realm, 'passwordMinLength'>,
+): number {
+  return Math.max(1, realm.passwordMinLength || 1);
+}
 
 export interface PasswordValidationResult {
   valid: boolean;
@@ -44,9 +55,7 @@ export class PasswordPolicyService {
         count !== null &&
         count >= Math.max(realm.passwordBreachMinCount, 1)
       ) {
-        errors.push(
-          'Password has appeared in a data breach and cannot be used',
-        );
+        errors.push(serverText('msgPolicyBreached'));
       }
     }
 
@@ -57,25 +66,23 @@ export class PasswordPolicyService {
     const errors: string[] = [];
 
     if (password.length < realm.passwordMinLength) {
-      errors.push(
-        `Password must be at least ${realm.passwordMinLength} characters`,
-      );
+      errors.push(serverText('msgPolicyMinLength', realm.passwordMinLength));
     }
 
     if (realm.passwordRequireUppercase && !/[A-Z]/.test(password)) {
-      errors.push('Password must contain at least one uppercase letter');
+      errors.push(serverText('msgPolicyUppercase'));
     }
 
     if (realm.passwordRequireLowercase && !/[a-z]/.test(password)) {
-      errors.push('Password must contain at least one lowercase letter');
+      errors.push(serverText('msgPolicyLowercase'));
     }
 
     if (realm.passwordRequireDigits && !/\d/.test(password)) {
-      errors.push('Password must contain at least one digit');
+      errors.push(serverText('msgPolicyDigit'));
     }
 
     if (realm.passwordRequireSpecialChars && !/[^A-Za-z0-9]/.test(password)) {
-      errors.push('Password must contain at least one special character');
+      errors.push(serverText('msgPolicySpecial'));
     }
 
     return errors;

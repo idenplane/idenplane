@@ -15,6 +15,7 @@ import {
   type CaptchaProviderName,
   type CaptchaRealmFields,
 } from './captcha-config.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * Where tokens are verified. A DI token so tests can point the service at a
@@ -36,10 +37,11 @@ export const DEFAULT_CAPTCHA_VERIFY_ENDPOINTS: CaptchaVerifyEndpoints = {
 };
 
 /** Messages shown to the end user. Deliberately generic. */
-export const CAPTCHA_REQUIRED_MESSAGE = 'CAPTCHA required';
-export const CAPTCHA_FAILED_MESSAGE = 'CAPTCHA verification failed';
-export const CAPTCHA_UNAVAILABLE_MESSAGE =
-  'Registration is temporarily unavailable. Please try again later.';
+export const CAPTCHA_REQUIRED_MESSAGE = serverText('msgCaptchaRequired');
+export const CAPTCHA_FAILED_MESSAGE = serverText('msgCaptchaFailed');
+export const CAPTCHA_UNAVAILABLE_MESSAGE = serverText(
+  'msgRegistrationUnavailable',
+);
 
 /** Real tokens are a few kilobytes; anything far larger is not worth sending. */
 const MAX_TOKEN_LENGTH = 10_000;

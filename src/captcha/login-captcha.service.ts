@@ -9,17 +9,20 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { findUserByLoginName } from '../login/login-identifier.js';
 import { CaptchaService } from './captcha.service.js';
 import { CAPTCHA_TOKEN_FIELD, isCaptchaProvider } from './captcha-config.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** What a CAPTCHA that is required and missing or wrong answers on sign-in. */
-export const LOGIN_CAPTCHA_FAILED_MESSAGE = 'Invalid credentials';
+export const LOGIN_CAPTCHA_FAILED_MESSAGE = serverText('msgInvalidCredentials');
 
 /** What sign-in answers when a required CAPTCHA cannot be verified. */
-export const LOGIN_CAPTCHA_UNAVAILABLE_MESSAGE =
-  'Sign-in is temporarily unavailable. Please try again later.';
+export const LOGIN_CAPTCHA_UNAVAILABLE_MESSAGE = serverText(
+  'msgSignInUnavailable',
+);
 
 /** What the forgot-password page answers when its CAPTCHA cannot be verified. */
-export const RESET_CAPTCHA_UNAVAILABLE_MESSAGE =
-  'Password reset is temporarily unavailable. Please try again later.';
+export const RESET_CAPTCHA_UNAVAILABLE_MESSAGE = serverText(
+  'msgPasswordResetUnavailable',
+);
 
 /** reCAPTCHA v3 actions of the hosted pages (letters, `/` and `_` only). */
 export const CAPTCHA_ACTION_LOGIN = 'login';

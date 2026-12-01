@@ -9,6 +9,7 @@ import { ThemeMessageService } from './theme-message.service.js';
 import { I18nService, SUPPORTED_LOCALES } from './i18n.service.js';
 import type { ThemeType } from './theme.types.js';
 import { createThemeLayout } from './theme-view-engine.js';
+import { localizeThemeData } from './server-messages.js';
 
 /**
  * Sanitizes a CSS string so it cannot break out of a <style> block.
@@ -204,6 +205,9 @@ export class ThemeRenderService {
       locale,
     );
     const isRtl = this.i18n.isRtl(locale);
+    // Server text (titles, errors, notices) in the page's language.
+    const pageData = withoutReservedLocals(data);
+    localizeThemeData(pageData, messages, locale);
 
     // Convert absolute paths to relative (relative to themes dir) for Express view resolution
     const themesDir = this.themeService.getThemesDir();
@@ -241,7 +245,7 @@ export class ThemeRenderService {
     );
 
     res.render(relativeTemplate, {
-      ...withoutReservedLocals(data),
+      ...pageData,
       ...withoutReservedLocals(sanitizedColors),
       _messages: messages,
       themeCssFiles: cssFiles,
