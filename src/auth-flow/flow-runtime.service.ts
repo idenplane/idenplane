@@ -1053,12 +1053,14 @@ export class FlowRuntimeService {
     // does. A missing or wrong one is answered like a wrong password and
     // counts nowhere: no handler runs, nothing is committed.
     if (submission.endpoint === 'password') {
+      // Only the sign-in name and the CAPTCHA answer: never the password.
       const refused = await this.passwordStepCaptcha(
         realm,
         active,
         state,
         step,
-        submission,
+        (submission.username ?? '').trim(),
+        captchaTokenFrom(realm, submission.form),
         req,
       );
       if (refused) return refused;
@@ -1817,12 +1819,12 @@ export class FlowRuntimeService {
     active: ActiveTxn,
     state: AuthnTxnState,
     step: RuntimeStep,
-    submission: Extract<FlowSubmission, { endpoint: 'password' }>,
+    loginName: string,
+    token: unknown,
     req: Request,
   ): Promise<Reply | null> {
     if (!realm.captchaOnLogin || !this.loginCaptcha) return null;
     const ip = resolveClientIp(req);
-    const token = captchaTokenFrom(realm, submission.form);
     try {
       if (state.userId) {
         await this.loginCaptcha.enforce(
@@ -1836,7 +1838,7 @@ export class FlowRuntimeService {
         await this.loginCaptcha.enforceFor(
           realm,
           ip,
-          (submission.username ?? '').trim(),
+          loginName,
           token,
           hostedPageHostname(),
         );
