@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma, Realm, User } from '@prisma/client';
-import { randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import {
+  randomBytes,
+  randomInt,
+  randomUUID,
+  timingSafeEqual,
+} from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { EmailService } from '../email/email.service.js';
@@ -181,7 +186,8 @@ export class PasswordlessLoginService {
     const { realm, method } = params;
     const now = params.now ?? new Date();
     const id = randomUUID();
-    const browserToken = this.crypto.generateSecret(32);
+    // An opaque random handle (like the CSRF cookie); only its HMAC is stored.
+    const browserToken = randomBytes(32).toString('hex');
     const expiresAt = new Date(
       now.getTime() + PasswordlessLoginService.expirySeconds(realm) * 1000,
     );
