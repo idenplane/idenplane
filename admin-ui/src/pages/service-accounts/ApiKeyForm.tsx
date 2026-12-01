@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import type { ApiKeyFormValues } from './apiKeyForm';
+import type { ApiKeyFormValues } from './apiKeyFormValues';
 import { parseIpRanges } from './ipRanges';
 
 const INPUT =
@@ -32,8 +32,10 @@ export default function ApiKeyForm({
   onCancel,
 }: Props) {
   const [form, setForm] = useState(initial);
-  const set = <K extends keyof ApiKeyFormValues>(field: K, value: ApiKeyFormValues[K]) =>
-    setForm((f) => ({ ...f, [field]: value }));
+  const set = <K extends keyof ApiKeyFormValues>(
+    field: K,
+    value: ApiKeyFormValues[K],
+  ) => setForm((f) => ({ ...f, [field]: value }));
 
   const { ranges, invalid } = parseIpRanges(form.allowedIpRanges);
 
@@ -44,12 +46,17 @@ export default function ApiKeyForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
       <h3 className="text-base font-semibold text-fg">{title}</h3>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label htmlFor="field-key-name" className={LABEL}>Name</label>
+          <label htmlFor="field-key-name" className={LABEL}>
+            Name
+          </label>
           <input
             id="field-key-name"
             type="text"
@@ -59,7 +66,9 @@ export default function ApiKeyForm({
           />
         </div>
         <div>
-          <label htmlFor="field-key-scopes" className={LABEL}>Scopes</label>
+          <label htmlFor="field-key-scopes" className={LABEL}>
+            Scopes
+          </label>
           <input
             id="field-key-scopes"
             type="text"
@@ -72,7 +81,9 @@ export default function ApiKeyForm({
       </div>
 
       <div>
-        <label htmlFor="field-key-expiresAt" className={LABEL}>Expires At</label>
+        <label htmlFor="field-key-expiresAt" className={LABEL}>
+          Expires At
+        </label>
         <input
           id="field-key-expiresAt"
           type="date"
@@ -84,7 +95,9 @@ export default function ApiKeyForm({
 
       <div className="grid grid-cols-3 gap-4">
         <div>
-          <label htmlFor="field-key-rpm" className={LABEL}>Rate limit / min</label>
+          <label htmlFor="field-key-rpm" className={LABEL}>
+            Rate limit / min
+          </label>
           <input
             id="field-key-rpm"
             type="number"
@@ -95,7 +108,9 @@ export default function ApiKeyForm({
           />
         </div>
         <div>
-          <label htmlFor="field-key-rpd" className={LABEL}>Max req / day</label>
+          <label htmlFor="field-key-rpd" className={LABEL}>
+            Max req / day
+          </label>
           <input
             id="field-key-rpd"
             type="number"
@@ -106,7 +121,9 @@ export default function ApiKeyForm({
           />
         </div>
         <div>
-          <label htmlFor="field-key-rpm2" className={LABEL}>Max req / month</label>
+          <label htmlFor="field-key-rpm2" className={LABEL}>
+            Max req / month
+          </label>
           <input
             id="field-key-rpm2"
             type="number"
@@ -127,12 +144,17 @@ export default function ApiKeyForm({
             onChange={(e) => set('requireIpRestriction', e.target.checked)}
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
-          <label htmlFor="field-key-requireIp" className="text-sm font-medium text-muted">
+          <label
+            htmlFor="field-key-requireIp"
+            className="text-sm font-medium text-muted"
+          >
             Restrict by IP address
           </label>
         </div>
         <div>
-          <label htmlFor="field-key-allowedIpRanges" className={LABEL}>Allowed IP ranges</label>
+          <label htmlFor="field-key-allowedIpRanges" className={LABEL}>
+            Allowed IP ranges
+          </label>
           <textarea
             id="field-key-allowedIpRanges"
             rows={4}
@@ -143,30 +165,41 @@ export default function ApiKeyForm({
             aria-invalid={invalid.length > 0}
             className={`${INPUT} font-mono`}
           />
-          <p id="field-key-allowedIpRanges-hint" className="mt-1 text-xs text-subtle">
-            One IPv4 or IPv6 address or CIDR block per line. Only clients in these ranges may exchange the key
-            for a token, when &quot;Restrict by IP address&quot; is on.
+          <p
+            id="field-key-allowedIpRanges-hint"
+            className="mt-1 text-xs text-subtle"
+          >
+            One IPv4 or IPv6 address or CIDR block per line. Only clients in
+            these ranges may exchange the key for a token, when &quot;Restrict
+            by IP address&quot; is on.
           </p>
           {invalid.length > 0 && (
             <p role="alert" className="mt-1 text-xs text-danger-fg">
               Not an IP address or CIDR block: {invalid.join(', ')}
             </p>
           )}
-          {invalid.length === 0 && form.requireIpRestriction && ranges.length === 0 && (
-            <p className="mt-1 text-xs text-warning-fg">
-              With no ranges, no client can use this key.
-            </p>
-          )}
-          {invalid.length === 0 && !form.requireIpRestriction && ranges.length > 0 && (
-            <p className="mt-1 text-xs text-warning-fg">
-              These ranges are not enforced until &quot;Restrict by IP address&quot; is on.
-            </p>
-          )}
+          {invalid.length === 0 &&
+            form.requireIpRestriction &&
+            ranges.length === 0 && (
+              <p className="mt-1 text-xs text-warning-fg">
+                With no ranges, no client can use this key.
+              </p>
+            )}
+          {invalid.length === 0 &&
+            !form.requireIpRestriction &&
+            ranges.length > 0 && (
+              <p className="mt-1 text-xs text-warning-fg">
+                These ranges are not enforced until &quot;Restrict by IP
+                address&quot; is on.
+              </p>
+            )}
         </div>
       </div>
 
       {error && (
-        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">{error}</div>
+        <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+          {error}
+        </div>
       )}
 
       <div className="flex justify-end gap-3 border-t border-line pt-4">
