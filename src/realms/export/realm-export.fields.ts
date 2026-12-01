@@ -268,6 +268,7 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanIp: 'String?',
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
+      resourceIdentifier: 'String?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },

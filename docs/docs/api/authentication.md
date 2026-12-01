@@ -31,7 +31,8 @@ The following parameters are supported based on the grant type:
 | `redirect_uri` | Conditional | Required for authorization_code grant |
 | `code_verifier` | Conditional | Required for PKCE authorization_code |
 | `refresh_token` | Conditional | Required for refresh_token grant |
-| `scope` | No | Space-separated list of requested scopes |
+| `scope` | No | Space-separated list of requested scopes: the built-in OIDC scopes and the client's own client scopes. See [Scopes](#scopes) |
+| `resource` | No | RFC 8707 resource indicator: the URI of the API the access token is for (repeat it for several). Must be a resource server of the realm. See [Protecting an API](../guides/protecting-an-api.mdx) |
 | `device_code` | Conditional | Required for device_code grant |
 | `api_key` | Conditional | Required for the API key grant: a service account's API key |
 | `acr_values` | No | Requested Authentication Context Class Reference |
@@ -144,7 +145,8 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 | `invalid_request` | Missing or invalid parameter |
 | `invalid_client` | Client authentication failed |
 | `invalid_grant` | Invalid authorization code or refresh token |
-| `invalid_scope` | A requested scope is not allowed (e.g. beyond an API key's scopes) |
+| `invalid_scope` | A requested scope is not allowed: a client scope of the realm not assigned to the client, or beyond an API key's scopes |
+| `invalid_target` | A `resource` is not an absolute URI, names no resource server of the realm, or is not covered by the grant (RFC 8707) |
 | `unauthorized_client` | Client not authorized for this grant type |
 | `unsupported_grant_type` | Grant type not supported |
 | `authorization_pending` | Device code flow - authorization pending |
@@ -160,6 +162,10 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 ```
 
 When a user has MFA, the password grant answers `mfa_required` with an `mfa_token`; the client then sends the code with the `mfa_otp` grant. See [MFA](../guides/mfa.mdx).
+
+### Scopes
+
+A token gets the built-in OIDC scopes it asks for (`openid`, `profile`, `email`, `roles`, `offline_access`) as before, plus the client's own client scopes: its default client scopes always, and its optional ones when asked for. Asking for a client scope of the realm that is not assigned to the client is `invalid_scope` (as in Keycloak); a name that is no client scope of the realm is ignored (RFC 6749 §3.3), and the response's `scope` says what was granted. The API key grant has its own rules (above).
 
 ### Response Headers
 
@@ -195,6 +201,8 @@ POST /realms/:realmName/protocol/openid-connect/token/introspect
 ```
 
 Validate and introspect tokens. The caller must authenticate as a client: a confidential client with its secret (or HTTP Basic or a client certificate), a public client with its `client_id`. Without it the response is `401`.
+
+An active token is described to the client it was issued to (its `azp`), and to a resource server it is meant for: a client whose `client_id` or resource identifier is in the token's `aud`, authenticated with a secret or a certificate (RFC 7662 §4). Any other client gets `{"active": false}`.
 
 ```bash
 curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token/introspect" \

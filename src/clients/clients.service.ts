@@ -46,6 +46,7 @@ const CLIENT_SELECT = {
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
   nhiIdentityId: true,
+  resourceIdentifier: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -181,6 +182,10 @@ export class ClientsService {
     }
 
     const grantTypes = dto.grantTypes ?? ['authorization_code'];
+    const resourceIdentifier = await this.resourceIdentifierFor(
+      realm,
+      dto.resourceIdentifier,
+    );
 
     // Create service account user if client_credentials grant is enabled
     let serviceAccountUserId: string | undefined;
@@ -217,6 +222,7 @@ export class ClientsService {
         requireConsent: dto.requireConsent ?? false,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        resourceIdentifier,
         serviceAccountUserId,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
@@ -426,6 +432,12 @@ export class ClientsService {
       });
     }
 
+    const resourceIdentifier = await this.resourceIdentifierFor(
+      realm,
+      dto.resourceIdentifier,
+      existing.id,
+    );
+
     const updated = await this.prisma.client.update({
       where: {
         realmId_clientId: { realmId: realm.id, clientId: resolvedClientId },
@@ -444,6 +456,7 @@ export class ClientsService {
         requireConsent: dto.requireConsent,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        resourceIdentifier,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
@@ -558,6 +571,35 @@ export class ClientsService {
           'Specify explicit origins (e.g. "https://app.example.com") instead.',
       );
     }
+  }
+
+  /**
+   * The resource identifier a create or update stores: undefined when the
+   * request leaves it out, null when it clears it (null or an empty string).
+   * Another client of the realm with the same identifier is a 409: a
+   * `resource` must name exactly one resource server.
+   */
+  private async resourceIdentifierFor(
+    realm: Realm,
+    value: string | null | undefined,
+    clientDbId?: string,
+  ): Promise<string | null | undefined> {
+    if (value === undefined) return undefined;
+    if (value === null || value === '') return null;
+    const taken = await this.prisma.client.findFirst({
+      where: {
+        realmId: realm.id,
+        resourceIdentifier: value,
+        ...(clientDbId ? { id: { not: clientDbId } } : {}),
+      },
+      select: { clientId: true },
+    });
+    if (taken) {
+      throw new ConflictException(
+        `Client '${taken.clientId}' already has the resource identifier '${value}'`,
+      );
+    }
+    return value;
   }
 
   private async assignBuiltInScopes(realmId: string, clientDbId: string) {

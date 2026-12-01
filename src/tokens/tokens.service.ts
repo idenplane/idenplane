@@ -13,6 +13,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { splitScopes } from '../scopes/scope-names.js';
 import {
   ProtocolMapperExecutor,
   withoutReservedClaims,
@@ -584,7 +585,9 @@ export class TokensService {
     }
 
     const scopeString = payload['scope'] as string | undefined;
-    const scopes = this.scopesService.parseAndValidate(scopeString);
+    // The token's scopes were checked when it was issued: its client's own
+    // client scopes count too, so their UserInfo mappers run.
+    const scopes = splitScopes(scopeString);
     const effectiveScopes = scopes.length > 0 ? scopes : ['openid'];
     const allowedClaims =
       this.scopesService.getClaimsForScopes(effectiveScopes);

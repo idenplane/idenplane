@@ -53,11 +53,22 @@ export function sessionTooOld(
   return now - authenticatedAt.getTime() > Number(maxAge) * 1000;
 }
 
-/** Keeps only string parameters, as a query string would carry. */
+/**
+ * Keeps only string parameters, as a query string would carry. A repeated
+ * `resource` (RFC 8707 §2) is the exception: its values are kept, joined by
+ * spaces, as the hosted forms carry them (a URI has no spaces).
+ */
 function stringParams(body: Record<string, unknown>): Record<string, string> {
   const params: Record<string, string> = {};
   for (const [key, value] of Object.entries(body ?? {})) {
     if (typeof value === 'string') params[key] = value;
+    else if (
+      key === 'resource' &&
+      Array.isArray(value) &&
+      value.every((v) => typeof v === 'string')
+    ) {
+      params[key] = value.join(' ');
+    }
   }
   return params;
 }
@@ -93,8 +104,13 @@ export class OAuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    // A repeated `resource` (RFC 8707 §2): its values, space-separated.
+    const resource = (query as Record<string, unknown>)['resource'];
+    const params = Array.isArray(resource)
+      ? { ...query, resource: resource.map(String).join(' ') }
+      : query;
     try {
-      await this.authorizeInternal(realm, query, req, res);
+      await this.authorizeInternal(realm, params, req, res);
     } catch (err) {
       // The authorize endpoint is reached by the end-user's browser, so a
       // validation failure (bad client_id / redirect_uri / response_type / PKCE)
@@ -167,6 +183,20 @@ export class OAuthController {
         query['redirect_uri'],
         'request_uri_not_supported',
         'request_uri is not supported',
+        query['state'],
+      );
+    }
+
+    // A scope the client may not have, or a resource the realm does not
+    // serve, is refused before anyone signs in (RFC 6749 §4.1.2.1,
+    // RFC 8707 §2).
+    const targets = await this.oauthService.checkTargets(realm, client, query);
+    if (targets.error !== undefined) {
+      return this.redirectWithError(
+        res,
+        query['redirect_uri'],
+        targets.error,
+        targets.description,
         query['state'],
       );
     }

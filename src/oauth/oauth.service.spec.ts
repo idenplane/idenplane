@@ -1,5 +1,6 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { OAuthService, AuthorizeParams } from './oauth.service.js';
+import { InvalidScopeError } from '../scopes/scope-names.js';
 import {
   createMockPrismaService,
   MockPrismaService,
@@ -69,6 +70,7 @@ describe('OAuthService', () => {
     ),
     getClientEffectiveScopes: jest.fn(async () => ['openid']),
     toString: jest.fn((scopes: string[]) => scopes.join(' ')),
+    resolveClientScopes: jest.fn(async () => [] as string[]),
   };
 
   beforeEach(() => {
@@ -352,6 +354,92 @@ describe('OAuthService', () => {
       prisma.authorizationCode.deleteMany.mockResolvedValue({ count: 0 });
 
       await expect(service.cleanupExpiredCodes()).resolves.toBeUndefined();
+    });
+  });
+
+  describe('resources and client scopes (RFC 8707, RFC 6749 §3.3)', () => {
+    const API = 'https://api.example.com';
+
+    beforeEach(() => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.authorizationCode.create.mockResolvedValue({});
+      prisma.client.findMany.mockResolvedValue([{ resourceIdentifier: API }]);
+    });
+
+    it('stores the requested resources on the code', async () => {
+      await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        resource: API,
+      });
+
+      const createCall = prisma.authorizationCode.create.mock.calls[0][0];
+      expect(createCall.data.resource).toEqual([API]);
+    });
+
+    it('stores none when the request names none', async () => {
+      await service.authorizeWithUser(mockRealm, mockUser, validParams);
+
+      const createCall = prisma.authorizationCode.create.mock.calls[0][0];
+      expect(createCall.data).not.toHaveProperty('resource');
+      expect(prisma.client.findMany).not.toHaveBeenCalled();
+    });
+
+    it('passes every requested scope on to the client scope lookup', async () => {
+      await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        scope: 'openid orders:read',
+      });
+
+      expect(mockScopesService.getClientEffectiveScopes).toHaveBeenCalledWith(
+        mockClient.id,
+        mockRealm.id,
+        ['openid', 'orders:read'],
+      );
+    });
+
+    it('answers invalid_target for an unknown resource', async () => {
+      prisma.client.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.checkTargets(mockRealm, mockClient, {
+          resource: 'https://unknown.example.com',
+        }),
+      ).resolves.toEqual({
+        error: 'invalid_target',
+        description: 'Unknown resource: https://unknown.example.com',
+      });
+    });
+
+    it("answers invalid_scope for a client scope that is not the client's", async () => {
+      mockScopesService.resolveClientScopes.mockRejectedValueOnce(
+        new InvalidScopeError(['orders:write']),
+      );
+
+      await expect(
+        service.checkTargets(mockRealm, mockClient, {
+          scope: 'openid orders:write',
+        }),
+      ).resolves.toEqual({
+        error: 'invalid_scope',
+        description: 'The client may not request the scope: orders:write',
+      });
+      expect(mockScopesService.resolveClientScopes).toHaveBeenCalledWith(
+        mockClient,
+        'openid orders:write',
+        { strict: true },
+      );
+    });
+
+    it('refuses to issue a code for an unknown resource', async () => {
+      prisma.client.findMany.mockResolvedValue([]);
+
+      await expect(
+        service.authorizeWithUser(mockRealm, mockUser, {
+          ...validParams,
+          resource: 'https://unknown.example.com',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
     });
   });
 });

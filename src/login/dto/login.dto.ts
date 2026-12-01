@@ -67,6 +67,11 @@ export class LoginDto {
   @IsString()
   prompt?: string;
 
+  // RFC 8707 resource indicators (space-separated), carried like prompt.
+  @IsOptional()
+  @IsString()
+  resource?: string;
+
   // Risk-assessment device fingerprint (injected by browser-side JS).
   @IsOptional()
   @IsString()
@@ -178,6 +183,11 @@ export class OAuthContextDto {
   @IsOptional()
   @IsString()
   prompt?: string;
+
+  // RFC 8707 resource indicators (space-separated), carried like prompt.
+  @IsOptional()
+  @IsString()
+  resource?: string;
 }
 
 // Field names match the totp.hbs form: name="code" and name="recoveryCode".

@@ -1,6 +1,7 @@
 import {
   ProtocolMapperExecutor,
   RESERVED_CLAIMS,
+  accessTokenAudiences,
   mapperAppliesTo,
   withoutReservedClaims,
   type MapperContext,
@@ -829,5 +830,46 @@ describe('ProtocolMapperExecutor', () => {
     ])('reserves %s', (name) => {
       expect(RESERVED_CLAIMS.has(name)).toBe(true);
     });
+  });
+});
+
+describe('accessTokenAudiences', () => {
+  const mapper = (
+    config: Record<string, unknown>,
+    mapperType = 'oidc-audience-mapper',
+  ) => ({ mapperType, config });
+
+  it("reads Keycloak's client and custom audiences, in order and once each", () => {
+    expect(
+      accessTokenAudiences([
+        mapper({ 'included.client.audience': 'orders-api' }),
+        mapper({ 'included.custom.audience': 'https://api.example.com' }),
+        mapper({ 'included.client.audience': 'orders-api' }),
+      ]),
+    ).toEqual(['orders-api', 'https://api.example.com']);
+  });
+
+  it('leaves out audience mappers that do not go to the access token', () => {
+    expect(
+      accessTokenAudiences([
+        mapper({
+          'included.client.audience': 'orders-api',
+          'access.token.claim': 'false',
+        }),
+      ]),
+    ).toEqual([]);
+  });
+
+  it('ignores every other mapper type, even one naming aud', () => {
+    expect(
+      accessTokenAudiences([
+        mapper(
+          { 'claim.name': 'aud', 'claim.value': 'evil' },
+          'oidc-hardcoded-claim-mapper',
+        ),
+        mapper({ 'included.client.audience': '   ' }),
+        mapper({ 'included.client.audience': 42 }),
+      ]),
+    ).toEqual([]);
   });
 });

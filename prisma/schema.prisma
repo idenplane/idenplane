@@ -465,11 +465,18 @@ model Client {
   /// NhiCredential rows, and its tokens are always certificate-bound.
   nhiIdentityId String? @unique @map("nhi_identity_id")
 
+  /// Marks the client as a resource server (an API), and is its RFC 8707
+  /// resource indicator: an absolute URI such as `https://api.example.com`.
+  /// A token request with `resource` set to it gets an access token whose
+  /// `aud` is this URI, and the client may introspect such tokens. Unique in
+  /// the realm; null for an ordinary client.
+  resourceIdentifier String? @map("resource_identifier")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   realm          Realm                 @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  authFlow       AuthenticationFlow?   @relation(fields: [authFlowId], references: [id], onDelete: NoAction)
+  authFlow      AuthenticationFlow?   @relation(fields: [authFlowId], references: [id], onDelete: NoAction)
   nhiIdentity    NhiIdentity?          @relation(fields: [nhiIdentityId], references: [id], onDelete: Cascade)
   clientRoles    Role[]
   authCodes      AuthorizationCode[]
@@ -482,6 +489,7 @@ model Client {
   tlsCertificates   ClientTlsCertificate[]
 
   @@unique([realmId, clientId])
+  @@unique([realmId, resourceIdentifier])
   @@index([authFlowId])
   @@map("clients")
 }
@@ -628,6 +636,9 @@ model RefreshToken {
   /// Null for unbound tokens and for confidential clients, whose refreshed
   /// access tokens are bound to whatever certificate authenticates the refresh.
   cnfX5tS256 String? @map("cnf_x5t_s256")
+  /// The RFC 8707 resources its access tokens are issued for (their `aud`).
+  /// Empty: the client itself, as before 0.19.0.
+  resource   String[] @default([])
 
   createdAt DateTime @default(now()) @map("created_at")
   expiresAt DateTime @map("expires_at")
@@ -658,6 +669,9 @@ model AuthorizationCode {
   satisfiedAcr        String?   @map("satisfied_acr")
   /// The authentication methods (RFC 8176) actually performed.
   amr                 String[]  @default([]) @map("amr")
+  /// The RFC 8707 resources the authorization request named. The token
+  /// request may narrow them, never widen them.
+  resource            String[]  @default([])
   /// When the end user actually authenticated (OIDC `auth_time`); a code
   /// issued from an SSO session carries the session's sign-in time.
   authTime            DateTime? @map("auth_time")

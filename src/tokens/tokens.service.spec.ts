@@ -599,14 +599,28 @@ describe('TokensService', () => {
       expect(prisma.user.findUnique).toHaveBeenCalledWith(
         expect.objectContaining({ where: { id: 'user-1' } }),
       );
-      expect(scopesService.parseAndValidate).toHaveBeenCalledWith(
-        'openid profile email',
-      );
       expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith([
         'openid',
         'profile',
         'email',
       ]);
+    });
+
+    it("runs the UserInfo mappers of the token's own client scopes too", async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue({
+        sub: 'user-1',
+        scope: 'openid orders:read',
+      });
+      prisma.user.findUnique.mockResolvedValue(mockUser);
+      scopesService.getClaimsForScopes.mockReturnValue(new Set(['sub']));
+
+      await service.userinfo(mockRealm, 'valid-access-token');
+
+      expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
+        ['openid', 'orders:read'],
+        mockRealm.id,
+      );
     });
 
     it('should default to openid scope when no scopes are in the token', async () => {

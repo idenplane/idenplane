@@ -9,6 +9,12 @@ import { randomBytes } from 'crypto';
 import type { Realm, User, Client } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import { InvalidScopeError, splitScopes } from '../scopes/scope-names.js';
+import {
+  INVALID_TARGET,
+  InvalidTargetError,
+  resolveResources,
+} from '../authn-core/resource-indicators.js';
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import type { AuthContext } from '../authn-core/auth-context.js';
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
@@ -93,6 +99,43 @@ export class OAuthService {
   }
 
   /**
+   * Checks what an authorization request asks for, once its client and
+   * redirect_uri are known good: `scope` may name only the client's own
+   * client scopes besides the built-in ones (`invalid_scope`), and each
+   * `resource` must be a resource server of the realm (`invalid_target`,
+   * RFC 8707 §2). Returns the error to redirect with, or the resources.
+   */
+  async checkTargets(
+    realm: Realm,
+    client: Pick<Client, 'id' | 'realmId'>,
+    params: Pick<AuthorizeParams, 'scope' | 'resource'>,
+  ): Promise<
+    | { resources: string[]; error?: undefined }
+    | { error: string; description: string; resources?: undefined }
+  > {
+    try {
+      await this.scopesService.resolveClientScopes(client, params.scope, {
+        strict: true,
+      });
+      return {
+        resources: await resolveResources(
+          this.prisma,
+          realm.id,
+          params.resource,
+        ),
+      };
+    } catch (err) {
+      if (err instanceof InvalidScopeError) {
+        return { error: 'invalid_scope', description: err.message };
+      }
+      if (err instanceof InvalidTargetError) {
+        return { error: INVALID_TARGET, description: err.message };
+      }
+      throw err;
+    }
+  }
+
+  /**
    * Generate an authorization code for an already-authenticated user.
    * Called after the login page validates credentials.
    */
@@ -103,9 +146,18 @@ export class OAuthService {
     authContext: SatisfiedAuthContext = {},
   ): Promise<{ redirectUrl: string }> {
     const client = await this.validateAuthRequest(realm, params);
+    // Checked by the authorization endpoint already; checked again here, as
+    // the parameters came back through the browser.
+    const targets = await this.checkTargets(realm, client, params);
+    if (targets.error !== undefined) {
+      throw new BadRequestException(targets.description);
+    }
+    const { resources } = targets;
 
-    // Resolve effective scopes: merge client default scopes with requested scopes
-    const requestedScopes = this.scopesService.parseAndValidate(params.scope);
+    // Resolve effective scopes: merge client default scopes with requested
+    // scopes. Names that are neither the client's nor built-in are dropped
+    // when the tokens are issued (ScopesService.resolveClientScopes).
+    const requestedScopes = splitScopes(params.scope);
     const effectiveScopes = await this.scopesService.getClientEffectiveScopes(
       client.id,
       realm.id,
@@ -133,6 +185,7 @@ export class OAuthService {
         acrValues: params.acr_values ?? null,
         satisfiedAcr: authContext.acr ?? null,
         amr: authContext.amr ?? [],
+        ...(resources.length > 0 ? { resource: resources } : {}),
         authTime: authContext.authTime ?? new Date(),
         expiresAt: new Date(Date.now() + 60 * 1000),
       },
