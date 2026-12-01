@@ -168,11 +168,42 @@ describe('AccountPortalController', () => {
           browser: 'Firefox',
           location: 'Cairo, Egypt',
           clientName: '',
+          ipAddress: '203.0.113.7',
+          privateNetwork: false,
           createdAt: '2026-12-01 08:05 UTC',
           lastActiveAt: '2026-12-01 09:10 UTC',
         },
       ],
     });
+  });
+
+  it('does not disclose a private address', async () => {
+    const at = new Date('2026-12-01T08:05:00Z');
+    portal.listSessions.mockResolvedValue(
+      ['127.0.0.1', null].map((ipAddress, i) => ({
+        id: `s${i}`,
+        type: 'sso',
+        current: false,
+        browser: null,
+        os: null,
+        ipAddress,
+        location: null,
+        clientName: null,
+        offline: false,
+        createdAt: at,
+        lastActiveAt: at,
+      })),
+    );
+
+    await controller.showSessions(realm, req(), res as never);
+
+    const { sessions } = themeRender.render.mock.calls[0][4] as {
+      sessions: Array<{ ipAddress: string; privateNetwork: boolean }>;
+    };
+    expect(sessions.map((s) => [s.ipAddress, s.privateNetwork])).toEqual([
+      ['', true],
+      ['', false],
+    ]);
   });
 
   it('signs out one session', async () => {

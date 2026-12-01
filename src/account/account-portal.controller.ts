@@ -28,6 +28,7 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { attachLocaleUser } from '../theme/i18n.service.js';
 import { serverText } from '../theme/server-messages.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
+import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import {
   AccountPortalService,
@@ -192,7 +193,11 @@ export class AccountPortalController {
           current: s.current,
           browser: s.browser ?? '',
           os: s.os ?? '',
-          ipAddress: s.ipAddress ?? '',
+          // A private address (a proxy, the office network) says nothing
+          // to the user, and the page does not disclose it.
+          ipAddress:
+            s.ipAddress && !isPrivateIp(s.ipAddress) ? s.ipAddress : '',
+          privateNetwork: !!s.ipAddress && isPrivateIp(s.ipAddress),
           location: s.location ?? '',
           clientName: s.clientName ?? '',
           offline: s.offline,

@@ -23,7 +23,7 @@
           {{#if this.clientName}}{{msgArgs "sessionsApplication" this.clientName}}{{else}}{{msg "sessionsBrowserSignIn"}}{{/if}}
         </div>
         <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">
-          {{#if this.ipAddress}}{{this.ipAddress}}{{#if this.location}} &middot; {{this.location}}{{/if}}{{else}}{{msg "sessionsUnknownAddress"}}{{/if}}
+          {{#if this.ipAddress}}{{this.ipAddress}}{{#if this.location}} &middot; {{this.location}}{{/if}}{{else}}{{#if this.privateNetwork}}{{msg "sessionsPrivateNetwork"}}{{else}}{{msg "sessionsUnknownAddress"}}{{/if}}{{/if}}
         </div>
         <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">
           {{msgArgs "sessionsStarted" this.createdAt}} &middot; {{msgArgs "sessionsLastActive" this.lastActiveAt}}
