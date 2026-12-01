@@ -299,6 +299,8 @@ export class OrganizationsService {
   ): Promise<boolean> {
     try {
       if (!(await this.emailService.isConfigured(realm.name))) return false;
+      // An existing user's language; someone new gets the realm's default.
+      const locale = await this.themeEmail.localeFor(realm, { email });
       const html = this.themeEmail.renderEmail(
         realm,
         'organization-invitation',
@@ -307,11 +309,12 @@ export class OrganizationsService {
           organizationName: org.displayName ?? org.name,
           role,
         },
+        locale,
       );
       await this.emailService.sendEmail(
         realm.name,
         email,
-        this.themeEmail.getSubject(realm, 'orgInvitationSubject'),
+        this.themeEmail.getSubject(realm, 'orgInvitationSubject', locale),
         html,
       );
       return true;

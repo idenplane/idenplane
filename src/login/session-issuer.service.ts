@@ -1,4 +1,9 @@
-import { ForbiddenException, Injectable, Logger } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
 import { LoginService } from './login.service.js';
@@ -17,6 +22,7 @@ import {
 } from '../auth-flow/flow-binding.resolver.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
 import { loginSessionLifetime } from '../sessions/session-lifetime.js';
+import { I18nService } from '../theme/i18n.service.js';
 
 /**
  * The one place an SSO session is created and its cookie set. Every sign-in
@@ -38,6 +44,7 @@ export class SessionIssuer {
     private readonly loginService: LoginService,
     private readonly flowBinding: FlowBindingResolver,
     private readonly usage: UsageActivityRecorder,
+    @Optional() private readonly i18n?: I18nService,
   ) {}
 
   /**
@@ -85,6 +92,10 @@ export class SessionIssuer {
     // Every interactive sign-in ends here: the user is active this month.
     // At most one write per user per month; never throws.
     await this.usage.record(realm.id, user.id);
+
+    // A language picked on the sign-in pages becomes the user's saved
+    // locale (as Keycloak does), for later pages and emails. Never throws.
+    await this.i18n?.rememberForUser(req, realm, user);
 
     res.cookie(SESSION_COOKIE, sessionToken, {
       httpOnly: true,

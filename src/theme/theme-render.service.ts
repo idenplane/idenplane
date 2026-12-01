@@ -6,9 +6,10 @@ import type { Realm } from '@prisma/client';
 import { ThemeService } from './theme.service.js';
 import { ThemeTemplateService } from './theme-template.service.js';
 import { ThemeMessageService } from './theme-message.service.js';
-import { I18nService, SUPPORTED_LOCALES } from './i18n.service.js';
+import { I18nService } from './i18n.service.js';
 import type { ThemeType } from './theme.types.js';
 import { createThemeLayout } from './theme-view-engine.js';
+import { localizeThemeData } from './server-messages.js';
 
 /**
  * Sanitizes a CSS string so it cannot break out of a <style> block.
@@ -166,8 +167,9 @@ export class ThemeRenderService {
    * @param themeType - Theme type: 'login', 'account', or 'email'
    * @param templateName - Template name without extension (e.g., "login", "account")
    * @param data - Page-specific template data (form fields, errors, etc.)
-   * @param req - Optional Express request object used to detect locale from
-   *              Accept-Language header or `?lang=` query parameter.
+   * @param req - Optional Express request the page language is resolved
+   *              from (see I18nService.resolveLocale); defaults to the
+   *              response's request.
    * @param options - `cspSources` adds origins to this page's CSP only
    *              (e.g. a CAPTCHA provider on the registration page).
    */
@@ -194,16 +196,21 @@ export class ThemeRenderService {
     const colors = this.themeService.resolveColors(themeName, realm);
     const cssFiles = this.themeService.resolveCss(themeName, themeType);
 
-    // Resolve locale: prefer request-based detection, fall back to realm default, then 'en'
-    const locale = req
-      ? this.i18n.detectLocale(req)
-      : (realm.defaultLocale ?? 'en');
+    // Resolve the page language (ui_locales, ?lang, the locale cookie, the
+    // signed-in user's locale, Accept-Language, the realm default, English)
+    // and remember an explicit choice, so form posts keep it. Callers that
+    // pass no request still get it from the response.
+    const request = req ?? (res.req as Request | undefined);
+    const { locale } = this.i18n.resolveAndRemember(request, res, realm);
     const messages = this.messageService.getMessages(
       themeName,
       themeType,
       locale,
     );
     const isRtl = this.i18n.isRtl(locale);
+    // Server text (titles, errors, notices) in the page's language.
+    const pageData = withoutReservedLocals(data);
+    localizeThemeData(pageData, messages, locale);
 
     // Convert absolute paths to relative (relative to themes dir) for Express view resolution
     const themesDir = this.themeService.getThemesDir();
@@ -211,8 +218,11 @@ export class ThemeRenderService {
     const relativeLayout = relative(themesDir, layoutPath);
 
     // Build the language switcher data: list of supported locales for the dropdown
-    const currentUrl = req ? this.buildCurrentUrl(req) : '';
-    const languageSwitcher = SUPPORTED_LOCALES.map((code) => ({
+    // Only the locales the realm accepts; no switcher when there is one.
+    const currentUrl = request ? this.buildCurrentUrl(request) : '';
+    const accepted = this.i18n.acceptedLocales(realm);
+    const switcherLocales = accepted.length > 1 ? accepted : [];
+    const languageSwitcher = switcherLocales.map((code) => ({
       code,
       label: this.getLocaleLabel(code),
       active: code === locale,
@@ -241,7 +251,7 @@ export class ThemeRenderService {
     );
 
     res.render(relativeTemplate, {
-      ...withoutReservedLocals(data),
+      ...pageData,
       ...withoutReservedLocals(sanitizedColors),
       _messages: messages,
       themeCssFiles: cssFiles,

@@ -12,6 +12,7 @@ import {
   BadRequestException,
   ForbiddenException,
   HttpException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
@@ -47,7 +48,10 @@ import { EmailService } from '../email/email.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
-import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
+import {
+  PasswordPolicyService,
+  passwordInputMinLength,
+} from '../password-policy/password-policy.service.js';
 import { MfaService } from '../mfa/mfa.service.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
@@ -66,6 +70,7 @@ import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { CaptchaService } from '../captcha/captcha.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
+import { I18nService } from '../theme/i18n.service.js';
 import {
   CAPTCHA_TOKEN_FIELD,
   captchaCspSources,
@@ -91,12 +96,17 @@ import {
   ForgotPasswordDto,
   ResetPasswordDto,
 } from './dto/login.dto.js';
+import {
+  serverText,
+  themeMessage,
+  type ThemeMessage,
+} from '../theme/server-messages.js';
 
 const SCOPE_DESCRIPTIONS: Record<string, string> = {
-  openid: 'Verify your identity',
-  profile: 'Access your profile information (name, username)',
-  email: 'Access your email address',
-  roles: 'Access your role assignments',
+  openid: serverText('scopeOpenid'),
+  profile: serverText('scopeProfile'),
+  email: serverText('scopeEmail'),
+  roles: serverText('scopeRoles'),
 };
 
 @ApiExcludeController()
@@ -132,6 +142,7 @@ export class LoginController {
     private readonly sessions: SessionsService,
     private readonly loginCaptcha: LoginCaptchaService,
     private readonly homeRealm: OrganizationHomeRealmService,
+    @Optional() private readonly i18n?: I18nService,
   ) {}
 
   /**
@@ -256,7 +267,7 @@ export class LoginController {
       'login',
       'login',
       {
-        pageTitle: 'Sign In',
+        pageTitle: serverText('pageTitleSignIn'),
         captcha,
         registrationAllowed: realm.registrationAllowed,
         webAuthnEnabled: realm.webAuthnEnabled ?? false,
@@ -441,7 +452,7 @@ export class LoginController {
           `Sign-in failed with an internal error in realm "${realm.name}"`,
           err instanceof Error ? err.stack : String(err),
         );
-        errMessage = 'Sign-in failed. Please try again.';
+        errMessage = serverText('msgSignInFailedTryAgain');
       }
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
@@ -499,10 +510,9 @@ export class LoginController {
       'login',
       'error',
       {
-        pageTitle: 'Sign-in expired',
-        errorTitle: 'Sign-in expired',
-        errorMessage:
-          'There is no sign-in in progress in this browser. Please start again from the application.',
+        pageTitle: serverText('pageTitleSignInExpired'),
+        errorTitle: serverText('pageTitleSignInExpired'),
+        errorMessage: serverText('msgNoSignInInProgress'),
       },
       req,
     );
@@ -646,7 +656,7 @@ export class LoginController {
       'login',
       'totp',
       {
-        pageTitle: 'Two-Factor Authentication',
+        pageTitle: serverText('pageTitleTwoFactor'),
         error: error ?? '',
         info: info ?? '',
         csrfToken,
@@ -684,7 +694,7 @@ export class LoginController {
       : null;
     if (!challengeToken || !challenge || challenge.realmId !== realm.id) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('MFA session expired. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
       );
     }
 
@@ -703,7 +713,7 @@ export class LoginController {
         ipAddress: resolveClientIp(req),
       });
       return res.redirect(
-        `/realms/${realm.name}/totp?method=sms&info=${encodeURIComponent(`We sent a code to ${sent.maskedPhone}.`)}`,
+        `/realms/${realm.name}/totp?method=sms&info=${encodeURIComponent(serverText('msgCodeSentTo', sent.maskedPhone))}`,
       );
     } catch (err) {
       if (err instanceof SmsOtpError) {
@@ -747,7 +757,7 @@ export class LoginController {
     )?.[MFA_CHALLENGE_COOKIE];
     if (!challengeToken) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('MFA session expired. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
       );
     }
 
@@ -761,7 +771,7 @@ export class LoginController {
         path: `/realms/${realm.name}`,
       });
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('MFA session expired or too many failed attempts. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpiredOrAttempts'))}`,
       );
     }
 
@@ -774,7 +784,7 @@ export class LoginController {
         path: `/realms/${realm.name}`,
       });
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('MFA session expired. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
       );
     }
 
@@ -794,13 +804,13 @@ export class LoginController {
     const retryMethod = body.smsCode ? '&method=sms' : '';
     if (!result.ok && result.reason === 'rate_limited') {
       return res.redirect(
-        `/realms/${realm.name}/totp?error=${encodeURIComponent('Too many failed attempts. Please try again later.')}${retryMethod}`,
+        `/realms/${realm.name}/totp?error=${encodeURIComponent(serverText('msgTooManyFailedAttemptsLater'))}${retryMethod}`,
       );
     }
     if (!result.ok) {
       const errorMsg = result.tooManyAttempts
-        ? 'Too many failed attempts. Please try again later.'
-        : 'Invalid code. Please try again.';
+        ? serverText('msgTooManyFailedAttemptsLater')
+        : serverText('msgInvalidCodeTryAgain');
       return res.redirect(
         `/realms/${realm.name}/totp?error=${encodeURIComponent(errorMsg)}${retryMethod}`,
       );
@@ -814,7 +824,7 @@ export class LoginController {
     });
     if (!claimed) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('MFA session expired. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
       );
     }
 
@@ -829,7 +839,7 @@ export class LoginController {
     const user = await this.loginService.findUserById(challenge.userId);
     if (!user) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('User not found.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgUserNotFound'))}`,
       );
     }
 
@@ -878,7 +888,7 @@ export class LoginController {
       ? await this.mfaService.consumeVerifiedMfaEnrollment(token)
       : null;
     if (!enrollment || enrollment.realmId !== realm.id) {
-      return loginAgain('Your sign-in expired. Please sign in again.');
+      return loginAgain(serverText('msgSignInExpiredAgain'));
     }
     if (enrollment.authnTxnId) {
       // A detour of a custom-flow login: the flow goes on from here.
@@ -892,7 +902,7 @@ export class LoginController {
       !user.enabled ||
       !(await this.mfaService.isMfaEnabled(user.id))
     ) {
-      return loginAgain('Please sign in again.');
+      return loginAgain(serverText('msgPleaseSignInAgain'));
     }
 
     res.clearCookie(MFA_ENROLLMENT_COOKIE, { path: `/realms/${realm.name}` });
@@ -921,14 +931,17 @@ export class LoginController {
   ) {
     const policyHints: string[] = [];
     if (realm.passwordMinLength > 1)
-      policyHints.push(`At least ${realm.passwordMinLength} characters`);
+      policyHints.push(
+        serverText('policyHintMinLength', realm.passwordMinLength),
+      );
     if (realm.passwordRequireUppercase)
-      policyHints.push('At least one uppercase letter');
+      policyHints.push(serverText('policyHintUppercase'));
     if (realm.passwordRequireLowercase)
-      policyHints.push('At least one lowercase letter');
-    if (realm.passwordRequireDigits) policyHints.push('At least one digit');
+      policyHints.push(serverText('policyHintLowercase'));
+    if (realm.passwordRequireDigits)
+      policyHints.push(serverText('policyHintDigit'));
     if (realm.passwordRequireSpecialChars)
-      policyHints.push('At least one special character');
+      policyHints.push(serverText('policyHintSpecial'));
 
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
@@ -937,11 +950,12 @@ export class LoginController {
       'login',
       'change-password',
       {
-        pageTitle: 'Change Password',
+        pageTitle: serverText('pageTitleChangePassword'),
         token: query['token'] ?? '',
         error: query['error'] ?? '',
         info: query['info'] ?? '',
         policyHints: policyHints.length > 0 ? policyHints : null,
+        passwordMinLength: passwordInputMinLength(realm),
         csrfToken,
       },
       req,
@@ -967,13 +981,13 @@ export class LoginController {
 
     if (!token || !currentPassword || !newPassword) {
       return res.redirect(
-        `${redirectBase}&error=${encodeURIComponent('All fields are required.')}`,
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgAllFieldsRequired'))}`,
       );
     }
 
     if (newPassword !== confirmPassword) {
       return res.redirect(
-        `${redirectBase}&error=${encodeURIComponent('New passwords do not match.')}`,
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgNewPasswordsMismatch'))}`,
       );
     }
 
@@ -988,7 +1002,7 @@ export class LoginController {
       record.expiresAt < new Date()
     ) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('Change password session expired. Please login again.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgChangePasswordSessionExpired'))}`,
       );
     }
 
@@ -997,7 +1011,7 @@ export class LoginController {
     });
     if (!user || !user.passwordHash) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('User not found.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgUserNotFound'))}`,
       );
     }
 
@@ -1008,7 +1022,7 @@ export class LoginController {
     );
     if (!valid) {
       return res.redirect(
-        `${redirectBase}&error=${encodeURIComponent('Current password is incorrect.')}`,
+        `${redirectBase}&error=${encodeURIComponent(serverText('msgCurrentPasswordIncorrect'))}`,
       );
     }
 
@@ -1033,7 +1047,7 @@ export class LoginController {
       );
       if (inHistory) {
         return res.redirect(
-          `${redirectBase}&error=${encodeURIComponent('Password was used recently. Choose a different password.')}`,
+          `${redirectBase}&error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
         );
       }
     }
@@ -1062,9 +1076,7 @@ export class LoginController {
     // no session of theirs to keep; the resumed sign-in creates a new one.
     await this.sessions.revokeAllUserSessions(realm, user.id);
 
-    const info = encodeURIComponent(
-      'Password changed successfully. You can now sign in.',
-    );
+    const info = encodeURIComponent(serverText('msgPasswordChangedSignIn'));
     const resume = await this.primaryAuthGates.takePasswordChangeResume(
       token,
       realm.id,
@@ -1094,9 +1106,7 @@ export class LoginController {
     req: Request,
     res: Response,
   ) {
-    const info = encodeURIComponent(
-      'Password changed successfully. You can now sign in.',
-    );
+    const info = encodeURIComponent(serverText('msgPasswordChangedSignIn'));
     const { oauthParams } = resume;
     let client: Client | null = null;
     if (oauthParams['client_id']) {
@@ -1158,7 +1168,7 @@ export class LoginController {
       'login',
       'consent',
       {
-        pageTitle: 'Grant Access',
+        pageTitle: serverText('pageTitleGrantAccess'),
         clientName: consentReq.clientName,
         scopes: scopeDescriptions,
         authReqId: newReqId,
@@ -1240,17 +1250,24 @@ export class LoginController {
   ) {
     if (!realm.registrationAllowed) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('Registration is not allowed for this realm.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgRegistrationNotAllowed'))}`,
       );
     }
 
-    const hints: string[] = [];
+    // "Must contain a, b, c", put together in the page's language.
+    const hints: ThemeMessage[] = [];
     if (realm.passwordMinLength > 1)
-      hints.push(`at least ${realm.passwordMinLength} characters`);
-    if (realm.passwordRequireUppercase) hints.push('an uppercase letter');
-    if (realm.passwordRequireLowercase) hints.push('a lowercase letter');
-    if (realm.passwordRequireDigits) hints.push('a digit');
-    if (realm.passwordRequireSpecialChars) hints.push('a special character');
+      hints.push(
+        themeMessage('registerHintMinLength', realm.passwordMinLength),
+      );
+    if (realm.passwordRequireUppercase)
+      hints.push(themeMessage('registerHintUppercase'));
+    if (realm.passwordRequireLowercase)
+      hints.push(themeMessage('registerHintLowercase'));
+    if (realm.passwordRequireDigits)
+      hints.push(themeMessage('registerHintDigit'));
+    if (realm.passwordRequireSpecialChars)
+      hints.push(themeMessage('registerHintSpecial'));
 
     const customAttributes =
       await this.customAttributesService.getRegistrationAttributes(realm.id);
@@ -1265,10 +1282,12 @@ export class LoginController {
       'login',
       'register',
       {
-        pageTitle: 'Create Account',
+        pageTitle: serverText('pageTitleCreateAccount'),
         captcha,
-        passwordMinLength: realm.passwordMinLength || 8,
-        passwordHint: hints.length ? `Must contain ${hints.join(', ')}` : '',
+        passwordMinLength: passwordInputMinLength(realm),
+        passwordHint: hints.length
+          ? themeMessage('registerHintMustContain', hints)
+          : '',
         username: query['username'] ?? '',
         email: query['email'] ?? '',
         firstName: query['firstName'] ?? '',
@@ -1321,7 +1340,7 @@ export class LoginController {
     this.validateCsrf(realm, body, req);
     if (!realm.registrationAllowed) {
       return res.redirect(
-        `/realms/${realm.name}/login?error=${encodeURIComponent('Registration is not allowed for this realm.')}`,
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgRegistrationNotAllowed'))}`,
       );
     }
 
@@ -1343,7 +1362,7 @@ export class LoginController {
 
     if (!username || username.length < 2) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Username must be at least 2 characters.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgUsernameTooShort'))}${preserveFields}`,
       );
     }
 
@@ -1354,13 +1373,13 @@ export class LoginController {
       htmlPattern.test(lastName)
     ) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Fields must not contain HTML tags or angle brackets.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgNoHtmlInFields'))}${preserveFields}`,
       );
     }
 
     if (!email) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Email is required.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgEmailRequired'))}${preserveFields}`,
       );
     }
 
@@ -1372,7 +1391,7 @@ export class LoginController {
       );
       if (!allowed.includes(domain)) {
         return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(`Registration is only allowed for email domains: ${allowed.join(', ')}`)}${preserveFields}`,
+          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgEmailDomainNotAllowed', allowed.join(', ')))}${preserveFields}`,
         );
       }
     }
@@ -1380,19 +1399,19 @@ export class LoginController {
     // Terms of service acceptance
     if (realm.termsOfServiceUrl && !body['terms_accepted']) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('You must accept the terms of service to register.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAcceptTerms'))}${preserveFields}`,
       );
     }
 
     if (!password) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Password is required.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgPasswordRequired'))}${preserveFields}`,
       );
     }
 
     if (password !== confirmPassword) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Passwords do not match.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgPasswordsMismatch'))}${preserveFields}`,
       );
     }
 
@@ -1414,7 +1433,7 @@ export class LoginController {
       const value = (body[`attr_${attr.name}`] ?? '').trim();
       if (attr.required && !value) {
         return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent(`'${attr.displayName}' is required.`)}${preserveFields}`,
+          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgFieldRequired', attr.displayName))}${preserveFields}`,
         );
       }
     }
@@ -1449,7 +1468,7 @@ export class LoginController {
     });
     if (existingByUsername || existingByEmail) {
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('An account with that username or email already exists.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAccountExists'))}${preserveFields}`,
       );
     }
 
@@ -1470,6 +1489,8 @@ export class LoginController {
           enabled: !requiresApproval,
           passwordHash,
           passwordChangedAt: new Date(),
+          // The language picked on these pages, if any (as Keycloak does).
+          locale: this.i18n?.chosenLocale(req, realm) ?? undefined,
         },
       });
     } catch (error) {
@@ -1478,7 +1499,7 @@ export class LoginController {
         error.code === 'P2002'
       ) {
         return res.redirect(
-          `/realms/${realm.name}/register?error=${encodeURIComponent('An account with that username or email already exists.')}${preserveFields}`,
+          `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgAccountExists'))}${preserveFields}`,
         );
       }
       throw error;
@@ -1507,7 +1528,7 @@ export class LoginController {
         .delete({ where: { id: user.id } })
         .catch(() => undefined);
       return res.redirect(
-        `/realms/${realm.name}/register?error=${encodeURIComponent('Failed to save custom attribute values. Please try again.')}${preserveFields}`,
+        `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgSaveAttributesFailed'))}${preserveFields}`,
       );
     }
 
@@ -1537,14 +1558,19 @@ export class LoginController {
             where: { name: realm.name },
           });
           if (fullRealm) {
+            const locale = await this.themeEmail.localeFor(fullRealm, {
+              locale: user.locale ?? null,
+            });
             const subject = this.themeEmail.getSubject(
               fullRealm,
               'verifyEmailSubject',
+              locale,
             );
             const html = this.themeEmail.renderEmail(
               fullRealm,
               'verify-email',
               { verifyUrl },
+              locale,
             );
             await this.emailService.sendEmail(realm.name, email, subject, html);
           }
@@ -1556,13 +1582,11 @@ export class LoginController {
 
     let message: string;
     if (requiresApproval) {
-      message =
-        'Account created successfully! Your account is pending approval by an administrator.';
+      message = serverText('msgAccountCreatedPendingApproval');
     } else if (realm.requireEmailVerification) {
-      message =
-        'Account created successfully! Please check your email to verify your account, then sign in.';
+      message = serverText('msgAccountCreatedVerifyEmail');
     } else {
-      message = 'Account created successfully! You can now sign in.';
+      message = serverText('msgAccountCreated');
     }
     const info = encodeURIComponent(message);
     res.redirect(`/realms/${realm.name}/login?info=${info}${oauthSuffix}`);
@@ -1584,9 +1608,9 @@ export class LoginController {
         'login',
         'verify-email',
         {
-          pageTitle: 'Email Verification',
+          pageTitle: serverText('pageTitleEmailVerification'),
           success: false,
-          error: 'Missing verification token.',
+          error: serverText('msgMissingVerificationToken'),
         },
         req,
       );
@@ -1604,9 +1628,9 @@ export class LoginController {
         'login',
         'verify-email',
         {
-          pageTitle: 'Email Verification',
+          pageTitle: serverText('pageTitleEmailVerification'),
           success: false,
-          error: 'This verification link is invalid or has expired.',
+          error: serverText('msgVerificationLinkInvalid'),
         },
         req,
       );
@@ -1626,7 +1650,7 @@ export class LoginController {
       'login',
       'verify-email',
       {
-        pageTitle: 'Email Verification',
+        pageTitle: serverText('pageTitleEmailVerification'),
         success: true,
       },
       req,
@@ -1653,7 +1677,7 @@ export class LoginController {
       'login',
       'forgot-password',
       {
-        pageTitle: 'Forgot Password',
+        pageTitle: serverText('pageTitleForgotPassword'),
         captcha,
         info: query['info'] ?? '',
         error: query['error'] ?? '',
@@ -1676,7 +1700,7 @@ export class LoginController {
     this.validateCsrf(realm, body, req);
     const email = body.email;
     const successMessage = encodeURIComponent(
-      'If an account with that email exists, we sent a password reset link.',
+      serverText('msgPasswordResetSent'),
     );
 
     // CAPTCHA (captchaOnResetPassword), before any account lookup. Its
@@ -1729,14 +1753,19 @@ export class LoginController {
               where: { name: realm.name },
             });
             if (fullRealm) {
+              const locale = await this.themeEmail.localeFor(fullRealm, {
+                locale: user.locale ?? null,
+              });
               const subject = this.themeEmail.getSubject(
                 fullRealm,
                 'resetPasswordSubject',
+                locale,
               );
               const html = this.themeEmail.renderEmail(
                 fullRealm,
                 'reset-password',
                 { resetUrl },
+                locale,
               );
               await this.emailService.sendEmail(
                 realm.name,
@@ -1772,8 +1801,8 @@ export class LoginController {
         'login',
         'reset-password',
         {
-          pageTitle: 'Reset Password',
-          error: 'Missing reset token.',
+          pageTitle: serverText('pageTitleResetPassword'),
+          error: serverText('msgMissingResetToken'),
           token: '',
         },
         req,
@@ -1796,8 +1825,8 @@ export class LoginController {
         'login',
         'reset-password',
         {
-          pageTitle: 'Reset Password',
-          error: 'This reset link is invalid or has expired.',
+          pageTitle: serverText('pageTitleResetPassword'),
+          error: serverText('msgResetLinkInvalid'),
           token: '',
         },
         req,
@@ -1811,9 +1840,10 @@ export class LoginController {
       'login',
       'reset-password',
       {
-        pageTitle: 'Reset Password',
+        pageTitle: serverText('pageTitleResetPassword'),
         token,
         error: error ?? '',
+        passwordMinLength: passwordInputMinLength(realm),
         csrfToken,
       },
       req,
@@ -1836,13 +1866,13 @@ export class LoginController {
 
     if (!token || !password) {
       return res.redirect(
-        `/realms/${realm.name}/reset-password?token=${token ?? ''}&error=${encodeURIComponent('Missing required fields.')}`,
+        `/realms/${realm.name}/reset-password?token=${token ?? ''}&error=${encodeURIComponent(serverText('msgMissingRequiredFields'))}`,
       );
     }
 
     if (password !== confirmPassword) {
       return res.redirect(
-        `/realms/${realm.name}/reset-password?token=${token}&error=${encodeURIComponent('Passwords do not match.')}`,
+        `/realms/${realm.name}/reset-password?token=${token}&error=${encodeURIComponent(serverText('msgPasswordsMismatch'))}`,
       );
     }
 
@@ -1876,7 +1906,7 @@ export class LoginController {
         ))
       ) {
         return res.redirect(
-          `/realms/${realm.name}/reset-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent('Password was used recently. Choose a different password.')}`,
+          `/realms/${realm.name}/reset-password?token=${encodeURIComponent(token)}&error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
         );
       }
     }
@@ -1888,7 +1918,7 @@ export class LoginController {
     );
     if (!result) {
       return res.redirect(
-        `/realms/${realm.name}/reset-password?error=${encodeURIComponent('This reset link is invalid or has expired.')}`,
+        `/realms/${realm.name}/reset-password?error=${encodeURIComponent(serverText('msgResetLinkInvalid'))}`,
       );
     }
 
@@ -1927,9 +1957,7 @@ export class LoginController {
       userId: result.userId,
     });
 
-    const info = encodeURIComponent(
-      'Your password has been reset. You can now sign in.',
-    );
+    const info = encodeURIComponent(serverText('msgPasswordResetDone'));
     res.redirect(`/realms/${realm.name}/login?info=${info}`);
   }
 }

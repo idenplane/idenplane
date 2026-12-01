@@ -9,7 +9,7 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailService } from '../email/email.service.js';
 import type { Realm, User } from '@prisma/client';
-import { escapeHtml } from '../common/utils/html-escape.util.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
 
 /**
  * PostgreSQL aborted a transaction as a serialization conflict (SQLSTATE
@@ -46,6 +46,7 @@ export class BruteForceService {
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly themeEmail?: ThemeEmailService,
   ) {}
 
   checkLocked(
@@ -538,36 +539,38 @@ export class BruteForceService {
     userId: string,
     permanent: boolean,
   ): Promise<void> {
-    if (!this.emailService) return;
+    if (!this.emailService || !this.themeEmail) return;
 
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
-      select: { email: true, username: true },
+      select: { email: true, username: true, locale: true },
     });
 
     if (!user?.email) return;
 
-    // Usernames can come from SCIM, LDAP or an external IdP without any
-    // character rules, so escape them like every other email body.
-    const username = escapeHtml(user.username);
-    const realmName = escapeHtml(realm.name);
-    const html = permanent
-      ? `
-        <h2>Account Permanently Locked</h2>
-        <p>Your account <strong>${username}</strong> in realm <strong>${realmName}</strong> has been permanently locked due to multiple failed login attempts.</p>
-        <p>Please contact your administrator to regain access to your account.</p>
-      `
-      : `
-        <h2>Account Temporarily Locked</h2>
-        <p>Your account <strong>${username}</strong> in realm <strong>${realmName}</strong> has been temporarily locked due to multiple failed login attempts.</p>
-        <p>The lockout will automatically expire after the configured duration. If you did not attempt to log in, please contact your administrator.</p>
-      `;
-
     try {
+      // The themed "account-locked" email, in the user's language. The
+      // template escapes the username (SCIM, LDAP or an external IdP may
+      // set it without any character rules) and the realm name.
+      const locale = await this.themeEmail.localeFor(realm, {
+        locale: user.locale,
+      });
+      const html = this.themeEmail.renderEmail(
+        realm,
+        'account-locked',
+        { username: user.username, permanent },
+        locale,
+      );
       await this.emailService.sendEmail(
         realm.name,
         user.email,
-        permanent ? 'Account Permanently Locked' : 'Account Temporarily Locked',
+        this.themeEmail.getSubject(
+          realm,
+          permanent
+            ? 'accountLockedPermanentSubject'
+            : 'accountLockedTemporarySubject',
+          locale,
+        ),
         html,
       );
     } catch (err) {

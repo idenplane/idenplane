@@ -28,6 +28,7 @@ import {
 import { STEP_AMR, type StepOutcome } from '../authn-core/flow-contracts.js';
 import type { RuntimeStep } from './flow-graph.js';
 import { EmailOtpService } from './email-otp.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** A password-endpoint submission (password and ldap steps). */
 export interface PasswordStepInput {
@@ -75,7 +76,7 @@ export interface SocialStepInput {
   upstream?: UpstreamAuth;
 }
 
-const LOCKED_MESSAGE = 'Account is temporarily locked';
+const LOCKED_MESSAGE = serverText('msgAccountTemporarilyLocked');
 
 /**
  * The credential checks behind each flow step type. They reuse the checks of
@@ -110,7 +111,7 @@ export class FlowStepHandlers {
       return { kind: 'user_mismatch' };
     }
     if (!username || !input.password) {
-      return { kind: 'failed', message: 'Invalid credentials' };
+      return { kind: 'failed', message: serverText('msgInvalidCredentials') };
     }
 
     let user: User;
@@ -125,7 +126,7 @@ export class FlowStepHandlers {
       if (err instanceof UnauthorizedException) {
         return err.message.startsWith(LOCKED_MESSAGE)
           ? { kind: 'locked', message: err.message }
-          : { kind: 'failed', message: 'Invalid credentials' };
+          : { kind: 'failed', message: serverText('msgInvalidCredentials') };
       }
       throw err;
     }
@@ -142,7 +143,7 @@ export class FlowStepHandlers {
           providerId &&
           user.federationLink !== providerId)
       ) {
-        return { kind: 'failed', message: 'Invalid credentials' };
+        return { kind: 'failed', message: serverText('msgInvalidCredentials') };
       }
     }
 
@@ -187,14 +188,14 @@ export class FlowStepHandlers {
     if (result.reason === 'rate_limited') {
       return {
         kind: 'locked',
-        message: 'Too many failed attempts. Please try again later.',
+        message: serverText('msgTooManyFailedAttemptsLater'),
       };
     }
     return {
       kind: 'failed',
       message: result.tooManyAttempts
-        ? 'Too many failed attempts. Please try again later.'
-        : 'Invalid code. Please try again.',
+        ? serverText('msgTooManyFailedAttemptsLater')
+        : serverText('msgInvalidCodeTryAgain'),
     };
   }
 
@@ -221,20 +222,23 @@ export class FlowStepHandlers {
       case 'locked':
         return {
           kind: 'locked',
-          message: 'Too many incorrect codes. Please try again later.',
+          message: serverText('msgTooManyIncorrectCodesLater'),
         };
       case 'expired':
         return {
           kind: 'failed',
-          message: 'The code has expired. Please request a new one.',
+          message: serverText('msgCodeExpiredRequestNew'),
         };
       case 'not_found':
         return {
           kind: 'failed',
-          message: 'Please request a code first.',
+          message: serverText('msgRequestCodeFirst'),
         };
       default:
-        return { kind: 'failed', message: 'Invalid code. Please try again.' };
+        return {
+          kind: 'failed',
+          message: serverText('msgInvalidCodeTryAgain'),
+        };
     }
   }
 
@@ -252,14 +256,14 @@ export class FlowStepHandlers {
     if (!link || !this.magicLinks.matchesFlowLink(input.token, link)) {
       return {
         kind: 'failed',
-        message: 'This sign-in link is invalid or has expired.',
+        message: serverText('msgSignInLinkInvalid'),
       };
     }
     if (pinned && link.userId !== pinned.id) return { kind: 'user_mismatch' };
     if (!(await this.magicLinks.completeFlowLink(link.requestId))) {
       return {
         kind: 'failed',
-        message: 'This sign-in link has already been used or has expired.',
+        message: serverText('msgSignInLinkUsed'),
       };
     }
     return {
@@ -285,16 +289,16 @@ export class FlowStepHandlers {
   ): Promise<StepOutcome & { user?: User }> {
     const alias = step.config?.['providerAlias'];
     if (typeof alias !== 'string' || alias !== input.alias) {
-      return { kind: 'failed', message: 'Sign-in with this provider failed.' };
+      return { kind: 'failed', message: serverText('msgProviderSignInFailed') };
     }
     if (input.verified && input.verified.idp.alias !== alias) {
-      return { kind: 'failed', message: 'Sign-in with this provider failed.' };
+      return { kind: 'failed', message: serverText('msgProviderSignInFailed') };
     }
     if (!input.code && !input.verified) {
       // Cancelled or refused at the provider: the fallback may run.
       return {
         kind: 'failed',
-        message: 'Sign-in with the identity provider was cancelled.',
+        message: serverText('msgIdpCancelled'),
       };
     }
     let identity: ExternalIdentity;
@@ -315,7 +319,7 @@ export class FlowStepHandlers {
       ) {
         return {
           kind: 'failed',
-          message: 'Sign-in with the identity provider failed.',
+          message: serverText('msgIdpFailed'),
         };
       }
       throw err;
@@ -335,8 +339,7 @@ export class FlowStepHandlers {
       if (owner === 'not_linked') {
         return {
           kind: 'failed',
-          message:
-            'This identity provider account is not linked to your account.',
+          message: serverText('msgIdpNotLinked'),
         };
       }
       return {
@@ -362,7 +365,7 @@ export class FlowStepHandlers {
       throw err;
     }
     if (!user.enabled) {
-      return { kind: 'failed', message: 'This account is disabled.' };
+      return { kind: 'failed', message: serverText('msgAccountDisabled') };
     }
     return {
       kind: 'passed',
@@ -388,8 +391,7 @@ export class FlowStepHandlers {
     if (!input.binding) {
       return {
         kind: 'failed',
-        message:
-          'Authentication challenge expired or not found. Please try again.',
+        message: serverText('msgChallengeExpired'),
       };
     }
     try {
@@ -423,7 +425,10 @@ export class FlowStepHandlers {
         /counter rollback/i.test(err.message)
       ) {
         // A cloned authenticator: never an occasion for a fallback.
-        return { kind: 'locked', message: 'This passkey cannot be used.' };
+        return {
+          kind: 'locked',
+          message: serverText('msgPasskeyCannotBeUsed'),
+        };
       }
       if (
         err instanceof BadRequestException ||

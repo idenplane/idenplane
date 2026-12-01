@@ -1,4 +1,8 @@
 import { BruteForceService } from './brute-force.service.js';
+import { ThemeService } from '../theme/theme.service.js';
+import { ThemeTemplateService } from '../theme/theme-template.service.js';
+import { ThemeMessageService } from '../theme/theme-message.service.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
 import {
   createMockPrismaService,
   type MockPrismaService,
@@ -292,6 +296,59 @@ describe('BruteForceService', () => {
   // ─── resetFailures ──────────────────────────────────────────
 
   describe('lockout notification', () => {
+    // The real bundled email theme.
+    let themeEmail: ThemeEmailService;
+    beforeAll(async () => {
+      const themes = new ThemeService(undefined as never);
+      await themes.onModuleInit();
+      themeEmail = new ThemeEmailService(
+        themes,
+        new ThemeTemplateService(themes),
+        new ThemeMessageService(themes),
+      );
+    });
+
+    const notify = (svc: BruteForceService, realm: Realm, permanent: boolean) =>
+      (
+        svc as unknown as {
+          sendLockoutNotification: (
+            r: Realm,
+            id: string,
+            permanent: boolean,
+          ) => Promise<void>;
+        }
+      ).sendLockoutNotification(realm, 'user-1', permanent);
+
+    it("is the themed email, in the user's language", async () => {
+      const sendEmail = jest.fn().mockResolvedValue(undefined);
+      const withEmail = new BruteForceService(
+        prisma as any,
+        { sendEmail } as any,
+        themeEmail,
+      );
+      prisma.user.findUnique.mockResolvedValue({
+        email: 'demo@example.com',
+        username: 'demo',
+        locale: 'ar',
+      } as never);
+
+      await notify(
+        withEmail,
+        { ...mockRealm, supportedLocales: [] } as Realm,
+        true,
+      );
+
+      const [, to, subject, html] = sendEmail.mock.calls[0] as string[];
+      expect(to).toBe('demo@example.com');
+      expect(subject).toBe('تم قفل الحساب نهائيًا');
+      expect(html).toContain('dir="rtl" lang="ar"');
+      expect(html).toContain('تم قفل الحساب نهائيًا');
+      expect(prisma.user.findUnique).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        select: { email: true, username: true, locale: true },
+      });
+    });
+
     it('escapes the username and realm name in the email', async () => {
       const sendEmail = jest.fn().mockResolvedValue(undefined);
       const withEmail = new BruteForceService(
@@ -299,6 +356,7 @@ describe('BruteForceService', () => {
         {
           sendEmail,
         } as any,
+        themeEmail,
       );
       prisma.user.findUnique.mockResolvedValue({
         email: 'demo@example.com',
@@ -314,14 +372,15 @@ describe('BruteForceService', () => {
           ) => Promise<void>;
         }
       ).sendLockoutNotification(
-        { ...mockRealm, name: 'demo"<b>' } as Realm,
+        { ...mockRealm, name: 'demo"<b>', displayName: null } as Realm,
         'user-1',
         false,
       );
 
       const html = sendEmail.mock.calls[0][3] as string;
+      expect(sendEmail.mock.calls[0][2]).toBe('Account Temporarily Locked');
       expect(html).not.toContain('<img');
-      expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
+      expect(html).toContain('&lt;img src&#x3D;x onerror&#x3D;alert(1)&gt;');
       expect(html).toContain('demo&quot;&lt;b&gt;');
     });
   });

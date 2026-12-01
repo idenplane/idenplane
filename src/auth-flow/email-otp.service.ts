@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { EmailService } from '../email/email.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** `OtpAttempt.purpose` of a code sent by an `email_otp` flow step. */
 export const EMAIL_OTP_PURPOSE = 'email_login';
@@ -128,7 +129,7 @@ export class EmailOtpService {
     if (!(await this.canDeliver(realm, user)) || !user.email) {
       throw new EmailOtpError(
         'unavailable',
-        'A code cannot be sent to this account by email.',
+        serverText('msgEmailCodeUnavailable'),
       );
     }
     const bindingHash = this.bindingHash(params.binding);
@@ -144,19 +145,19 @@ export class EmailOtpService {
       // A binding is one user's transaction; a mismatch is misuse.
       throw new EmailOtpError(
         'unavailable',
-        'A code cannot be sent to this account by email.',
+        serverText('msgEmailCodeUnavailable'),
       );
     }
     if (existing && existing.attempts >= EMAIL_OTP_MAX_ATTEMPTS) {
       throw new EmailOtpError(
         'locked',
-        'Too many incorrect codes. Please sign in again.',
+        serverText('msgTooManyIncorrectCodesSignIn'),
       );
     }
     if (existing && existing.sendCount >= EMAIL_OTP_MAX_SENDS) {
       throw new EmailOtpError(
         'too_many_sends',
-        'Too many codes were requested. Please sign in again.',
+        serverText('msgTooManyCodesSignIn'),
       );
     }
     if (
@@ -166,20 +167,20 @@ export class EmailOtpService {
     ) {
       throw new EmailOtpError(
         'cooldown',
-        `Please wait ${EMAIL_OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`,
+        serverText('msgWaitBeforeCode', EMAIL_OTP_RESEND_COOLDOWN_SECONDS),
       );
     }
     const usage = await this.userUsage(realm.id, user.id, now);
     if (usage.sends >= EMAIL_OTP_MAX_SENDS_PER_USER) {
       throw new EmailOtpError(
         'rate_limited',
-        'Too many codes were requested. Please try again later.',
+        serverText('msgTooManyCodesLater'),
       );
     }
     if (usage.failures >= EMAIL_OTP_MAX_FAILURES_PER_USER) {
       throw new EmailOtpError(
         'locked',
-        'Too many incorrect codes. Please try again later.',
+        serverText('msgTooManyIncorrectCodesLater'),
       );
     }
 
@@ -217,7 +218,7 @@ export class EmailOtpService {
       if (count === 0) {
         throw new EmailOtpError(
           'cooldown',
-          `Please wait ${EMAIL_OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`,
+          serverText('msgWaitBeforeCode', EMAIL_OTP_RESEND_COOLDOWN_SECONDS),
         );
       }
     } else {
@@ -238,7 +239,7 @@ export class EmailOtpService {
         ) {
           throw new EmailOtpError(
             'cooldown',
-            `Please wait ${EMAIL_OTP_RESEND_COOLDOWN_SECONDS} seconds before requesting another code.`,
+            serverText('msgWaitBeforeCode', EMAIL_OTP_RESEND_COOLDOWN_SECONDS),
           );
         }
         throw err;
@@ -246,14 +247,17 @@ export class EmailOtpService {
     }
 
     const minutes = Math.max(1, Math.round(expirySeconds / 60));
-    const html = this.themeEmail.renderEmail(realm, 'email-otp', {
-      code,
-      minutes,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { userId: user.id });
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'email-otp',
+      { code, minutes },
+      locale,
+    );
     await this.emailService.sendEmail(
       realm.name,
       user.email,
-      this.themeEmail.getSubject(realm, 'emailOtpSubject'),
+      this.themeEmail.getSubject(realm, 'emailOtpSubject', locale),
       html,
     );
     this.logger.log(`Sign-in code sent by email to user ${user.id}`);

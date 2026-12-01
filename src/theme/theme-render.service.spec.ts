@@ -3,6 +3,7 @@ import {
   buildThemeCsp,
   sanitizeCss,
 } from './theme-render.service.js';
+import { I18nService, LOCALE_COOKIE } from './i18n.service.js';
 
 describe('ThemeRenderService', () => {
   let service: ThemeRenderService;
@@ -18,10 +19,8 @@ describe('ThemeRenderService', () => {
   let messageService: {
     getMessages: jest.Mock;
   };
-  let i18nService: {
-    detectLocale: jest.Mock;
-    isRtl: jest.Mock;
-  };
+  // The real resolver: these tests cover what the page gets from it.
+  let i18nService: I18nService;
 
   const mockRealm = {
     name: 'test-realm',
@@ -30,10 +29,11 @@ describe('ThemeRenderService', () => {
     defaultLocale: 'en',
   } as any;
 
-  let mockRes: { render: jest.Mock; setHeader: jest.Mock };
+  let mockRes: { render: jest.Mock; setHeader: jest.Mock; cookie: jest.Mock };
   let mockReq: {
     query: Record<string, string>;
     headers: Record<string, string>;
+    cookies?: Record<string, string>;
   };
 
   beforeEach(() => {
@@ -59,10 +59,7 @@ describe('ThemeRenderService', () => {
     messageService = {
       getMessages: jest.fn().mockReturnValue({ loginTitle: 'Sign In' }),
     };
-    i18nService = {
-      detectLocale: jest.fn().mockReturnValue('en'),
-      isRtl: jest.fn().mockReturnValue(false),
-    };
+    i18nService = new I18nService();
 
     service = new ThemeRenderService(
       themeService as any,
@@ -71,7 +68,7 @@ describe('ThemeRenderService', () => {
       i18nService as any,
     );
 
-    mockRes = { render: jest.fn(), setHeader: jest.fn() };
+    mockRes = { render: jest.fn(), setHeader: jest.fn(), cookie: jest.fn() };
     mockReq = { query: {}, headers: {} };
   });
 
@@ -249,8 +246,7 @@ describe('ThemeRenderService', () => {
     });
 
     it('should detect locale from request', () => {
-      i18nService.detectLocale.mockReturnValue('fr');
-      i18nService.isRtl.mockReturnValue(false);
+      mockReq.query = { lang: 'fr' };
 
       service.render(
         mockRes as any,
@@ -261,15 +257,13 @@ describe('ThemeRenderService', () => {
         mockReq as any,
       );
 
-      expect(i18nService.detectLocale).toHaveBeenCalledWith(mockReq);
       const [, data] = mockRes.render.mock.calls[0];
       expect(data.locale).toBe('fr');
       expect(data.dir).toBe('ltr');
     });
 
     it('should set dir="rtl" for Arabic locale', () => {
-      i18nService.detectLocale.mockReturnValue('ar');
-      i18nService.isRtl.mockReturnValue(true);
+      mockReq.query = { lang: 'ar' };
 
       service.render(
         mockRes as any,
@@ -305,7 +299,7 @@ describe('ThemeRenderService', () => {
     });
 
     it('should pass messages with detected locale to messageService', () => {
-      i18nService.detectLocale.mockReturnValue('de');
+      mockReq.headers = { 'accept-language': 'de-DE,de;q=0.9' };
 
       service.render(
         mockRes as any,
@@ -333,6 +327,99 @@ describe('ThemeRenderService', () => {
         'login',
         'es',
       );
+    });
+
+    it('remembers a language picked with ?lang in a realm-scoped cookie', () => {
+      mockReq.query = { lang: 'ar' };
+      (mockReq as any).secure = true;
+
+      service.render(
+        mockRes as any,
+        mockRealm,
+        'login',
+        'login',
+        {},
+        mockReq as any,
+      );
+
+      expect(mockRes.cookie).toHaveBeenCalledWith(
+        LOCALE_COOKIE,
+        'ar',
+        expect.objectContaining({
+          path: '/realms/test-realm',
+          sameSite: 'lax',
+          secure: true,
+        }),
+      );
+    });
+
+    it('keeps the cookie language on a form post and does not set it again', () => {
+      mockReq.cookies = { [LOCALE_COOKIE]: 'ar' };
+      mockReq.headers = { 'accept-language': 'en-US' };
+
+      service.render(
+        mockRes as any,
+        mockRealm,
+        'login',
+        'login',
+        {},
+        mockReq as any,
+      );
+
+      const [, data] = mockRes.render.mock.calls[0];
+      expect(data.locale).toBe('ar');
+      expect(data.dir).toBe('rtl');
+      expect(mockRes.cookie).not.toHaveBeenCalled();
+    });
+
+    it('resolves from the response request when no request is passed', () => {
+      const res = { ...mockRes, req: { query: { lang: 'ja' }, headers: {} } };
+
+      service.render(res as any, mockRealm, 'login', 'login', {});
+
+      const [, data] = mockRes.render.mock.calls[0];
+      expect(data.locale).toBe('ja');
+    });
+
+    it('offers only the realm supported locales in the language switcher', () => {
+      const realm = {
+        ...mockRealm,
+        defaultLocale: 'fr',
+        supportedLocales: ['fr', 'ar'],
+      };
+      mockReq.query = { lang: 'de' };
+
+      service.render(
+        mockRes as any,
+        realm,
+        'login',
+        'login',
+        {},
+        mockReq as any,
+      );
+
+      const [, data] = mockRes.render.mock.calls[0];
+      expect(data.locale).toBe('fr');
+      expect(data.languageSwitcher.map((l: any) => l.code)).toEqual([
+        'fr',
+        'ar',
+      ]);
+    });
+
+    it('shows no language switcher when the realm has one locale', () => {
+      const realm = { ...mockRealm, supportedLocales: ['en'] };
+
+      service.render(
+        mockRes as any,
+        realm,
+        'login',
+        'login',
+        {},
+        mockReq as any,
+      );
+
+      const [, data] = mockRes.render.mock.calls[0];
+      expect(data.languageSwitcher).toEqual([]);
     });
 
     it('should sanitize customCss before passing it to res.render', () => {

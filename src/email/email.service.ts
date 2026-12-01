@@ -6,7 +6,6 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import sanitizeHtml from 'sanitize-html';
 import { EmailProvider } from './providers/email-provider.interface.js';
 import {
   SmtpEmailProvider,
@@ -21,16 +20,7 @@ import {
   EmailDeliveryException,
   safeEmailDeliveryMessage,
 } from './email-delivery.exception.js';
-
-// Allow the markup our email templates actually use (headings, basic text,
-// links, simple tables) while stripping scripts, event handlers, and dangerous
-// URL schemes. Applied to every outgoing body so no caller can inject markup
-// from user-controlled values (CodeQL js/xss).
-const EMAIL_SANITIZE_OPTIONS: sanitizeHtml.IOptions = {
-  allowedTags: [...sanitizeHtml.defaults.allowedTags, 'h1', 'h2'],
-  allowedAttributes: { '*': ['href', 'style', 'class', 'align', 'target'] },
-  allowedSchemes: ['http', 'https', 'mailto'],
-};
+import { sanitizeEmailHtml } from './email-html-sanitizer.js';
 
 type RealmEmailData = {
   emailProvider: string | null;
@@ -170,11 +160,7 @@ export class EmailService {
     context: string,
   ): Promise<void> {
     try {
-      await provider.sendEmail(
-        to,
-        subject,
-        sanitizeHtml(html, EMAIL_SANITIZE_OPTIONS),
-      );
+      await provider.sendEmail(to, subject, sanitizeEmailHtml(html));
     } catch (err) {
       const code = (err as { code?: unknown } | null)?.code;
       this.logger.error(
@@ -225,8 +211,9 @@ export class EmailService {
       to,
       subject,
       // Sanitize the whole body at the sink so any user-controlled value from
-      // any caller is neutralized before delivery (CodeQL js/xss).
-      sanitizeHtml(html, EMAIL_SANITIZE_OPTIONS),
+      // any caller is neutralized before delivery (CodeQL js/xss). The
+      // allow-list keeps what HTML email needs: see email-html-sanitizer.ts.
+      sanitizeEmailHtml(html),
     );
 
     this.logger.log(

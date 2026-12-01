@@ -278,10 +278,18 @@ export class RegistrationService {
     );
     const verifyUrl = `${baseUrl}/realms/${realm.name}/verify-email?token=${rawToken}`;
 
-    const subject = this.themeEmail.getSubject(realm, 'verifyEmailSubject');
-    const html = this.themeEmail.renderEmail(realm, 'verify-email', {
-      verifyUrl,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { userId });
+    const subject = this.themeEmail.getSubject(
+      realm,
+      'verifyEmailSubject',
+      locale,
+    );
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'verify-email',
+      { verifyUrl },
+      locale,
+    );
 
     await this.emailService.sendEmail(realm.name, email, subject, html);
     this.logger.log(
@@ -301,10 +309,14 @@ export class RegistrationService {
     const configured = await this.emailService.isConfigured(realm.name);
     if (!configured) return;
 
-    const subject = this.themeEmail.getSubject(realm, 'welcomeSubject');
-    const html = this.themeEmail.renderEmail(realm, 'welcome', {
-      username,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { email });
+    const subject = this.themeEmail.getSubject(realm, 'welcomeSubject', locale);
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'welcome',
+      { username },
+      locale,
+    );
 
     await this.emailService.sendEmail(realm.name, email, subject, html);
   }

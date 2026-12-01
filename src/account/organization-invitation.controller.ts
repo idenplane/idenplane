@@ -26,6 +26,7 @@ import {
   OrganizationsService,
   type InvitationCheck,
 } from '../organizations/organizations.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * Holds the token of the invitation link the browser opened, while the
@@ -107,7 +108,11 @@ export class OrganizationInvitationController {
       realm,
       'account',
       'organization-invitation',
-      { pageTitle: 'Organization invitation', [flag]: true, ...data },
+      {
+        pageTitle: serverText('pageTitleOrganizationInvitation'),
+        [flag]: true,
+        ...data,
+      },
       req,
     );
   }

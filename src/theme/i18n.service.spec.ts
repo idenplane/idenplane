@@ -1,4 +1,9 @@
-import { I18nService, SUPPORTED_LOCALES } from './i18n.service.js';
+import {
+  I18nService,
+  LOCALE_COOKIE,
+  SUPPORTED_LOCALES,
+  attachLocaleUser,
+} from './i18n.service.js';
 
 describe('I18nService', () => {
   let service: I18nService;
@@ -167,6 +172,230 @@ describe('I18nService', () => {
 
     it('should return an empty array for an empty string', () => {
       expect(service.parseAcceptLanguage('')).toEqual([]);
+    });
+  });
+
+  // ─── resolveLocale ───────────────────────────────────────
+
+  describe('resolveLocale', () => {
+    const realm = (over: Record<string, unknown> = {}) =>
+      ({
+        name: 'r',
+        defaultLocale: 'en',
+        supportedLocales: [],
+        ...over,
+      }) as any;
+    const req = (over: Record<string, unknown> = {}) =>
+      ({ query: {}, headers: {}, cookies: {}, ...over }) as any;
+
+    it('follows the order ui_locales, lang, cookie, user, Accept-Language, realm default', () => {
+      const full = req({
+        query: { ui_locales: 'fr', lang: 'de' },
+        cookies: { [LOCALE_COOKIE]: 'ja' },
+        headers: { 'accept-language': 'ko' },
+      });
+      const r = realm({ defaultLocale: 'ru' });
+      expect(service.resolveLocale(full, r, 'pt')).toEqual({
+        locale: 'fr',
+        source: 'ui_locales',
+      });
+      delete full.query.ui_locales;
+      expect(service.resolveLocale(full, r, 'pt')).toEqual({
+        locale: 'de',
+        source: 'query',
+      });
+      delete full.query.lang;
+      expect(service.resolveLocale(full, r, 'pt')).toEqual({
+        locale: 'ja',
+        source: 'cookie',
+      });
+      full.cookies = {};
+      expect(service.resolveLocale(full, r, 'pt')).toEqual({
+        locale: 'pt',
+        source: 'user',
+      });
+      expect(service.resolveLocale(full, r)).toEqual({
+        locale: 'ko',
+        source: 'accept-language',
+      });
+      full.headers = {};
+      expect(service.resolveLocale(full, r)).toEqual({
+        locale: 'ru',
+        source: 'realm',
+      });
+      expect(service.resolveLocale(full)).toEqual({
+        locale: 'en',
+        source: 'fallback',
+      });
+    });
+
+    it('takes the first accepted tag of a space-separated ui_locales list', () => {
+      expect(
+        service.resolveLocale(req({ query: { ui_locales: 'xx fr-CA de' } }))
+          .locale,
+      ).toBe('fr');
+    });
+
+    it('reads ui_locales from a POST body (authorization request by POST)', () => {
+      expect(
+        service.resolveLocale(req({ body: { ui_locales: 'es' } })).locale,
+      ).toBe('es');
+    });
+
+    it('accepts kc_locale like lang', () => {
+      expect(
+        service.resolveLocale(req({ query: { kc_locale: 'ar' } })).locale,
+      ).toBe('ar');
+    });
+
+    it('uses the user saved through attachLocaleUser', () => {
+      const r = req();
+      attachLocaleUser(r, { id: 'u1', locale: 'zh' });
+      expect(service.resolveLocale(r, realm())).toEqual({
+        locale: 'zh',
+        source: 'user',
+      });
+    });
+
+    it('skips every source the realm does not support', () => {
+      const r = realm({ defaultLocale: 'fr', supportedLocales: ['fr', 'ar'] });
+      const all = req({
+        query: { ui_locales: 'de', lang: 'ja' },
+        cookies: { [LOCALE_COOKIE]: 'ko' },
+        headers: { 'accept-language': 'es,ar;q=0.5' },
+      });
+      expect(service.resolveLocale(all, r, 'ru')).toEqual({
+        locale: 'ar',
+        source: 'accept-language',
+      });
+      all.headers = { 'accept-language': 'es' };
+      expect(service.resolveLocale(all, r, 'ru')).toEqual({
+        locale: 'fr',
+        source: 'realm',
+      });
+    });
+
+    it('ignores unknown and malformed values', () => {
+      const r = req({
+        query: { ui_locales: ['fr'], lang: '../x' },
+        cookies: { [LOCALE_COOKIE]: '<script>' },
+      });
+      expect(service.resolveLocale(r).locale).toBe('en');
+    });
+  });
+
+  describe('acceptedLocales', () => {
+    it('is every bundled locale when the realm lists none', () => {
+      expect(
+        service.acceptedLocales({
+          name: 'r',
+          defaultLocale: 'en',
+          supportedLocales: [],
+        }),
+      ).toEqual([...SUPPORTED_LOCALES]);
+      expect(service.acceptedLocales(undefined)).toEqual([
+        ...SUPPORTED_LOCALES,
+      ]);
+    });
+
+    it('keeps listed bundled locales plus the default, in bundled order', () => {
+      expect(
+        service.acceptedLocales({
+          name: 'r',
+          defaultLocale: 'de',
+          supportedLocales: ['ar', 'fr-FR', 'xx'],
+        }),
+      ).toEqual(['fr', 'de', 'ar']);
+    });
+  });
+
+  describe('recipientLocale', () => {
+    const realm = {
+      name: 'r',
+      defaultLocale: 'es',
+      supportedLocales: ['es', 'ar'],
+    };
+
+    it("is the user's saved locale when the realm accepts it", () => {
+      expect(service.recipientLocale(realm, 'ar')).toBe('ar');
+    });
+
+    it("falls back to the realm's default, then English", () => {
+      expect(service.recipientLocale(realm, 'fr')).toBe('es');
+      expect(service.recipientLocale(realm, null)).toBe('es');
+      expect(
+        service.recipientLocale({ ...realm, defaultLocale: 'xx' }, null),
+      ).toBe('es');
+      expect(service.recipientLocale(undefined, null)).toBe('en');
+    });
+  });
+
+  describe('remembering a choice', () => {
+    const realm = { name: 'r', defaultLocale: 'en', supportedLocales: [] };
+    let prisma: { user: { update: jest.Mock } };
+    let saving: I18nService;
+    let res: { cookie: jest.Mock };
+
+    beforeEach(() => {
+      prisma = { user: { update: jest.fn().mockResolvedValue({}) } };
+      saving = new I18nService(prisma as any);
+      res = { cookie: jest.fn() };
+    });
+
+    it('sets the cookie and saves the signed-in user locale on ?lang', () => {
+      const req = { query: { lang: 'ar' }, headers: {}, cookies: {} } as any;
+      attachLocaleUser(req, { id: 'u1', locale: 'en' });
+      expect(saving.resolveAndRemember(req, res as any, realm).locale).toBe(
+        'ar',
+      );
+      expect(res.cookie).toHaveBeenCalledWith(
+        LOCALE_COOKIE,
+        'ar',
+        expect.objectContaining({
+          path: '/realms/r',
+          sameSite: 'lax',
+          secure: false,
+          httpOnly: true,
+        }),
+      );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'u1' },
+        data: { locale: 'ar' },
+      });
+    });
+
+    it('changes nothing when the language was not chosen on this request', () => {
+      const req = {
+        query: {},
+        headers: { 'accept-language': 'fr' },
+        cookies: {},
+      } as any;
+      attachLocaleUser(req, { id: 'u1', locale: 'en' });
+      saving.resolveAndRemember(req, res as any, realm);
+      expect(res.cookie).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('saves the cookie language for a user who signs in', async () => {
+      const req = { cookies: { [LOCALE_COOKIE]: 'ar' } } as any;
+      await saving.rememberForUser(req, realm, { id: 'u1', locale: null });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'u1' },
+        data: { locale: 'ar' },
+      });
+      prisma.user.update.mockClear();
+      await saving.rememberForUser(req, realm, { id: 'u1', locale: 'ar' });
+      await saving.rememberForUser(
+        { cookies: { [LOCALE_COOKIE]: 'xx' } } as any,
+        realm,
+        { id: 'u1', locale: null },
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('never throws when saving fails', async () => {
+      prisma.user.update.mockRejectedValue(new Error('db down'));
+      await expect(saving.saveUserLocale('u1', 'ar')).resolves.toBeUndefined();
     });
   });
 });

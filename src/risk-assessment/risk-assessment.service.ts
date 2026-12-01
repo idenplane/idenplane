@@ -1,8 +1,9 @@
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import type { Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EmailService } from '../email/email.service.js';
-import { escapeHtml } from '../common/utils/html-escape.util.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { ImpossibleTravelService } from './impossible-travel.service.js';
 import {
   RiskSignal,
@@ -51,6 +52,7 @@ export class RiskAssessmentService {
     private readonly prisma: PrismaService,
     private readonly travelService: ImpossibleTravelService,
     @Optional() private readonly emailService?: EmailService,
+    @Optional() private readonly themeEmail?: ThemeEmailService,
   ) {}
 
   /**
@@ -233,48 +235,42 @@ export class RiskAssessmentService {
   }
 
   /**
-   * Sends a "suspicious login blocked" email notification.
+   * Sends a "suspicious login blocked" email notification: the themed
+   * "suspicious-login" email, in the user's language. IP, location and
+   * User-Agent are attacker-controlled; the template escapes them.
    */
   async sendBlockedLoginEmail(
-    realmName: string,
-    userEmail: string,
+    realm: Realm,
+    user: { email: string; locale?: string | null },
     context: LoginContext,
     geoLocation: string | null,
   ): Promise<void> {
-    if (!this.emailService) return;
-
-    // Escape every interpolated value — IP, geo-location, and User-Agent are
-    // attacker-controlled request data going into an HTML email (CodeQL js/xss).
-    const time = escapeHtml(context.timestamp.toUTCString());
-    const location = escapeHtml(geoLocation ?? 'Unknown location');
-    const ip = escapeHtml(context.ipAddress ?? 'Unknown');
-    const device = escapeHtml(context.userAgent ?? 'Unknown');
-
-    const html = `
-      <h2>Suspicious Login Attempt Blocked</h2>
-      <p>A login attempt to your account was automatically blocked due to unusual activity.</p>
-      <table style="border-collapse:collapse;margin-top:12px">
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Time</td><td>${time}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">IP Address</td><td>${ip}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Location</td><td>${location}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Device</td><td>${device}</td></tr>
-      </table>
-      <p style="margin-top:16px">
-        If this was you, please contact your administrator.<br/>
-        If this was not you, your account is protected — no action is required.
-      </p>
-    `;
+    if (!this.emailService || !this.themeEmail) return;
 
     try {
+      const locale = await this.themeEmail.localeFor(realm, {
+        locale: user.locale ?? null,
+      });
+      const html = this.themeEmail.renderEmail(
+        realm,
+        'suspicious-login',
+        {
+          time: context.timestamp.toUTCString(),
+          location: geoLocation ?? '',
+          ipAddress: context.ipAddress ?? '',
+          device: context.userAgent ?? '',
+        },
+        locale,
+      );
       await this.emailService.sendEmail(
-        realmName,
-        userEmail,
-        'Suspicious Login Attempt Blocked',
+        realm.name,
+        user.email,
+        this.themeEmail.getSubject(realm, 'suspiciousLoginSubject', locale),
         html,
       );
     } catch (err) {
       this.logger.warn(
-        `Failed to send blocked-login email to ${userEmail}: ${(err as Error).message}`,
+        `Failed to send blocked-login email to ${user.email}: ${(err as Error).message}`,
       );
     }
   }
