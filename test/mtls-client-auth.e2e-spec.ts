@@ -548,6 +548,7 @@ describe('RFC 8705 client authentication with MTLS_ENABLED off (e2e)', () => {
     expect(res.body.token_endpoint_auth_methods_supported).toEqual([
       'client_secret_post',
       'client_secret_basic',
+      'private_key_jwt',
       'none',
     ]);
     expect(res.body).not.toHaveProperty('mtls_endpoint_aliases');

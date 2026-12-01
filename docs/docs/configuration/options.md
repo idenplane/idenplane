@@ -214,7 +214,8 @@ All lifetimes are integers in seconds.
 | `postLogoutRedirectUris` | string[] | — | Allowed `post_logout_redirect_uri` values; falls back to `redirectUris` when empty |
 | `webOrigins` | string[] | — | Allowed CORS origins (`*` is refused) |
 | `grantTypes` | string[] | `["authorization_code"]` | Allowed grants: `authorization_code`, `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` |
-| `tokenEndpointAuthMethod` | string | — | `client_secret_basic`, `client_secret_post`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `tokenEndpointAuthMethod` | string | — | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `jwks` / `jwksUri` | object / string | — | `private_key_jwt`: the client's public keys, inline or at a URL (exactly one); see [private_key_jwt](../guides/private-key-jwt.mdx) |
 | `backchannelLogoutUri` | string | — | OIDC back-channel logout URL |
 | `requiredAcr` | string | — | Minimum ACR for this client |
 

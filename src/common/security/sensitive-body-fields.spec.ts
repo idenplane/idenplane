@@ -18,4 +18,8 @@ describe('SENSITIVE_BODY_FIELDS', () => {
       ]),
     );
   });
+
+  it('redacts a private_key_jwt client assertion', () => {
+    expect(SENSITIVE_BODY_FIELDS).toContain('client_assertion');
+  });
 });

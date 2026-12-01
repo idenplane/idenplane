@@ -11,6 +11,7 @@ import { Public } from '../common/decorators/public.decorator.js';
 import { ACR_VALUES_SUPPORTED } from '../authn-core/acr.js';
 import { MTLS_CONFIG, type MtlsConfig } from '../mtls/mtls-config.js';
 import { SUPPORTED_GRANT_TYPES } from '../clients/grant-types.js';
+import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -78,6 +79,15 @@ export class WellKnownController {
     const realmUrl = `${baseUrl}/realms/${realm.name}`;
     const protocolUrl = `${realmUrl}/protocol/openid-connect`;
     const mtls = this.mtlsMetadata(realm);
+    // Every endpoint that authenticates a client takes the same methods.
+    const clientAuthMethods = [
+      'client_secret_post',
+      'client_secret_basic',
+      'private_key_jwt',
+      'none',
+      ...mtls.methods,
+    ];
+    const clientAuthAlgs = [...CLIENT_ASSERTION_ALGORITHMS];
 
     return {
       issuer: realmUrl,
@@ -105,12 +115,12 @@ export class WellKnownController {
       // it must be stated.
       request_parameter_supported: false,
       request_uri_parameter_supported: false,
-      token_endpoint_auth_methods_supported: [
-        'client_secret_post',
-        'client_secret_basic',
-        'none',
-        ...mtls.methods,
-      ],
+      token_endpoint_auth_methods_supported: clientAuthMethods,
+      token_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
+      introspection_endpoint_auth_methods_supported: clientAuthMethods,
+      introspection_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
+      revocation_endpoint_auth_methods_supported: clientAuthMethods,
+      revocation_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
       ...mtls.boundTokens,
       ...mtls.aliases,
       claims_supported: [

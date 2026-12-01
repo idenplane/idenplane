@@ -327,6 +327,37 @@ describe('KeycloakImporterService', () => {
       );
     });
 
+    it('imports a Signed JWT (client-jwt) client as private_key_jwt, without its secret', async () => {
+      await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'jwt-app',
+              enabled: true,
+              secret: 'leftover-secret',
+              clientAuthenticatorType: 'client-jwt',
+              attributes: {
+                'use.jwks.url': 'true',
+                'jwks.url': 'https://jwt-app.example.com/jwks',
+              },
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'jwt-app',
+            clientSecret: null,
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwksUri: 'https://jwt-app.example.com/jwks',
+          }),
+        }),
+      );
+    });
+
     it('keeps a Keycloak wildcard client working through the insecure opt-in, and reports it', async () => {
       const report = await service.importRealm(
         {

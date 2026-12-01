@@ -8,7 +8,7 @@ import {
   createMockPrismaService,
   MockPrismaService,
 } from '../prisma/prisma.mock.js';
-import type { Realm } from '@prisma/client';
+import { Prisma, type Realm } from '@prisma/client';
 
 function createMockCacheService() {
   return {
@@ -383,6 +383,75 @@ describe('ClientsService', () => {
       await expect(
         service.update(mockRealm, 'my-app', { clientType: 'PUBLIC' }),
       ).rejects.toThrow(/CONFIDENTIAL/);
+    });
+
+    it('creates a private_key_jwt client with a jwks_uri and no secret', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue(mockClient);
+      const result = await service.create(mockRealm, {
+        clientId: 'signer',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwksUri: 'https://signer.example.com/jwks',
+      });
+      expect(cryptoService.generateSecret).not.toHaveBeenCalled();
+      expect(result).not.toHaveProperty('clientSecret');
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientSecret: undefined,
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwksUri: 'https://signer.example.com/jwks',
+          }),
+        }),
+      );
+    });
+
+    it('refuses private_key_jwt without keys', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create(mockRealm, {
+          clientId: 'signer',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+        }),
+      ).rejects.toThrow(/exactly one of jwks and jwksUri/);
+      expect(prisma.client.create).not.toHaveBeenCalled();
+    });
+
+    it('switches from an inline key set to a jwks_uri, clearing the Json column', async () => {
+      prisma.client.findUnique.mockImplementation(async (args: any) =>
+        args.select?.tokenEndpointAuthMethod
+          ? {
+              clientType: 'CONFIDENTIAL',
+              tokenEndpointAuthMethod: 'private_key_jwt',
+              tlsClientAuthSubjectDn: null,
+              tlsClientAuthSanDns: null,
+              tlsClientAuthSanUri: null,
+              tlsClientAuthSanIp: null,
+              tlsClientAuthSanEmail: null,
+              jwks: { keys: [] },
+              jwksUri: null,
+            }
+          : mockClient,
+      );
+      prisma.client.update.mockResolvedValue(mockClient);
+      // Adding a URL while the stored key set remains: both set.
+      await expect(
+        service.update(mockRealm, 'my-app', {
+          jwksUri: 'https://signer.example.com/jwks',
+        }),
+      ).rejects.toThrow(/2 set/);
+      await service.update(mockRealm, 'my-app', {
+        jwks: null,
+        jwksUri: 'https://signer.example.com/jwks',
+      });
+      expect(prisma.client.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            jwks: Prisma.DbNull,
+            jwksUri: 'https://signer.example.com/jwks',
+          }),
+        }),
+      );
     });
   });
 

@@ -15,6 +15,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
+import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 
 export default function ClientDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -474,6 +475,15 @@ export default function ClientDetailPage() {
             {regenerateMutation.isPending ? 'Regenerating...' : 'Regenerate Secret'}
           </button>
         </div>
+      )}
+
+      {client.clientType === 'CONFIDENTIAL' && !client.nhiIdentityId && (
+        <ClientAuthenticationPanel
+          key={client.updatedAt}
+          realm={name!}
+          client={client}
+          canWrite={canWrite}
+        />
       )}
 
       {/* Client Scopes */}

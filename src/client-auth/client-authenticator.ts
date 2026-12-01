@@ -1,4 +1,10 @@
-import { Inject, Injectable, HttpStatus, Logger } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  HttpStatus,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import type { Client } from '@prisma/client';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { ClientSecretService } from '../clients/client-secret.service.js';
@@ -12,6 +18,13 @@ import {
   type CertificateBindingClaims,
 } from './client-certificate-resolver.js';
 import { CertificateAuthFailureBudget } from './certificate-auth-failure-budget.js';
+import {
+  ClientAssertionError,
+  unverifiedAssertionSubject,
+  verifyClientAssertion,
+} from './client-assertion.js';
+import { ClientAssertionReplayCache } from './client-assertion-replay.js';
+import { ClientJwksService } from './client-jwks.service.js';
 
 /** RFC 7591 `token_endpoint_auth_method` values the server knows. */
 export type ClientAuthMethod =
@@ -19,7 +32,8 @@ export type ClientAuthMethod =
   | 'client_secret_post'
   | 'none'
   | 'tls_client_auth'
-  | 'self_signed_tls_client_auth';
+  | 'self_signed_tls_client_auth'
+  | 'private_key_jwt';
 
 /** Why client authentication failed, independent of the wording an endpoint uses. */
 export type ClientAuthFailure =
@@ -37,7 +51,9 @@ export type ClientAuthFailure =
   | 'missing_certificate'
   | 'invalid_certificate'
   | 'bound_tokens_need_certificate'
-  | 'too_many_failures';
+  | 'too_many_failures'
+  | 'missing_assertion'
+  | 'invalid_assertion';
 
 type FailureCode = 'invalid_client' | 'invalid_request' | 'slow_down';
 
@@ -109,6 +125,17 @@ const FAILURES: Record<
     code: 'slow_down',
     description: 'Too many failed attempts with this certificate; retry later',
   },
+  missing_assertion: {
+    code: 'invalid_client',
+    description:
+      'This client authenticates with private_key_jwt; send client_assertion and client_assertion_type',
+  },
+  // One description for every way an assertion can fail, so the response
+  // tells a caller nothing about which check it failed.
+  invalid_assertion: {
+    code: 'invalid_client',
+    description: 'Invalid client assertion',
+  },
 };
 
 const STATUS: Record<FailureCode, HttpStatus> = {
@@ -134,7 +161,7 @@ export class ClientAuthError extends OAuthTokenError {
     this.detail = options.detail;
   }
 
-  /** Internal: which certificate check failed. Never sent to the client. */
+  /** Internal: which certificate or assertion check failed. Never sent to the client. */
   readonly detail?: string;
 }
 
@@ -148,6 +175,8 @@ export interface PresentedClientCredentials {
     | undefined;
   /** A `client_assertion`/`client_assertion_type` parameter was sent. */
   assertion: boolean;
+  /** Those parameters, as sent, when `assertion` is true. */
+  assertionParams?: { type: unknown; value: unknown };
 }
 
 export interface ClientAuthInput {
@@ -157,10 +186,15 @@ export interface ClientAuthInput {
    */
   realm: {
     id: string;
+    /** Names the issuer and token endpoint a client assertion's `aud` may be. */
+    name?: string;
     mtlsClientAuthEnabled?: boolean;
     mtlsTrustGlobalAnchors?: boolean;
   };
-  /** Request parameters: `client_id`, `client_secret`. */
+  /**
+   * Request parameters: `client_id`, `client_secret`,
+   * `client_assertion`, `client_assertion_type`.
+   */
   body: Record<string, unknown> | undefined;
   /** The `Authorization` header, if any. */
   authorization?: string;
@@ -213,6 +247,11 @@ export interface AuthenticatedClient {
  *   they are `invalid_client`. Such a client sending a secret or assertion
  *   too is `invalid_request`. Repeated failures with one certificate are
  *   429 (MTLS_AUTH_FAILURE_LIMIT_PER_MINUTE).
+ * - `private_key_jwt` (RFC 7523 §2.2, OIDC Core §9): a JWT signed with one
+ *   of the client's registered keys, checked by verifyClientAssertion, and
+ *   its `jti` used once (ClientAssertionReplayCache). Every failure is the
+ *   same `invalid_client`; the reason is logged. Without `client_id`, the
+ *   client is the assertion's `sub`.
  * - A certificate presented by a client of any other method is ignored.
  * - An NHI-backed client (`nhiIdentityId`) only ever authenticates with a
  *   certificate method.
@@ -226,8 +265,12 @@ export class ClientAuthenticator {
     private readonly lookups: CachedLookupsService,
     private readonly clientSecrets: ClientSecretService,
     readonly certificateResolvers: ClientCertificateResolverRegistry,
-    @Inject(MTLS_CONFIG) private readonly mtls: Pick<MtlsConfig, 'enabled'>,
+    @Inject(MTLS_CONFIG)
+    private readonly mtls: Pick<MtlsConfig, 'enabled'> &
+      Partial<Pick<MtlsConfig, 'baseUrl'>>,
     private readonly failureBudget: CertificateAuthFailureBudget,
+    @Optional() private readonly clientJwks?: ClientJwksService,
+    @Optional() private readonly assertionReplay?: ClientAssertionReplayCache,
   ) {}
 
   /**
@@ -243,8 +286,15 @@ export class ClientAuthenticator {
     const assertion =
       body['client_assertion'] !== undefined ||
       body['client_assertion_type'] !== undefined;
+    const assertionParams = assertion
+      ? { type: body['client_assertion_type'], value: body['client_assertion'] }
+      : undefined;
     const basic = parseBasicClientCredentials(input.authorization);
     if (basic === 'malformed') throw new ClientAuthError('malformed_basic');
+    // RFC 6749 §2.3: one method per request.
+    if (assertion && (basic || bodySecret !== undefined)) {
+      throw new ClientAuthError('multiple_methods');
+    }
     if (basic) {
       if (bodySecret !== undefined) {
         throw new ClientAuthError('multiple_methods');
@@ -259,12 +309,20 @@ export class ClientAuthenticator {
       };
     }
     return {
-      clientId: typeof bodyClientId === 'string' ? bodyClientId : undefined,
+      // RFC 7523 §3: client_id is optional with an assertion, whose sub
+      // names the client (and is checked against it once verified).
+      clientId:
+        typeof bodyClientId === 'string'
+          ? bodyClientId
+          : assertion
+            ? unverifiedAssertionSubject(body['client_assertion'])
+            : undefined,
       secret:
         typeof bodySecret === 'string'
           ? { method: 'client_secret_post', value: bodySecret }
           : undefined,
       assertion,
+      ...(assertionParams ? { assertionParams } : {}),
     };
   }
 
@@ -322,6 +380,13 @@ export class ClientAuthenticator {
       );
     }
 
+    if (registered.includes('private_key_jwt')) {
+      return this.authenticateWithAssertion(input, client, clientId, presented);
+    }
+    // A secret client that sends an assertion uses a method it did not
+    // register.
+    if (presented.assertion) throw new ClientAuthError('wrong_method');
+
     const secret = presented.secret;
     if (secret && !registered.includes(secret.method)) {
       throw new ClientAuthError('wrong_method');
@@ -334,6 +399,68 @@ export class ClientAuthenticator {
       throw new ClientAuthError('invalid_secret');
     }
     return done(secret.method);
+  }
+
+  /** private_key_jwt: see the class comment. */
+  private async authenticateWithAssertion(
+    input: ClientAuthInput,
+    client: Client,
+    clientId: string,
+    presented: PresentedClientCredentials,
+  ): Promise<AuthenticatedClient> {
+    if (!this.clientJwks || !this.assertionReplay) {
+      throw new ClientAuthError('unsupported_method');
+    }
+    if (presented.secret) throw new ClientAuthError('wrong_method');
+    const params = presented.assertionParams;
+    if (!params) throw new ClientAuthError('missing_assertion');
+    try {
+      const verified = await verifyClientAssertion({
+        type: params.type,
+        assertion: params.value,
+        clientId,
+        audiences: this.assertionAudiences(input.realm),
+        keys: this.clientJwks.resolverFor(client),
+      });
+      const firstUse = await this.assertionReplay.claim(
+        client.id,
+        verified.jti,
+        new Date(verified.rememberUntil * 1000),
+      );
+      if (!firstUse) throw new ClientAssertionError('replayed');
+    } catch (err) {
+      if (!(err instanceof ClientAssertionError)) throw err;
+      // The reason only; never the assertion itself.
+      this.logger.warn(
+        `Client assertion rejected for client "${clientId}" in realm ${input.realm.id}: ${err.rejection}`,
+      );
+      throw new ClientAuthError('invalid_assertion', { detail: err.rejection });
+    }
+    return {
+      client,
+      clientId,
+      method: 'private_key_jwt',
+      certificate: input.clientCert ?? null,
+      x5tS256: null,
+      bindToCertificate: false,
+    };
+  }
+
+  /**
+   * The `aud` values a client assertion may carry: the token endpoint
+   * (OIDC Core §9), also under MTLS_BASE_URL, and the issuer, which many
+   * libraries send instead (and RFC 7523 §3 allows).
+   */
+  private assertionAudiences(realm: ClientAuthInput['realm']): string[] {
+    if (!realm.name) return [];
+    const path = `/realms/${realm.name}`;
+    const token = '/protocol/openid-connect/token';
+    const base = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    const audiences = [`${base}${path}`, `${base}${path}${token}`];
+    if (this.mtls.baseUrl) {
+      audiences.push(`${this.mtls.baseUrl}${path}${token}`);
+    }
+    return audiences;
   }
 
   private async authenticateWithCertificate(

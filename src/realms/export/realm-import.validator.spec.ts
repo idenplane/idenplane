@@ -224,6 +224,23 @@ describe('validateV2Import', () => {
     expect(paths(p)).toContain('clients[0].tlsClientAuthSanIp');
   });
 
+  it('checks private_key_jwt keys like the client API', () => {
+    const p = base();
+    p['clients'][0].tokenEndpointAuthMethod = 'private_key_jwt';
+    expect(validateV2Import(p).problems[0]).toEqual({
+      path: 'clients[0].tokenEndpointAuthMethod',
+      message: expect.stringContaining('exactly one of jwks and jwksUri'),
+    });
+    p['clients'][0].jwksUri = 'http://app.example.com/jwks';
+    expect(validateV2Import(p).problems[0]?.message).toMatch(/https/);
+    p['clients'][0].jwksUri = 'https://app.example.com/jwks';
+    expect(paths(p)).not.toContain('clients[0].tokenEndpointAuthMethod');
+    p['clients'][0].tokenEndpointAuthMethod = null;
+    expect(validateV2Import(p).problems[0]?.message).toMatch(
+      /only to private_key_jwt/,
+    );
+  });
+
   it('refuses SMS MFA without a provider', () => {
     const p = base();
     p['realm'].smsMfaEnabled = true;

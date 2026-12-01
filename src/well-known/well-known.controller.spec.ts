@@ -87,6 +87,21 @@ describe('WellKnownController', () => {
       );
       expect(result.id_token_signing_alg_values_supported).toEqual(['RS256']);
     });
+
+    it('advertises private_key_jwt at every client-authenticating endpoint', () => {
+      const result = controller.discovery(realm) as Record<string, unknown>;
+      for (const endpoint of ['token', 'introspection', 'revocation']) {
+        expect(result[`${endpoint}_endpoint_auth_methods_supported`]).toEqual([
+          'client_secret_post',
+          'client_secret_basic',
+          'private_key_jwt',
+          'none',
+        ]);
+        expect(
+          result[`${endpoint}_endpoint_auth_signing_alg_values_supported`],
+        ).toEqual(['RS256', 'PS256', 'ES256']);
+      }
+    });
   });
 
   describe('WebAuthn metadata', () => {
@@ -127,6 +142,7 @@ describe('WellKnownController', () => {
       expect(result.token_endpoint_auth_methods_supported).toEqual([
         'client_secret_post',
         'client_secret_basic',
+        'private_key_jwt',
         'none',
         'tls_client_auth',
         'self_signed_tls_client_auth',
@@ -177,6 +193,7 @@ describe('WellKnownController', () => {
       expect(result.token_endpoint_auth_methods_supported).toEqual([
         'client_secret_post',
         'client_secret_basic',
+        'private_key_jwt',
         'none',
       ]);
       expect(result).not.toHaveProperty('mtls_endpoint_aliases');

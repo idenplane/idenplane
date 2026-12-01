@@ -409,6 +409,7 @@ enum TokenEndpointAuthMethod {
   none
   tls_client_auth
   self_signed_tls_client_auth
+  private_key_jwt
 }
 
 model Client {
@@ -458,6 +459,11 @@ model Client {
   tlsClientAuthSanEmail                 String?                  @map("tls_client_auth_san_email")
   /// RFC 8705 §3 tls_client_certificate_bound_access_tokens (not used yet).
   tlsClientCertificateBoundAccessTokens Boolean                  @default(false) @map("tls_client_certificate_bound_access_tokens")
+  /// private_key_jwt (RFC 7523 §2.2): the client's public keys, as an inline
+  /// JWK Set or the URL the client publishes them at. Exactly one is set for
+  /// that method, neither for any other.
+  jwks                                  Json?                    @map("jwks")
+  jwksUri                               String?                  @map("jwks_uri")
 
   /// The NHI identity this client is the OAuth face of (RFC 8705 NHI
   /// binding). Same realm as the client (enforced by a trigger). Deleting the
@@ -480,10 +486,29 @@ model Client {
 
   proxyApplications ProxyApplication[]
   tlsCertificates   ClientTlsCertificate[]
+  assertionJtis     ClientAssertionJti[]
 
   @@unique([realmId, clientId])
   @@index([authFlowId])
   @@map("clients")
+}
+
+/// The `jti` of a private_key_jwt client assertion accepted while Redis was
+/// not available, kept until the assertion expires. The unique (client, jti)
+/// index is the replay check: the insert is the claim, so the same assertion
+/// cannot authenticate twice on any process.
+model ClientAssertionJti {
+  id        String   @id @default(uuid())
+  clientId  String   @map("client_id")
+  jti       String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, jti])
+  @@index([expiresAt])
+  @@map("client_assertion_jtis")
 }
 
 /// A certificate registered for self_signed_tls_client_auth (RFC 8705 §2.2).

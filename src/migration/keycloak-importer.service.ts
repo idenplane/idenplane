@@ -19,6 +19,7 @@ import {
 } from './idp-import.js';
 import { REALM_BRUTE_FORCE_DEFAULTS } from '../realms/realm-security-defaults.js';
 import { wildcardRedirectUris } from '../common/redirect-uri.utils.js';
+import { keycloakClientAuth } from './keycloak-client-auth.js';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -412,11 +413,16 @@ export class KeycloakImporterService {
               'register the exact redirect URIs and turn it off.',
           });
         }
+        const auth = keycloakClientAuth(client);
+        if (auth.warning) {
+          report.warnings.push({ entity: 'client', message: auth.warning });
+        }
         if (!dryRun) {
           const grantTypes = this.mapKeycloakGrantTypes(client);
-          const secretHash = client.secret
-            ? await this.crypto.hashSecret(client.secret)
-            : null;
+          const secretHash =
+            client.secret && auth.keepSecret
+              ? await this.crypto.hashSecret(client.secret)
+              : null;
           await db.client.create({
             data: {
               realmId,
@@ -440,6 +446,13 @@ export class KeycloakImporterService {
               }),
               grantTypes,
               requireConsent: client.consentRequired ?? false,
+              ...(auth.tokenEndpointAuthMethod
+                ? {
+                    tokenEndpointAuthMethod: auth.tokenEndpointAuthMethod,
+                    jwks: auth.jwks as Prisma.InputJsonValue | undefined,
+                    jwksUri: auth.jwksUri,
+                  }
+                : {}),
             },
           });
         }
