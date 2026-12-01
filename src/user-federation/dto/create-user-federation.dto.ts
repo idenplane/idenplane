@@ -4,6 +4,7 @@ import {
   IsBoolean,
   IsInt,
   Min,
+  Max,
   IsIn,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -84,13 +85,18 @@ export class CreateUserFederationDto {
   @IsString()
   searchFilter?: string;
 
-  @ApiPropertyOptional({ default: 'on_demand' })
+  @ApiPropertyOptional({
+    default: 'on_demand',
+    enum: ['on_demand', 'full', 'changed'],
+    description:
+      'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).',
+  })
   @IsOptional()
   @IsString()
   @IsIn(['on_demand', 'full', 'changed'])
   syncMode?: string;
 
-  @ApiPropertyOptional({ default: 3600 })
+  @ApiPropertyOptional({ default: 3600, minimum: 60 })
   @IsOptional()
   @IsInt()
   @Min(60)
@@ -101,9 +107,41 @@ export class CreateUserFederationDto {
   @IsBoolean()
   importEnabled?: boolean;
 
-  @ApiPropertyOptional({ default: 'READ_ONLY' })
+  @ApiPropertyOptional({
+    default: 'READ_ONLY',
+    enum: ['READ_ONLY'],
+    description:
+      'Only READ_ONLY is supported: Idenplane never writes profile or password changes back to LDAP.',
+  })
   @IsOptional()
   @IsString()
-  @IsIn(['READ_ONLY', 'WRITABLE'])
+  @IsIn(['READ_ONLY'], {
+    message:
+      'editMode must be READ_ONLY: writing changes back to LDAP (WRITABLE) is not supported',
+  })
   editMode?: string;
+
+  @ApiPropertyOptional({
+    default: 'disable',
+    enum: ['disable', 'ignore'],
+    description:
+      'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.',
+  })
+  @IsOptional()
+  @IsString()
+  @IsIn(['disable', 'ignore'])
+  removeMissing?: string;
+
+  @ApiPropertyOptional({
+    default: 500,
+    minimum: 1,
+    maximum: 10000,
+    description:
+      'Page size of the LDAP paged results control (RFC 2696) used by searches.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(10000)
+  pageSize?: number;
 }

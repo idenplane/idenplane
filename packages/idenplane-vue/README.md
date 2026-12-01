@@ -63,6 +63,20 @@ const { isAuthenticated, user, login, logout, isLoading } = useAuth();
 </template>
 ```
 
+### Open the login page in the app's language
+
+`login()` takes the authorization request options of `idenplane-sdk` 2.1+:
+
+```ts
+const { login } = useAuth();
+login({ uiLocales: 'ar' });                       // ui_locales=ar
+login({ uiLocales: ['fr-CA', 'fr'], loginHint: 'alice@example.com' });
+login({ idpHint: 'google' });                     // kc_idp_hint: straight to that identity provider
+login({ prompt: 'login', acrValues: 'mfa', extraParams: { max_age: '300' } });
+```
+
+To send a language on every login, set it on the client: `new IdenplaneClient({ ..., uiLocales: i18n.global.locale.value })` (a `uiLocales` passed to `login()` wins), or `useBrowserLocale: true` to send the browser's languages. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws. See [Login options](../idenplane-js/README.md#login-options).
+
 ### 3. Protect routes with the navigation guard
 
 ```typescript
@@ -147,7 +161,7 @@ const { hasRole, hasPermission, roles } = usePermissions();
 
 ### Composables
 
-- `useAuth()` — `{ isAuthenticated, user, isLoading, login, logout, getToken, client }`
+- `useAuth()` — `{ isAuthenticated, user, isLoading, login, logout, getToken, client }`; `login(options?: LoginOptions)` takes `scope`, `uiLocales`, `loginHint`, `prompt`, `acrValues`, `idpHint` and `extraParams`
 - `useUser()` — `{ user, isLoading, refresh }`
 - `usePermissions()` — `{ hasRole, hasPermission, roles }`
 
@@ -159,7 +173,7 @@ const { hasRole, hasPermission, roles } = usePermissions();
 
 ### Components
 
-- `<AuthProvider>` — provides a client to a component subtree and calls its `init()`. Props: `client`, or `url`, `realm`, `client-id`, `redirect-uri` (plus optional `scopes`, `storage`, `auto-refresh`)
+- `<AuthProvider>` — provides a client to a component subtree and calls its `init()`. Props: `client`, or `url`, `realm`, `client-id`, `redirect-uri` (plus optional `scopes`, `storage`, `auto-refresh`, `ui-locales`)
 
 ## License
 

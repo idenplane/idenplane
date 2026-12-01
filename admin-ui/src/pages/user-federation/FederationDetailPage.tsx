@@ -9,6 +9,8 @@ import {
   syncFederation,
 } from '../../api/userFederation';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import FederationMappers from './FederationMappers';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 import PasswordInput from '../../components/PasswordInput';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 
@@ -44,10 +46,11 @@ export default function FederationDetailPage() {
     rdnLdapAttr: 'uid',
     uuidLdapAttr: 'entryUUID',
     searchFilter: '',
-    syncMode: 'IMPORT',
+    syncMode: 'on_demand',
     syncPeriod: 3600,
     importEnabled: true,
-    editMode: 'READ_ONLY',
+    removeMissing: 'disable',
+    pageSize: 500,
   });
 
   // Seed the editable form from fetched data when the loaded federation changes.
@@ -73,7 +76,8 @@ export default function FederationDetailPage() {
       syncMode: federation.syncMode,
       syncPeriod: federation.syncPeriod,
       importEnabled: federation.importEnabled,
-      editMode: federation.editMode,
+      removeMissing: federation.removeMissing ?? 'ignore',
+      pageSize: federation.pageSize ?? 500,
     });
   }
 
@@ -97,7 +101,8 @@ export default function FederationDetailPage() {
         syncMode: form.syncMode,
         syncPeriod: form.syncPeriod,
         importEnabled: form.importEnabled,
-        editMode: form.editMode,
+        removeMissing: form.removeMissing,
+        pageSize: form.pageSize,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user-federation', name, id] });
@@ -118,31 +123,32 @@ export default function FederationDetailPage() {
     onSuccess: (data) => {
       setActionStatus({
         type: data.success ? 'success' : 'error',
-        message: data.message || 'Connection test completed.',
+        message: data.success
+          ? 'Connected and bound to the directory.'
+          : `Connection failed: ${data.error ?? 'unknown error'}`,
       });
     },
-    onError: (error: Error) => {
+    onError: (error: unknown) => {
       setActionStatus({
         type: 'error',
-        message: error.message || 'Connection test failed.',
+        message: getErrorMessage(error, 'Connection test failed.'),
       });
     },
   });
 
   const syncMutation = useMutation({
-    mutationFn: () => syncFederation(name!, id!),
+    mutationFn: (mode: 'full' | 'changed') => syncFederation(name!, id!, mode),
     onSuccess: (data) => {
-      setActionStatus({
-        type: data.success ? 'success' : 'error',
-        message: data.message || 'User sync completed.',
-      });
+      setActionStatus({ type: 'success', message: data.message });
       queryClient.invalidateQueries({ queryKey: ['user-federation', name, id] });
     },
-    onError: (error: Error) => {
+    onError: (error: unknown) => {
+      // A failed sync is recorded on the provider too: show it.
       setActionStatus({
         type: 'error',
-        message: error.message || 'User sync failed.',
+        message: getErrorMessage(error, 'User sync failed.'),
       });
+      queryClient.invalidateQueries({ queryKey: ['user-federation', name, id] });
     },
   });
 
@@ -183,43 +189,62 @@ export default function FederationDetailPage() {
       </div>
 
       {/* Actions */}
-      <div className="flex gap-3 rounded-lg border border-line bg-surface p-4 shadow-sm">
-        <button
-          onClick={() => {
-            setActionStatus(null);
-            testMutation.mutate();
-          }}
-          disabled={!canWrite || testMutation.isPending}
-          className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
-        >
-          {testMutation.isPending ? 'Testing...' : 'Test Connection'}
-        </button>
-        <button
-          onClick={() => {
-            setActionStatus(null);
-            syncMutation.mutate();
-          }}
-          disabled={!canWrite || syncMutation.isPending}
-          className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
-        >
-          {syncMutation.isPending ? 'Syncing...' : 'Sync Users'}
-        </button>
-        {federation.lastSyncAt && (
-          <span className="flex items-center text-xs text-subtle">
-            Last sync: {new Date(federation.lastSyncAt).toLocaleString()}
-            {federation.lastSyncStatus && (
-              <span
-                className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                  federation.lastSyncStatus === 'SUCCESS'
-                    ? 'bg-success-soft text-success-fg'
-                    : 'bg-danger-soft text-danger-fg'
-                }`}
-              >
-                {federation.lastSyncStatus}
-              </span>
-            )}
-          </span>
-        )}
+      <div className="space-y-3 rounded-lg border border-line bg-surface p-4 shadow-sm">
+        <div className="flex flex-wrap gap-3">
+          <button
+            onClick={() => {
+              setActionStatus(null);
+              testMutation.mutate();
+            }}
+            disabled={!canWrite || testMutation.isPending}
+            className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
+          >
+            {testMutation.isPending ? 'Testing...' : 'Test Connection'}
+          </button>
+          <button
+            onClick={() => {
+              setActionStatus(null);
+              syncMutation.mutate('full');
+            }}
+            disabled={!canWrite || syncMutation.isPending || !federation.importEnabled}
+            className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
+          >
+            {syncMutation.isPending && syncMutation.variables === 'full' ? 'Syncing...' : 'Sync All Users'}
+          </button>
+          <button
+            onClick={() => {
+              setActionStatus(null);
+              syncMutation.mutate('changed');
+            }}
+            disabled={!canWrite || syncMutation.isPending || !federation.importEnabled}
+            className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
+          >
+            {syncMutation.isPending && syncMutation.variables === 'changed' ? 'Syncing...' : 'Sync Changed Users'}
+          </button>
+        </div>
+        <div className="text-xs text-subtle" data-testid="last-sync">
+          {federation.lastSyncAt ? (
+            <>
+              <span>Last sync: {new Date(federation.lastSyncAt).toLocaleString()}</span>
+              {federation.lastSyncOk != null && (
+                <span
+                  className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                    federation.lastSyncOk
+                      ? 'bg-success-soft text-success-fg'
+                      : 'bg-danger-soft text-danger-fg'
+                  }`}
+                >
+                  {federation.lastSyncOk ? 'Succeeded' : 'Failed'}
+                </span>
+              )}
+              {federation.lastSyncStatus && (
+                <p className="mt-1 break-words">{federation.lastSyncStatus}</p>
+              )}
+            </>
+          ) : (
+            <span>Never synced.</span>
+          )}
+        </div>
       </div>
 
       {actionStatus && (
@@ -427,16 +452,16 @@ export default function FederationDetailPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-federation-syncMode" className="mb-1.5 block text-sm font-medium text-muted">Sync Mode</label>
+              <label htmlFor="field-federation-syncMode" className="mb-1.5 block text-sm font-medium text-muted">Scheduled Sync</label>
               <select
                 id="field-federation-syncMode"
                 value={form.syncMode}
                 onChange={(e) => set('syncMode', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="IMPORT">Import</option>
-                <option value="FORCE">Force</option>
-                <option value="UNLINK">Unlink</option>
+                <option value="on_demand">Off (sync on demand)</option>
+                <option value="full">Full sync</option>
+                <option value="changed">Changed users only</option>
               </select>
             </div>
             <div>
@@ -444,6 +469,7 @@ export default function FederationDetailPage() {
               <input
                 id="field-federation-syncPeriod"
                 type="number"
+                min={60}
                 value={form.syncPeriod}
                 onChange={(e) => set('syncPeriod', parseInt(e.target.value, 10) || 0)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -453,17 +479,38 @@ export default function FederationDetailPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-federation-editMode" className="mb-1.5 block text-sm font-medium text-muted">Edit Mode</label>
+              <label htmlFor="field-federation-removeMissing" className="mb-1.5 block text-sm font-medium text-muted">Users Removed from LDAP</label>
               <select
-                id="field-federation-editMode"
-                value={form.editMode}
-                onChange={(e) => set('editMode', e.target.value)}
+                id="field-federation-removeMissing"
+                value={form.removeMissing}
+                onChange={(e) => set('removeMissing', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="READ_ONLY">Read Only</option>
-                <option value="WRITABLE">Writable</option>
-                <option value="UNSYNCED">Unsynced</option>
+                <option value="disable">Disable them (full sync)</option>
+                <option value="ignore">Leave them as they are</option>
               </select>
+            </div>
+            <div>
+              <label htmlFor="field-federation-pageSize" className="mb-1.5 block text-sm font-medium text-muted">Search Page Size</label>
+              <input
+                id="field-federation-pageSize"
+                type="number"
+                min={1}
+                max={10000}
+                value={form.pageSize}
+                onChange={(e) => set('pageSize', parseInt(e.target.value, 10) || 0)}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div>
+              <span className="mb-1.5 block text-sm font-medium text-muted">Edit Mode</span>
+              <p className="text-sm text-fg">Read only</p>
+              <p className="mt-1 text-xs text-subtle">
+                Idenplane does not write profile or password changes back to LDAP.
+              </p>
             </div>
             <div className="flex items-end gap-2 pb-1">
               <input
@@ -504,6 +551,13 @@ export default function FederationDetailPage() {
           </button>
         </div>
       </form>
+
+      <FederationMappers
+        realmName={name!}
+        federationId={id!}
+        mappers={federation.mappers ?? []}
+        canWrite={canWrite}
+      />
 
       <ConfirmDialog
         isOpen={showDelete}

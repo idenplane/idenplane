@@ -128,6 +128,32 @@ describe('ThemeEmailService', () => {
     });
   });
 
+  describe('renderEmailSource', () => {
+    it("renders a realm's own template with the email data, messages and language", () => {
+      const html = service.renderEmailSource(
+        mockRealm,
+        '<p>{{msg "greeting"}} {{email}}: <a href="{{link}}">{{realmDisplayName}}</a></p>',
+        { link: 'https://idp.example/x?a=1&b=2', email: 'jane@example.com' },
+        'ar',
+      );
+      expect(html).toBe(
+        '<div dir="rtl" lang="ar" style="direction:rtl;text-align:right"><p>Hello jane@example.com: <a href="https://idp.example/x?a&#x3D;1&amp;b&#x3D;2">Test Realm</a></p></div>',
+      );
+      // Not read from a file.
+      expect(mockedReadFileSync).not.toHaveBeenCalled();
+    });
+
+    it('escapes the data it is given', () => {
+      const html = service.renderEmailSource(
+        mockRealm,
+        '<p>{{email}}</p>',
+        { email: '<script>x</script>' },
+        'en',
+      );
+      expect(html).toContain('&lt;script&gt;x&lt;/script&gt;');
+    });
+  });
+
   describe('getSubject', () => {
     it('should return message value for the key', () => {
       const subject = service.getSubject(mockRealm, 'verifyEmailSubject');

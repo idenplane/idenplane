@@ -11,6 +11,8 @@
  *   - `idenplane-nextjs/session`     — route handlers that set and clear the
  *                                       HttpOnly access-token cookie
  */
+import type { IdenplaneClient as CoreClient } from 'idenplane-sdk/react';
+
 export {
   AuthProvider,
   IdenplaneProvider,
@@ -25,6 +27,13 @@ export {
 
 export { syncSessionCookie } from './session-client.js';
 export type { SyncSessionCookieOptions } from './session-client.js';
+
+/**
+ * Options of `useAuth().login()`: `scope`, `state`, and the authorization
+ * request parameters of `idenplane-sdk` 2.1+ (`uiLocales`, `loginHint`,
+ * `prompt`, `acrValues`, `idpHint`, `extraParams`).
+ */
+export type LoginOptions = NonNullable<Parameters<CoreClient['login']>[0]>;
 
 export type {
   AuthProviderProps,

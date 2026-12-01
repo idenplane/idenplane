@@ -16,6 +16,8 @@ const EVENT_TYPES = [
   'MFA_VERIFY',
   'MFA_VERIFY_ERROR',
   'DEVICE_CODE_TO_TOKEN',
+  'AUTHZ_DECISION',
+  'AUTHZ_DENIED',
 ] as const
 
 type EventType = (typeof EVENT_TYPES)[number]
@@ -34,6 +36,7 @@ const ERROR_TYPES: EventType[] = [
   'LOGIN_ERROR',
   'TOKEN_REFRESH_ERROR',
   'MFA_VERIFY_ERROR',
+  'AUTHZ_DENIED',
 ]
 
 function getTypeBadgeClasses(type: string): string {

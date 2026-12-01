@@ -1,7 +1,7 @@
 import { createElement, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { IdenplaneClient as IdenplaneClientClass } from './client.js';
 import type { IdenplaneClient } from './client.js';
-import type { IdenplaneConfig, TokenResponse, UserInfo } from './types.js';
+import type { IdenplaneConfig, LoginOptions, TokenResponse, UserInfo } from './types.js';
 import { AuthContext } from './context.js';
 
 export interface AuthProviderProps {
@@ -22,6 +22,8 @@ export interface AuthProviderProps {
   redirectUri?: string;
   /** OAuth2 scopes */
   scope?: string[];
+  /** Language(s) for the hosted login page (`ui_locales`), see `IdenplaneConfig.uiLocales` */
+  uiLocales?: string | string[];
 
   children: ReactNode;
 
@@ -56,6 +58,7 @@ export function AuthProvider({
   clientId,
   redirectUri,
   scope,
+  uiLocales,
   children,
   autoHandleCallback = true,
   onReady,
@@ -81,6 +84,7 @@ export function AuthProvider({
         clientId,
         redirectUri,
         scopes: scope,
+        uiLocales,
         onLogin,
         onLogout,
         onError,
@@ -183,7 +187,7 @@ export function AuthProvider({
   }, [client]);
 
   const login = useCallback(
-    (options?: { scope?: string[] }) => client.login(options),
+    (options?: LoginOptions) => client.login(options),
     [client],
   );
 

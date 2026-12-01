@@ -45,6 +45,7 @@ import {
   validateSamlConfig,
 } from '../identity-providers/saml-config.js';
 import { federationSecrets } from '../user-federation/federation-secrets.js';
+import { DEFAULT_MAPPERS } from '../user-federation/ldap-mappers.js';
 import { STREAM_HEADERS_SHAPE } from '../events/audit-stream-secrets.js';
 import { SSO_CONFIG_SHAPE } from '../organizations/sso-connection-secrets.js';
 import { sealSecretJson } from '../crypto/stored-secrets.js';
@@ -777,9 +778,18 @@ export class RealmImportService {
           `user federation '${f['name'] as string}': no bind credential in the export; imported disabled`,
         );
       }
+      if (f['editMode'] !== undefined && f['editMode'] !== 'READ_ONLY') {
+        warnings.push(
+          `user federation '${f['name'] as string}': editMode ${JSON.stringify(f['editMode'])} is not supported (Idenplane does not write to LDAP); imported READ_ONLY`,
+        );
+      }
+      // Exports from before 0.21.0 have no mappers (the attributes were
+      // hard-coded): such a provider gets the default ones.
+      const mappers = items(f, 'mappers');
       await tx.userFederation.create({
         data: {
           ...createData(spec['UserFederation'], f),
+          editMode: 'READ_ONLY',
           ...(hasSecret
             ? {
                 bindCredential: federationSecrets.forCreate(
@@ -790,13 +800,15 @@ export class RealmImportService {
             : { bindCredential: '', enabled: false }),
           realmId,
           mappers: {
-            create: items(f, 'mappers').map(
-              (m) =>
-                createData(
-                  spec['UserFederationMapper'],
-                  m,
-                ) as Prisma.UserFederationMapperCreateWithoutFederationInput,
-            ),
+            create: mappers.length
+              ? mappers.map(
+                  (m) =>
+                    createData(
+                      spec['UserFederationMapper'],
+                      m,
+                    ) as Prisma.UserFederationMapperCreateWithoutFederationInput,
+                )
+              : DEFAULT_MAPPERS,
           },
         } as Prisma.UserFederationUncheckedCreateInput,
       });

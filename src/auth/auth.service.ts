@@ -74,6 +74,7 @@ import {
   serviceAccountSubject,
 } from '../service-accounts/api-key-access.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
+import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -330,6 +331,7 @@ export class AuthService {
     @Optional() private readonly smsOtp?: SmsOtpService,
     @Optional() private readonly backchannelLogout?: BackchannelLogoutService,
     @Optional() private readonly sessionRiskEnrollment?: SessionRiskEnrollment,
+    @Optional() private readonly clientAccess?: ClientAccessPolicyService,
   ) {}
 
   /**
@@ -1891,6 +1893,24 @@ export class AuthService {
     offlineAccess = false,
     options: IssueTokensOptions = {},
   ): Promise<TokenResponse> {
+    // The client's authorization policy (opt-in), for every grant that
+    // issues tokens for a user (refresh included, so a policy change takes
+    // effect at the next refresh). A service account's session-less token
+    // is not for a user and is not checked.
+    if (session !== null && this.clientAccess) {
+      const client = await this.lookups.client(realm.id, clientId);
+      const access = client
+        ? await this.clientAccess.check(realm, client, user.id, 'token')
+        : null;
+      if (access && !access.allowed) {
+        throw new OAuthTokenError(
+          'access_denied',
+          'The authorization policy does not allow this user to use this application',
+          HttpStatus.BAD_REQUEST,
+        );
+      }
+    }
+
     const binding = options.binding ?? null;
     const resources = options.resources ?? [];
     const sessionId =

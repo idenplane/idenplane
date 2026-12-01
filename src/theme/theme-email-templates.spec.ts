@@ -47,6 +47,15 @@ describe('bundled email templates', () => {
         device: '',
       },
     ],
+    [
+      'email-change',
+      {
+        username: 'jdoe',
+        confirmUrl: 'https://id.example.com/confirm',
+        minutes: 30,
+      },
+    ],
+    ['email-changed', { username: 'jdoe', newEmail: 'new@example.com' }],
   ];
 
   const SECURITY_KEYS = [
@@ -54,6 +63,8 @@ describe('bundled email templates', () => {
     'accountLockedPermanentSubject',
     'passwordChangedSubject',
     'suspiciousLoginSubject',
+    'emailChangeSubject',
+    'emailChangedSubject',
   ];
 
   beforeAll(async () => {
@@ -92,7 +103,7 @@ describe('bundled email templates', () => {
           expect(html).toContain(`lang="${locale}"`);
           // No raw message key (camelCase identifier) made it into the text.
           expect(html).not.toMatch(
-            /\b(accountLocked|passwordChanged|suspiciousLogin|emailDetail)[A-Z]\w*/,
+            /\b(accountLocked|passwordChanged|suspiciousLogin|emailDetail|emailChange|emailChanged)[A-Z]\w*/,
           );
           expect(html).not.toContain('{0}');
         }

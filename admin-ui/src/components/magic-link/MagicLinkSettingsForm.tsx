@@ -18,6 +18,7 @@ function seedFromRealm(realm: Realm): MagicLinkSettings {
     rateLimitWindowSeconds: realm.magicLinkRateLimitWindowSeconds ?? 900,
     emailSubject: realm.magicLinkEmailSubject ?? null,
     emailTemplate: realm.magicLinkEmailTemplate ?? null,
+    emailOtpLoginEnabled: realm.emailOtpLoginEnabled ?? false,
   };
 }
 
@@ -43,6 +44,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
       magicLinkRateLimitWindowSeconds: form.rateLimitWindowSeconds,
       magicLinkEmailSubject: form.emailSubject,
       magicLinkEmailTemplate: form.emailTemplate,
+      emailOtpLoginEnabled: form.emailOtpLoginEnabled,
     }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -60,7 +62,8 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
       <div>
         <h2 className="text-lg font-semibold text-fg">Magic Link Settings</h2>
         <p className="mt-1 text-sm text-subtle">
-          Configure passwordless authentication using magic links sent via email.
+          Passwordless sign-in by email: a sign-in link or a one-time code. Both need email delivery set up for the realm,
+          go only to accounts with a verified address, and still apply MFA, lockouts, CAPTCHA and the other sign-in rules.
         </p>
       </div>
 
@@ -77,7 +80,25 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         </label>
       </div>
       <p className="ml-6 -mt-4 text-xs text-subtle">
-        When enabled, users can sign in by requesting a magic link sent to their email instead of using a password.
+        Shows <strong>Email me a sign-in link</strong> on the hosted login page, and enables the magic-link API for
+        custom login pages.
+      </p>
+
+      <div className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          id="emailOtpLoginEnabled"
+          checked={form.emailOtpLoginEnabled}
+          onChange={(e) => setForm({ ...form, emailOtpLoginEnabled: e.target.checked })}
+          className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+        />
+        <label htmlFor="emailOtpLoginEnabled" className="text-sm font-medium text-muted">
+          Enable Sign-in with an Emailed Code
+        </label>
+      </div>
+      <p className="ml-6 -mt-4 text-xs text-subtle">
+        Shows <strong>Email me a code</strong> on the hosted login page: a six-digit code, valid for the link expiry
+        below, entered in the same browser.
       </p>
 
       <div className="space-y-6">
@@ -100,7 +121,8 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
             </span>
           </div>
           <p className="mt-1 text-xs text-subtle">
-            How long a magic link remains valid. Default: 5 minutes (300s). Minimum: 60 seconds.
+            How long a sign-in link or code remains valid. Default: 5 minutes (300s). Minimum: 60 seconds; the login page
+            uses at most one hour.
           </p>
         </div>
 
@@ -118,7 +140,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Maximum number of magic link requests allowed per email address within the rate limit window.
+            Maximum number of sign-in links and codes sent to one email address within the rate limit window.
           </p>
         </div>
 
@@ -150,7 +172,8 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
         <div>
           <h3 className="text-sm font-semibold text-muted">Email Customization</h3>
           <p className="mt-1 text-xs text-subtle">
-            Customize the magic link email sent to users. Leave blank to use default template.
+            Overrides for the sign-in link email. Leave both blank to use the email theme, which is translated into the
+            user's language; a value here is used for every language.
           </p>
         </div>
 
@@ -167,7 +190,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Subject line for the magic link email. Leave blank to use default.
+            Subject line for the sign-in link email, in every language. Leave blank to use the theme's translated subject.
           </p>
         </div>
 
@@ -184,8 +207,8 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Custom email body template. Use {'{{magicLinkUrl}}'} to insert the magic link URL.
-            Leave blank to use the default template from realm theme.
+            Handlebars body replacing the theme's <code>magic-link</code> email template. Use {'{{magicLinkUrl}}'} for the
+            link and {'{{email}}'} for the address. Leave blank to use the theme template (translated).
           </p>
         </div>
       </div>

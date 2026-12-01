@@ -23,6 +23,16 @@
   {{/if}}
 </div>
 
+<nav class="account-section" id="account-links" aria-label="{{msg "accountSecurityPrivacy"}}">
+  <h2>{{msg "accountSecurityPrivacy"}}</h2>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.5rem;">
+    <a href="/realms/{{realmName}}/account/sessions" class="btn-secondary" style="display: block; text-decoration: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">{{msg "pageTitleSessions"}}</a>
+    <a href="/realms/{{realmName}}/account/applications" class="btn-secondary" style="display: block; text-decoration: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">{{msg "pageTitleApplications"}}</a>
+    <a href="/realms/{{realmName}}/account/email" class="btn-secondary" style="display: block; text-decoration: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">{{msg "pageTitleChangeEmail"}}</a>
+    <a href="/realms/{{realmName}}/account/linked-accounts" class="btn-secondary" style="display: block; text-decoration: none; padding: 0.6rem 0.75rem; font-size: 0.85rem;">{{msg "pageTitleLinkedAccounts"}}</a>
+  </div>
+</nav>
+
 <div class="account-section">
   <h2>{{msg "accountProfile"}}</h2>
   <form method="POST" action="/realms/{{realmName}}/account/profile" class="auth-form">

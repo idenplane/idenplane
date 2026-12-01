@@ -28,6 +28,7 @@ function builtInEmails(): [string, string][] {
           magicLinkUrl: 'https://id.example.com/magic?token=abc',
           resetUrl: 'https://id.example.com/reset?token=abc',
           verifyUrl: 'https://id.example.com/verify?token=abc',
+          confirmUrl: 'https://id.example.com/confirm?token=abc',
         }),
       ]);
   });

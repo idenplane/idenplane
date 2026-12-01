@@ -4,6 +4,7 @@
 
 export { IdenplaneModule } from './auth.module.js';
 export { AuthService } from './auth.service.js';
+export type { LoginOptions } from './auth.service.js';
 export { AuthGuard } from './auth.guard.js';
 export type { AuthRouteData } from './auth.guard.js';
 export { AuthInterceptor, authInterceptor } from './auth.interceptor.js';

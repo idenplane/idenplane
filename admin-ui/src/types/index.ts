@@ -126,6 +126,7 @@ export interface Realm {
   magicLinkRateLimitWindowSeconds: number;
   magicLinkEmailSubject: string | null;
   magicLinkEmailTemplate: string | null;
+  emailOtpLoginEnabled?: boolean;
   scimEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -165,6 +166,8 @@ export type TokenEndpointAuthMethod =
   | 'self_signed_tls_client_auth'
   | 'private_key_jwt';
 
+export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
+
 export interface Client {
   id: string;
   realmId: string;
@@ -191,6 +194,12 @@ export interface Client {
    * token requested with `resource` set to it has it as its `aud`.
    */
   resourceIdentifier?: string | null;
+  /**
+   * Whether the realm's authorization policies decide if this client gets
+   * tokens for a user: DISABLED (default), PERMISSIVE (refused on DENY) or
+   * ENFORCING (issued only on PERMIT).
+   */
+  policyEnforcementMode?: PolicyEnforcementMode;
   serviceAccountUserId: string | null;
   /** null: inferred from clientType (a secret method, or none). */
   tokenEndpointAuthMethod?: TokenEndpointAuthMethod | null;
@@ -415,14 +424,52 @@ export interface UserFederation {
   rdnLdapAttr: string;
   uuidLdapAttr: string;
   searchFilter: string | null;
+  /** on_demand | full | changed */
   syncMode: string;
   syncPeriod: number;
   lastSyncAt: string | null;
   lastSyncStatus: string | null;
+  /** Whether the last sync succeeded; null when it never ran. */
+  lastSyncOk?: boolean | null;
+  lastSuccessfulSyncAt?: string | null;
   importEnabled: boolean;
+  /** Always READ_ONLY: Idenplane does not write to LDAP. */
   editMode: string;
+  /** disable | ignore: what a full sync does with users gone from LDAP. */
+  removeMissing?: string;
+  pageSize?: number;
+  mappers?: UserFederationMapper[];
   createdAt: string;
   updatedAt: string;
+}
+
+export interface UserFederationMapper {
+  id: string;
+  federationId: string;
+  name: string;
+  /** user-attribute-ldap-mapper | group-ldap-mapper */
+  mapperType: string;
+  ldapAttribute: string;
+  userAttribute: string;
+  config: Record<string, unknown>;
+  createdAt: string;
+}
+
+export interface LdapSyncResult {
+  mode: 'full' | 'changed';
+  total: number;
+  added: number;
+  updated: number;
+  disabled: number;
+  skipped: number;
+  failed: number;
+  groups: {
+    created: number;
+    membershipsAdded: number;
+    membershipsRemoved: number;
+  } | null;
+  message: string;
+  synced: number;
 }
 
 export interface MagicLinkSettings {
@@ -432,6 +479,7 @@ export interface MagicLinkSettings {
   rateLimitWindowSeconds: number;
   emailSubject: string | null;
   emailTemplate: string | null;
+  emailOtpLoginEnabled: boolean;
 }
 
 export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';

@@ -1,0 +1,54 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleChangeEmail"}}</h2>
+
+<div class="account-section">
+  <div class="account-field-label">{{msg "emailCurrent"}}</div>
+  {{#if email}}
+  <span class="account-field-value">{{email}}</span>
+  {{#if emailVerified}}
+  <span class="account-badge account-badge-success">{{msg "accountVerified"}}</span>
+  {{else}}
+  <span class="account-badge account-badge-warning">{{msg "accountUnverified"}}</span>
+  {{/if}}
+  {{else}}
+  <span class="account-field-label" style="font-style: italic;">{{msg "emailNone"}}</span>
+  {{/if}}
+</div>
+
+{{#if pendingEmail}}
+<div class="auth-error" style="margin-bottom: 1rem; border-color: rgba(245, 158, 11, 0.15); background: rgba(245, 158, 11, 0.08); color: #fbbf24;">
+  {{msgArgs "emailPending" pendingEmail pendingExpiresAt}}
+</div>
+{{/if}}
+
+{{#if canChange}}
+<p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "emailIntro"}}</p>
+{{#if usernameIsEmail}}
+<p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "emailUsernameFollows"}}</p>
+{{/if}}
+<form method="POST" action="/realms/{{realmName}}/account/email" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <div class="form-group">
+    <label for="email">{{msg "emailNew"}}</label>
+    <input type="email" id="email" name="email" required maxlength="254" autocomplete="email">
+  </div>
+  <div class="form-group">
+    <label for="currentPassword">{{msg "accountCurrentPassword"}}</label>
+    <input type="password" id="currentPassword" name="currentPassword" required autocomplete="current-password">
+  </div>
+  <button type="submit" class="btn-primary">{{msg "emailSubmit"}}</button>
+</form>
+{{else}}
+<p style="color: #94a3b8; font-size: 0.9rem;">{{message}}</p>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="font-size: 0.85rem;">{{msg "deleteAccountBack"}}</a>
+</p>

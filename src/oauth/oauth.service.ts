@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomBytes } from 'crypto';
@@ -18,6 +19,7 @@ import {
 import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import type { AuthContext } from '../authn-core/auth-context.js';
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
+import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
 
 export type { AuthorizeParams };
 
@@ -36,6 +38,7 @@ export class OAuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly scopesService: ScopesService,
+    @Optional() private readonly clientAccess?: ClientAccessPolicyService,
   ) {}
 
   /**
@@ -153,6 +156,25 @@ export class OAuthService {
       throw new BadRequestException(targets.description);
     }
     const { resources } = targets;
+
+    // The client's authorization policy (opt-in): a user it refuses gets no
+    // code, and the client gets the error at its redirect URI.
+    const access = await this.clientAccess?.check(
+      realm,
+      client,
+      user.id,
+      'authorize',
+    );
+    if (access && !access.allowed) {
+      const denied = new URL(params.redirect_uri);
+      denied.searchParams.set('error', 'access_denied');
+      denied.searchParams.set(
+        'error_description',
+        'The authorization policy does not allow this user to use this application',
+      );
+      if (params.state) denied.searchParams.set('state', params.state);
+      return { redirectUrl: denied.toString() };
+    }
 
     // Resolve effective scopes: merge client default scopes with requested
     // scopes. Names that are neither the client's nor built-in are dropped

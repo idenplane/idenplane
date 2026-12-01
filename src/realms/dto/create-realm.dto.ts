@@ -291,18 +291,30 @@ export class CreateRealmDto {
   @Min(60)
   magicLinkRateLimitWindowSeconds?: number;
 
-  @ApiPropertyOptional({ description: 'Magic link email subject template' })
+  @ApiPropertyOptional({
+    description:
+      "Subject of the sign-in link email, in every language. Leave empty (the default) to use the email theme's localized `magicLinkSubject`.",
+  })
   @IsOptional()
   @IsString()
   magicLinkEmailSubject?: string;
 
   @ApiPropertyOptional({
     description:
-      'Magic link email body template (supports {{link}} and {{email}} placeholders)',
+      "Handlebars body of the sign-in link email, replacing the email theme's `magic-link` template. It gets `{{magicLinkUrl}}` (also as `{{link}}`), `{{email}}`, `{{realmName}}`, `{{realmDisplayName}}`, `{{locale}}` and the `msg` helper. Leave empty (the default) to use the theme template, which is localized.",
   })
   @IsOptional()
   @IsString()
   magicLinkEmailTemplate?: string;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Offer "Email me a code" on the hosted sign-in page: a one-time code sent to the account\'s verified address signs the user in (MFA and the other sign-in rules still apply). "Email me a sign-in link" is offered when `magicLinkEnabled` is on.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  emailOtpLoginEnabled?: boolean;
 
   // MFA
   @ApiPropertyOptional({ default: false })

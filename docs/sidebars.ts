@@ -167,8 +167,18 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/passwordless',
+          label: 'Passwordless Sign-in',
+        },
+        {
+          type: 'doc',
           id: 'guides/authorization',
           label: 'Authorization',
+        },
+        {
+          type: 'doc',
+          id: 'guides/authorization-decisions',
+          label: 'Authorization Decisions',
         },
         {
           type: 'doc',
@@ -219,6 +229,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/webhooks',
           label: 'Webhooks',
+        },
+        {
+          type: 'doc',
+          id: 'guides/account-console',
+          label: 'Account Console',
         },
         {
           type: 'doc',

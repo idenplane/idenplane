@@ -1,0 +1,95 @@
+---
+id: account-console
+title: Account Console
+description: What users can do for themselves at /realms/{realm}/account in Idenplane — profile, password, second factors, passkeys, sessions, applications, email address, linked accounts, data export and deletion
+---
+
+# Account Console
+
+Every realm has a hosted account console at `/realms/{realm}/account`. A user signs in with the realm's login page and manages their own account there; nothing needs to be built or configured. It uses the realm's **account theme** (`idenplane` or `midnight`, or a custom theme, see [Custom Themes](./custom-themes.mdx)) and the user's language (one of the ten bundled languages).
+
+| Page | What the user can do |
+|---|---|
+| `/account` | Change their first and last name and their password; set up or turn off the authenticator app (TOTP) and text-message codes; add and remove passkeys (where the realm has them on) |
+| `/account/sessions` | See where they are signed in, and sign out one session or every other one |
+| `/account/applications` | See the applications they allowed to access their account, and revoke one |
+| `/account/email` | Change their email address, confirmed by a link sent to the new address |
+| `/account/linked-accounts` | See their accounts at the realm's identity providers, and unlink one |
+| `/account/data-export` | Download their data as JSON |
+| `/account/delete-account` | Request (or cancel) the deletion of their account after the realm's grace period |
+| `/account/logout` | Sign out of this browser |
+
+Every form carries a CSRF token (double-submit cookie), and every page runs under the hosted pages' Content Security Policy: its only script carries the page's nonce.
+
+## Confirming with the current password
+
+A change that could hand the account to someone else asks for the user's current password: a new password, adding or changing a text-message phone, turning off the authenticator app or text messages, requesting or cancelling deletion, **changing the email address** and **unlinking an identity provider account**. A wrong password there is counted exactly like a failed sign-in towards the realm's lockout (`bruteForceEnabled`), and while the account is locked the password is not checked at all; see [Secure defaults](../security/secure-defaults.md).
+
+## Sessions
+
+`/account/sessions` lists the user's running sessions, newest activity first:
+
+- **Browser sign-ins** (SSO sessions, the `IDENPLANE_SESSION` cookie). The one of the browser in use is marked **This device**. Sessions past the realm's SSO idle timeout are not listed.
+- **Application sessions** (OAuth sessions behind refresh tokens), with the application's name. A session that holds an offline token is marked **Offline access**.
+
+Each shows the device (browser and operating system, read from the User-Agent), the IP address (a private address, such as a proxy's or the office network's, is shown as "Private network"), when it started and when it was last used (for an application, its last token refresh). With a geo-IP provider configured (`GEOIP_PROVIDER`, see [Environment variables](../configuration/environment-variables.md)) the IP address is followed by a coarse location ("City, Country"); addresses are looked up once per process, private addresses never, and with no provider (the default) no address leaves the server.
+
+- **Sign out** ends one session. For an application session this is what the admin API's `DELETE /admin/realms/{realm}/sessions/{id}` does: its refresh tokens are revoked and the application gets a back-channel logout token. Signing out this browser's own session signs the browser out.
+- **Sign out all other sessions** ends every other browser session and every application session, offline ones included (their refresh tokens are revoked and their applications are told through back-channel logout), as a password change does. This browser stays signed in.
+
+Access tokens already issued stay valid until they expire (`accessTokenLifespan`): they are stateless JWTs.
+
+## Applications
+
+`/account/applications` lists the clients the user granted consent to (the clients with **Consent required**), with the scopes granted and when. **Revoke access**:
+
+- deletes the consent (recorded in the user's consent history as `revoked`, with the IP address and user agent), so the application asks again next time;
+- revokes every refresh token the application holds for the user, offline tokens included, and ends the user's sessions of that application, with a back-channel logout token for each.
+
+The user's browser sign-in and their other applications are not affected.
+
+## Changing the email address
+
+`/account/email` shows the current address and asks for the new one and the current password.
+
+1. The new address is checked: a valid address, not the current one, and in one of the realm's `allowedEmailDomains` when that list is set.
+2. A link is emailed to the **new** address, in the user's language (the `email-change` template of the email theme). The link works once and for 30 minutes; asking again replaces it, and at most one link a minute is sent.
+3. The address changes only when the link is opened, in any browser, signed in or not. The realm's rules are checked again then. The new address is marked verified, links sent earlier to the old address (email verification, password reset) stop working, and the old address is told about the change (the `email-changed` template).
+
+The answer to the request is the same whether or not another account already has the address, so the form cannot be used to find out who has an account; for an address that is taken, nothing is sent. Opening a link for an address that another account took in the meantime fails with "This email address is already used by another account."
+
+Users who sign in with their email address keep doing so:
+
+- the address is unique in the realm, without regard to case, and may not be another account's username;
+- a user whose username **is** their email address gets the new address as username too.
+
+The address cannot be changed here, and the page says why, for:
+
+- a user federated from LDAP (`federationLink` set): the directory manages their address, and Idenplane does not write it back;
+- a user with no password (signing in only with a passkey or an identity provider), who has nothing to confirm the change with. An administrator can change it in the admin console or API.
+
+An identity provider with **Sync user profile** on sets the user's email address from the provider at every sign-in through it, which overrides a change made here.
+
+## Linked accounts
+
+`/account/linked-accounts` lists the user's links to the realm's identity providers (the provider and the external account name), and **Unlink** removes one. A user with a password confirms it with the password.
+
+A link cannot be removed when it is the user's only way to sign in. It can be removed when the user still has a password (their own, or their LDAP directory's), a passkey (where the realm has passkeys on), or a link to another enabled identity provider.
+
+Linking a new account from the console is not available: a link is made by signing in through the identity provider (with **Trust email** on, a verified address equal to the user's links it).
+
+## Events
+
+With `eventsEnabled` on for the realm, the console records these login events (also sent to webhooks and audit streams as `user.<type in lower case>`):
+
+| Event | When | Details |
+|---|---|---|
+| `LOGOUT` | A session was signed out from the console | `via: account_console`, `sessionType` (`sso` or `oauth`), or `otherSessions: true` |
+| `REVOKE_GRANT` | An application's access was revoked | `clientId`; `sessionsEnded` |
+| `SEND_UPDATE_EMAIL` | An email change was requested and the link sent | `email` (the new address) |
+| `UPDATE_EMAIL` | The link was opened and the address changed | `previousEmail`, `email`, `usernameChanged` |
+| `REMOVE_FEDERATED_IDENTITY` | An identity provider account was unlinked | `identityProvider` (its alias) |
+
+## Theming
+
+The pages are the `account` templates `sessions.hbs`, `applications.hbs`, `email.hbs` and `linked-accounts.hbs`, and the two emails are the `email-change.hbs` and `email-changed.hbs` email templates; a custom theme overrides them like any other template (see [Custom Themes](./custom-themes.mdx)). Their text is in the theme's message bundles: the `sessions*`, `applications*`, `email*` and `linked*` keys of the account bundle, and the `emailChange*` and `emailChanged*` keys of the email bundle.

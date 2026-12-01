@@ -115,6 +115,31 @@ Button("Sign in") {
 
 `login()` opens an `ASWebAuthenticationSession` (Safari-based in-app browser) that navigates to the Idenplane authorization endpoint. When the user completes authentication, the browser redirects back to your app, and the SDK automatically exchanges the authorization code for tokens.
 
+### Open the login page in the app's language
+
+`login(options:)` takes optional authorization request parameters (Idenplane 0.21.0+ tags):
+
+```swift
+// ui_locales: open the login page in the app's language
+try await authMe.login(options: LoginOptions(uiLocales: Locale.preferredLanguages))
+
+// Prefill the user, force re-authentication, or go straight to an identity provider
+try await authMe.login(options: LoginOptions(loginHint: "alice@example.com", prompt: "login"))
+try await authMe.login(options: LoginOptions(idpHint: "google"))
+try await authMe.login(options: LoginOptions(acrValues: ["mfa"], extraParams: ["max_age": "300"]))
+```
+
+| Option | Sent as |
+|--------|---------|
+| `uiLocales` | `ui_locales` (space-separated) |
+| `loginHint` | `login_hint` |
+| `prompt` | `prompt` (`login`, `consent`, `select_account`, `none`) |
+| `acrValues` | `acr_values` (space-separated) |
+| `idpHint` | `kc_idp_hint` |
+| `extraParams` | as given |
+
+To send a language on every login, set `AuthConfig(..., uiLocales: ["ar"])`; `LoginOptions.uiLocales` wins. The named options win over an `extraParams` entry of the same name, and `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login(options:)` throws `InvalidLoginOptionError`.
+
 ## Checking authentication state
 
 ```swift

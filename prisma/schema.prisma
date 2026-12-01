@@ -120,6 +120,8 @@ model Realm {
   magicLinkRateLimitWindowSeconds Int     @default(900) @map("magic_link_rate_limit_window_seconds")
   magicLinkEmailSubject           String? @map("magic_link_email_subject")
   magicLinkEmailTemplate          String? @map("magic_link_email_template")
+  /// Offer "Email me a code" on the hosted sign-in page (passwordless).
+  emailOtpLoginEnabled            Boolean @default(false) @map("email_otp_login_enabled")
 
   // Password policies
   passwordMinLength           Int     @default(8) @map("password_min_length")
@@ -419,6 +421,17 @@ enum TokenEndpointAuthMethod {
   private_key_jwt
 }
 
+/// How the realm's authorization policies gate the tokens a client gets
+/// for a user (see src/authorization/client-access-policy.service.ts).
+enum PolicyEnforcementMode {
+  /// Policies are not checked when tokens are issued (the default).
+  DISABLED
+  /// Refused only when a policy explicitly denies (DENY).
+  PERMISSIVE
+  /// Issued only when a policy permits (PERMIT); no matching policy refuses.
+  ENFORCING
+}
+
 model Client {
   id             String     @id @default(uuid())
   realmId        String     @map("realm_id")
@@ -484,6 +497,11 @@ model Client {
   /// `aud` is this URI, and the client may introspect such tokens. Unique in
   /// the realm; null for an ordinary client.
   resourceIdentifier String? @map("resource_identifier")
+
+  /// Whether the realm's authorization policies decide if this client may
+  /// get tokens (and authorization codes) for a user. DISABLED for every
+  /// existing and new client until an admin turns it on.
+  policyEnforcementMode PolicyEnforcementMode @default(DISABLED) @map("policy_enforcement_mode")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -1347,7 +1365,21 @@ model UserFederation {
   lastSyncAt     DateTime? @map("last_sync_at")
   lastSyncStatus String?   @map("last_sync_status")
   importEnabled  Boolean   @default(true) @map("import_enabled")
+  /// Only READ_ONLY: Idenplane never writes to the directory.
   editMode       String    @default("READ_ONLY") @map("edit_mode")
+  /// What a full sync does with linked users no longer found in LDAP:
+  /// "disable" or "ignore". New providers get "disable" from the admin API;
+  /// the column default keeps providers from before 0.21.0 on "ignore".
+  removeMissing  String    @default("ignore") @map("remove_missing")
+  /// Page size of the paged results control (RFC 2696) used for searches.
+  pageSize       Int       @default(500) @map("page_size")
+  /// Whether the last sync succeeded (null: never synced).
+  lastSyncOk     Boolean?  @map("last_sync_ok")
+  /// Start of the last successful sync: a changed-users sync asks LDAP for
+  /// the entries created or modified since then.
+  lastSuccessfulSyncAt DateTime? @map("last_successful_sync_at")
+  /// Set while a sync runs (on any process), so two cannot overlap.
+  syncStartedAt  DateTime? @map("sync_started_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
