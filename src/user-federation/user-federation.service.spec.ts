@@ -1,11 +1,19 @@
-import { NotFoundException, ConflictException } from '@nestjs/common';
+import {
+  NotFoundException,
+  ConflictException,
+  BadRequestException,
+  BadGatewayException,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 
 jest.mock('./ldap.client.js', () => ({
+  ...jest.requireActual<typeof import('./ldap.client.js')>('./ldap.client.js'),
   LdapClientWrapper: jest.fn().mockImplementation(() => ({
     testConnection: jest.fn(),
     authenticate: jest.fn(),
     searchUser: jest.fn(),
-    searchAllUsers: jest.fn(),
+    searchUsers: jest.fn(),
   })),
 }));
 
@@ -14,7 +22,9 @@ import {
   createMockPrismaService,
   MockPrismaService,
 } from '../prisma/prisma.mock.js';
-import { LdapClientWrapper } from './ldap.client.js';
+import { LdapClientWrapper, LdapOperationError } from './ldap.client.js';
+import { SyncInProgressError } from './ldap-sync.service.js';
+import { DEFAULT_MAPPERS } from './ldap-mappers.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { SECRET_PLACEHOLDER } from '../realms/secret-placeholder.js';
 
@@ -26,6 +36,7 @@ describe('UserFederationService', () => {
   const crypto = new CryptoService();
   let service: UserFederationService;
   let prisma: MockPrismaService;
+  let ldapSync: { sync: jest.Mock; importUser: jest.Mock };
 
   const mockRealm = { id: 'realm-1', name: 'test-realm' };
 
@@ -57,7 +68,8 @@ describe('UserFederationService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    service = new UserFederationService(prisma as any, crypto);
+    ldapSync = { sync: jest.fn(), importUser: jest.fn() };
+    service = new UserFederationService(prisma as any, crypto, ldapSync as any);
     MockLdapClientWrapper.mockClear();
   });
 
@@ -103,7 +115,13 @@ describe('UserFederationService', () => {
           syncPeriod: 3600,
           importEnabled: true,
           editMode: 'READ_ONLY',
+          // New providers disable users that leave the directory.
+          removeMissing: 'disable',
+          pageSize: 500,
+          // The formerly hard-coded mail, givenName and sn mapping.
+          mappers: { create: DEFAULT_MAPPERS },
         }),
+        include: { mappers: true },
       });
       expect(result).toEqual(mockFederation);
       const stored = (
@@ -131,7 +149,9 @@ describe('UserFederationService', () => {
         syncMode: 'full',
         syncPeriod: 7200,
         importEnabled: false,
-        editMode: 'WRITABLE',
+        editMode: 'READ_ONLY',
+        removeMissing: 'ignore',
+        pageSize: 100,
       };
 
       prisma.realm.findUnique.mockResolvedValue(mockRealm);
@@ -158,8 +178,11 @@ describe('UserFederationService', () => {
           syncMode: 'full',
           syncPeriod: 7200,
           importEnabled: false,
-          editMode: 'WRITABLE',
+          editMode: 'READ_ONLY',
+          removeMissing: 'ignore',
+          pageSize: 100,
         }),
+        include: { mappers: true },
       });
     });
 
@@ -217,7 +240,10 @@ describe('UserFederationService', () => {
       expect(prisma.userFederation.findUnique).toHaveBeenCalledWith({
         where: { id: 'fed-1' },
         // Only the realm's name, never the full realm row (settings, secrets).
-        include: { realm: { select: { name: true } }, mappers: true },
+        include: {
+          realm: { select: { name: true } },
+          mappers: { orderBy: { name: 'asc' } },
+        },
       });
       expect(result).toEqual(mockFederation);
     });
@@ -334,7 +360,7 @@ describe('UserFederationService', () => {
         testConnection: mockTestConn,
         authenticate: jest.fn(),
         searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
+        searchUsers: jest.fn(),
       }));
 
       const result = await service.testConnection('test-realm', 'fed-1');
@@ -361,7 +387,7 @@ describe('UserFederationService', () => {
         testConnection: jest.fn().mockResolvedValue({ success: true }),
         authenticate: jest.fn(),
         searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
+        searchUsers: jest.fn(),
       }));
 
       await service.testConnection('test-realm', 'fed-1');
@@ -382,7 +408,7 @@ describe('UserFederationService', () => {
         testConnection: mockTestConn,
         authenticate: jest.fn(),
         searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
+        searchUsers: jest.fn(),
       }));
 
       const result = await service.testConnection('test-realm', 'fed-1');
@@ -394,159 +420,259 @@ describe('UserFederationService', () => {
   // ── syncUsers ────────────────────────────────────────────────────────
 
   describe('syncUsers', () => {
-    it('should return early when import is disabled', async () => {
-      const disabledFed = { ...mockFederation, importEnabled: false };
-      prisma.userFederation.findUnique.mockResolvedValue(disabledFed);
-
-      const result = await service.syncUsers('test-realm', 'fed-1');
-
-      expect(result).toEqual({
-        synced: 0,
-        message: 'Import is disabled for this federation',
+    it('refuses when import is disabled, without contacting LDAP', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue({
+        ...mockFederation,
+        importEnabled: false,
       });
-      expect(MockLdapClientWrapper).not.toHaveBeenCalled();
+
+      await expect(service.syncUsers('test-realm', 'fed-1')).rejects.toThrow(
+        BadRequestException,
+      );
+      expect(ldapSync.sync).not.toHaveBeenCalled();
     });
 
-    it('should sync new users and skip existing ones', async () => {
+    it('runs the sync in the requested mode and returns its result', async () => {
       prisma.userFederation.findUnique.mockResolvedValue(mockFederation);
+      const result = { mode: 'changed', added: 1, message: 'ok' };
+      ldapSync.sync.mockResolvedValue(result);
 
-      const ldapUsers = [
-        {
-          dn: 'uid=alice',
-          uid: 'alice',
-          uuid: 'u1',
-          email: 'alice@test.com',
-          firstName: 'Alice',
-          lastName: 'A',
-        },
-        {
-          dn: 'uid=bob',
-          uid: 'bob',
-          uuid: 'u2',
-          email: null,
-          firstName: 'Bob',
-          lastName: 'B',
-        },
-        {
-          dn: 'uid=charlie',
-          uid: 'charlie',
-          uuid: 'u3',
-          email: 'charlie@test.com',
-        },
-      ];
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn(),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn().mockResolvedValue(ldapUsers),
-      }));
-
-      // alice exists, bob is new, charlie is new
-      prisma.user.findUnique
-        .mockResolvedValueOnce({ id: 'u-alice', username: 'alice' }) // alice exists
-        .mockResolvedValueOnce(null) // bob is new
-        .mockResolvedValueOnce(null); // charlie is new
-
-      prisma.user.create.mockResolvedValue({ id: 'u-new' });
-      prisma.userFederation.update.mockResolvedValue(mockFederation);
-
-      const result = await service.syncUsers('test-realm', 'fed-1');
-
-      expect(result).toEqual({ synced: 2, total: 3 });
-      expect(prisma.user.create).toHaveBeenCalledTimes(2);
-
-      // Verify bob was created with email null and emailVerified false
-      expect(prisma.user.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          username: 'bob',
-          email: null,
-          emailVerified: false,
-          federationLink: 'fed-1',
+      await expect(
+        service.syncUsers('test-realm', 'fed-1', 'changed', {
+          adminUserId: 'admin-1',
         }),
-      });
-
-      // Verify charlie was created with email and emailVerified true
-      expect(prisma.user.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          username: 'charlie',
-          email: 'charlie@test.com',
-          emailVerified: true,
-          federationLink: 'fed-1',
-        }),
-      });
+      ).resolves.toBe(result);
+      expect(ldapSync.sync).toHaveBeenCalledWith(
+        mockFederation,
+        'changed',
+        'manual',
+        { adminUserId: 'admin-1' },
+      );
     });
 
-    it('should update lastSyncAt and lastSyncStatus after sync', async () => {
+    it('answers 502 with the LDAP error when LDAP fails', async () => {
       prisma.userFederation.findUnique.mockResolvedValue(mockFederation);
+      ldapSync.sync.mockRejectedValue(
+        new LdapOperationError('bind', 'Invalid Credentials'),
+      );
 
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn(),
-        searchUser: jest.fn(),
-        searchAllUsers: jest
+      const err = await service
+        .syncUsers('test-realm', 'fed-1')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BadGatewayException);
+      expect((err as Error).message).toBe(
+        'LDAP bind failed: Invalid Credentials',
+      );
+    });
+
+    it('answers 409 while another sync runs', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(mockFederation);
+      ldapSync.sync.mockRejectedValue(new SyncInProgressError());
+
+      await expect(service.syncUsers('test-realm', 'fed-1')).rejects.toThrow(
+        ConflictException,
+      );
+    });
+
+    it('answers 500 without internals on any other failure', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(mockFederation);
+      ldapSync.sync.mockRejectedValue(new Error('connection pool timeout'));
+
+      const err = await service
+        .syncUsers('test-realm', 'fed-1')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(InternalServerErrorException);
+      expect((err as Error).message).toBe(
+        'LDAP sync failed; see the server log',
+      );
+    });
+  });
+
+  // ── mappers ──────────────────────────────────────────────────────────
+
+  describe('mappers', () => {
+    const fedWithMapper = {
+      ...mockFederation,
+      mappers: [
+        {
+          id: 'm-1',
+          name: 'email',
+          mapperType: 'user-attribute-ldap-mapper',
+          ldapAttribute: 'mail',
+          userAttribute: 'email',
+          config: {},
+        },
+      ],
+    };
+
+    beforeEach(() => {
+      prisma.userFederationMapper = {
+        create: jest
           .fn()
-          .mockResolvedValue([{ dn: 'uid=alice', uid: 'alice', uuid: 'u1' }]),
-      }));
+          .mockImplementation(({ data }) => ({ id: 'm-new', ...data })),
+        update: jest.fn().mockImplementation(({ data }) => data),
+        delete: jest.fn().mockResolvedValue({ id: 'm-1' }),
+      };
+      prisma.userFederation.findUnique.mockResolvedValue(fedWithMapper);
+    });
 
-      prisma.user.findUnique.mockResolvedValue(null);
-      prisma.user.create.mockResolvedValue({ id: 'u-alice' });
-      prisma.userFederation.update.mockResolvedValue(mockFederation);
+    it('lists the mappers', async () => {
+      await expect(service.listMappers('test-realm', 'fed-1')).resolves.toBe(
+        fedWithMapper.mappers,
+      );
+    });
 
-      await service.syncUsers('test-realm', 'fed-1');
-
-      expect(prisma.userFederation.update).toHaveBeenCalledWith({
-        where: { id: 'fed-1' },
+    it('creates an attribute mapper to a built-in field', async () => {
+      await service.createMapper('test-realm', 'fed-1', {
+        name: 'phone-less name',
+        mapperType: 'user-attribute-ldap-mapper',
+        ldapAttribute: 'displayName',
+        userAttribute: 'firstName',
+      });
+      expect(prisma.userFederationMapper.create).toHaveBeenCalledWith({
         data: {
-          lastSyncAt: expect.any(Date),
-          lastSyncStatus: 'Synced 1 new users (1 total in LDAP)',
+          name: 'phone-less name',
+          mapperType: 'user-attribute-ldap-mapper',
+          ldapAttribute: 'displayName',
+          userAttribute: 'firstName',
+          config: {},
+          federationId: 'fed-1',
         },
       });
     });
 
-    it('should skip LDAP entries without uid', async () => {
-      prisma.userFederation.findUnique.mockResolvedValue(mockFederation);
+    it('creates an attribute mapper to a custom attribute of the realm', async () => {
+      prisma.customAttribute.findUnique.mockResolvedValue({ id: 'ca-1' });
+      await service.createMapper('test-realm', 'fed-1', {
+        name: 'department',
+        mapperType: 'user-attribute-ldap-mapper',
+        ldapAttribute: 'departmentNumber',
+        userAttribute: 'department',
+      });
+      expect(prisma.customAttribute.findUnique).toHaveBeenCalledWith({
+        where: { realmId_name: { realmId: 'realm-1', name: 'department' } },
+      });
+      expect(prisma.userFederationMapper.create).toHaveBeenCalled();
+    });
 
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn(),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn().mockResolvedValue([
-          { dn: 'uid=alice', uid: 'alice', uuid: 'u1' },
-          { dn: 'cn=system', uid: '', uuid: 'u2' },
-          { dn: 'cn=nouid', uuid: 'u3' },
-        ]),
-      }));
+    it('rejects an attribute mapper to an unknown user attribute', async () => {
+      prisma.customAttribute.findUnique.mockResolvedValue(null);
+      await expect(
+        service.createMapper('test-realm', 'fed-1', {
+          name: 'x',
+          mapperType: 'user-attribute-ldap-mapper',
+          ldapAttribute: 'title',
+          userAttribute: 'jobTitle',
+        }),
+      ).rejects.toThrow(
+        "userAttribute must be email, firstName, lastName or a custom attribute of the realm; 'jobTitle' is neither",
+      );
+    });
 
-      // Only alice has a truthy uid
-      prisma.user.findUnique.mockResolvedValue(null);
-      prisma.user.create.mockResolvedValue({ id: 'u-new' });
-      prisma.userFederation.update.mockResolvedValue(mockFederation);
+    it('requires both attributes on an attribute mapper', async () => {
+      await expect(
+        service.createMapper('test-realm', 'fed-1', {
+          name: 'x',
+          mapperType: 'user-attribute-ldap-mapper',
+          userAttribute: 'email',
+        }),
+      ).rejects.toThrow(BadRequestException);
+    });
 
-      const result = await service.syncUsers('test-realm', 'fed-1');
+    it('creates a group mapper and checks its config', async () => {
+      await service.createMapper('test-realm', 'fed-1', {
+        name: 'groups',
+        mapperType: 'group-ldap-mapper',
+        config: { groupsDn: 'ou=groups,dc=example,dc=com' },
+      });
+      expect(prisma.userFederationMapper.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          mapperType: 'group-ldap-mapper',
+          ldapAttribute: 'member',
+          userAttribute: '',
+        }),
+      });
 
-      // alice is synced; the empty-uid and undefined-uid entries are skipped
-      expect(result).toEqual({ synced: 1, total: 3 });
-      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+      await expect(
+        service.createMapper('test-realm', 'fed-1', {
+          name: 'bad',
+          mapperType: 'group-ldap-mapper',
+          config: {},
+        }),
+      ).rejects.toThrow('Invalid group mapper: config.groupsDn is required');
+    });
+
+    it('answers 409 for a duplicate name', async () => {
+      prisma.userFederationMapper.create.mockRejectedValue(
+        new Prisma.PrismaClientKnownRequestError('dup', {
+          code: 'P2002',
+          clientVersion: 'test',
+        }),
+      );
+      await expect(
+        service.createMapper('test-realm', 'fed-1', {
+          name: 'email',
+          mapperType: 'user-attribute-ldap-mapper',
+          ldapAttribute: 'mail',
+          userAttribute: 'email',
+        }),
+      ).rejects.toThrow(ConflictException);
+    });
+
+    it('updates a mapper of the provider, merging the stored values', async () => {
+      await service.updateMapper('test-realm', 'fed-1', 'm-1', {
+        ldapAttribute: 'userPrincipalName',
+      });
+      expect(prisma.userFederationMapper.update).toHaveBeenCalledWith({
+        where: { id: 'm-1' },
+        data: expect.objectContaining({
+          name: 'email',
+          ldapAttribute: 'userPrincipalName',
+          userAttribute: 'email',
+        }),
+      });
+    });
+
+    it('does not touch a mapper of another provider', async () => {
+      await expect(
+        service.updateMapper('test-realm', 'fed-1', 'm-other', { name: 'x' }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.removeMapper('test-realm', 'fed-1', 'm-other'),
+      ).rejects.toThrow(NotFoundException);
+      expect(prisma.userFederationMapper.delete).not.toHaveBeenCalled();
+    });
+
+    it('deletes a mapper', async () => {
+      await service.removeMapper('test-realm', 'fed-1', 'm-1');
+      expect(prisma.userFederationMapper.delete).toHaveBeenCalledWith({
+        where: { id: 'm-1' },
+      });
     });
   });
 
   // ── authenticateViaFederation ────────────────────────────────────────
 
   describe('authenticateViaFederation', () => {
-    const mockUser = { id: 'user-1', username: 'alice', realmId: 'realm-1' };
+    const linkedUser = {
+      id: 'user-1',
+      username: 'alice',
+      realmId: 'realm-1',
+      federationLink: 'fed-1',
+    };
+    const ldapClient = (authenticate: boolean, ldapUser: unknown = null) => ({
+      testConnection: jest.fn(),
+      authenticate: jest.fn().mockResolvedValue(authenticate),
+      searchUser: jest.fn().mockResolvedValue(ldapUser),
+      searchUsers: jest.fn(),
+    });
 
-    it('should authenticate and return userId when user exists locally', async () => {
+    it('signs in the linked user the directory verified', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(true),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
-      }));
-
-      prisma.user.findUnique.mockResolvedValue(mockUser);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(true) as never,
+      );
+      prisma.user.findUnique.mockResolvedValue(linkedUser);
 
       const result = await service.authenticateViaFederation(
         'realm-1',
@@ -555,31 +681,44 @@ describe('UserFederationService', () => {
       );
 
       expect(result).toEqual({ authenticated: true, userId: 'user-1' });
+      expect(prisma.userFederation.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', enabled: true },
+        orderBy: { priority: 'asc' },
+        include: { mappers: true },
+      });
     });
 
-    it('should import user from LDAP when not found locally and import enabled', async () => {
+    it('never signs in a local user, or another provider’s, on a directory password', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      for (const federationLink of [null, 'fed-2']) {
+        MockLdapClientWrapper.mockImplementationOnce(
+          () => ldapClient(true) as never,
+        );
+        prisma.user.findUnique.mockResolvedValue({
+          ...linkedUser,
+          federationLink,
+        });
 
+        await expect(
+          service.authenticateViaFederation('realm-1', 'alice', 'pw'),
+        ).resolves.toEqual({ authenticated: false });
+      }
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
+    });
+
+    it('imports the user with the mappers when not found locally', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       const ldapUser = {
         dn: 'uid=alice,ou=users,dc=example,dc=com',
         uid: 'alice',
         uuid: 'ldap-uuid-1',
-        email: 'alice@example.com',
-        firstName: 'Alice',
-        lastName: 'Wonderland',
+        attributes: { mail: ['alice@example.com'] },
       };
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(true),
-        searchUser: jest.fn().mockResolvedValue(ldapUser),
-        searchAllUsers: jest.fn(),
-      }));
-
-      // User not found locally, then created
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(true, ldapUser) as never,
+      );
       prisma.user.findUnique.mockResolvedValue(null);
-      const createdUser = { id: 'user-new', username: 'alice' };
-      prisma.user.create.mockResolvedValue(createdUser);
+      ldapSync.importUser.mockResolvedValue({ id: 'user-new' });
 
       const result = await service.authenticateViaFederation(
         'realm-1',
@@ -588,18 +727,30 @@ describe('UserFederationService', () => {
       );
 
       expect(result).toEqual({ authenticated: true, userId: 'user-new' });
-      expect(prisma.user.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          realmId: 'realm-1',
-          username: 'alice',
-          email: 'alice@example.com',
-          firstName: 'Alice',
-          lastName: 'Wonderland',
-          enabled: true,
-          emailVerified: true,
-          federationLink: 'fed-1',
-        }),
-      });
+      expect(ldapSync.importUser).toHaveBeenCalledWith(
+        mockFederation,
+        ldapUser,
+      );
+    });
+
+    it('finds the linked user when the directory matched another letter case', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () =>
+          ldapClient(true, {
+            dn: 'uid=alice',
+            uid: 'alice',
+            attributes: {},
+          }) as never,
+      );
+      prisma.user.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(linkedUser);
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'Alice', 'pw'),
+      ).resolves.toEqual({ authenticated: true, userId: 'user-1' });
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
     });
 
     it('should return not authenticated when no federations match', async () => {
@@ -616,13 +767,9 @@ describe('UserFederationService', () => {
 
     it('should return not authenticated when LDAP auth fails', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(false),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
-      }));
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(false) as never,
+      );
 
       const result = await service.authenticateViaFederation(
         'realm-1',
@@ -634,16 +781,12 @@ describe('UserFederationService', () => {
     });
 
     it('should return not authenticated when user not found locally and import disabled', async () => {
-      const noImportFed = { ...mockFederation, importEnabled: false };
-      prisma.userFederation.findMany.mockResolvedValue([noImportFed]);
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(true),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
-      }));
-
+      prisma.userFederation.findMany.mockResolvedValue([
+        { ...mockFederation, importEnabled: false },
+      ]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(true) as never,
+      );
       prisma.user.findUnique.mockResolvedValue(null);
 
       const result = await service.authenticateViaFederation(
@@ -652,36 +795,20 @@ describe('UserFederationService', () => {
         'password123',
       );
 
-      // authenticated via LDAP but no local user and import disabled → no user → authenticated false
       expect(result).toEqual({ authenticated: false });
-      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
     });
 
     it('should try next federation when first one fails LDAP auth', async () => {
-      const fed2 = {
-        ...mockFederation,
-        id: 'fed-2',
-        name: 'backup-ldap',
-        priority: 1,
-      };
+      const fed2 = { ...mockFederation, id: 'fed-2', priority: 1 };
       prisma.userFederation.findMany.mockResolvedValue([mockFederation, fed2]);
-
-      // First federation: LDAP auth fails
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(false),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
-      }));
-      // Second federation: LDAP auth succeeds
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(true),
-        searchUser: jest.fn(),
-        searchAllUsers: jest.fn(),
-      }));
-
-      prisma.user.findUnique.mockResolvedValue(mockUser);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(false) as never,
+      ).mockImplementationOnce(() => ldapClient(true) as never);
+      prisma.user.findUnique.mockResolvedValue({
+        ...linkedUser,
+        federationLink: 'fed-2',
+      });
 
       const result = await service.authenticateViaFederation(
         'realm-1',
@@ -695,14 +822,9 @@ describe('UserFederationService', () => {
 
     it('should return not authenticated when LDAP auth succeeds but searchUser returns null', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
-
-      MockLdapClientWrapper.mockImplementationOnce(() => ({
-        testConnection: jest.fn(),
-        authenticate: jest.fn().mockResolvedValue(true),
-        searchUser: jest.fn().mockResolvedValue(null),
-        searchAllUsers: jest.fn(),
-      }));
-
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(true, null) as never,
+      );
       prisma.user.findUnique.mockResolvedValue(null);
 
       const result = await service.authenticateViaFederation(
@@ -711,8 +833,6 @@ describe('UserFederationService', () => {
         'password123',
       );
 
-      // LDAP auth passed but user could not be imported (searchUser returned null)
-      // and no local user exists, so user is null → authenticated: false
       expect(result).toEqual({ authenticated: false });
     });
   });

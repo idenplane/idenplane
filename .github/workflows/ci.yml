@@ -124,6 +124,19 @@ jobs:
               | grep -q " ${PG_MAJOR}\." || { echo "::error::${tool} is not PostgreSQL ${PG_MAJOR}"; exit 1; }
           done
 
+      # ldap-federation.e2e-spec.ts syncs from a real OpenLDAP server, which
+      # it starts itself on a free port. The copy outside /usr/sbin runs
+      # without the distribution's AppArmor profile for slapd, which only
+      # allows its own data and config paths.
+      - name: Install OpenLDAP (for the LDAP federation spec)
+        run: |
+          sudo apt-get install -y --no-install-recommends slapd
+          sudo systemctl stop slapd || true
+          cp /usr/sbin/slapd "$RUNNER_TEMP/slapd"
+          echo "SLAPD_PATH=$RUNNER_TEMP/slapd" >> "$GITHUB_ENV"
+        env:
+          DEBIAN_FRONTEND: noninteractive
+
       - name: Run database migrations
         env:
           DATABASE_URL: postgresql://idenplane_test:test_password@localhost:5432/idenplane_test
@@ -141,6 +154,8 @@ jobs:
           # The pg_dump/pg_restore specs fail instead of skipping without
           # the client installed above.
           REQUIRE_PG_TOOLS: '1'
+          # The LDAP federation spec fails instead of skipping without slapd.
+          REQUIRE_LDAP: '1'
         # Two shards, one after the other: a fresh process for each half, so
         # the heap no longer has to hold the whole suite (at ~1100 tests one
         # process ran out of memory even with 6 GB). Both halves always run,
