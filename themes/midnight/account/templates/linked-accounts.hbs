@@ -1,0 +1,49 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleLinkedAccounts"}}</h2>
+<p style="color: #94a3b8; margin-bottom: 1.25rem; font-size: 0.9rem;">{{msg "linkedIntro"}}</p>
+
+{{#if links}}
+  {{#each links}}
+  <div class="account-link" style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div class="account-field-value">{{this.provider}}</div>
+    {{#if this.externalUsername}}<div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">{{msgArgs "linkedAs" this.externalUsername}}</div>{{/if}}
+    <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">{{msgArgs "linkedSince" this.linkedAt}}</div>
+    {{#if this.canUnlink}}
+    <form method="POST" action="/realms/{{../realmName}}/account/linked-accounts/unlink" class="auth-form" style="margin-top: 0.75rem;">
+      <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+      <input type="hidden" name="linkId" value="{{this.id}}">
+      {{#if ../requirePassword}}
+      <div class="form-group">
+        <label for="unlinkPassword-{{this.id}}">{{msg "accountCurrentPassword"}}</label>
+        <input type="password" id="unlinkPassword-{{this.id}}" name="currentPassword" required autocomplete="current-password">
+      </div>
+      {{/if}}
+      <button type="submit" class="btn-danger" data-confirm-msg="{{msg "linkedUnlinkConfirm"}}">{{msg "linkedUnlink"}}</button>
+    </form>
+    {{else}}
+    <div class="account-field-label" style="margin-top: 0.5rem; font-size: 0.8rem; color: #fbbf24;">{{msg "linkedOnlyMethod"}}</div>
+    {{/if}}
+  </div>
+  {{/each}}
+{{else}}
+<p style="color: #94a3b8; font-size: 0.875rem; font-style: italic;">{{msg "linkedNone"}}</p>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="font-size: 0.85rem;">{{msg "deleteAccountBack"}}</a>
+</p>
+
+<script nonce="{{scriptNonce}}">
+  document.querySelectorAll('button[data-confirm-msg]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      if (!confirm(btn.getAttribute('data-confirm-msg'))) { e.preventDefault(); }
+    });
+  });
+</script>

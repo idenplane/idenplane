@@ -31,6 +31,9 @@ This page covers setup, the payload format, and retries. For deep debugging — 
 | `user.password_reset` | Password reset completed |
 | `user.device_code_to_token` | Device-code grant completion |
 | `user.impersonation_start` / `user.impersonation_end` | Admin impersonation session start/end |
+| `user.send_update_email` / `user.update_email` | A user asked to change their email address in the account console (the confirmation link was sent) / opened the link and the address changed |
+| `user.revoke_grant` | A user revoked an application's access in the account console |
+| `user.remove_federated_identity` | A user unlinked an identity provider account in the account console |
 | `user.approval_pending` | Registration through the registration API created a user awaiting admin approval |
 | `user.registered` | Registration through the registration API completed (no approval required) |
 | `user.approved` / `user.rejected` | An admin approved/rejected a pending registration |
