@@ -62,6 +62,7 @@ export function withLanguage(
 export class ThemeEmailService {
   private readonly logger = new Logger(ThemeEmailService.name);
   private compiledTemplates = new Map<string, HandlebarsTemplateDelegate>();
+  private compiledSources = new Map<string, HandlebarsTemplateDelegate>();
 
   constructor(
     private readonly themeService: ThemeService,
@@ -139,6 +140,43 @@ export class ThemeEmailService {
 
     const compiled = this.getCompiledTemplate(templatePath);
 
+    const body = compiled({
+      ...data,
+      ...colors,
+      _messages: messages,
+      realmName: realm.name,
+      realmDisplayName: realm.displayName ?? realm.name,
+      locale: lang,
+      isRtl,
+      dir: isRtl ? 'rtl' : 'ltr',
+    });
+    return withLanguage(body, lang, isRtl);
+  }
+
+  /**
+   * Renders a realm's own template source (a realm setting that replaces a
+   * theme template, such as `magicLinkEmailTemplate`) with the same data,
+   * colors, messages and language wrapper as `renderEmail`.
+   */
+  renderEmailSource(
+    realm: Realm,
+    source: string,
+    data: Record<string, any>,
+    locale?: string,
+  ): string {
+    const lang = locale ?? this.i18n.recipientLocale(realm);
+    const themeName = this.themeService.getRealmThemeName(realm, 'email');
+    const messages = this.messageService.getMessages(themeName, 'email', lang);
+    const colors = this.themeService.resolveColors(themeName, realm);
+    const isRtl = this.i18n.isRtl(lang);
+    let compiled = this.compiledSources.get(source);
+    if (!compiled) {
+      this.registerHelpers();
+      compiled = Handlebars.compile(source);
+      // A realm's setting changes rarely; keep only a few of them.
+      if (this.compiledSources.size >= 50) this.compiledSources.clear();
+      this.compiledSources.set(source, compiled);
+    }
     const body = compiled({
       ...data,
       ...colors,

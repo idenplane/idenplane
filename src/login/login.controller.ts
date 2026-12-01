@@ -261,6 +261,13 @@ export class LoginController {
     // With home-realm discovery on, the password may be left empty: an
     // address in an organization's verified domain goes to its SSO.
     const organizationSso = await this.homeRealm.isActive(realm.id);
+    // Passwordless sign-in (magicLinkEnabled, emailOtpLoginEnabled): the
+    // buttons appear only where emails can be sent.
+    const emailCanBeSent =
+      (realm.magicLinkEnabled || realm.emailOtpLoginEnabled) &&
+      (await this.emailService.isConfigured(realm.name));
+    const passwordlessLink = !!(emailCanBeSent && realm.magicLinkEnabled);
+    const passwordlessCode = !!(emailCanBeSent && realm.emailOtpLoginEnabled);
     this.themeRender.render(
       res,
       realm,
@@ -291,6 +298,9 @@ export class LoginController {
         registerUrl,
         identityProviders,
         organizationSso,
+        passwordlessLink,
+        passwordlessCode,
+        passwordless: passwordlessLink || passwordlessCode,
         csrfToken,
       },
       req,

@@ -9,6 +9,9 @@ import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js'
 import { CaptchaModule } from '../captcha/captcha.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
+import { MagicLinkModule } from '../magic-link/magic-link.module.js';
+import { PasswordlessLoginController } from './passwordless-login.controller.js';
+import { PasswordlessLoginService } from './passwordless-login.service.js';
 
 @Module({
   imports: [
@@ -21,7 +24,9 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
     CaptchaModule,
     SessionsModule,
     OrganizationsCoreModule,
+    MagicLinkModule,
   ],
-  controllers: [LoginController],
+  controllers: [LoginController, PasswordlessLoginController],
+  providers: [PasswordlessLoginService],
 })
 export class LoginModule {}

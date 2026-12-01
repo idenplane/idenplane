@@ -39,14 +39,14 @@ The console has two levels of navigation.
 
 **Global**, always visible:
 
-| Section | What it's for |
-|---|---|
-| **Dashboard** | Instance overview |
-| **Realms** | List of realms, and the entry point to everything below |
+| Section            | What it's for                                                              |
+| ------------------ | -------------------------------------------------------------------------- |
+| **Dashboard**      | Instance overview                                                          |
+| **Realms**         | List of realms, and the entry point to everything below                    |
 | **Admin Accounts** | Admins, their roles, and the realms each realm-admin manages (super-admin) |
-| **Plugins** | Installed plugins, enable and disable (super-admin) |
-| **System Status** | Health of the server and its dependencies (super-admin) |
-| **Upgrade** | Version upgrades — see [Upgrading](/deployment/upgrading) (super-admin) |
+| **Plugins**        | Installed plugins, enable and disable (super-admin)                        |
+| **System Status**  | Health of the server and its dependencies (super-admin)                    |
+| **Upgrade**        | Version upgrades — see [Upgrading](/deployment/upgrading) (super-admin)    |
 
 What you see and can change depends on your admin role — see [Admin Roles](/getting-started/admin-roles).
 
@@ -58,55 +58,55 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 
 ### Identity
 
-| Section | What you manage |
-|---|---|
-| **Users** | Accounts, credentials, attributes, role assignments |
-| **Groups** | Group hierarchy and group-level role mappings |
-| **Roles** | Realm roles and client roles |
-| **Service Accounts** | Machine identities for client-credentials flows |
-| **Non-Human Identity** | Workload identities, with their own analytics view |
-| **Organizations** | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations) |
+| Section                | What you manage                                                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Users**              | Accounts, credentials, attributes, role assignments                                                                                                           |
+| **Groups**             | Group hierarchy and group-level role mappings                                                                                                                 |
+| **Roles**              | Realm roles and client roles                                                                                                                                  |
+| **Service Accounts**   | Machine identities for client-credentials flows                                                                                                               |
+| **Non-Human Identity** | Workload identities, with their own analytics view                                                                                                            |
+| **Organizations**      | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations) |
 
 ### Applications
 
-| Section | What you manage |
-|---|---|
-| **Clients** | OAuth 2.0 clients — redirect URIs, flows, secrets |
-| **Proxy Applications** | Apps protected by forward authentication behind your proxy |
-| **SAML Providers** | SAML service providers: applications that sign in through Idenplane as their SAML identity provider |
-| **Client Scopes** | Reusable scope definitions mapped onto clients |
-| **Authorization** | Fine-grained authorization policies |
-| **Custom Attributes** | Extra user fields, and how they surface in tokens |
-| **SCIM** | SCIM 2.0 provisioning endpoints |
+| Section                | What you manage                                                                                     |
+| ---------------------- | --------------------------------------------------------------------------------------------------- |
+| **Clients**            | OAuth 2.0 clients — redirect URIs, flows, secrets                                                   |
+| **Proxy Applications** | Apps protected by forward authentication behind your proxy                                          |
+| **SAML Providers**     | SAML service providers: applications that sign in through Idenplane as their SAML identity provider |
+| **Client Scopes**      | Reusable scope definitions mapped onto clients                                                      |
+| **Authorization**      | Fine-grained authorization policies                                                                 |
+| **Custom Attributes**  | Extra user fields, and how they surface in tokens                                                   |
+| **SCIM**               | SCIM 2.0 provisioning endpoints                                                                     |
 
 ### External identity
 
-| Section | What you manage |
-|---|---|
+| Section                | What you manage                                                                  |
+| ---------------------- | -------------------------------------------------------------------------------- |
 | **Identity Providers** | OpenID Connect, OAuth 2.0 and SAML 2.0 providers for social and enterprise login |
-| **User Federation** | External user stores |
+| **User Federation**    | External user stores                                                             |
 
 ### Sign-in behaviour
 
-| Section | What you manage |
-|---|---|
-| **Auth Flows** | The steps a user goes through when authenticating |
-| **Registration Settings** | Whether self-registration is open, and on what terms |
-| **Registration Fields** | Which fields the registration form collects |
-| **Registration Approvals** | Queue of sign-ups awaiting an admin decision |
-| **Consent Categories** | Consent grouping |
-| **Consent Statistics** | How users answered consent prompts |
+| Section                    | What you manage                                      |
+| -------------------------- | ---------------------------------------------------- |
+| **Auth Flows**             | The steps a user goes through when authenticating    |
+| **Registration Settings**  | Whether self-registration is open, and on what terms |
+| **Registration Fields**    | Which fields the registration form collects          |
+| **Registration Approvals** | Queue of sign-ups awaiting an admin decision         |
+| **Consent Categories**     | Consent grouping                                     |
+| **Consent Statistics**     | How users answered consent prompts                   |
 
 ### Operations
 
-| Section | What you manage |
-|---|---|
-| **Sessions** | Active sessions, with the ability to revoke |
-| **Events** | Authentication events |
-| **Admin Events** | Administrative actions, separately from user events |
-| **Risk Dashboard** | Continuous-verification signals and risk scoring |
-| **Risk Policies** | What the risk engine does about them |
-| **Webhooks** | Outbound event delivery |
+| Section              | What you manage                                                       |
+| -------------------- | --------------------------------------------------------------------- |
+| **Sessions**         | Active sessions, with the ability to revoke                           |
+| **Events**           | Authentication events                                                 |
+| **Admin Events**     | Administrative actions, separately from user events                   |
+| **Risk Dashboard**   | Continuous-verification signals and risk scoring                      |
+| **Risk Policies**    | What the risk engine does about them                                  |
+| **Webhooks**         | Outbound event delivery                                               |
 | **Migration Wizard** | Import from Keycloak, Auth0, Zitadel or Authentik (super-admins only) |
 
 ---
@@ -115,17 +115,17 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 
 The realm **Overview** page holds the settings that apply to the realm as a whole, grouped into tabs:
 
-| Tab | Covers |
-|---|---|
-| **General** | Name, display name, enabled state |
-| **Tokens** | Access and refresh token lifespans, session timeouts |
-| **Email** | SMTP configuration and templates |
-| **SMS** | SMS provider configuration |
-| **Security** | Password policy, brute-force protection, MFA requirements |
-| **Events** | Which events are recorded, and for how long |
-| **Theme** | Theme selection |
-| **Magic Link** | Passwordless email sign-in |
-| **Locale** | Default locale |
+| Tab            | Covers                                                                                              |
+| -------------- | --------------------------------------------------------------------------------------------------- |
+| **General**    | Name, display name, enabled state                                                                   |
+| **Tokens**     | Access and refresh token lifespans, session timeouts                                                |
+| **Email**      | SMTP configuration and templates                                                                    |
+| **SMS**        | SMS provider configuration                                                                          |
+| **Security**   | Password policy, brute-force protection, MFA requirements                                           |
+| **Events**     | Which events are recorded, and for how long                                                         |
+| **Theme**      | Theme selection                                                                                     |
+| **Magic Link** | Passwordless sign-in on the login page: an emailed link and/or code ([guide](/guides/passwordless)) |
+| **Locale**     | Default locale                                                                                      |
 
 These settings have no environment-variable equivalents, with two exceptions: when a realm leaves its CAPTCHA secret or its SMS provider credentials empty, the server falls back to `RECAPTCHA_SECRET_KEY` / `HCAPTCHA_SECRET_KEY` and the SMS provider variables in [Environment Variables](/configuration/environment-variables).
 

@@ -120,6 +120,8 @@ model Realm {
   magicLinkRateLimitWindowSeconds Int     @default(900) @map("magic_link_rate_limit_window_seconds")
   magicLinkEmailSubject           String? @map("magic_link_email_subject")
   magicLinkEmailTemplate          String? @map("magic_link_email_template")
+  /// Offer "Email me a code" on the hosted sign-in page (passwordless).
+  emailOtpLoginEnabled            Boolean @default(false) @map("email_otp_login_enabled")
 
   // Password policies
   passwordMinLength           Int     @default(8) @map("password_min_length")
