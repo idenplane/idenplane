@@ -25,4 +25,15 @@ export class UpdateSsoConnectionDto {
   @IsOptional()
   @IsObject()
   config?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    example: 'acme-okta',
+    nullable: true,
+    description:
+      'Alias of the realm identity provider this connection signs users in through; null unlinks it.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  identityProviderAlias?: string | null;
 }

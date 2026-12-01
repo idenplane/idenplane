@@ -6,6 +6,7 @@ import {
   ForbiddenException,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -16,6 +17,7 @@ import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
 import { CaptchaService } from '../captcha/captcha.service.js';
+import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import {
   RegisterDto,
   ApproveRegistrationDto,
@@ -52,6 +54,8 @@ export class RegistrationService {
     private readonly webhooksService: WebhooksService,
     private readonly captchaService: CaptchaService,
     private readonly config: ConfigService,
+    @Optional()
+    private readonly organizations?: OrganizationHomeRealmService,
   ) {}
 
   /**
@@ -333,10 +337,13 @@ export class RegistrationService {
     // approving a pending registration is an admin action
     // (approveRegistration), and an account an admin disabled must not come
     // back because its owner still holds a verification link.
-    await this.prisma.user.update({
+    const verified = await this.prisma.user.update({
       where: { id: user.id },
       data: { emailVerified: true },
     });
+    // A proven address in an organization's verified domain makes the user
+    // a member, where the organization auto-assigns members.
+    await this.organizations?.autoAssignUserByEmailDomain(realm.id, verified);
 
     return { success: true, userId: user.id };
   }

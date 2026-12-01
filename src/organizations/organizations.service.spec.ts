@@ -665,53 +665,6 @@ describe('OrganizationsService', () => {
     });
   });
 
-  // ─── autoAssignUserByEmailDomain ─────────────────────────
-
-  describe('autoAssignUserByEmailDomain', () => {
-    it('should add user to organizations with matching verified domain', async () => {
-      prisma.organization.findMany.mockResolvedValue([mockOrg]);
-      prisma.organizationMember.upsert.mockResolvedValue(mockMember);
-
-      await service.autoAssignUserByEmailDomain(
-        'realm-1',
-        'user-1',
-        'alice@acme.com',
-      );
-
-      expect(prisma.organizationMember.upsert).toHaveBeenCalledWith({
-        where: {
-          organizationId_userId: {
-            organizationId: 'org-1',
-            userId: 'user-1',
-          },
-        },
-        create: { organizationId: 'org-1', userId: 'user-1', role: 'member' },
-        update: {},
-      });
-    });
-
-    it('should do nothing when email has no domain part', async () => {
-      await service.autoAssignUserByEmailDomain(
-        'realm-1',
-        'user-1',
-        'no-at-sign',
-      );
-      expect(prisma.organization.findMany).not.toHaveBeenCalled();
-    });
-
-    it('should do nothing when no organizations have a matching domain', async () => {
-      prisma.organization.findMany.mockResolvedValue([]);
-
-      await service.autoAssignUserByEmailDomain(
-        'realm-1',
-        'user-1',
-        'alice@unknown.com',
-      );
-
-      expect(prisma.organizationMember.upsert).not.toHaveBeenCalled();
-    });
-  });
-
   // ─── SSO Connections ─────────────────────────────────────
 
   describe('createSsoConnection', () => {
@@ -734,6 +687,121 @@ describe('OrganizationsService', () => {
           type: 'oidc',
           name: 'Corporate OIDC',
           enabled: true,
+        }),
+      });
+    });
+  });
+
+  describe('SSO connection identity provider', () => {
+    it('links a connection to an identity provider of the realm', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.identityProvider.findUnique.mockResolvedValue({ id: 'idp-1' });
+      prisma.organizationSsoConnection.create.mockResolvedValue(
+        mockSsoConnection,
+      );
+
+      await service.createSsoConnection(mockRealm, 'acme-corp', {
+        type: 'oidc',
+        name: 'Corporate OIDC',
+        config: {},
+        identityProviderAlias: 'acme-okta',
+      });
+
+      expect(prisma.identityProvider.findUnique).toHaveBeenCalledWith({
+        where: { realmId_alias: { realmId: 'realm-1', alias: 'acme-okta' } },
+        select: { id: true },
+      });
+      expect(prisma.organizationSsoConnection.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({ identityProviderAlias: 'acme-okta' }),
+      });
+    });
+
+    it('refuses an identity provider the realm does not have', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.identityProvider.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.createSsoConnection(mockRealm, 'acme-corp', {
+          type: 'oidc',
+          name: 'Corporate OIDC',
+          config: {},
+          identityProviderAlias: 'elsewhere',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.organizationSsoConnection.create).not.toHaveBeenCalled();
+
+      prisma.organizationSsoConnection.findFirst.mockResolvedValue(
+        mockSsoConnection,
+      );
+      await expect(
+        service.updateSsoConnection(mockRealm, 'acme-corp', 'sso-1', {
+          identityProviderAlias: 'elsewhere',
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.organizationSsoConnection.update).not.toHaveBeenCalled();
+    });
+
+    it('unlinks with null without a lookup', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationSsoConnection.findFirst.mockResolvedValue(
+        mockSsoConnection,
+      );
+      prisma.organizationSsoConnection.update.mockResolvedValue(
+        mockSsoConnection,
+      );
+
+      await service.updateSsoConnection(mockRealm, 'acme-corp', 'sso-1', {
+        identityProviderAlias: null,
+      });
+
+      expect(prisma.identityProvider.findUnique).not.toHaveBeenCalled();
+      expect(prisma.organizationSsoConnection.update).toHaveBeenCalledWith({
+        where: { id: 'sso-1' },
+        data: expect.objectContaining({ identityProviderAlias: null }),
+      });
+    });
+  });
+
+  describe('home-realm settings', () => {
+    it('are off for a new organization unless asked for', async () => {
+      prisma.organization.findUnique.mockResolvedValue(null);
+      prisma.organization.create.mockResolvedValue(mockOrg);
+
+      await service.create(mockRealm, { slug: 'acme-corp', name: 'Acme' });
+      expect(prisma.organization.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          ssoRedirectByEmailDomain: false,
+          autoAssignMembers: false,
+        }),
+      });
+    });
+
+    it('are saved by create and update', async () => {
+      prisma.organization.findUnique.mockResolvedValue(null);
+      prisma.organization.create.mockResolvedValue(mockOrg);
+      await service.create(mockRealm, {
+        slug: 'acme-corp',
+        name: 'Acme',
+        ssoRedirectByEmailDomain: true,
+        autoAssignMembers: true,
+      });
+      expect(prisma.organization.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          ssoRedirectByEmailDomain: true,
+          autoAssignMembers: true,
+        }),
+      });
+
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organization.update.mockResolvedValue(mockOrg);
+      await service.update(mockRealm, 'acme-corp', {
+        ssoRedirectByEmailDomain: false,
+      });
+      expect(prisma.organization.update).toHaveBeenCalledWith({
+        where: { realmId_slug: { realmId: 'realm-1', slug: 'acme-corp' } },
+        data: expect.objectContaining({
+          ssoRedirectByEmailDomain: false,
+          autoAssignMembers: undefined,
         }),
       });
     });

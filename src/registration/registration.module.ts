@@ -8,6 +8,7 @@ import { VerificationModule } from '../verification/verification.module.js';
 import { PasswordPolicyModule } from '../password-policy/password-policy.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
+import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { CaptchaModule } from '../captcha/captcha.module.js';
     PasswordPolicyModule,
     ThemeModule,
     CaptchaModule,
+    OrganizationsCoreModule,
   ],
   controllers: [RegistrationController],
   providers: [RegistrationService],

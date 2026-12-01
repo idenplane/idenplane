@@ -2053,6 +2053,14 @@ model Organization {
   // Domain verification
   verifiedDomains String[] @default([]) @map("verified_domains")
 
+  // Home-realm discovery: a sign-in with an email address in a verified
+  // domain goes to the organization's SSO connection instead of asking for
+  // a password. Off until an admin turns it on.
+  ssoRedirectByEmailDomain Boolean @default(false) @map("sso_redirect_by_email_domain")
+  // Users with a verified address in a verified domain, or who sign in
+  // through one of the organization's SSO connections, become members.
+  autoAssignMembers        Boolean @default(false) @map("auto_assign_members")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -2101,6 +2109,9 @@ model OrganizationSsoConnection {
   name           String
   enabled        Boolean      @default(true)
   config         Json
+  /// The realm identity provider (its alias) the connection signs users in
+  /// through, with the broker. Null: the connection routes no sign-in.
+  identityProviderAlias String? @map("identity_provider_alias")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 

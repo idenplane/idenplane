@@ -162,6 +162,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/organization-sso',
+          label: 'Organization SSO',
+        },
+        {
+          type: 'doc',
           id: 'guides/authorization',
           label: 'Authorization',
         },

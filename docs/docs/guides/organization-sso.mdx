@@ -1,0 +1,91 @@
+---
+id: organization-sso
+title: Organization SSO and home-realm discovery
+description: Send users whose email address is in an organization's verified domain to that organization's identity provider, and add them to the organization automatically.
+---
+
+# Organization SSO and home-realm discovery
+
+An **organization** groups the users of one customer inside a realm. Once the organization has proved it owns its email domains and has linked its own identity provider (Okta, Microsoft Entra ID, ADFS, Google Workspace, another Idenplane...), Idenplane can:
+
+- **send its users to that identity provider** when they type their work address on the sign-in page, instead of asking them for a password (_home-realm discovery_, like Keycloak's organization option "Redirect when email domain matches");
+- **add them as members** of the organization when they sign in that way, or when they otherwise prove an address in one of its domains.
+
+Both are settings of the organization, off until an admin turns them on.
+
+## 1. Verify the organization's domains
+
+Only a domain the organization has verified routes sign-ins or adds members. Verification proves control of the domain's DNS:
+
+```bash
+# The TXT record to publish
+curl -X POST https://idp.example.com/admin/realms/acme/organizations/corp/verify-domain/initiate \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"domain":"corp.example"}'
+# {"txtRecord":"_idenplane-challenge.corp.example","txtValue":"idenplane-domain-verification=…"}
+
+# Once the record is published
+curl -X POST https://idp.example.com/admin/realms/acme/organizations/corp/verify-domain \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"domain":"corp.example"}'
+```
+
+The organization's `verifiedDomains` lists the domains that passed.
+
+## 2. Link the organization's identity provider
+
+Add the organization's provider as an identity provider of the realm, as for any federated sign-in ([OpenID Connect](/guides/authentication#identity-providers) or [SAML](/guides/saml-identity-providers)). Then link it to the organization with an SSO connection:
+
+```bash
+curl -X POST https://idp.example.com/admin/realms/acme/organizations/corp/sso-connections \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"type":"oidc","name":"Corp Okta","config":{},"identityProviderAlias":"corp-okta"}'
+```
+
+`identityProviderAlias` must name an identity provider of the same realm (`400` otherwise); `PUT …/sso-connections/{id}` with `"identityProviderAlias": null` unlinks it. The sign-in itself goes through the identity broker, with everything it checks for any federated sign-in: PKCE and a nonce towards an OIDC provider, the ID token's signature, issuer, audience and nonce when the provider is set up for them, the SAML response's signature and audience, and the realm's MFA policy afterwards.
+
+In the admin console: **Organizations → (organization) → Single sign-on → Link an identity provider**.
+
+## 3. Turn on home-realm discovery and automatic membership
+
+```bash
+curl -X PUT https://idp.example.com/admin/realms/acme/organizations/corp \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"ssoRedirectByEmailDomain":true,"autoAssignMembers":true}'
+```
+
+| Setting                    | Default | Effect                                                                                                                 |
+| -------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `ssoRedirectByEmailDomain` | `false` | A sign-in with an address in one of the organization's verified domains goes to its linked, enabled identity provider. |
+| `autoAssignMembers`        | `false` | Users become members (role `member`) as described below.                                                               |
+
+Both are in the admin console (**Single sign-on** card), the admin API and realm export and import (with the connections' `identityProviderAlias`).
+
+## What the user sees
+
+The built-in sign-in page stays a single page: username or email, and password. While any organization of the realm routes by domain, the password field is no longer required and a short hint says that a work address can be entered without a password.
+
+- **An address in a routed domain** (for example `bob@corp.example`) goes to the organization's identity provider when the form is submitted, whether or not a password was typed (none is checked). The provider receives the address as its `login_hint`, so the user does not type it again.
+- **Anything else** (a username, an address in a domain no organization has verified, or a realm where no organization routes) takes the password sign-in exactly as before. An empty password is a failed sign-in, like a wrong one.
+- Whether an address is routed depends only on its domain and the organization's settings, never on whether an account exists: the answers for existing and unknown accounts stay the same, so the page reveals no accounts.
+
+The authorization request can skip the page too:
+
+- **`login_hint`** with an address in a routed domain goes straight to the organization's provider.
+- **`kc_idp_hint=<alias>`** naming an enabled identity provider of the realm goes straight to that provider, as in Keycloak. An unknown or disabled alias is ignored and the page is shown.
+
+Routing needs an authorization request (`client_id` and `redirect_uri`), as the "Sign in with …" buttons do. A login bound to a [custom authentication flow](/guides/auth-flows) follows its flow; use a `social` step there.
+
+### Why a single page
+
+Identifier-first (asking for the address, then for the password on a second page) would change the sign-in of every user of the realm, every custom theme, password managers and passkey autofill. Leaving the password empty for a routed address keeps the page and its behaviour for everyone else, and needs no second round trip.
+
+## Automatic membership
+
+With `autoAssignMembers` on, a user becomes a member of the organization when their **verified** email address is in one of its verified domains, or when they sign in through one of its linked identity providers (also with a verified address):
+
+- on a federated sign-in, first or later (the address counts as verified when the provider says so and the identity provider has `trustEmail`);
+- when they confirm their address with the verification link;
+- when an admin creates the user, or updates them, with `emailVerified: true`.
+
+A self-registered user whose address has not been confirmed with the link is not added, even in a realm that does not require email verification: an unverified address proves nothing. Existing memberships and their roles are left as they are.

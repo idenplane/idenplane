@@ -1,4 +1,3 @@
-import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Injectable,
   BadRequestException,
@@ -73,6 +72,8 @@ export class OrganizationsService {
         logoUrl: dto.logoUrl,
         primaryColor: dto.primaryColor,
         requireMfa: dto.requireMfa ?? false,
+        ssoRedirectByEmailDomain: dto.ssoRedirectByEmailDomain ?? false,
+        autoAssignMembers: dto.autoAssignMembers ?? false,
         verifiedDomains: [],
       },
     });
@@ -108,6 +109,8 @@ export class OrganizationsService {
         logoUrl: dto.logoUrl,
         primaryColor: dto.primaryColor,
         requireMfa: dto.requireMfa,
+        ssoRedirectByEmailDomain: dto.ssoRedirectByEmailDomain,
+        autoAssignMembers: dto.autoAssignMembers,
       },
     });
   }
@@ -404,41 +407,29 @@ export class OrganizationsService {
     return { domain, verified: true };
   }
 
-  // ─── Auto-assign by email domain ─────────────────────────
-
-  /**
-   * Called after a user registers in a realm.  Finds any organization in that
-   * realm whose verified domains contain the user's email domain and auto-adds
-   * the user as a member.
-   */
-  async autoAssignUserByEmailDomain(
-    realmId: string,
-    userId: string,
-    email: string,
-  ) {
-    const domain = emailDomain(email);
-    if (!domain) return;
-
-    const orgs = await this.prisma.organization.findMany({
-      where: {
-        realmId,
-        enabled: true,
-        verifiedDomains: { has: domain },
-      },
-    });
-
-    for (const org of orgs) {
-      await this.prisma.organizationMember.upsert({
-        where: {
-          organizationId_userId: { organizationId: org.id, userId },
-        },
-        create: { organizationId: org.id, userId, role: 'member' },
-        update: {},
-      });
-    }
-  }
+  // Auto-assignment by email domain (and home-realm discovery) is in
+  // OrganizationHomeRealmService, which the sign-in code imports.
 
   // ─── SSO Connections ─────────────────────────────────────
+
+  /**
+   * An SSO connection signs in through an identity provider of the same
+   * realm (the broker, with its PKCE, nonce and id_token checks).
+   */
+  private async requireIdentityProvider(
+    realm: Realm,
+    alias: string,
+  ): Promise<void> {
+    const idp = await this.prisma.identityProvider.findUnique({
+      where: { realmId_alias: { realmId: realm.id, alias } },
+      select: { id: true },
+    });
+    if (!idp) {
+      throw new BadRequestException(
+        `Identity provider '${alias}' not found in this realm`,
+      );
+    }
+  }
 
   async createSsoConnection(
     realm: Realm,
@@ -446,6 +437,9 @@ export class OrganizationsService {
     dto: CreateSsoConnectionDto,
   ) {
     const org = await this.findOne(realm, slug);
+    if (dto.identityProviderAlias) {
+      await this.requireIdentityProvider(realm, dto.identityProviderAlias);
+    }
 
     return this.prisma.organizationSsoConnection.create({
       data: {
@@ -453,6 +447,7 @@ export class OrganizationsService {
         type: dto.type,
         name: dto.name,
         enabled: dto.enabled ?? true,
+        identityProviderAlias: dto.identityProviderAlias ?? null,
         config: ssoConnectionSecrets.forWrite(
           this.crypto,
           dto.config,
@@ -487,12 +482,17 @@ export class OrganizationsService {
     dto: UpdateSsoConnectionDto,
   ) {
     const conn = await this.getSsoConnection(realm, slug, connectionId);
+    if (dto.identityProviderAlias) {
+      await this.requireIdentityProvider(realm, dto.identityProviderAlias);
+    }
 
     return this.prisma.organizationSsoConnection.update({
       where: { id: conn.id },
       data: {
         name: dto.name,
         enabled: dto.enabled,
+        // null unlinks the connection from its identity provider.
+        identityProviderAlias: dto.identityProviderAlias,
         // The config sent replaces the stored one; a secret sent back as the
         // placeholder keeps the stored value at the same path.
         config:

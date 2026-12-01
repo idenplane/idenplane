@@ -65,6 +65,7 @@ import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { CaptchaService } from '../captcha/captcha.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
+import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import {
   CAPTCHA_TOKEN_FIELD,
   captchaCspSources,
@@ -130,6 +131,7 @@ export class LoginController {
     private readonly passwords: PasswordVerificationService,
     private readonly sessions: SessionsService,
     private readonly loginCaptcha: LoginCaptchaService,
+    private readonly homeRealm: OrganizationHomeRealmService,
   ) {}
 
   /**
@@ -187,6 +189,25 @@ export class LoginController {
     // A login bound to a custom flow renders that flow's current step.
     if (await this.flowRuntime.showLoginPage(realm, query, req, res)) return;
 
+    // A kc_idp_hint naming an enabled identity provider, or a login_hint in
+    // an organization's verified domain (home-realm discovery), goes
+    // straight to that provider. Not after a failed attempt (error=...).
+    if (!query['error']) {
+      const alias =
+        (await this.homeRealm.identityProviderByHint(
+          realm.id,
+          query['kc_idp_hint'],
+        )) ??
+        (await this.homeRealm.identityProviderFor(
+          realm.id,
+          query['login_hint'],
+        ));
+      const brokerUrl = alias
+        ? this.brokerLoginUrl(realm, alias, query, query['login_hint'])
+        : null;
+      if (brokerUrl) return res.redirect(302, brokerUrl);
+    }
+
     const csrfToken = this.setCsrfCookie(realm, res);
     // Build a properly percent-encoded register link so the hosted page does
     // not emit a URL with literal spaces (scope) or an unencoded redirect_uri,
@@ -226,6 +247,9 @@ export class LoginController {
     // its CSP, are the same as without CAPTCHA.
     const captcha = await this.loginCaptchaWidget(realm, query, req);
     const enforceAcr = isEnforceAcrOnFreshLoginEnabled();
+    // With home-realm discovery on, the password may be left empty: an
+    // address in an organization's verified domain goes to its SSO.
+    const organizationSso = await this.homeRealm.isActive(realm.id);
     this.themeRender.render(
       res,
       realm,
@@ -255,11 +279,34 @@ export class LoginController {
         login_hint: query['login_hint'] ?? '',
         registerUrl,
         identityProviders,
+        organizationSso,
         csrfToken,
       },
       req,
       captcha ? { cspSources: captchaCspSources(captcha.provider) } : undefined,
     );
+  }
+
+  /**
+   * The broker's sign-in URL for `alias`, carrying the authorization
+   * request (as the "Sign in with ..." buttons do) and the address typed or
+   * hinted, which an OIDC provider gets as its login_hint. Null without a
+   * client_id and redirect_uri: the broker needs an authorization request.
+   */
+  private brokerLoginUrl(
+    realm: Realm,
+    alias: string,
+    params: Record<string, string | undefined>,
+    loginHint: string | undefined,
+  ): string | null {
+    if (!params['client_id'] || !params['redirect_uri']) return null;
+    const qs = new URLSearchParams(
+      pickOAuthParams(params, loginFormParamKeys()),
+    );
+    if (typeof loginHint === 'string' && loginHint) {
+      qs.set('login_hint', loginHint.trim());
+    }
+    return `/realms/${realm.name}/broker/${encodeURIComponent(alias)}/login?${qs.toString()}`;
   }
 
   /**
@@ -316,6 +363,19 @@ export class LoginController {
     ) {
       return;
     }
+    // Home-realm discovery: an address in a verified domain of an
+    // organization that routes by domain goes to its SSO connection, with
+    // or without a password typed (none is checked). Whether it is routed
+    // depends only on the domain and the configuration, never on whether an
+    // account exists; anything else takes the password path unchanged.
+    const homeIdp = await this.homeRealm.identityProviderFor(
+      realm.id,
+      body.username,
+    );
+    const homeBrokerUrl = homeIdp
+      ? this.brokerLoginUrl(realm, homeIdp, b, body.username)
+      : null;
+    if (homeBrokerUrl) return res.redirect(homeBrokerUrl);
     try {
       // After failed sign-ins (captchaOnLogin) a CAPTCHA is checked before
       // the password; a missing or wrong one answers "Invalid credentials".
@@ -1552,10 +1612,13 @@ export class LoginController {
       );
     }
 
-    await this.prisma.user.update({
+    const verified = await this.prisma.user.update({
       where: { id: result.userId },
       data: { emailVerified: true },
     });
+    // A proven address in an organization's verified domain makes the user
+    // a member, where the organization auto-assigns members.
+    await this.homeRealm.autoAssignUserByEmailDomain(realm.id, verified);
 
     this.themeRender.render(
       res,
