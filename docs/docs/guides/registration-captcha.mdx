@@ -108,8 +108,20 @@ With `captchaOnLogin`, the hosted sign-in page (`/realms/<realm>/login`) asks fo
 - **Fails closed**, like registration: when the provider can't be reached or the realm's provider settings are incomplete, a sign-in that needs a CAPTCHA is refused with "Sign-in is temporarily unavailable. Please try again later." Sign-ins that need none go through.
 - **Defaults.** Off for realms that existed before 0.18.0. A realm created through the admin API from then on gets it on when it is created with a complete provider (provider, site key and secret), off otherwise.
 
+### Custom authentication flows
+
+A [custom authentication flow](./auth-flows.mdx) bound to the login applies the same rule to its `password` and `ldap` steps, and to a password fallback of another step (since 0.19.0): the same failures make it required, it is checked before the password, a missing or wrong answer gets "Invalid credentials" and is not counted (neither as a failed sign-in nor as a failed attempt of the flow, and it never moves the flow to the step's fallback), and it fails closed. The step's page shows the widget like the built-in sign-in page. Once a flow has identified the user (a password step after a passkey step, say), the account is the identified user.
+
+### Password step-up
+
+A password step-up (`acr=urn:idenplane:acr:password` at `/realms/<realm>/step-up`) re-checks the session user's password, and follows the same rule for that user and the client IP (since 0.19.0):
+
+- `POST .../step-up/verify` takes the answer in `captcha_token` (or in the provider's own field, `g-recaptcha-response` or `h-captcha-response`). It is checked before the password. A missing or wrong answer gets the same `401` "Invalid password" as a wrong password, and is not counted as a failed sign-in.
+- A `401` "Invalid password" carries `"captcha_required": true` and a `captcha` object when the next attempt must come with an answer: `provider` (`recaptcha` or `hcaptcha`), `site_key`, `script_url` (the provider's script) and `token_field`. Render the widget with them (with reCAPTCHA v3, run it with the action `login`) and send its answer with the password. A `GET .../step-up/challenge` that asks for a password returns the same `captcha` object while one is required.
+- When the CAPTCHA cannot be verified, the step-up is refused with `503` "Sign-in is temporarily unavailable. Please try again later."
+
 :::note What it does not cover
-The **password grant** (`grant_type=password` at the token endpoint) has no page to show a widget on, so it never asks for a CAPTCHA. It stays protected by the per-account lockout and the per-IP lockout. A **custom authentication flow** bound to the login renders its own steps and is not affected either.
+The **password grant** (`grant_type=password` at the token endpoint) has no page to show a widget on, so it never asks for a CAPTCHA. It stays protected by the per-account lockout and the per-IP lockout.
 
 A page that shows the widget only after an account's failures also tells whoever tries that account that it has recent failures, and so that it exists. That person has usually caused those failures themselves, and their own IP needs the CAPTCHA by then too.
 :::
@@ -120,7 +132,7 @@ With `captchaOnResetPassword` (off by default), the hosted forgot-password page 
 
 ### Custom themes
 
-A custom `login.hbs` receives `captcha` while the sign-in page needs a CAPTCHA, and a custom `forgot-password.hbs` while `captchaOnResetPassword` is on, with the same fields as on the register page. Render the widget the way the built-in templates do before you turn these settings on; without it, users who need a CAPTCHA cannot sign in or ask for a reset.
+A custom `login.hbs` receives `captcha` while the sign-in page, or a custom flow's password step, needs a CAPTCHA, and a custom `forgot-password.hbs` while `captchaOnResetPassword` is on, with the same fields as on the register page. Render the widget the way the built-in templates do before you turn these settings on; without it, users who need a CAPTCHA cannot sign in or ask for a reset.
 
 ## The registration API
 
