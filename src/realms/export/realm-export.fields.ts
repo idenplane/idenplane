@@ -271,6 +271,7 @@ export const EXPORT_MODELS = {
       jwks: 'Json?',
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
+      policyEnforcementMode: 'PolicyEnforcementMode @default',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },

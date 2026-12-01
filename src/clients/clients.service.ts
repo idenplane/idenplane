@@ -49,6 +49,7 @@ const CLIENT_SELECT = {
   jwksUri: true,
   nhiIdentityId: true,
   resourceIdentifier: true,
+  policyEnforcementMode: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -245,6 +246,7 @@ export class ClientsService {
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
+        policyEnforcementMode: dto.policyEnforcementMode,
         serviceAccountUserId,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
@@ -481,6 +483,7 @@ export class ClientsService {
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
+        policyEnforcementMode: dto.policyEnforcementMode,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:

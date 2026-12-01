@@ -64,3 +64,31 @@ export async function testPolicy(
   );
   return data;
 }
+
+export interface UserDecisionRequest {
+  /** The user's id or username. */
+  user: string;
+  action: string;
+  /** Decide as this client: its client-scoped policies apply too. */
+  clientId?: string;
+  resource?: { type?: string; id?: string; attributes?: Record<string, unknown> };
+}
+
+export interface UserDecision {
+  decision: 'PERMIT' | 'DENY' | 'NOT_APPLICABLE';
+  policies: string[];
+  /** The subject the server built from the user. */
+  subject: Record<string, unknown>;
+}
+
+/** The decision for a stored user, with the subject built by the server. */
+export async function decideForUser(
+  realmName: string,
+  payload: UserDecisionRequest,
+): Promise<UserDecision> {
+  const { data } = await apiClient.post<UserDecision>(
+    `/realms/${realmName}/policies/decide`,
+    payload,
+  );
+  return data;
+}

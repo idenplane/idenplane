@@ -165,6 +165,8 @@ export type TokenEndpointAuthMethod =
   | 'self_signed_tls_client_auth'
   | 'private_key_jwt';
 
+export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
+
 export interface Client {
   id: string;
   realmId: string;
@@ -191,6 +193,12 @@ export interface Client {
    * token requested with `resource` set to it has it as its `aud`.
    */
   resourceIdentifier?: string | null;
+  /**
+   * Whether the realm's authorization policies decide if this client gets
+   * tokens for a user: DISABLED (default), PERMISSIVE (refused on DENY) or
+   * ENFORCING (issued only on PERMIT).
+   */
+  policyEnforcementMode?: PolicyEnforcementMode;
   serviceAccountUserId: string | null;
   /** null: inferred from clientType (a secret method, or none). */
   tokenEndpointAuthMethod?: TokenEndpointAuthMethod | null;

@@ -419,6 +419,17 @@ enum TokenEndpointAuthMethod {
   private_key_jwt
 }
 
+/// How the realm's authorization policies gate the tokens a client gets
+/// for a user (see src/authorization/client-access-policy.service.ts).
+enum PolicyEnforcementMode {
+  /// Policies are not checked when tokens are issued (the default).
+  DISABLED
+  /// Refused only when a policy explicitly denies (DENY).
+  PERMISSIVE
+  /// Issued only when a policy permits (PERMIT); no matching policy refuses.
+  ENFORCING
+}
+
 model Client {
   id             String     @id @default(uuid())
   realmId        String     @map("realm_id")
@@ -484,6 +495,11 @@ model Client {
   /// `aud` is this URI, and the client may introspect such tokens. Unique in
   /// the realm; null for an ordinary client.
   resourceIdentifier String? @map("resource_identifier")
+
+  /// Whether the realm's authorization policies decide if this client may
+  /// get tokens (and authorization codes) for a user. DISABLED for every
+  /// existing and new client until an admin turns it on.
+  policyEnforcementMode PolicyEnforcementMode @default(DISABLED) @map("policy_enforcement_mode")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

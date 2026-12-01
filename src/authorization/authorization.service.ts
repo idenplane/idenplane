@@ -15,6 +15,7 @@ import {
   type PolicyEvaluationResult,
   type PolicyMatchDetail,
 } from './policy-engine.js';
+import { decisionOf, type DecisionOutcome } from './policy-enforcement.js';
 import type { CreatePolicyDto } from './authorization.dto.js';
 import type { UpdatePolicyDto } from './authorization.dto.js';
 import type { EvaluatePolicyDto } from './authorization.dto.js';
@@ -149,6 +150,21 @@ export class AuthorizationService {
   }
 
   /**
+   * The three-valued decision (PERMIT, DENY or NOT_APPLICABLE) of the
+   * realm's policies for `request`, whose subject the caller built from the
+   * user (see SubjectAttributesService), never from request input.
+   */
+  async decide(
+    realm: Pick<Realm, 'id' | 'name'>,
+    request: PolicyEvaluationRequest,
+  ): Promise<DecisionOutcome & { evaluation: PolicyEvaluationResult }> {
+    const policies = await this.getCachedPolicies(realm.id);
+    const evaluation = evaluatePolicies(policies, request);
+    this.warnIndeterminate(realm, evaluation.matchedPolicies);
+    return { ...decisionOf(evaluation), evaluation };
+  }
+
+  /**
    * Test a single specific policy against a request, without considering other
    * policies in the realm.  Useful for debugging policy logic.
    */
@@ -186,7 +202,10 @@ export class AuthorizationService {
    * in the log, so the operator can find and fix it; the upgrade health
    * check lists them too.
    */
-  private warnIndeterminate(realm: Realm, details: PolicyMatchDetail[]): void {
+  private warnIndeterminate(
+    realm: Pick<Realm, 'name'>,
+    details: PolicyMatchDetail[],
+  ): void {
     for (const d of details) {
       if (!d.indeterminate) continue;
       const reasons = d.conditionResults
