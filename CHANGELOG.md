@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-12-01
+
+Idenplane can now protect your APIs and serve B2B customers. An application can get an access token for one of your APIs with its own scopes (`orders:read`), the token's audience is that API, and the API can introspect it. Confidential clients can authenticate with a signed JWT (`private_key_jwt`) instead of a secret. Organizations come into sign-in: a user's organizations can be in the tokens, an organization's `requireMfa` is enforced, invitations are emailed and accepted by the user, and a work address can go straight to the organization's identity provider. Sign-in hardening from 0.18.0 is completed: a locked account cannot sign in with a passkey, and the CAPTCHA covers custom flows and step-up. Database migrations run at startup, and members of organizations with `requireMfa` must use a second factor: read _Before you upgrade_.
+
 ### Added
 
 - **`private_key_jwt` client authentication (RFC 7523 §2.2, OpenID Connect Core §9).** A confidential client can authenticate with a short-lived JWT signed by a private key it holds, instead of sending a secret. Set the client's `tokenEndpointAuthMethod` to `private_key_jwt` and register its public keys with exactly one of `jwks` (an inline JWK Set: public RSA keys of 2048 bits or more, or P-256 keys) or `jwksUri` (https; fetched through the SSRF-safe client, cached for 5 minutes, and fetched again, at most every 30 seconds, when an assertion names an unknown `kid`). Such a client is created without a secret.
@@ -81,6 +85,11 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Password step-up and the sign-in CAPTCHA:** in a realm with `captchaOnLogin` on (the default for realms created since 0.18.0 with a complete CAPTCHA provider), a password step-up now needs a CAPTCHA answer after failed sign-ins, as the sign-in page does. A client that offers password step-up must render the widget from the `captcha` object of the `401` answer (`captcha_required: true`) and send the answer in `captcha_token`; until it does, a user who needs a CAPTCHA cannot complete a password step-up. The custom flows' password steps use the built-in templates' widget, so a custom `login.hbs` must render `captcha` (as 0.18.0 already asked for the sign-in page).
 
 - **Protecting an API:** a database migration adds `resource_identifier` (null) to `clients`, `resource` (empty) to `authorization_codes` and `refresh_tokens`, and two cache triggers on the client scope assignments. Tokens of existing clients do not change, with one exception: a client that has a **custom** client scope (one you created) assigned as a **default** scope now gets it in its tokens' `scope`, with its mappers, as Keycloak does; before, it was dropped. Review such assignments, or make them optional. A request that names a client scope of the realm not assigned to the client is now refused with `invalid_scope` instead of the scope being dropped. A custom theme with its own login or registration form should add the `resource` hidden field (see the guide) if its applications send `resource` on the authorization request.
+
+- **private_key_jwt:** a database migration adds the `private_key_jwt` method, the nullable `clients.jwks` and `clients.jwks_uri` columns and the `client_assertion_jtis` table. Existing clients are unchanged. One behaviour changes: a request that sends both a client secret and a `client_assertion` is now refused with `400 invalid_request` (one method per request); before, the assertion was ignored.
+- **Organizations:** two database migrations add the built-in `organization` client scope to every realm (assigned to no client, so no token changes) and the organization settings `ssoRedirectByEmailDomain` and `autoAssignMembers` (both off) and `identityProviderAlias` on SSO connections.
+- **Organizations with `requireMfa`:** the setting is now enforced. Members of an enabled organization with `requireMfa` on must complete a second factor at every sign-in, are taken to TOTP enrolment at their next sign-in if they have none, can no longer use the password grant, and their existing password-only SSO sessions stop being accepted. Check which organizations have it on before upgrading.
+- **`kc_idp_hint`:** an authorization request with `kc_idp_hint` naming an enabled identity provider of the realm now goes straight to that provider. It used to be ignored.
 
 ## [0.18.0] - 2026-12-01
 
@@ -1365,7 +1374,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.18.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.19.0...HEAD
+[0.19.0]: https://github.com/idenplane/idenplane/releases/tag/v0.19.0
 [0.18.0]: https://github.com/idenplane/idenplane/releases/tag/v0.18.0
 [0.17.0]: https://github.com/idenplane/idenplane/releases/tag/v0.17.0
 [0.16.0]: https://github.com/idenplane/idenplane/releases/tag/v0.16.0
