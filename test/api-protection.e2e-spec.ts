@@ -309,4 +309,27 @@ describe('Protecting an API (e2e)', () => {
       .send({ clientId: 'orders-api-2', resourceIdentifier: API })
       .expect(409);
   });
+
+  it('refuses a client scope name with markup, without echoing it, and discovery never shows it', async () => {
+    const name = '<script>x</script>';
+    const res = await admin('post', '/client-scopes')
+      .send({ name })
+      .expect(400);
+    expect(JSON.stringify(res.body)).not.toContain('<script>');
+    expect(JSON.stringify(res.body)).toContain(
+      'name may contain only letters, digits and : . _ - / * (1 to 255 characters)',
+    );
+
+    // A name stored before the rule (here, written behind the API) keeps
+    // working but is never listed in the public discovery document.
+    await ctx.prisma.clientScope.create({
+      data: { realmId: seeded.realm.id, name: '<b>legacy</b>' },
+    });
+    const discovery = await request(app.getHttpServer())
+      .get(`/realms/${REALM}/.well-known/openid-configuration`)
+      .expect(200);
+    expect(JSON.stringify(discovery.body)).not.toContain('<script>');
+    expect(JSON.stringify(discovery.body)).not.toContain('legacy');
+    expect(discovery.body.scopes_supported).toContain('orders:read');
+  });
 });

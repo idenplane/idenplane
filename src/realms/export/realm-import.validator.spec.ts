@@ -299,3 +299,30 @@ describe('isRealmSlug', () => {
     expect(isRealmSlug(name)).toBe(ok);
   });
 });
+
+describe('validateV2Import: client scope names', () => {
+  it('skips a scope whose name the admin API would refuse, with a warning that does not repeat it', () => {
+    const payload = base();
+    payload['clientScopes'].push({
+      name: '<script>x</script>',
+      protocolMappers: [],
+    });
+    payload['clients'][0]['optionalScopes'] = ['<script>x</script>'];
+
+    const result = validateV2Import(payload);
+
+    // Not a failed import, and the assignment to it is not a problem.
+    expect(result.problems).toEqual([]);
+    expect(result.warnings).toEqual([
+      'clientScopes[1]: not imported, its name may contain only letters, digits and : . _ - / * (1 to 255 characters); the clients that had it assigned do not get it',
+    ]);
+    expect(result.warnings.join(' ')).not.toContain('<script>');
+  });
+
+  it('still fails an assignment to a scope that is not in the file', () => {
+    const payload = base();
+    payload['clients'][0]['optionalScopes'] = ['missing'];
+
+    expect(paths(payload)).toContain('clients[0].optionalScopes[0]');
+  });
+});

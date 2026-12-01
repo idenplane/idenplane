@@ -14,6 +14,7 @@ import { SUPPORTED_GRANT_TYPES } from '../clients/grant-types.js';
 import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
+import { isValidClientScopeName } from '../scopes/scope-names.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -111,7 +112,9 @@ export class WellKnownController {
       grant_types_supported: [...SUPPORTED_GRANT_TYPES],
       subject_types_supported: ['public'],
       id_token_signing_alg_values_supported: ['RS256'],
-      scopes_supported: [...scopesSupported],
+      // Only names the admin API accepts today: a name stored before the
+      // rule existed is never echoed in this public document.
+      scopes_supported: scopesSupported.filter(isValidClientScopeName),
       // Request objects are not supported; request_uri defaults to true, so
       // it must be stated.
       request_parameter_supported: false,
