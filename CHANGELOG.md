@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **Email templates can use a full HTML document, `<style>`, images and table layout attributes.** Every outgoing email body goes through an HTML sanitizer, whose allow-list kept only basic text, links and bare tables: `<html>`, `<head>`, `<body>`, `<style>`, `<img>` and attributes such as `width`, `bgcolor`, `cellpadding`, `cellspacing`, `border`, `valign`, `lang` and `dir` were stripped, so a theme could not send a usual responsive email, a logo or a right-to-left layout, and nothing said so. The sanitizer still runs on every body, and now keeps what HTML email needs: the document structure with `<title>`, `<meta>` and `<style>`, `<img>` with `https:` or `cid:` sources, `center` and `font`, and the table and presentational attributes, `lang`, `dir`, `role` and `aria-*`. The built-in themes' emails are unchanged. What is allowed is listed in the [custom themes guide](https://docs.idenplane.com/guides/custom-themes#email-templates).
+
+### Security
+
+- **CSS in emails is checked, and email images load only over `https:` or `cid:`.** `style` attributes in email bodies were sent as they were. A `style` attribute or `<style>` element containing `expression()`, `javascript:`, `behavior`, `-moz-binding`, `@import`, `image-set()` or a `url()` other than `https:` or `cid:` is now removed (after undoing CSS escapes and comments). Images with an `http:`, relative or `data:` source lose the source, links can no longer be protocol-relative (`//host`), `<meta http-equiv>` is limited to `Content-Type` and `X-UA-Compatible`, and scripts, frames, forms, `<svg>`, `<math>`, `<link>`, `<base>`, event handlers and comments are still removed.
+
 ## [0.19.0] - 2026-12-01
 
 Idenplane can now protect your APIs and serve B2B customers. An application can get an access token for one of your APIs with its own scopes (`orders:read`), the token's audience is that API, and the API can introspect it. Confidential clients can authenticate with a signed JWT (`private_key_jwt`) instead of a secret. Organizations come into sign-in: a user's organizations can be in the tokens, an organization's `requireMfa` is enforced, invitations are emailed and accepted by the user, and a work address can go straight to the organization's identity provider. Sign-in hardening from 0.18.0 is completed: a locked account cannot sign in with a passkey, and the CAPTCHA covers custom flows and step-up. Database migrations run at startup, and members of organizations with `requireMfa` must use a second factor: read _Before you upgrade_.
