@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-01
+
+The hosted pages and emails speak the user's language. A language picked on a page is remembered for the browser and saved for the user, the realm's `supportedLocales` and `defaultLocale` are honoured, emails go out in the recipient's language, the server's own messages and page titles are translated in all ten languages, and new-password fields use the realm's minimum length. Email templates can now be full HTML documents with `<style>`, images and table layout, and what is allowed is documented. These were reported by a user. A database migration runs at startup: read _Before you upgrade_.
+
 ### Added
 
 - **The chosen language is remembered, and saved for the user (Keycloak-style).** The hosted pages (login, registration, password reset, MFA, consent, device, account console) now resolve their language in this order: `ui_locales` on the authorization request (OIDC), `?kc_locale` / `?lang` (the language switcher), the new locale cookie, the signed-in user's saved locale, `Accept-Language`, the realm's `defaultLocale`, then English.
@@ -35,6 +39,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Before you upgrade
 
 - **Languages:** a database migration adds `users.locale` (null) and changes the default of `realms.supported_locales` to empty, which now means "every bundled language"; realms that had the old default, `{en}`, are changed to empty, so they keep offering every language. A realm whose `supportedLocales` lists other languages now offers only those (plus its default locale) on its pages and in emails. A realm whose `defaultLocale` is not English now shows that language to visitors whose browser asks for none of its languages (before: English), and sends its emails in it to users with no saved language (before: always English). Custom email themes: the three security emails now come from the `account-locked`, `password-changed` and `suspicious-login` templates (inherited from the default theme unless the custom theme has its own), and every email is wrapped in an element that sets `lang` and `dir`.
+
+- **Custom email templates:** emails are still sanitized as a whole, with a wider allow-list (full documents, `<style>`, `https:`/`cid:` images, layout attributes, `lang`/`dir`). Two things a custom template may contain are now removed: a `style` attribute or `<style>` block with unsafe CSS (for example a `url()` that is not `https:` or `cid:`), and protocol-relative links (`//host/…`). The built-in templates are unchanged. See _Email templates_ in the custom themes guide.
+- **Hosted pages:** the server's own messages and page titles now follow the page language. A custom theme can override them by key; texts sent in redirects (`?error=`, `?info=`) stay in English, so integrations that read them are unaffected.
 
 ## [0.19.0] - 2026-12-01
 
@@ -1401,7 +1408,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.19.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/idenplane/idenplane/releases/tag/v0.20.0
 [0.19.0]: https://github.com/idenplane/idenplane/releases/tag/v0.19.0
 [0.18.0]: https://github.com/idenplane/idenplane/releases/tag/v0.18.0
 [0.17.0]: https://github.com/idenplane/idenplane/releases/tag/v0.17.0
