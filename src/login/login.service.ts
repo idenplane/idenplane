@@ -16,16 +16,16 @@ import {
 } from '../sessions/session-lifetime.js';
 import { findUserByLoginName } from './login-identifier.js';
 import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
 export type LoginSessionAuthContext = AuthContext;
 
 /** What a failed sign-in answers, and a sign-in from a blocked IP. */
-export const INVALID_CREDENTIALS_MESSAGE = 'Invalid credentials';
+export const INVALID_CREDENTIALS_MESSAGE = serverText('msgInvalidCredentials');
 
 /** What a sign-in to a brute-force-locked account answers. */
-export const ACCOUNT_LOCKED_MESSAGE =
-  'Account is temporarily locked. Please try again later.';
+export const ACCOUNT_LOCKED_MESSAGE = serverText('msgAccountLockedTryLater');
 
 @Injectable()
 export class LoginService {
@@ -62,7 +62,7 @@ export class LoginService {
     // If user exists with a federation link, authenticate via LDAP
     if (user && user.federationLink && this.federationService) {
       if (!user.enabled) {
-        throw new UnauthorizedException('Invalid credentials');
+        throw new UnauthorizedException(serverText('msgInvalidCredentials'));
       }
 
       this.assertAccountNotLocked(realm, user);
@@ -81,7 +81,7 @@ export class LoginService {
       }
 
       await this.bruteForceService.recordFailure(realm, user.id, ip);
-      throw new UnauthorizedException('Invalid credentials');
+      throw new UnauthorizedException(serverText('msgInvalidCredentials'));
     }
 
     // Local user with password hash
@@ -94,7 +94,7 @@ export class LoginService {
 
       if (!valid) {
         await this.bruteForceService.recordFailure(realm, user.id, ip);
-        throw new UnauthorizedException('Invalid credentials');
+        throw new UnauthorizedException(serverText('msgInvalidCredentials'));
       }
 
       await this.bruteForceService.resetFailures(realm.id, user.id);
@@ -124,7 +124,7 @@ export class LoginService {
     // towards the per-IP lockout, which a username sprayer runs into.
     await this.passwords.equalizeTiming(password);
     await this.bruteForceService.recordIpFailure(realm, ip);
-    throw new UnauthorizedException('Invalid credentials');
+    throw new UnauthorizedException(serverText('msgInvalidCredentials'));
   }
 
   /**

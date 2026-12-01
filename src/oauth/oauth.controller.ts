@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   HttpException,
+  Optional,
   Post,
   Query,
   Req,
@@ -15,6 +16,7 @@ import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
 import { OAuthService } from './oauth.service.js';
 import { LoginService } from '../login/login.service.js';
+import { I18nService } from '../theme/i18n.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import {
@@ -38,6 +40,7 @@ import {
   acrFromClaimsParam,
   essentialAcrFromClaimsParam,
 } from '../authn-core/flow-assurance.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * Whether a sign-in at `authenticatedAt` is older than the request's
@@ -85,6 +88,7 @@ export class OAuthController {
     private readonly stepUpService: StepUpService,
     private readonly themeRender: ThemeRenderService,
     private readonly flowRuntime: FlowRuntimeService,
+    @Optional() private readonly i18n?: I18nService,
   ) {}
 
   @Get('auth')
@@ -109,6 +113,20 @@ export class OAuthController {
     const params = Array.isArray(resource)
       ? { ...query, resource: resource.map(String).join(' ') }
       : query;
+    // OIDC ui_locales: the application's choice of language is kept in the
+    // locale cookie, so the login page this redirects to (and every form
+    // post after it) is in that language.
+    if (this.i18n && typeof params['ui_locales'] === 'string') {
+      this.i18n.rememberLocale(
+        req,
+        res,
+        realm,
+        this.i18n.resolveLocale(
+          { query: { ui_locales: params['ui_locales'] } } as unknown as Request,
+          realm,
+        ),
+      );
+    }
     try {
       await this.authorizeInternal(realm, params, req, res);
     } catch (err) {
@@ -125,8 +143,8 @@ export class OAuthController {
         'login',
         'error',
         {
-          pageTitle: 'Request error',
-          errorTitle: 'We can’t complete this sign-in request',
+          pageTitle: serverText('pageTitleRequestError'),
+          errorTitle: serverText('errorTitleCannotComplete'),
           errorMessage: this.describeAuthError(err),
         },
         req,
@@ -514,7 +532,7 @@ export class OAuthController {
       }
       return err.message;
     }
-    return 'The sign-in request could not be processed. Please try again.';
+    return serverText('msgRequestNotProcessed');
   }
 
   private redirectWithError(

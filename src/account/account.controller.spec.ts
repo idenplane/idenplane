@@ -72,6 +72,11 @@ describe('AccountController', () => {
     recordFailure: jest.Mock;
     resetFailures: jest.Mock;
   };
+  let themeEmail: {
+    localeFor: jest.Mock;
+    renderEmail: jest.Mock;
+    getSubject: jest.Mock;
+  };
 
   beforeEach(() => {
     loginService = {
@@ -119,6 +124,13 @@ describe('AccountController', () => {
       recordFailure: jest.fn().mockResolvedValue(undefined),
       resetFailures: jest.fn().mockResolvedValue(undefined),
     };
+    themeEmail = {
+      localeFor: jest.fn().mockResolvedValue('en'),
+      renderEmail: jest
+        .fn()
+        .mockReturnValue('<h2>Your Password Was Changed</h2>'),
+      getSubject: jest.fn().mockReturnValue('Your Password Was Changed'),
+    };
 
     smsOtp = {
       getEnrolledPhone: jest.fn().mockResolvedValue(null),
@@ -150,6 +162,7 @@ describe('AccountController', () => {
         revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
       }) as any,
       bruteForce as any,
+      themeEmail as any,
     );
 
     mockRes = {
@@ -548,6 +561,21 @@ describe('AccountController', () => {
         'test@example.com',
         'Your Password Was Changed',
         expect.stringContaining('Your Password Was Changed'),
+      );
+      // The themed email, in the user's saved language.
+      expect(themeEmail.localeFor).toHaveBeenCalledWith(realm, {
+        locale: null,
+      });
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        realm,
+        'password-changed',
+        expect.objectContaining({ username: 'testuser' }),
+        'en',
+      );
+      expect(themeEmail.getSubject).toHaveBeenCalledWith(
+        realm,
+        'passwordChangedSubject',
+        'en',
       );
     });
 
@@ -1253,6 +1281,7 @@ describe('AccountController', () => {
           revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
         } as any,
         bruteForce as any,
+        themeEmail as any,
       );
     });
 

@@ -29,7 +29,11 @@ describe('OrganizationsService', () => {
     isConfigured: jest.Mock;
     sendEmail: jest.Mock;
   };
-  let themeEmail: { renderEmail: jest.Mock; getSubject: jest.Mock };
+  let themeEmail: {
+    localeFor: jest.Mock;
+    renderEmail: jest.Mock;
+    getSubject: jest.Mock;
+  };
 
   const mockRealm: Realm = {
     id: 'realm-1',
@@ -99,6 +103,7 @@ describe('OrganizationsService', () => {
       sendEmail: jest.fn().mockResolvedValue(undefined),
     };
     themeEmail = {
+      localeFor: jest.fn().mockResolvedValue('en'),
       renderEmail: jest.fn().mockReturnValue('<p>invitation</p>'),
       getSubject: jest.fn().mockReturnValue('You are invited'),
     };
@@ -447,10 +452,12 @@ describe('OrganizationsService', () => {
           organizationName: 'Acme Corporation',
           role: 'admin',
         },
+        'en',
       );
       expect(themeEmail.getSubject).toHaveBeenCalledWith(
         mockRealm,
         'orgInvitationSubject',
+        'en',
       );
       expect(emailService.sendEmail).toHaveBeenCalledWith(
         'test-realm',

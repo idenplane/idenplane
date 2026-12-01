@@ -1,4 +1,5 @@
 import {
+  IsIn,
   IsString,
   IsOptional,
   IsBoolean,
@@ -6,6 +7,7 @@ import {
   Matches,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { SUPPORTED_LOCALES } from '../../theme/i18n.service.js';
 
 const NO_HTML = /^[^<>]*$/;
 const NO_HTML_MSG = 'must not contain HTML tags or angle brackets';
@@ -37,4 +39,14 @@ export class UpdateUserDto {
   @IsOptional()
   @IsBoolean()
   emailVerified?: boolean;
+
+  @ApiPropertyOptional({
+    example: 'ar',
+    enum: [...SUPPORTED_LOCALES, ''],
+    description:
+      "The user's language (pages and emails). An empty string clears it, so the realm's default applies.",
+  })
+  @IsOptional()
+  @IsIn([...SUPPORTED_LOCALES, ''])
+  locale?: string;
 }

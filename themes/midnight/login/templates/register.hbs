@@ -63,14 +63,14 @@
 
     {{#if_eq type "boolean"}}
     <select id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}>
-      <option value="">-- Select --</option>
-      <option value="true"{{#if_eq value "true"}} selected{{/if_eq}}>Yes</option>
-      <option value="false"{{#if_eq value "false"}} selected{{/if_eq}}>No</option>
+      <option value="">{{msg "registerSelectPlaceholder"}}</option>
+      <option value="true"{{#if_eq value "true"}} selected{{/if_eq}}>{{msg "registerYes"}}</option>
+      <option value="false"{{#if_eq value "false"}} selected{{/if_eq}}>{{msg "registerNo"}}</option>
     </select>
     {{else}}
     {{#if_eq type "select"}}
     <select id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}>
-      <option value="">-- Select --</option>
+      <option value="">{{msg "registerSelectPlaceholder"}}</option>
       {{#each options}}
       <option value="{{this}}"{{#if_eq ../value this}} selected{{/if_eq}}>{{this}}</option>
       {{/each}}
@@ -99,7 +99,7 @@
   <div class="form-group form-checkbox">
     <input type="checkbox" id="terms_accepted" name="terms_accepted" value="1" required>
     <label for="terms_accepted">
-      I agree to the <a href="{{termsOfServiceUrl}}" target="_blank" rel="noopener noreferrer">Terms of Service</a>
+      {{msg "registerTermsBefore"}} <a href="{{termsOfServiceUrl}}" target="_blank" rel="noopener noreferrer">{{msg "registerTermsLink"}}</a>{{msg "registerTermsAfter"}}
     </label>
   </div>
   {{/if}}

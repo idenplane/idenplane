@@ -29,6 +29,7 @@ const mockEmail = {
 
 const mockThemeEmail = {
   getSubject: jest.fn().mockReturnValue('Sign in to Idenplane'),
+  localeFor: jest.fn().mockResolvedValue('en'),
   renderEmail: jest
     .fn()
     .mockReturnValue(
@@ -180,6 +181,7 @@ describe('MagicLinkService', () => {
           magicLinkUrl:
             'https://app.example.com/magic-link?token=dummy-magic-link-token',
         },
+        'en',
       );
     });
 
@@ -308,6 +310,7 @@ describe('MagicLinkService', () => {
       expect(mockThemeEmail.getSubject).toHaveBeenCalledWith(
         mockRealmFull,
         'magicLinkSubject',
+        'en',
       );
       expect(mockThemeEmail.renderEmail).toHaveBeenCalledWith(
         mockRealmFull,
@@ -316,6 +319,7 @@ describe('MagicLinkService', () => {
           magicLinkUrl:
             'https://app.example.com/magic-link?token=dummy-magic-link-token',
         },
+        'en',
       );
       expect(mockEmail.sendEmail).toHaveBeenCalledWith(
         mockRealmSlim.name,
@@ -732,6 +736,7 @@ describe('MagicLinkService', () => {
             /\/realms\/test-realm\/login\/magic-link\?token=dummy-magic-link-token$/,
           ),
         },
+        'en',
       );
       expect(mockEmail.sendEmail).toHaveBeenCalledTimes(1);
     });

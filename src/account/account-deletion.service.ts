@@ -6,6 +6,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 export interface DeletionStatus {
   requestedAt: Date;
@@ -61,12 +62,10 @@ export class AccountDeletionService {
     // Check if there's already a pending deletion
     if (user.pendingDeletion) {
       if (user.pendingDeletion.status === 'pending') {
-        throw new ConflictException('Account deletion is already pending');
+        throw new ConflictException(serverText('msgDeletionAlreadyPending'));
       }
       if (user.pendingDeletion.status === 'processing') {
-        throw new ConflictException(
-          'Account deletion is currently being processed',
-        );
+        throw new ConflictException(serverText('msgDeletionProcessing'));
       }
     }
 
@@ -121,7 +120,7 @@ export class AccountDeletionService {
     });
 
     if (!deletion) {
-      throw new NotFoundException('No pending deletion found for this user');
+      throw new NotFoundException(serverText('msgNoPendingDeletion'));
     }
 
     if (deletion.status !== 'pending') {
@@ -178,7 +177,7 @@ export class AccountDeletionService {
     });
 
     if (!deletion) {
-      throw new NotFoundException('No pending deletion found for this user');
+      throw new NotFoundException(serverText('msgNoPendingDeletion'));
     }
 
     if (deletion.status !== 'pending') {

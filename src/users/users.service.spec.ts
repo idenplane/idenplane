@@ -251,6 +251,25 @@ describe('UsersService', () => {
       });
     });
 
+    it("sets the user's language, and clears it with an empty string", async () => {
+      prisma.user.findFirst.mockResolvedValue(mockUser);
+      prisma.user.update.mockResolvedValue(mockUser);
+
+      await service.update(mockRealm, 'user-1', { locale: 'ar' });
+      expect(prisma.user.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ locale: 'ar' }),
+        }),
+      );
+
+      await service.update(mockRealm, 'user-1', { locale: '' });
+      expect(prisma.user.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ locale: null }),
+        }),
+      );
+    });
+
     it('should throw NotFoundException when user does not exist', async () => {
       prisma.user.findFirst.mockResolvedValue(null);
 

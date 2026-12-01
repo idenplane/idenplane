@@ -2780,10 +2780,16 @@ components:
         defaultLocale:
           type: string
           default: en
+          description: >-
+            Language used when nothing else picks one (after Accept-Language),
+            and for emails to users with no saved locale.
         supportedLocales:
           type: array
           items:
             type: string
+          description: >-
+            Languages the pages and emails may use. Empty (the default) means
+            every bundled language.
         createdAt:
           type: string
           format: date-time
@@ -2955,6 +2961,9 @@ components:
           type: string
         enabled:
           type: boolean
+        locale:
+          type: string
+          description: The user's language for pages and emails (e.g. ar).
         createdAt:
           type: string
           format: date-time
@@ -2991,6 +3000,9 @@ components:
           default: false
         password:
           type: string
+        locale:
+          type: string
+          description: The user's language for pages and emails (e.g. ar).
         attributes:
           type: object
           additionalProperties: true
@@ -3009,6 +3021,9 @@ components:
           type: boolean
         emailVerified:
           type: boolean
+        locale:
+          type: string
+          description: The user's language; an empty string clears it.
         attributes:
           type: object
           additionalProperties: true

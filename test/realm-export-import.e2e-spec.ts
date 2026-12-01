@@ -512,6 +512,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
     const user = await p.user.create({
       data: {
         ...(generated('User') as any),
+        // A language code (VARCHAR(10)), not the generated tag.
+        locale: 'ar',
         realmId,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA',
       },

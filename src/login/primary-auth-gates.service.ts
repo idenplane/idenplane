@@ -9,6 +9,7 @@ import { VerificationService } from '../verification/verification.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
+import { serverText } from '../theme/server-messages.js';
 
 /** The request a password sign-in came with, as the gates need it. */
 export interface PrimaryAuthRequest {
@@ -105,8 +106,8 @@ export class PrimaryAuthGatesService {
         // Send email notification if user has an email address
         if (user.email) {
           void this.riskAssessmentService.sendBlockedLoginEmail(
-            realm.name,
-            user.email,
+            realm,
+            { email: user.email, locale: user.locale },
             riskContext,
             assessment.geoLocation,
           );
@@ -146,11 +147,7 @@ export class PrimaryAuthGatesService {
 
     // Check email verification requirement
     if (realm.requireEmailVerification && user.email && !user.emailVerified) {
-      return this.backToLogin(
-        realm,
-        'Please verify your email address before signing in. Check your inbox for the verification link.',
-        form,
-      );
+      return this.backToLogin(realm, serverText('msgVerifyEmailFirst'), form);
     }
 
     // Check password expiry
@@ -179,7 +176,7 @@ export class PrimaryAuthGatesService {
 
       return {
         kind: 'block',
-        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent('Your password has expired and must be changed.')}`,
+        redirectUrl: `/realms/${realm.name}/change-password?token=${changeToken}&info=${encodeURIComponent(serverText('msgPasswordExpired'))}`,
       };
     }
 

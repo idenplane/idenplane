@@ -55,7 +55,11 @@ describe('RegistrationService', () => {
     validateToken: jest.Mock;
   };
   let email: { isConfigured: jest.Mock; sendEmail: jest.Mock };
-  let themeEmail: { getSubject: jest.Mock; renderEmail: jest.Mock };
+  let themeEmail: {
+    localeFor: jest.Mock;
+    getSubject: jest.Mock;
+    renderEmail: jest.Mock;
+  };
   let passwordPolicy: { validate: jest.Mock; recordHistory: jest.Mock };
   let webhooks: { dispatchEvent: jest.Mock };
   let captcha: { verifyForRealm: jest.Mock };
@@ -96,6 +100,7 @@ describe('RegistrationService', () => {
     };
     themeEmail = {
       getSubject: jest.fn((_r: Realm, key: string) => `subject:${key}`),
+      localeFor: jest.fn().mockResolvedValue('en'),
       renderEmail: jest.fn(
         (_r: Realm, tpl: string, vars: Record<string, string>) =>
           `<html>${tpl}:${JSON.stringify(vars)}</html>`,
@@ -315,9 +320,14 @@ describe('RegistrationService', () => {
           createdAt: CREATED_AT.toISOString(),
         },
       });
-      expect(themeEmail.renderEmail).toHaveBeenCalledWith(realm, 'welcome', {
-        username: 'jdoe',
-      });
+      expect(themeEmail.renderEmail).toHaveBeenCalledWith(
+        realm,
+        'welcome',
+        {
+          username: 'jdoe',
+        },
+        'en',
+      );
       expect(email.sendEmail).toHaveBeenCalledWith(
         'acme',
         'jdoe@example.com',
@@ -386,6 +396,7 @@ describe('RegistrationService', () => {
           verifyUrl:
             'https://id.example.test/realms/acme/verify-email?token=raw-token',
         },
+        'en',
       );
       expect(email.sendEmail).toHaveBeenCalledWith(
         'acme',
@@ -494,6 +505,7 @@ describe('RegistrationService', () => {
           verifyUrl:
             'https://id.example.test/realms/acme/verify-email?token=raw-token-2',
         },
+        'en',
       );
     });
 
@@ -521,6 +533,7 @@ describe('RegistrationService', () => {
           verifyUrl:
             'http://localhost:3000/realms/acme/verify-email?token=raw-token',
         },
+        'en',
       );
     });
   });
@@ -827,6 +840,7 @@ describe('RegistrationService', () => {
         expect.anything(),
         'welcome',
         { username: 'jdoe' },
+        'en',
       );
     });
 

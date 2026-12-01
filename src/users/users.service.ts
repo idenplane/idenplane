@@ -31,6 +31,7 @@ const USER_SELECT = {
   firstName: true,
   lastName: true,
   enabled: true,
+  locale: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -100,6 +101,7 @@ export class UsersService {
           lastName: dto.lastName,
           enabled: dto.enabled,
           emailVerified: dto.emailVerified,
+          locale: dto.locale || undefined,
           passwordHash,
           passwordChangedAt: passwordHash ? new Date() : undefined,
         },
@@ -161,10 +163,18 @@ export class UsersService {
     );
     const verifyUrl = `${baseUrl}/realms/${realm.name}/verify-email?token=${rawToken}`;
 
-    const subject = this.themeEmail.getSubject(realm, 'verifyEmailSubject');
-    const html = this.themeEmail.renderEmail(realm, 'verify-email', {
-      verifyUrl,
-    });
+    const locale = await this.themeEmail.localeFor(realm, { userId });
+    const subject = this.themeEmail.getSubject(
+      realm,
+      'verifyEmailSubject',
+      locale,
+    );
+    const html = this.themeEmail.renderEmail(
+      realm,
+      'verify-email',
+      { verifyUrl },
+      locale,
+    );
     await this.emailService.sendEmail(realm.name, email, subject, html);
   }
 
@@ -263,6 +273,8 @@ export class UsersService {
         lastName: dto.lastName,
         enabled: dto.enabled,
         emailVerified: dto.emailVerified,
+        // '' clears the saved language.
+        locale: dto.locale === '' ? null : dto.locale,
       },
       select: USER_SELECT,
     });

@@ -97,6 +97,7 @@ describe('EmailOtpService', () => {
       sendEmail: jest.fn().mockResolvedValue(undefined),
     };
     const themeEmail = {
+      localeFor: jest.fn().mockResolvedValue('en'),
       renderEmail: jest.fn((_realm, _t, data: { code: string }) => {
         sentCode = data.code;
         return `<p>${data.code}</p>`;
