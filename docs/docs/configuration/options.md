@@ -405,6 +405,33 @@ curl http://localhost:3000/admin/realms/{realm}/client-scopes \
   -H "Authorization: Bearer $TOKEN"
 ```
 
+### Protocol Mappers
+
+A client scope's protocol mappers add claims when the scope is granted. Each mapper says, in its `config`, where its claims go, with Keycloak's switch names:
+
+| `config` key | Output |
+|--------------|--------|
+| `access.token.claim` | The access token |
+| `id.token.claim` | The ID token |
+| `userinfo.token.claim` | The UserInfo response |
+
+A switch is `true` or `false` (a boolean or the string, as in a Keycloak export); any other value is refused with `400`. A mapper added through the API gets `"true"` for each switch it leaves out, as the Keycloak admin console does. Updating a mapper's `config` keeps the stored switches the new config leaves out.
+
+A mapper stored before 0.18.0 has no switches and keeps what it did then: its claims go to the access token only. As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`. The built-in mappers of a new realm go to all three, except `realm roles`, which goes to the access token only.
+
+```bash
+# Add a hardcoded claim to the ID token and UserInfo, not the access token
+curl -X POST http://localhost:3000/admin/realms/{realm}/client-scopes/{scopeId}/protocol-mappers \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "tenant", "mapperType": "oidc-hardcoded-claim-mapper",
+       "config": {"claim.name": "tenant", "claim.value": "acme",
+                  "access.token.claim": "false"}}'
+```
+
+A mapper never sets a claim only the server decides (`iss`, `sub`, `aud`, `azp`, `exp`, `iat`, `nbf`, `jti`, `scope`, `typ`, `sid`, `acr`, `amr`, `auth_time`, `nonce`, `at_hash`, `c_hash`, `s_hash`, `cnf`): in any of the three outputs such a claim keeps the server's value, or stays absent. A mapper that fails is left out of that token or response and logged as a warning naming the mapper, its type, the client and the realm (never a claim value); the rest of the token is issued as usual.
+
+The ID token lives as long as the access token (the realm's `accessTokenLifespan`), as in Keycloak.
+
 ### Scope-to-Client Assignment
 
 ```

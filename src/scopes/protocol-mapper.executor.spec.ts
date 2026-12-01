@@ -1,8 +1,12 @@
 import {
   ProtocolMapperExecutor,
+  RESERVED_CLAIMS,
+  mapperAppliesTo,
+  withoutReservedClaims,
   type MapperContext,
 } from './protocol-mapper.executor.js';
 import type { ProtocolMapper } from '@prisma/client';
+import { Logger } from '@nestjs/common';
 
 describe('ProtocolMapperExecutor', () => {
   let executor: ProtocolMapperExecutor;
@@ -638,6 +642,192 @@ describe('ProtocolMapperExecutor', () => {
       expect(payload).toEqual({
         existing: 'value',
       });
+    });
+  });
+
+  const hardcoded = (
+    name: string,
+    value: string,
+    targets: Record<string, unknown> = {},
+  ): ProtocolMapper => ({
+    id: `mapper-${name}`,
+    clientScopeId: 'scope-1',
+    protocol: 'openid-connect',
+    mapperType: 'oidc-hardcoded-claim-mapper',
+    name,
+    config: { 'claim.name': name, 'claim.value': value, ...targets },
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+
+  describe('targets (access.token.claim, id.token.claim, userinfo.token.claim)', () => {
+    it.each<[string, Record<string, unknown>, boolean, boolean, boolean]>([
+      // A mapper stored before the switches existed: the access token only.
+      ['no switch', {}, true, false, false],
+      [
+        'all three on',
+        {
+          'access.token.claim': 'true',
+          'id.token.claim': 'true',
+          'userinfo.token.claim': 'true',
+        },
+        true,
+        true,
+        true,
+      ],
+      [
+        'booleans',
+        {
+          'access.token.claim': false,
+          'id.token.claim': true,
+          'userinfo.token.claim': false,
+        },
+        false,
+        true,
+        false,
+      ],
+      // As in Keycloak: a missing userinfo switch follows the ID token's.
+      [
+        'ID token only, userinfo left out',
+        { 'id.token.claim': 'true' },
+        true,
+        true,
+        true,
+      ],
+      [
+        'userinfo only',
+        {
+          'access.token.claim': 'false',
+          'id.token.claim': 'false',
+          'userinfo.token.claim': 'true',
+        },
+        false,
+        false,
+        true,
+      ],
+      [
+        'a value that is not a boolean',
+        { 'id.token.claim': 'yes' },
+        true,
+        false,
+        false,
+      ],
+    ])('%s', (_, targets, access, id, userinfo) => {
+      const mapper = hardcoded('tenant', 'acme', targets);
+      expect(mapperAppliesTo(mapper, 'access')).toBe(access);
+      expect(mapperAppliesTo(mapper, 'id')).toBe(id);
+      expect(mapperAppliesTo(mapper, 'userinfo')).toBe(userinfo);
+
+      for (const [target, expected] of [
+        ['access', access],
+        ['id', id],
+        ['userinfo', userinfo],
+      ] as const) {
+        const payload = executor.executeMappers([mapper], context, {}, target);
+        expect(payload).toEqual(expected ? { tenant: 'acme' } : {});
+      }
+    });
+
+    it('defaults to the access token when no target is given', () => {
+      const payload = executor.executeMappers(
+        [hardcoded('tenant', 'acme', { 'access.token.claim': 'false' })],
+        context,
+        {},
+      );
+      expect(payload).toEqual({});
+    });
+  });
+
+  describe('a mapper that fails', () => {
+    let warn: jest.SpyInstance;
+    beforeEach(() => {
+      warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    });
+    afterEach(() => warn.mockRestore());
+
+    // Writes realm_access, then throws reading the client roles.
+    const failingContext = {
+      ...context,
+      get resourceAccess(): Record<string, { roles: string[] }> {
+        throw new TypeError('secret-value-from-user');
+      },
+    } as MapperContext;
+    const roles: ProtocolMapper = {
+      id: 'mapper-roles',
+      clientScopeId: 'scope-1',
+      protocol: 'openid-connect',
+      mapperType: 'oidc-role-list-mapper',
+      name: 'realm roles',
+      config: { 'claim.name': 'realm_access' },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+
+    it('is left out, with what it wrote, and the other mappers still run', () => {
+      const payload = executor.executeMappers(
+        [hardcoded('before', 'b'), roles, hardcoded('after', 'a')],
+        failingContext,
+        { existing: 'value' },
+        'access',
+        { realm: 'acme', clientId: 'web-app' },
+      );
+
+      expect(payload).toEqual({ existing: 'value', before: 'b', after: 'a' });
+    });
+
+    it('is logged as a warning naming the mapper, client and realm, but no values', () => {
+      executor.executeMappers(
+        [
+          hardcoded('tenant', 'top-secret-claim', { 'id.token.claim': 'true' }),
+          {
+            ...roles,
+            config: { ...(roles.config as object), 'id.token.claim': 'true' },
+          },
+        ],
+        failingContext,
+        {},
+        'id',
+        { realm: 'acme', clientId: 'web-app' },
+      );
+
+      expect(warn).toHaveBeenCalledTimes(1);
+      const line = String(warn.mock.calls[0][0]);
+      expect(line).toContain("'realm roles'");
+      expect(line).toContain('oidc-role-list-mapper');
+      expect(line).toContain("'web-app'");
+      expect(line).toContain("'acme'");
+      expect(line).toContain('id claims');
+      expect(line).toContain('TypeError');
+      expect(line).not.toContain('secret-value-from-user');
+      expect(line).not.toContain('top-secret-claim');
+      expect(line).not.toContain('testuser');
+      expect(line).not.toContain('admin');
+    });
+  });
+
+  describe('withoutReservedClaims', () => {
+    it('drops every claim only the server sets', () => {
+      const reserved = Object.fromEntries(
+        [...RESERVED_CLAIMS].map((name) => [name, 'x']),
+      );
+      expect(
+        withoutReservedClaims({ ...reserved, tenant: 'acme', email: 'e' }),
+      ).toEqual({ tenant: 'acme', email: 'e' });
+    });
+
+    it.each([
+      'iss',
+      'sub',
+      'aud',
+      'exp',
+      'iat',
+      'nonce',
+      'auth_time',
+      'acr',
+      'at_hash',
+      'cnf',
+    ])('reserves %s', (name) => {
+      expect(RESERVED_CLAIMS.has(name)).toBe(true);
     });
   });
 });

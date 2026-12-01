@@ -16,6 +16,8 @@ import {
 import type { Realm } from '@prisma/client';
 import { ACR_PASSWORD, ACR_MFA } from '../step-up/step-up.service.js';
 import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
+import { ProtocolMapperExecutor } from '../scopes/protocol-mapper.executor.js';
+import { Logger } from '@nestjs/common';
 
 /**
  * Assert that the given promise rejects with an {@link OAuthTokenError}
@@ -209,9 +211,9 @@ describe('AuthService', () => {
       verifyRecoveryCode: jest.fn(),
       verifySecondFactor: jest.fn().mockResolvedValue({ verified: false }),
     };
-    const protocolMapperExecutor = {
-      executeMappers: jest.fn().mockResolvedValue({}),
-    };
+    // The real executor: the mappers come from scopesService.getScopeMappers
+    // (none unless a test sets them).
+    const protocolMapperExecutor = new ProtocolMapperExecutor();
 
     const eventsService = {
       recordLoginEvent: jest.fn().mockResolvedValue(undefined),
@@ -2205,6 +2207,202 @@ describe('AuthService', () => {
           }),
         }),
       );
+    });
+
+    describe('protocol mappers in the access token, the ID token and UserInfo', () => {
+      const mapper = (
+        name: string,
+        config: Record<string, unknown>,
+        mapperType = 'oidc-hardcoded-claim-mapper',
+      ) => ({
+        id: `mapper-${name}`,
+        clientScopeId: 'scope-profile',
+        protocol: 'openid-connect',
+        mapperType,
+        name,
+        config,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      const claim = (name: string, value: string, targets = {}) =>
+        mapper(name, { 'claim.name': name, 'claim.value': value, ...targets });
+
+      async function redeem(code: Partial<typeof authCode> = {}) {
+        setupForTokenIssuance();
+        prisma.authorizationCode.update.mockResolvedValue({
+          ...authCode,
+          ...code,
+          used: true,
+        });
+        prisma.user.findUnique.mockResolvedValue(dbUser);
+        const result = await service.handleTokenRequest(
+          realm,
+          {
+            grant_type: 'authorization_code',
+            code: 'valid-auth-code',
+            client_id: 'my-client',
+            client_secret: 'correct-secret',
+            redirect_uri: 'https://app.example.com/callback',
+          },
+          '127.0.0.1',
+          'jest-agent',
+        );
+        return {
+          result,
+          access: jwkService.signJwt.mock.calls[0][0] as Record<
+            string,
+            unknown
+          >,
+          id: jwkService.signJwt.mock.calls[1][0] as Record<string, unknown>,
+        };
+      }
+
+      it('sends each mapper to the tokens its switches name', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          // Stored before 0.18.0: no switch, the access token only.
+          claim('legacy', 'l'),
+          claim('everywhere', 'e', {
+            'access.token.claim': 'true',
+            'id.token.claim': 'true',
+            'userinfo.token.claim': 'true',
+          }),
+          claim('id_only', 'i', {
+            'access.token.claim': 'false',
+            'id.token.claim': 'true',
+          }),
+          claim('access_only', 'a', { 'id.token.claim': 'false' }),
+        ]);
+
+        const { access, id } = await redeem();
+
+        expect(access).toMatchObject({
+          legacy: 'l',
+          everywhere: 'e',
+          access_only: 'a',
+        });
+        expect(access).not.toHaveProperty('id_only');
+        expect(id).toMatchObject({ everywhere: 'e', id_only: 'i' });
+        expect(id).not.toHaveProperty('legacy');
+        expect(id).not.toHaveProperty('access_only');
+      });
+
+      it('never lets a mapper set a claim only the server sets in the ID token', async () => {
+        const everywhere = {
+          'access.token.claim': 'true',
+          'id.token.claim': 'true',
+        };
+        scopesService.getScopeMappers.mockResolvedValue(
+          [
+            'iss',
+            'sub',
+            'aud',
+            'azp',
+            'typ',
+            'sid',
+            'acr',
+            'amr',
+            'nonce',
+            'auth_time',
+            'at_hash',
+            'c_hash',
+            'exp',
+            'iat',
+            'jti',
+          ].map((name) => claim(name, 'forged', everywhere)),
+        );
+
+        const { access, id } = await redeem({ nonce: null as never });
+
+        for (const payload of [access, id]) {
+          expect(Object.values(payload)).not.toContain('forged');
+        }
+        expect(id).toMatchObject({
+          sub: dbUser.id,
+          aud: 'my-client',
+          azp: 'my-client',
+          typ: 'ID',
+          acr: ACR_PASSWORD,
+          at_hash: FAKE_AT_HASH,
+        });
+        // Left out by the server, so not added by a mapper either.
+        expect(id).not.toHaveProperty('nonce');
+        expect(id).not.toHaveProperty('amr');
+        expect(id).not.toHaveProperty('exp');
+      });
+
+      it('keeps the request nonce in the ID token when a mapper names it', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          claim('nonce', 'forged', { 'id.token.claim': 'true' }),
+        ]);
+
+        const { id } = await redeem();
+
+        expect(id['nonce']).toBe('test-nonce');
+      });
+
+      it('issues the tokens without a mapper that fails, and logs it without values', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => {});
+        const executeMapper = jest
+          .spyOn(ProtocolMapperExecutor.prototype as any, 'executeMapper')
+          .mockImplementationOnce(() => {
+            throw new Error('value-of-a-claim');
+          });
+        scopesService.getScopeMappers.mockResolvedValue([
+          claim('broken', 'b'),
+          claim('working', 'w', { 'id.token.claim': 'true' }),
+        ]);
+
+        try {
+          const { result, access, id } = await redeem();
+
+          expect(result.access_token).toBeDefined();
+          expect(result.id_token).toBeDefined();
+          expect(access).not.toHaveProperty('broken');
+          expect(access['working']).toBe('w');
+          expect(id['working']).toBe('w');
+          const lines = warn.mock.calls.map((c) => String(c[0]));
+          expect(lines).toEqual([
+            expect.stringContaining(
+              "Protocol mapper 'broken' (oidc-hardcoded-claim-mapper) failed for the access claims of client 'my-client' in realm 'test-realm'",
+            ),
+          ]);
+          expect(lines.join()).not.toContain('value-of-a-claim');
+        } finally {
+          warn.mockRestore();
+          executeMapper.mockRestore();
+        }
+      });
+
+      it('issues the tokens with the standard claims when the mappers cannot be loaded', async () => {
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => {});
+        scopesService.getScopeMappers.mockRejectedValue(new Error('db down'));
+
+        try {
+          const { result, access } = await redeem();
+
+          expect(result.access_token).toBeDefined();
+          expect(access['sub']).toBe(dbUser.id);
+          expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining(
+              "Could not load the protocol mappers for client 'my-client' in realm 'test-realm'",
+            ),
+          );
+        } finally {
+          warn.mockRestore();
+        }
+      });
+
+      it('gives the ID token the access token lifespan, as Keycloak does', async () => {
+        await redeem();
+
+        expect(jwkService.signJwt.mock.calls[1][3]).toBe(
+          realm.accessTokenLifespan,
+        );
+      });
     });
 
     it('defaults to password-level acr and invents no amr when the code carries none', async () => {

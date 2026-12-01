@@ -1,5 +1,103 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { ProtocolMapper } from '@prisma/client';
+import { CERTIFICATE_BINDING_CLAIMS } from '../client-auth/client-certificate-resolver.js';
+
+/**
+ * Where a mapper's claims go. Keycloak's per-mapper switches, under its
+ * names, in the mapper's `config`:
+ *
+ * - `access.token.claim`: the access token;
+ * - `id.token.claim`: the ID token;
+ * - `userinfo.token.claim`: the UserInfo response.
+ */
+export type MapperTarget = 'access' | 'id' | 'userinfo';
+
+export const MAPPER_TARGET_CONFIG_KEYS = {
+  access: 'access.token.claim',
+  id: 'id.token.claim',
+  userinfo: 'userinfo.token.claim',
+} as const satisfies Record<MapperTarget, string>;
+
+/**
+ * What a mapper created through the admin API gets for a switch it leaves
+ * out: all three on, as the Keycloak admin console creates a mapper.
+ */
+export const DEFAULT_MAPPER_TARGETS: Readonly<Record<string, string>> = {
+  [MAPPER_TARGET_CONFIG_KEYS.access]: 'true',
+  [MAPPER_TARGET_CONFIG_KEYS.id]: 'true',
+  [MAPPER_TARGET_CONFIG_KEYS.userinfo]: 'true',
+};
+
+/** A switch as stored: Keycloak exports strings, the admin API may get booleans. */
+function flag(value: unknown): boolean | undefined {
+  if (value === true || value === 'true') return true;
+  if (value === false || value === 'false') return false;
+  return undefined;
+}
+
+/**
+ * Whether a mapper's claims go to `target`. A stored mapper without a
+ * switch keeps what every mapper did before 0.18.0: the access token only.
+ * As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`.
+ */
+export function mapperAppliesTo(
+  mapper: Pick<ProtocolMapper, 'config'>,
+  target: MapperTarget,
+): boolean {
+  const config = (mapper.config ?? {}) as Record<string, unknown>;
+  const id = flag(config[MAPPER_TARGET_CONFIG_KEYS.id]) ?? false;
+  switch (target) {
+    case 'access':
+      return flag(config[MAPPER_TARGET_CONFIG_KEYS.access]) ?? true;
+    case 'id':
+      return id;
+    case 'userinfo':
+      return flag(config[MAPPER_TARGET_CONFIG_KEYS.userinfo]) ?? id;
+  }
+}
+
+/**
+ * Claims only the server sets, in any token or UserInfo response: a mapper
+ * that names one of them is ignored for it, so a configured claim cannot
+ * make a token speak for another user, audience, session or request.
+ */
+export const RESERVED_CLAIMS: ReadonlySet<string> = new Set([
+  'iss',
+  'sub',
+  'aud',
+  'azp',
+  'scope',
+  'typ',
+  'sid',
+  'acr',
+  'amr',
+  'exp',
+  'iat',
+  'nbf',
+  'jti',
+  'cnf',
+  ...CERTIFICATE_BINDING_CLAIMS,
+  'auth_time',
+  'nonce',
+  'at_hash',
+  'c_hash',
+  's_hash',
+]);
+
+/** `claims` without the {@link RESERVED_CLAIMS}. */
+export function withoutReservedClaims(
+  claims: Record<string, unknown>,
+): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(claims).filter(([name]) => !RESERVED_CLAIMS.has(name)),
+  );
+}
+
+/** Names the token or response in a failed mapper's log line; no user data. */
+export interface MapperLogContext {
+  realm: string;
+  clientId?: string;
+}
 
 export interface MapperContext {
   userId: string;
@@ -14,13 +112,38 @@ export interface MapperContext {
 
 @Injectable()
 export class ProtocolMapperExecutor {
+  private readonly logger = new Logger(ProtocolMapperExecutor.name);
+
+  /**
+   * Runs the mappers that apply to `target` into `payload`. A mapper that
+   * throws is left out (whatever it had written is discarded) and logged as
+   * a warning; the others still run, so one broken mapper does not fail the
+   * sign-in.
+   */
   executeMappers(
     mappers: ProtocolMapper[],
     context: MapperContext,
     payload: Record<string, unknown>,
+    target: MapperTarget = 'access',
+    log?: MapperLogContext,
   ): Record<string, unknown> {
     for (const mapper of mappers) {
-      this.executeMapper(mapper, context, payload);
+      if (!mapperAppliesTo(mapper, target)) continue;
+      const scratch = structuredClone(payload);
+      try {
+        this.executeMapper(mapper, context, scratch);
+      } catch (err) {
+        // The mapper, the output and where it failed: never claim values,
+        // the user, or the error message (it may quote either).
+        this.logger.warn(
+          `Protocol mapper '${mapper.name}' (${mapper.mapperType}) failed ` +
+            `for the ${target} claims of client '${log?.clientId ?? 'unknown'}' ` +
+            `in realm '${log?.realm ?? 'unknown'}'; its claims were left out ` +
+            `(${err instanceof Error ? err.name : typeof err})`,
+        );
+        continue;
+      }
+      Object.assign(payload, scratch);
     }
     return payload;
   }

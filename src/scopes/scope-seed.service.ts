@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { DEFAULT_MAPPER_TARGETS } from './protocol-mapper.executor.js';
 
 // Exported so non-Nest contexts (prisma/seed.ts, migration scripts) can seed
 // the same canonical OIDC scope catalog without rewriting it.
@@ -71,7 +72,12 @@ export const DEFAULT_SCOPES = [
       {
         name: 'realm roles',
         mapperType: 'oidc-role-list-mapper',
-        config: { 'claim.name': 'realm_access' },
+        // As Keycloak's: the roles go to the access token only.
+        config: {
+          'claim.name': 'realm_access',
+          'id.token.claim': 'false',
+          'userinfo.token.claim': 'false',
+        },
       },
     ],
   },
@@ -114,7 +120,9 @@ export async function seedDefaultScopesIn(
           create: scopeDef.mappers.map((m) => ({
             name: m.name,
             mapperType: m.mapperType,
-            config: m.config,
+            // Where the claims go (access token, ID token, UserInfo), on
+            // unless the mapper says otherwise.
+            config: { ...DEFAULT_MAPPER_TARGETS, ...m.config },
           })),
         },
       },

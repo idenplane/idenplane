@@ -666,6 +666,31 @@ describe('Login parity (e2e)', () => {
     expect(page.text).toContain(`action="/realms/${REALM}/login"`);
   });
 
+  it('shows the login page for prompt=select_account, even with a session', async () => {
+    const browser = new Browser(app);
+    codeFrom(await signIn(browser));
+
+    const res = await browser.get(authorizeUrl({ prompt: 'select_account' }));
+    expect(res.status).toBe(302);
+    const location = res.headers['location'] as string;
+    expect(location).toMatch(new RegExp(`^/realms/${REALM}/login\\?`));
+    expect(new URL(location, 'http://x').searchParams.get('code')).toBeNull();
+
+    const page = await browser.get(location);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain(`action="/realms/${REALM}/login"`);
+  });
+
+  it('refuses prompt=none combined with select_account', async () => {
+    const res = await new Browser(app).get(
+      authorizeUrl({ prompt: 'none select_account' }),
+    );
+
+    const params = redirectParams(res);
+    expect(params.get('error')).toBe('invalid_request');
+    expect(params.get('code')).toBeNull();
+  });
+
   it('answers prompt=none without a session with login_required', async () => {
     const res = await new Browser(app).get(authorizeUrl({ prompt: 'none' }));
 

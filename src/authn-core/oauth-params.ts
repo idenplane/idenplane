@@ -14,7 +14,8 @@ export interface AuthorizeParams {
    * - none: return error if user is not authenticated
    * - login: force re-authentication
    * - consent: show consent screen
-   * - select_account: show account selection
+   * - select_account: show the sign-in page, as for login (as in
+   *   Keycloak: one account per browser, so choosing one is signing in)
    */
   prompt?: string;
 }

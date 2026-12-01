@@ -28,7 +28,7 @@ The authorization endpoint initiates the OAuth 2.0 authorization code flow. It r
 | `nonce` | Conditional | Required for implicit/hybrid flows, recommended for code |
 | `code_challenge` | Conditional | PKCE challenge; required for public clients |
 | `code_challenge_method` | Conditional | Must be "S256" when code_challenge provided |
-| `prompt` | No | "none", "login" or "consent" |
+| `prompt` | No | "none", "login", "consent" or "select_account" |
 | `acr_values` | No | Requested ACR: `urn:idenplane:acr:password`, `urn:idenplane:acr:mfa` or `urn:idenplane:acr:webauthn` |
 | `login_hint` | No | Username hint for pre-filling login form |
 
@@ -53,8 +53,9 @@ https://localhost:3000/realms/master/protocol/openid-connect/auth \
 | `none` | Do not display authentication UI; error if not authenticated |
 | `login` | Force re-authentication even with existing session |
 | `consent` | Force consent prompt even if previously granted |
+| `select_account` | Show the sign-in page instead of reusing the session, so the user can sign in with another account. As in Keycloak, which keeps one account per browser, this is the same as `login` |
 
-`select_account` is not supported.
+`none` cannot be combined with another value (`invalid_request`). The values combine otherwise: `select_account consent`, for example, shows the sign-in page and then the consent screen.
 
 ### Response
 

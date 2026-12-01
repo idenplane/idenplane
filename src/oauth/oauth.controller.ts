@@ -205,7 +205,11 @@ export class OAuthController {
         sessionCookie,
       );
       if (user) {
-        if (prompts.includes('login')) {
+        // prompt=select_account asks the user to choose the account (OIDC
+        // Core §3.1.2.1). As in Keycloak, which has a single account per
+        // browser, that is the sign-in page: the session is not reused
+        // silently, and signing in there may switch to another account.
+        if (prompts.includes('login') || prompts.includes('select_account')) {
           if (boundFlow) {
             return this.flowRuntime.beginFromAuthorize(
               realm,
