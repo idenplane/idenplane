@@ -1,23 +1,43 @@
 import { describe, it, expect } from 'vitest';
 import { isIpRange, parseIpRanges } from '../ipRanges';
-import { apiKeyFormFrom, createApiKeyBody, updateApiKeyBody, EMPTY_API_KEY_FORM } from '../apiKeyForm';
+import {
+  apiKeyFormFrom,
+  createApiKeyBody,
+  updateApiKeyBody,
+  EMPTY_API_KEY_FORM,
+} from '../apiKeyFormValues';
 import type { ApiKey } from '../../../api/serviceAccounts';
 
 describe('isIpRange', () => {
-  it.each(['10.0.0.1', '10.0.0.0/8', '0.0.0.0/0', '2001:db8::/32', '::1', '::ffff:10.0.0.1', ' 192.168.1.0/24 '])(
-    'accepts %s',
-    (value) => expect(isIpRange(value)).toBe(true),
-  );
+  it.each([
+    '10.0.0.1',
+    '10.0.0.0/8',
+    '0.0.0.0/0',
+    '2001:db8::/32',
+    '::1',
+    '::ffff:10.0.0.1',
+    ' 192.168.1.0/24 ',
+  ])('accepts %s', (value) => expect(isIpRange(value)).toBe(true));
 
-  it.each(['office', '10.0.0', '256.0.0.1', '010.0.0.1', '10.0.0.0/33', '10.0.0.0/', '10.0.0.0/8/8', '2001:db8::/129', 'fe80::1%eth0', '*'])(
-    'refuses %s',
-    (value) => expect(isIpRange(value)).toBe(false),
-  );
+  it.each([
+    'office',
+    '10.0.0',
+    '256.0.0.1',
+    '010.0.0.1',
+    '10.0.0.0/33',
+    '10.0.0.0/',
+    '10.0.0.0/8/8',
+    '2001:db8::/129',
+    'fe80::1%eth0',
+    '*',
+  ])('refuses %s', (value) => expect(isIpRange(value)).toBe(false));
 });
 
 describe('parseIpRanges', () => {
   it('takes one range per line, trimmed, without blanks or repeats, and lists the invalid ones', () => {
-    expect(parseIpRanges(' 10.0.0.0/8\n\n2001:db8::/32\n10.0.0.0/8\nlan\n')).toEqual({
+    expect(
+      parseIpRanges(' 10.0.0.0/8\n\n2001:db8::/32\n10.0.0.0/8\nlan\n'),
+    ).toEqual({
       ranges: ['10.0.0.0/8', '2001:db8::/32', 'lan'],
       invalid: ['lan'],
     });
@@ -72,7 +92,14 @@ describe('API key form round trip', () => {
   it('clears emptied fields with null on update', () => {
     const initial = apiKeyFormFrom(key);
     const body = updateApiKeyBody(
-      { ...initial, name: '', expiresAt: '', rateLimitPerMinute: '', allowedIpRanges: '', requireIpRestriction: false },
+      {
+        ...initial,
+        name: '',
+        expiresAt: '',
+        rateLimitPerMinute: '',
+        allowedIpRanges: '',
+        requireIpRestriction: false,
+      },
       initial,
     );
     expect(body).toMatchObject({

@@ -23,29 +23,37 @@ import {
   createApiKeyBody,
   updateApiKeyBody,
   type ApiKeyFormValues,
-} from './apiKeyForm';
+} from './apiKeyFormValues';
 
 /** "60/min · 1000/day · IP: 10.0.0.0/8, ::1", or "-". */
 function restrictionsOf(key: ApiKey): string {
   const parts: string[] = [];
-  if (key.rateLimitPerMinute != null) parts.push(`${key.rateLimitPerMinute}/min`);
+  if (key.rateLimitPerMinute != null)
+    parts.push(`${key.rateLimitPerMinute}/min`);
   if (key.maxRequestsPerDay != null) parts.push(`${key.maxRequestsPerDay}/day`);
-  if (key.maxRequestsPerMonth != null) parts.push(`${key.maxRequestsPerMonth}/month`);
+  if (key.maxRequestsPerMonth != null)
+    parts.push(`${key.maxRequestsPerMonth}/month`);
   if (key.requireIpRestriction) {
-    parts.push(`IP: ${key.allowedIpRanges.length ? key.allowedIpRanges.join(', ') : 'none allowed'}`);
+    parts.push(
+      `IP: ${key.allowedIpRanges.length ? key.allowedIpRanges.join(', ') : 'none allowed'}`,
+    );
   }
   return parts.length ? parts.join(' · ') : '-';
 }
 
 function statusOf(key: ApiKey): 'Revoked' | 'Expired' | 'Active' {
   if (key.revoked) return 'Revoked';
-  if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now()) return 'Expired';
+  if (key.expiresAt && new Date(key.expiresAt).getTime() <= Date.now())
+    return 'Expired';
   return 'Active';
 }
 
 export default function ServiceAccountDetailPage() {
   const canWrite = useCanWriteRealm();
-  const { name, accountId: id } = useParams<{ name: string; accountId: string }>();
+  const { name, accountId: id } = useParams<{
+    name: string;
+    accountId: string;
+  }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
@@ -90,7 +98,9 @@ export default function ServiceAccountDetailPage() {
         enabled: form.enabled,
       }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['service-account', name, id] });
+      queryClient.invalidateQueries({
+        queryKey: ['service-account', name, id],
+      });
       queryClient.invalidateQueries({ queryKey: ['service-accounts', name] });
     },
   });
@@ -104,7 +114,8 @@ export default function ServiceAccountDetailPage() {
   });
 
   const createKeyMutation = useMutation({
-    mutationFn: (values: ApiKeyFormValues) => createApiKey(name!, id!, createApiKeyBody(values)),
+    mutationFn: (values: ApiKeyFormValues) =>
+      createApiKey(name!, id!, createApiKeyBody(values)),
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
       setNewKey(result);
@@ -114,7 +125,12 @@ export default function ServiceAccountDetailPage() {
 
   const editKeyMutation = useMutation({
     mutationFn: ({ key, values }: { key: ApiKey; values: ApiKeyFormValues }) =>
-      updateApiKey(name!, id!, key.id, updateApiKeyBody(values, apiKeyFormFrom(key))),
+      updateApiKey(
+        name!,
+        id!,
+        key.id,
+        updateApiKeyBody(values, apiKeyFormFrom(key)),
+      ),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] });
       setEditingKey(null);
@@ -123,7 +139,8 @@ export default function ServiceAccountDetailPage() {
 
   const revokeMutation = useMutation({
     mutationFn: (keyId: string) => revokeApiKey(name!, id!, keyId),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] }),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: ['api-keys', name, id] }),
   });
 
   const rotateMutation = useMutation({
@@ -168,7 +185,11 @@ export default function ServiceAccountDetailPage() {
   }
 
   if (!account) {
-    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">Service account not found.</div>;
+    return (
+      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
+        Service account not found.
+      </div>
+    );
   }
 
   return (
@@ -190,10 +211,18 @@ export default function ServiceAccountDetailPage() {
         )}
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <div className="space-y-4">
           <div>
-            <label htmlFor="field-sa-name" className="mb-1.5 block text-sm font-medium text-muted">Name *</label>
+            <label
+              htmlFor="field-sa-name"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Name *
+            </label>
             <input
               id="field-sa-name"
               type="text"
@@ -205,7 +234,12 @@ export default function ServiceAccountDetailPage() {
           </div>
 
           <div>
-            <label htmlFor="field-sa-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+            <label
+              htmlFor="field-sa-description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Description
+            </label>
             <input
               id="field-sa-description"
               type="text"
@@ -223,7 +257,12 @@ export default function ServiceAccountDetailPage() {
               onChange={(e) => set('enabled', e.target.checked)}
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="field-sa-enabled" className="text-sm font-medium text-muted">Enabled</label>
+            <label
+              htmlFor="field-sa-enabled"
+              className="text-sm font-medium text-muted"
+            >
+              Enabled
+            </label>
           </div>
         </div>
 
@@ -234,12 +273,17 @@ export default function ServiceAccountDetailPage() {
         )}
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(updateMutation.error, 'Failed to update service account.')}
+            {getErrorMessage(
+              updateMutation.error,
+              'Failed to update service account.',
+            )}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">
+            Read-only: your admin role can't change this realm.
+          </p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -296,10 +340,14 @@ export default function ServiceAccountDetailPage() {
           )}
         </div>
         <p className="text-sm text-muted">
-          The service account exchanges a key for a short-lived access token at this realm&apos;s token
-          endpoint (<code className="font-mono text-xs">grant_type=urn:idenplane:params:oauth:grant-type:api-key</code>,
-          the key in <code className="font-mono text-xs">api_key</code>), then calls your APIs with that token. The token
-          carries the key&apos;s scopes. Rate limits and quotas count token requests.
+          The service account exchanges a key for a short-lived access token at
+          this realm&apos;s token endpoint (
+          <code className="font-mono text-xs">
+            grant_type=urn:idenplane:params:oauth:grant-type:api-key
+          </code>
+          , the key in <code className="font-mono text-xs">api_key</code>), then
+          calls your APIs with that token. The token carries the key&apos;s
+          scopes. Rate limits and quotas count token requests.
         </p>
 
         {showKeyForm && (
@@ -309,7 +357,14 @@ export default function ServiceAccountDetailPage() {
             pendingLabel="Generating..."
             initial={EMPTY_API_KEY_FORM}
             isPending={createKeyMutation.isPending}
-            error={createKeyMutation.isError ? getErrorMessage(createKeyMutation.error, 'Failed to generate API key.') : null}
+            error={
+              createKeyMutation.isError
+                ? getErrorMessage(
+                    createKeyMutation.error,
+                    'Failed to generate API key.',
+                  )
+                : null
+            }
             canWrite={canWrite}
             onSubmit={(values) => createKeyMutation.mutate(values)}
             onCancel={() => setShowKeyForm(false)}
@@ -324,9 +379,18 @@ export default function ServiceAccountDetailPage() {
             pendingLabel="Saving..."
             initial={apiKeyFormFrom(editingKey)}
             isPending={editKeyMutation.isPending}
-            error={editKeyMutation.isError ? getErrorMessage(editKeyMutation.error, 'Failed to update API key.') : null}
+            error={
+              editKeyMutation.isError
+                ? getErrorMessage(
+                    editKeyMutation.error,
+                    'Failed to update API key.',
+                  )
+                : null
+            }
             canWrite={canWrite}
-            onSubmit={(values) => editKeyMutation.mutate({ key: editingKey, values })}
+            onSubmit={(values) =>
+              editKeyMutation.mutate({ key: editingKey, values })
+            }
             onCancel={() => setEditingKey(null)}
           />
         )}
@@ -336,13 +400,27 @@ export default function ServiceAccountDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Prefix</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Scopes</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Restrictions</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Prefix
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Name
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Scopes
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Restrictions
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Expires
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Status
+                  </th>
+                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                    Actions
+                  </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -359,9 +437,13 @@ export default function ServiceAccountDetailPage() {
                       <td className="px-6 py-4 text-sm text-subtle">
                         {key.scopes.length > 0 ? key.scopes.join(', ') : '-'}
                       </td>
-                      <td className="px-6 py-4 text-sm text-subtle">{restrictionsOf(key)}</td>
+                      <td className="px-6 py-4 text-sm text-subtle">
+                        {restrictionsOf(key)}
+                      </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                        {key.expiresAt ? new Date(key.expiresAt).toLocaleDateString() : 'Never'}
+                        {key.expiresAt
+                          ? new Date(key.expiresAt).toLocaleDateString()
+                          : 'Never'}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm">
                         <span
@@ -369,8 +451,8 @@ export default function ServiceAccountDetailPage() {
                             status === 'Revoked'
                               ? 'bg-danger-soft text-danger-fg'
                               : status === 'Active'
-                              ? 'bg-success-soft text-success-fg'
-                              : 'bg-sunken text-muted'
+                                ? 'bg-success-soft text-success-fg'
+                                : 'bg-sunken text-muted'
                           }`}
                         >
                           {status}
