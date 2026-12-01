@@ -15,6 +15,7 @@ import {
   notIdleWhere,
 } from '../sessions/session-lifetime.js';
 import { findUserByLoginName } from './login-identifier.js';
+import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
 
 /** How an SSO session was established (OIDC acr / RFC 8176 amr). */
 export type LoginSessionAuthContext = AuthContext;
@@ -260,7 +261,15 @@ export class LoginService {
       return null;
     }
 
-    if (realm.mfaRequired && !(await this.sessionSatisfiesMfa(session))) {
+    // A second factor the realm or one of the user's organizations
+    // requires: a single-factor session (made before the user joined such
+    // an organization, or before it turned requireMfa on) no longer signs
+    // the user in. The organization check only runs for such a session.
+    const mfaRequired =
+      realm.mfaRequired ||
+      (acrStrength(session.satisfiedAcr) < acrStrength(ACR_MFA) &&
+        (await organizationRequiresMfa(this.prisma, realm.id, session.userId)));
+    if (mfaRequired && !(await this.sessionSatisfiesMfa(session))) {
       return null;
     }
 

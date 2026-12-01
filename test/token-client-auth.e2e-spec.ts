@@ -77,14 +77,19 @@ describe('Token endpoint client authentication (e2e)', () => {
     expect(res.body.error).toBe('invalid_request');
   });
 
-  it('no longer advertises private_key_jwt', async () => {
+  it('advertises private_key_jwt with its signing algorithms', async () => {
     const res = await request(ctx.app.getHttpServer() as App).get(
       `/realms/${seeded.realm.name}/.well-known/openid-configuration`,
     );
 
-    expect(res.body.token_endpoint_auth_methods_supported).not.toContain(
+    expect(res.body.token_endpoint_auth_methods_supported).toContain(
       'private_key_jwt',
     );
+    expect(res.body.token_endpoint_auth_signing_alg_values_supported).toEqual([
+      'RS256',
+      'PS256',
+      'ES256',
+    ]);
     expect(res.body.token_endpoint_auth_methods_supported).toContain(
       'client_secret_basic',
     );

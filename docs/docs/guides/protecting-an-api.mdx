@@ -1,0 +1,146 @@
+---
+id: protecting-an-api
+title: Protecting an API
+description: Register your API as a resource server, give it its own scopes, issue access tokens for it with the resource parameter or an audience mapper, and verify them in the API.
+---
+
+# Protecting an API
+
+Your application signs users in with Idenplane and then calls your own API. The API must accept only tokens that were issued **for it**, and must know what each token allows. In Idenplane:
+
+- the API is a **resource server**: a client of the realm with a **resource identifier**, a URI such as `https://api.example.com`;
+- what the API allows is described by **client scopes**, such as `orders:read` and `orders:write`, assigned to the applications that may ask for them;
+- an application asks for a token **for the API** with the `resource` parameter (RFC 8707). The token's `aud` (audience) is then the API's identifier, and its `scope` lists the API scopes it was granted;
+- the API checks the token itself with the realm's published keys, or asks Idenplane with **token introspection** (RFC 7662).
+
+```
+browser ─▶ web-app ──/auth?resource=https://api.example.com&scope=openid orders:read──▶ Idenplane
+web-app ◀── access token { aud: "https://api.example.com", azp: "web-app", scope: "openid orders:read" }
+web-app ──Bearer──▶ orders API ──(verify with JWKS, or introspect as orders-api)──▶ allowed
+```
+
+## 1. Register the API
+
+Create a client for the API and give it a resource identifier. In the admin console, open the client and fill in **API (resource server) → Resource identifier**. Or with the Admin API:
+
+```bash
+curl -s -X POST "http://localhost:3000/admin/realms/my-realm/clients" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "clientId": "orders-api",
+    "clientType": "CONFIDENTIAL",
+    "grantTypes": ["client_credentials"],
+    "resourceIdentifier": "https://api.example.com"
+  }'
+```
+
+The resource identifier must be an absolute URI without a fragment, and unique in the realm (`409` otherwise). It does not have to resolve: it is a name. Keep the client confidential: its secret is what lets it introspect tokens.
+
+## 2. Define the API's scopes
+
+Create a client scope for each permission your API understands, under **Client Scopes**, or:
+
+```bash
+curl -s -X POST "http://localhost:3000/admin/realms/my-realm/client-scopes" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"name": "orders:read", "description": "Read orders"}'
+```
+
+Then assign them to each application that may use them, on the application's **Client Scopes** tab or with `POST /admin/realms/my-realm/clients/web-app/optional-client-scopes` (`{"clientScopeId": "..."}`). As in Keycloak:
+
+- a **default** client scope is granted to every token of the application, asked for or not;
+- an **optional** one is granted when the application asks for it in `scope`.
+
+Discovery (`/.well-known/openid-configuration`) lists the realm's client scopes in `scopes_supported`.
+
+### Which scopes a token gets
+
+| Requested scope | Result |
+|---|---|
+| A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | Handled as before 0.19.0. |
+| A client scope assigned to the application (default or optional) | Granted. Its protocol mappers run. |
+| A client scope of the realm **not** assigned to the application | Refused with `invalid_scope`, as in Keycloak. |
+| A name that is no client scope of the realm | Ignored (RFC 6749 §3.3 allows it), as before. The token response's `scope` tells the application what it got. |
+
+A refresh may narrow the scope, never widen it. If an assignment is removed later, the scope is dropped from tokens issued from older codes and refresh tokens.
+
+## 3. Ask for a token for the API
+
+Add `resource` to the authorization request, together with the API scopes:
+
+```
+GET /realms/my-realm/protocol/openid-connect/auth
+    ?client_id=web-app
+    &response_type=code
+    &redirect_uri=https://app.example.com/callback
+    &scope=openid%20orders:read
+    &resource=https://api.example.com
+    &code_challenge=...&code_challenge_method=S256&state=...
+```
+
+An unknown resource ends the request at once with `error=invalid_target` at the `redirect_uri`, before anyone signs in. The code exchange needs nothing more: the token is issued for the resources of the authorization request. The token request may also send `resource`, to choose one of them (it may narrow them, never widen them). Refreshed tokens keep the audience.
+
+A service calling the API on its own behalf uses client credentials with `resource`:
+
+```bash
+curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
+  -d grant_type=client_credentials -d client_id=reporting -d client_secret=... \
+  -d resource=https://api.example.com -d scope=orders:read
+```
+
+`resource` works with every token grant (authorization code, refresh token, client credentials, password, device code). It may be repeated: the token's `aud` is then the list.
+
+The access token for the API:
+
+```json
+{
+  "iss": "https://auth.example.com/realms/my-realm",
+  "sub": "4f6c...",
+  "aud": "https://api.example.com",
+  "azp": "web-app",
+  "scope": "openid orders:read",
+  "exp": 1765400000
+}
+```
+
+`azp` is always the application the token was issued to. The ID token is unchanged: its `aud` is the application.
+
+## 4. Verify the token in the API
+
+Either verify it locally, which costs no call to Idenplane:
+
+1. check the signature with the keys at `/realms/my-realm/protocol/openid-connect/certs`;
+2. check `iss`, `exp`, and that `aud` is (or contains) `https://api.example.com`. **Reject any other audience**: that is what keeps a token issued for another API, or for the application itself, out;
+3. check that `scope` contains what the endpoint needs, such as `orders:read`.
+
+Or introspect it with the API's own credentials:
+
+```bash
+curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token/introspect" \
+  -d client_id=orders-api -d client_secret=... -d token=eyJ...
+```
+
+A client may introspect a token issued to it (`azp`) and, since 0.19.0, a token meant for it: one whose `aud` contains its resource identifier or its `client_id`. It must authenticate with a secret or a certificate. Any other client gets `{"active": false}`. Introspection also tells you when a token was revoked or its session ended, which a local check cannot.
+
+## Without `resource`: the audience mapper
+
+Applications that cannot send `resource` (or that migrate from Keycloak, which has no resource indicators) can add audiences with an **audience mapper** (`oidc-audience-mapper`) on one of the application's client scopes:
+
+```bash
+curl -s -X POST "http://localhost:3000/admin/realms/my-realm/client-scopes/$SCOPE_ID/protocol-mappers" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "name": "orders audience",
+    "mapperType": "oidc-audience-mapper",
+    "config": { "included.custom.audience": "https://api.example.com" }
+  }'
+```
+
+`included.client.audience` adds a client's `client_id`, `included.custom.audience` any string; both are Keycloak's keys. The mapper adds to the access token's `aud`: the application stays first, then each mapper's audience, so `aud` becomes `["web-app", "https://api.example.com"]`. Only an audience mapper can change `aud`: a hardcoded claim named `aud`, another mapper or a plugin cannot. When a request sends `resource`, the token is for those resources only, and the audience mappers are not used.
+
+## Notes
+
+- **Nothing changes for existing applications.** A client without a resource and without an audience mapper gets the same access token as before: `aud` is its `client_id`.
+- The authorization request's `resource` is carried through the built-in sign-in pages. A [custom theme](custom-themes.mdx) that renders its own login form must add `{{#if resource}}<input type="hidden" name="resource" value="{{resource}}">{{/if}}`, as the built-in themes do; a sign-in through an external identity provider does not carry it. In both cases the application can send `resource` on the token request instead.
+- Disabling the API's client makes its resource identifier unknown (`invalid_target`) until it is enabled again.
+- The [API key grant](service-account-api-keys.mdx) has its own scope rules and does not take `resource`.

@@ -18,6 +18,15 @@ const base: ClientAuthSettings = {
   tlsClientAuthSanEmail: null,
 };
 
+/** A P-256 public key (a point on the curve is not checked when saving). */
+const EC_KEY = {
+  kty: 'EC',
+  crv: 'P-256',
+  x: Buffer.alloc(32, 1).toString('base64url'),
+  y: Buffer.alloc(32, 2).toString('base64url'),
+  kid: 'k1',
+};
+
 const problem = (settings: Partial<ClientAuthSettings>) =>
   clientAuthSettingsProblem({ ...base, ...settings });
 
@@ -67,6 +76,79 @@ describe('clientAuthSettingsProblem', () => {
     );
   });
 
+  describe('private_key_jwt', () => {
+    it('accepts exactly one of jwks and jwksUri', () => {
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwks: { keys: [EC_KEY] },
+        }),
+      ).toBeUndefined();
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: 'https://app.example.com/jwks.json',
+        }),
+      ).toBeUndefined();
+    });
+
+    it('refuses neither or both', () => {
+      expect(problem({ tokenEndpointAuthMethod: 'private_key_jwt' })).toMatch(
+        /exactly one of jwks and jwksUri; 0 set/,
+      );
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: '',
+        }),
+      ).toMatch(/0 set/);
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwks: { keys: [EC_KEY] },
+          jwksUri: 'https://app.example.com/jwks.json',
+        }),
+      ).toMatch(/2 set/);
+    });
+
+    it('checks the key set and the URL', () => {
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwks: { keys: [{ ...EC_KEY, d: 'secret' }] },
+        }),
+      ).toMatch(/public key/);
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwksUri: 'http://app.example.com/jwks',
+        }),
+      ).toMatch(/https/);
+    });
+
+    it('refuses keys with any other method', () => {
+      expect(problem({ jwks: { keys: [EC_KEY] } })).toMatch(
+        /jwks apply only to private_key_jwt/,
+      );
+      expect(
+        problem({
+          tokenEndpointAuthMethod: 'client_secret_basic',
+          jwksUri: 'https://app.example.com/jwks',
+        }),
+      ).toMatch(/jwksUri apply only to private_key_jwt/);
+    });
+
+    it('needs a CONFIDENTIAL client', () => {
+      expect(
+        problem({
+          clientType: 'PUBLIC',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+          jwks: { keys: [EC_KEY] },
+        }),
+      ).toMatch(/CONFIDENTIAL/);
+    });
+  });
+
   it('keeps method and client type consistent', () => {
     expect(problem({ tokenEndpointAuthMethod: 'none' })).toMatch(/PUBLIC/);
     for (const method of [
@@ -100,6 +182,7 @@ describe('client DTO validation', () => {
       'none',
       'tls_client_auth',
       'self_signed_tls_client_auth',
+      'private_key_jwt',
       null,
     ]) {
       expect(await errors({ tokenEndpointAuthMethod: method })).toEqual([]);
@@ -107,9 +190,30 @@ describe('client DTO validation', () => {
   });
 
   it('refuses an unknown method', async () => {
+    for (const method of ['client_secret_jwt', 'private_key']) {
+      expect(await errors({ tokenEndpointAuthMethod: method })).toEqual([
+        'tokenEndpointAuthMethod',
+      ]);
+    }
+  });
+
+  it('checks jwks and jwksUri, and takes null', async () => {
+    expect(await errors({ jwks: { keys: [EC_KEY] } })).toEqual([]);
+    expect(await errors({ jwks: { keys: [{ kty: 'oct', k: 'AA' }] } })).toEqual(
+      ['jwks'],
+    );
+    expect(await errors({ jwks: 'not a set' }, UpdateClientDto)).toEqual([
+      'jwks',
+    ]);
+    expect(await errors({ jwksUri: 'https://app.example.com/jwks' })).toEqual(
+      [],
+    );
+    expect(await errors({ jwksUri: 'http://app.example.com/jwks' })).toEqual([
+      'jwksUri',
+    ]);
     expect(
-      await errors({ tokenEndpointAuthMethod: 'private_key_jwt' }),
-    ).toEqual(['tokenEndpointAuthMethod']);
+      await errors({ jwks: null, jwksUri: null }, UpdateClientDto),
+    ).toEqual([]);
   });
 
   it.each([

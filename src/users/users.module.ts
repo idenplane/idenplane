@@ -4,9 +4,15 @@ import { UsersService } from './users.service.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { ConsentModule } from '../consent/consent.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 
 @Module({
-  imports: [ThemeModule, ConsentModule, SessionsModule],
+  imports: [
+    ThemeModule,
+    ConsentModule,
+    SessionsModule,
+    OrganizationsCoreModule,
+  ],
   controllers: [UsersController],
   providers: [UsersService],
   exports: [UsersService],

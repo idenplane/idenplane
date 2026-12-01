@@ -20,8 +20,40 @@ describe('ScopeSeedService', () => {
 
       await service.seedDefaultScopes('realm-1');
 
-      // 4 default + 2 optional = 6 scopes
-      expect(prisma.clientScope.create).toHaveBeenCalledTimes(6);
+      // 4 default + 2 optional + organization (assigned to no client) = 7
+      expect(prisma.clientScope.create).toHaveBeenCalledTimes(7);
+    });
+
+    it('creates the organization scope with its mapper, but never assigns it to new clients', async () => {
+      prisma.clientScope.findUnique.mockResolvedValue(null);
+      prisma.clientScope.create.mockResolvedValue({});
+
+      await service.seedDefaultScopes('realm-1');
+
+      expect(prisma.clientScope.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            name: 'organization',
+            builtIn: true,
+            protocolMappers: {
+              create: [
+                expect.objectContaining({
+                  name: 'organization',
+                  mapperType: 'oidc-organization-membership-mapper',
+                  config: expect.objectContaining({
+                    'claim.name': 'organization',
+                    'access.token.claim': 'true',
+                    'id.token.claim': 'true',
+                    'userinfo.token.claim': 'true',
+                  }),
+                }),
+              ],
+            },
+          }),
+        }),
+      );
+      expect(service.getDefaultScopeNames()).not.toContain('organization');
+      expect(service.getOptionalScopeNames()).not.toContain('organization');
     });
 
     it('should skip existing scopes', async () => {
@@ -35,8 +67,8 @@ describe('ScopeSeedService', () => {
 
       await service.seedDefaultScopes('realm-1');
 
-      // 6 total - 2 existing = 4 created
-      expect(prisma.clientScope.create).toHaveBeenCalledTimes(4);
+      // 7 total - 2 existing = 5 created
+      expect(prisma.clientScope.create).toHaveBeenCalledTimes(5);
     });
 
     it('should create scopes with protocol mappers', async () => {

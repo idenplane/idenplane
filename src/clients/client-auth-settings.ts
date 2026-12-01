@@ -8,6 +8,10 @@ import {
   DistinguishedNameError,
   parseRfc4514,
 } from '../client-auth/distinguished-name.js';
+import {
+  clientJwksProblem,
+  clientJwksUriProblem,
+} from '../client-auth/client-jwks.js';
 
 export const TOKEN_ENDPOINT_AUTH_METHODS = [
   'client_secret_basic',
@@ -15,6 +19,7 @@ export const TOKEN_ENDPOINT_AUTH_METHODS = [
   'none',
   'tls_client_auth',
   'self_signed_tls_client_auth',
+  'private_key_jwt',
 ] as const;
 
 export type TokenEndpointAuthMethodValue =
@@ -24,6 +29,10 @@ export type TokenEndpointAuthMethodValue =
 export interface ClientAuthSettings extends TlsClientAuthRules {
   clientType: 'CONFIDENTIAL' | 'PUBLIC';
   tokenEndpointAuthMethod: TokenEndpointAuthMethodValue | null;
+  /** private_key_jwt: the inline JWK Set (absent counts as null). */
+  jwks?: unknown;
+  /** private_key_jwt: where the client publishes its keys (absent counts as null). */
+  jwksUri?: string | null;
 }
 
 /**
@@ -35,6 +44,8 @@ export interface ClientAuthSettings extends TlsClientAuthRules {
  *   the rules mean nothing for any other method, so they must be empty.
  * - `self_signed_tls_client_auth` may be saved before any certificate is
  *   registered; it cannot authenticate until one is.
+ * - `private_key_jwt` needs exactly one of `jwks` and `jwksUri`, and
+ *   they mean nothing for any other method, so they must be empty then.
  */
 export function clientAuthSettingsProblem(
   settings: ClientAuthSettings,
@@ -57,6 +68,23 @@ export function clientAuthSettingsProblem(
     }
   } else if (rules.length > 0) {
     return `${rules.join(', ')} apply only to tls_client_auth; set them to null`;
+  }
+  const jwks = settings.jwks ?? null;
+  const jwksUri = settings.jwksUri ?? null;
+  const keySources = [
+    ...(jwks !== null ? ['jwks'] : []),
+    ...(jwksUri !== null && jwksUri !== '' ? ['jwksUri'] : []),
+  ];
+  if (method === 'private_key_jwt') {
+    if (keySources.length !== 1) {
+      return `private_key_jwt needs exactly one of jwks and jwksUri; ${keySources.length} set`;
+    }
+    return jwks !== null
+      ? clientJwksProblem(jwks)
+      : clientJwksUriProblem(jwksUri);
+  }
+  if (keySources.length > 0) {
+    return `${keySources.join(', ')} apply only to private_key_jwt; set them to null`;
   }
   return undefined;
 }

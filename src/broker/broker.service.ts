@@ -23,6 +23,7 @@ import {
   type UpstreamAuth,
 } from './upstream-oidc.js';
 import { LoginEventType } from '../events/event-types.js';
+import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import {
   ResponseTooLargeError,
   safeGet,
@@ -164,6 +165,7 @@ export class BrokerService {
     private readonly crypto: CryptoService,
     private readonly saml: SamlBrokerService,
     @Optional() private readonly events?: EventsService,
+    @Optional() private readonly organizations?: OrganizationHomeRealmService,
   ) {}
 
   /** The SAML side of the broker, for a `saml` provider. */
@@ -187,6 +189,8 @@ export class BrokerService {
       code_challenge_method?: string;
       acr_values?: string;
       claims?: string;
+      /** The address the user typed or was hinted (home-realm discovery). */
+      login_hint?: string;
     },
   ): Promise<string> {
     if (!params.client_id) {
@@ -250,7 +254,14 @@ export class BrokerService {
       600, // 10 minutes
     );
 
-    return this.authorizationUrl(realm, idp, stateJwt, upstream.params);
+    // The provider gets the address as its login_hint (OIDC Core 3.1.2.1),
+    // so the user need not type it again. Only a hint, never trusted back.
+    const loginHint = params.login_hint?.trim();
+    const providerParams: Record<string, string> = { ...upstream.params };
+    if (loginHint && loginHint.length <= 320) {
+      providerParams['login_hint'] = loginHint;
+    }
+    return this.authorizationUrl(realm, idp, stateJwt, providerParams);
   }
 
   /** The provider's authorization URL, with our callback and signed state. */
@@ -441,11 +452,42 @@ export class BrokerService {
    * The local account an external identity signs in as, linking or creating
    * it as the built-in federated sign-in does.
    */
-  resolveFederatedUser(
+  async resolveFederatedUser(
     realm: Realm,
     identity: ExternalIdentity,
   ): Promise<User> {
-    return this.linkOrCreateUser(realm, identity.idp, identity.external);
+    const user = await this.linkOrCreateUser(
+      realm,
+      identity.idp,
+      identity.external,
+    );
+    await this.assignOrganizations(realm, identity, user);
+    return user;
+  }
+
+  /**
+   * After a federated sign-in: the organizations that auto-assign members
+   * take the user in, by the domain of the address the provider vouched for
+   * or because the provider is one of the organization's SSO connections.
+   * Only an address the provider says it verified, from a provider trusted
+   * for email (`trustEmail`), counts; the local account's own flag may come
+   * from a registration nobody confirmed.
+   */
+  private async assignOrganizations(
+    realm: Realm,
+    identity: ExternalIdentity,
+    user: User,
+  ): Promise<void> {
+    const { idp, external } = identity;
+    await this.organizations?.autoAssignUserByEmailDomain(
+      realm.id,
+      {
+        id: user.id,
+        email: external.email ?? null,
+        emailVerified: idp.trustEmail && external.emailVerified === true,
+      },
+      { viaIdentityProviderAlias: idp.alias },
+    );
   }
 
   /**
@@ -511,6 +553,7 @@ export class BrokerService {
       identity.idp,
       identity.external,
     );
+    await this.assignOrganizations(realm, identity, user);
 
     // The external provider has authenticated the user; the rest of the
     // sign-in (account status, MFA policy, session, consent, code) is the

@@ -409,6 +409,7 @@ enum TokenEndpointAuthMethod {
   none
   tls_client_auth
   self_signed_tls_client_auth
+  private_key_jwt
 }
 
 model Client {
@@ -458,6 +459,11 @@ model Client {
   tlsClientAuthSanEmail                 String?                  @map("tls_client_auth_san_email")
   /// RFC 8705 §3 tls_client_certificate_bound_access_tokens (not used yet).
   tlsClientCertificateBoundAccessTokens Boolean                  @default(false) @map("tls_client_certificate_bound_access_tokens")
+  /// private_key_jwt (RFC 7523 §2.2): the client's public keys, as an inline
+  /// JWK Set or the URL the client publishes them at. Exactly one is set for
+  /// that method, neither for any other.
+  jwks                                  Json?                    @map("jwks")
+  jwksUri                               String?                  @map("jwks_uri")
 
   /// The NHI identity this client is the OAuth face of (RFC 8705 NHI
   /// binding). Same realm as the client (enforced by a trigger). Deleting the
@@ -465,11 +471,18 @@ model Client {
   /// NhiCredential rows, and its tokens are always certificate-bound.
   nhiIdentityId String? @unique @map("nhi_identity_id")
 
+  /// Marks the client as a resource server (an API), and is its RFC 8707
+  /// resource indicator: an absolute URI such as `https://api.example.com`.
+  /// A token request with `resource` set to it gets an access token whose
+  /// `aud` is this URI, and the client may introspect such tokens. Unique in
+  /// the realm; null for an ordinary client.
+  resourceIdentifier String? @map("resource_identifier")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
   realm          Realm                 @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  authFlow       AuthenticationFlow?   @relation(fields: [authFlowId], references: [id], onDelete: NoAction)
+  authFlow      AuthenticationFlow?   @relation(fields: [authFlowId], references: [id], onDelete: NoAction)
   nhiIdentity    NhiIdentity?          @relation(fields: [nhiIdentityId], references: [id], onDelete: Cascade)
   clientRoles    Role[]
   authCodes      AuthorizationCode[]
@@ -480,10 +493,30 @@ model Client {
 
   proxyApplications ProxyApplication[]
   tlsCertificates   ClientTlsCertificate[]
+  assertionJtis     ClientAssertionJti[]
 
   @@unique([realmId, clientId])
+  @@unique([realmId, resourceIdentifier])
   @@index([authFlowId])
   @@map("clients")
+}
+
+/// The `jti` of a private_key_jwt client assertion accepted while Redis was
+/// not available, kept until the assertion expires. The unique (client, jti)
+/// index is the replay check: the insert is the claim, so the same assertion
+/// cannot authenticate twice on any process.
+model ClientAssertionJti {
+  id        String   @id @default(uuid())
+  clientId  String   @map("client_id")
+  jti       String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  client Client @relation(fields: [clientId], references: [id], onDelete: Cascade)
+
+  @@unique([clientId, jti])
+  @@index([expiresAt])
+  @@map("client_assertion_jtis")
 }
 
 /// A certificate registered for self_signed_tls_client_auth (RFC 8705 §2.2).
@@ -628,6 +661,9 @@ model RefreshToken {
   /// Null for unbound tokens and for confidential clients, whose refreshed
   /// access tokens are bound to whatever certificate authenticates the refresh.
   cnfX5tS256 String? @map("cnf_x5t_s256")
+  /// The RFC 8707 resources its access tokens are issued for (their `aud`).
+  /// Empty: the client itself, as before 0.19.0.
+  resource   String[] @default([])
 
   createdAt DateTime @default(now()) @map("created_at")
   expiresAt DateTime @map("expires_at")
@@ -658,6 +694,9 @@ model AuthorizationCode {
   satisfiedAcr        String?   @map("satisfied_acr")
   /// The authentication methods (RFC 8176) actually performed.
   amr                 String[]  @default([]) @map("amr")
+  /// The RFC 8707 resources the authorization request named. The token
+  /// request may narrow them, never widen them.
+  resource            String[]  @default([])
   /// When the end user actually authenticated (OIDC `auth_time`); a code
   /// issued from an SSO session carries the session's sign-in time.
   authTime            DateTime? @map("auth_time")
@@ -2014,6 +2053,14 @@ model Organization {
   // Domain verification
   verifiedDomains String[] @default([]) @map("verified_domains")
 
+  // Home-realm discovery: a sign-in with an email address in a verified
+  // domain goes to the organization's SSO connection instead of asking for
+  // a password. Off until an admin turns it on.
+  ssoRedirectByEmailDomain Boolean @default(false) @map("sso_redirect_by_email_domain")
+  // Users with a verified address in a verified domain, or who sign in
+  // through one of the organization's SSO connections, become members.
+  autoAssignMembers        Boolean @default(false) @map("auto_assign_members")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
@@ -2062,6 +2109,9 @@ model OrganizationSsoConnection {
   name           String
   enabled        Boolean      @default(true)
   config         Json
+  /// The realm identity provider (its alias) the connection signs users in
+  /// through, with the broker. Null: the connection routes no sign-in.
+  identityProviderAlias String? @map("identity_provider_alias")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 

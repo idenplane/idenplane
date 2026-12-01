@@ -90,11 +90,14 @@ Creates a new OAuth client application.
 | `requireConsent` | boolean | No | Require user consent (default: false) |
 | `backchannelLogoutUri` | string | No | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
 | `backchannelLogoutSessionRequired` | boolean | No | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session |
+| `resourceIdentifier` | string | No | Makes the client a resource server (an API): its RFC 8707 resource identifier, an absolute URI without a fragment such as `https://api.example.com`, unique in the realm (`409` otherwise). A token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` or `""` removes it. See [Protecting an API](../guides/protecting-an-api.mdx) |
 | `requiredAcr` | string | No | Minimum ACR for this client (step-up) |
 | `stepUpCacheDuration` | integer | No | Seconds a step-up stays valid |
-| `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
+| `jwks` | object | No | `private_key_jwt`: the client's public keys as a JWK Set |
+| `jwksUri` | string | No | `private_key_jwt`: the https URL where the client publishes its JWK Set |
 
-The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
+The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx), and `jwks` / `jwksUri` in [private_key_jwt client authentication](../guides/private-key-jwt.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
 
 ### Request Example
 
@@ -345,10 +348,13 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "requireConsent": "boolean",
   "backchannelLogoutUri": "string | null",
   "backchannelLogoutSessionRequired": "boolean",
+  "resourceIdentifier": "string (absolute URI) | null",
   "serviceAccountUserId": "string (UUID) | null",
   "requiredAcr": "string | null",
   "stepUpCacheDuration": "integer (seconds)",
   "tokenEndpointAuthMethod": "string | null",
+  "jwks": "object (JWK Set) | null",
+  "jwksUri": "string | null",
   "createdAt": "string (ISO 8601)",
   "updatedAt": "string (ISO 8601)"
 }

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DEFAULT_MAPPER_TARGETS } from './protocol-mapper.executor.js';
+import { ORGANIZATION_SCOPE_DEFINITION } from './organization-scope.js';
 
 // Exported so non-Nest contexts (prisma/seed.ts, migration scripts) can seed
 // the same canonical OIDC scope catalog without rewriting it.
@@ -97,6 +98,14 @@ export const OPTIONAL_SCOPES = [
 ];
 
 /**
+ * Built-in scopes a realm has but no client gets when it is created: an
+ * admin assigns them to the clients that should have them. The
+ * `organization` scope is one, so the `organization` claim is opt-in per
+ * client.
+ */
+export const CATALOG_ONLY_SCOPES = [ORGANIZATION_SCOPE_DEFINITION];
+
+/**
  * Create the built-in scopes a realm is missing, through `db`: the Prisma
  * client or an open transaction (a realm import seeds inside its own).
  */
@@ -104,7 +113,11 @@ export async function seedDefaultScopesIn(
   db: Prisma.TransactionClient,
   realmId: string,
 ): Promise<void> {
-  for (const scopeDef of [...DEFAULT_SCOPES, ...OPTIONAL_SCOPES]) {
+  for (const scopeDef of [
+    ...DEFAULT_SCOPES,
+    ...OPTIONAL_SCOPES,
+    ...CATALOG_ONLY_SCOPES,
+  ]) {
     const existing = await db.clientScope.findUnique({
       where: { realmId_name: { realmId, name: scopeDef.name } },
     });

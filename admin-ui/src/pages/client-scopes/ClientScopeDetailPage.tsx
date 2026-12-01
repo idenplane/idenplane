@@ -399,6 +399,7 @@ export default function ClientScopeDetailPage() {
                 <option value="oidc-role-list-mapper">oidc-role-list-mapper</option>
                 <option value="oidc-audience-mapper">oidc-audience-mapper</option>
                 <option value="oidc-full-name-mapper">oidc-full-name-mapper</option>
+                <option value="oidc-organization-membership-mapper">oidc-organization-membership-mapper</option>
                 {/* A stored mapper of another type keeps it while edited. */}
                 {editingMapper &&
                   ![
@@ -406,7 +407,8 @@ export default function ClientScopeDetailPage() {
                     'oidc-hardcoded-claim-mapper',
                     'oidc-role-list-mapper',
                     'oidc-audience-mapper',
-                    'oidc-full-name-mapper'
+                    'oidc-full-name-mapper',
+                    'oidc-organization-membership-mapper'
                   ].includes(editingMapper.mapperType) && (
                     <option value={editingMapper.mapperType}>{editingMapper.mapperType}</option>
                   )}

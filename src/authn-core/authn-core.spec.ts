@@ -74,6 +74,7 @@ describe('authn-core', () => {
       ...OAUTH_FORM_PARAM_KEYS,
       'acr_values',
       'login_hint',
+      'kc_idp_hint',
     ]);
   });
 });

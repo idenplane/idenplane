@@ -8,7 +8,7 @@ import {
   createMockPrismaService,
   MockPrismaService,
 } from '../prisma/prisma.mock.js';
-import type { Realm } from '@prisma/client';
+import { Prisma, type Realm } from '@prisma/client';
 
 function createMockCacheService() {
   return {
@@ -384,6 +384,75 @@ describe('ClientsService', () => {
         service.update(mockRealm, 'my-app', { clientType: 'PUBLIC' }),
       ).rejects.toThrow(/CONFIDENTIAL/);
     });
+
+    it('creates a private_key_jwt client with a jwks_uri and no secret', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue(mockClient);
+      const result = await service.create(mockRealm, {
+        clientId: 'signer',
+        tokenEndpointAuthMethod: 'private_key_jwt',
+        jwksUri: 'https://signer.example.com/jwks',
+      });
+      expect(cryptoService.generateSecret).not.toHaveBeenCalled();
+      expect(result).not.toHaveProperty('clientSecret');
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientSecret: undefined,
+            tokenEndpointAuthMethod: 'private_key_jwt',
+            jwksUri: 'https://signer.example.com/jwks',
+          }),
+        }),
+      );
+    });
+
+    it('refuses private_key_jwt without keys', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create(mockRealm, {
+          clientId: 'signer',
+          tokenEndpointAuthMethod: 'private_key_jwt',
+        }),
+      ).rejects.toThrow(/exactly one of jwks and jwksUri/);
+      expect(prisma.client.create).not.toHaveBeenCalled();
+    });
+
+    it('switches from an inline key set to a jwks_uri, clearing the Json column', async () => {
+      prisma.client.findUnique.mockImplementation(async (args: any) =>
+        args.select?.tokenEndpointAuthMethod
+          ? {
+              clientType: 'CONFIDENTIAL',
+              tokenEndpointAuthMethod: 'private_key_jwt',
+              tlsClientAuthSubjectDn: null,
+              tlsClientAuthSanDns: null,
+              tlsClientAuthSanUri: null,
+              tlsClientAuthSanIp: null,
+              tlsClientAuthSanEmail: null,
+              jwks: { keys: [] },
+              jwksUri: null,
+            }
+          : mockClient,
+      );
+      prisma.client.update.mockResolvedValue(mockClient);
+      // Adding a URL while the stored key set remains: both set.
+      await expect(
+        service.update(mockRealm, 'my-app', {
+          jwksUri: 'https://signer.example.com/jwks',
+        }),
+      ).rejects.toThrow(/2 set/);
+      await service.update(mockRealm, 'my-app', {
+        jwks: null,
+        jwksUri: 'https://signer.example.com/jwks',
+      });
+      expect(prisma.client.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            jwks: Prisma.DbNull,
+            jwksUri: 'https://signer.example.com/jwks',
+          }),
+        }),
+      );
+    });
   });
 
   describe('update', () => {
@@ -648,6 +717,85 @@ describe('ClientsService', () => {
         service.regenerateSecret(mockRealm, 'my-app'),
       ).rejects.toThrow(ConflictException);
       expect(prisma.client.update).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('resource identifier (a resource server)', () => {
+    const API = 'https://api.example.com';
+
+    it('stores it on a new client', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue(mockClient);
+
+      await service.create(mockRealm, {
+        clientId: 'orders-api',
+        clientType: 'PUBLIC',
+        resourceIdentifier: API,
+      });
+
+      expect(prisma.client.findFirst).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', resourceIdentifier: API },
+        select: { clientId: true },
+      });
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ resourceIdentifier: API }),
+        }),
+      );
+    });
+
+    it('refuses one another client of the realm has', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.findFirst.mockResolvedValue({ clientId: 'billing-api' });
+
+      await expect(
+        service.create(mockRealm, {
+          clientId: 'orders-api',
+          clientType: 'PUBLIC',
+          resourceIdentifier: API,
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.client.create).not.toHaveBeenCalled();
+    });
+
+    it('compares with the other clients only on update', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: API });
+
+      expect(prisma.client.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          resourceIdentifier: API,
+          id: { not: mockClient.id },
+        },
+        select: { clientId: true },
+      });
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ resourceIdentifier: API }),
+        }),
+      );
+    });
+
+    it('clears it with null or an empty string, and leaves it alone when absent', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: '' });
+      await service.update(mockRealm, 'my-app', { resourceIdentifier: null });
+      await service.update(mockRealm, 'my-app', { name: 'x' });
+
+      const data = prisma.client.update.mock.calls.map(
+        (call) => (call[0] as { data: Record<string, unknown> }).data,
+      );
+      expect(data[0]['resourceIdentifier']).toBeNull();
+      expect(data[1]['resourceIdentifier']).toBeNull();
+      expect(data[2]['resourceIdentifier']).toBeUndefined();
+      expect(prisma.client.findFirst).not.toHaveBeenCalled();
     });
   });
 });

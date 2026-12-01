@@ -1,10 +1,14 @@
+import { Logger } from '@nestjs/common';
 import type { Client } from '@prisma/client';
+import { exportJWK, generateKeyPair, SignJWT, type JWK } from 'jose';
 import {
   ClientAuthenticator,
   ClientAuthError,
   type ClientAuthInput,
 } from './client-authenticator.js';
 import { ClientCertificateResolverRegistry } from './client-certificate-resolver.js';
+import { JWT_BEARER_ASSERTION_TYPE } from './client-assertion.js';
+import { ClientJwksService } from './client-jwks.service.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import type { PresentedClientCertificate } from '../mtls/client-certificate.source.js';
 
@@ -674,5 +678,269 @@ describe('ClientCertificateResolverRegistry', () => {
     registry.register(resolver);
     expect(() => registry.register(resolver)).toThrow(/already registered/);
     expect(registry.resolvers()).toEqual([resolver]);
+  });
+});
+
+describe('ClientAuthenticator private_key_jwt', () => {
+  const BASE = 'http://localhost:3000';
+  const pkRealm = { id: 'realm-1', name: 'acme' };
+  const ISSUER = `${BASE}/realms/acme`;
+  const TOKEN = `${ISSUER}/protocol/openid-connect/token`;
+  let privateKey: CryptoKey;
+  let jwk: JWK;
+  let clients: Map<string, Client>;
+  let seen: Set<string>;
+  let claim: jest.Mock;
+  let verify: jest.Mock;
+  let authenticator: ClientAuthenticator;
+  let warn: jest.SpyInstance;
+  const savedBaseUrl = process.env['BASE_URL'];
+
+  beforeAll(async () => {
+    process.env['BASE_URL'] = BASE;
+    const pair = await generateKeyPair('ES256', { extractable: true });
+    privateKey = pair.privateKey;
+    jwk = { ...(await exportJWK(pair.publicKey)), kid: 'k1' };
+  });
+
+  afterAll(() => {
+    if (savedBaseUrl === undefined) delete process.env['BASE_URL'];
+    else process.env['BASE_URL'] = savedBaseUrl;
+  });
+
+  const pkClient = (patch: Partial<Client> = {}) =>
+    ({
+      id: 'db-pk',
+      realmId: pkRealm.id,
+      clientId: 'pk',
+      clientType: 'CONFIDENTIAL',
+      clientSecret: 'old-hash',
+      enabled: true,
+      tokenEndpointAuthMethod: 'private_key_jwt',
+      jwks: { keys: [jwk] },
+      jwksUri: null,
+      ...patch,
+    }) as unknown as Client;
+
+  const make = (withAssertionSupport = true) =>
+    new ClientAuthenticator(
+      {
+        client: async (_realm: string, id: string) => clients.get(id) ?? null,
+      } as never,
+      { verify } as never,
+      new ClientCertificateResolverRegistry(),
+      { enabled: false, baseUrl: 'https://mtls.example.com' },
+      { retryAfter: async () => null, recordFailure: async () => {} } as never,
+      ...((withAssertionSupport
+        ? [new ClientJwksService(), { claim }]
+        : []) as [never, never]),
+    );
+
+  beforeEach(() => {
+    clients = new Map([
+      ['pk', pkClient()],
+      ['backend', { ...confidential, realmId: pkRealm.id }],
+    ]);
+    seen = new Set();
+    claim = jest.fn(async (clientDbId: string, jti: string) => {
+      const key = `${clientDbId}:${jti}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    verify = jest.fn(async () => true);
+    authenticator = make();
+    warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => warn.mockRestore());
+
+  const assertion = (claims: Record<string, unknown> = {}, kid = 'k1') => {
+    const now = Math.floor(Date.now() / 1000);
+    return new SignJWT({
+      iss: 'pk',
+      sub: 'pk',
+      aud: TOKEN,
+      jti: `jti-${Math.random()}`,
+      iat: now,
+      exp: now + 60,
+      ...claims,
+    })
+      .setProtectedHeader({ alg: 'ES256', kid })
+      .sign(privateKey);
+  };
+
+  const body = async (
+    claims?: Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+  ) => ({
+    client_assertion_type: JWT_BEARER_ASSERTION_TYPE,
+    client_assertion: await assertion(claims),
+    ...extra,
+  });
+
+  const run = (input: Partial<ClientAuthInput>) =>
+    authenticator.authenticate({ realm: pkRealm, body: {}, ...input });
+
+  async function failure(
+    input: Partial<ClientAuthInput>,
+  ): Promise<ClientAuthError> {
+    try {
+      await run(input);
+    } catch (err) {
+      expect(err).toBeInstanceOf(ClientAuthError);
+      return err as ClientAuthError;
+    }
+    throw new Error('expected authentication to fail');
+  }
+
+  it('authenticates with an assertion and a client_id', async () => {
+    const result = await run({ body: await body({}, { client_id: 'pk' }) });
+    expect(result).toMatchObject({
+      clientId: 'pk',
+      method: 'private_key_jwt',
+      x5tS256: null,
+      bindToCertificate: false,
+    });
+    expect(verify).not.toHaveBeenCalled();
+    expect(claim).toHaveBeenCalledWith(
+      'db-pk',
+      expect.any(String),
+      expect.any(Date),
+    );
+  });
+
+  it('finds the client from the assertion when client_id is absent', async () => {
+    const result = await run({ body: await body() });
+    expect(result.clientId).toBe('pk');
+  });
+
+  it.each([
+    ['the issuer', ISSUER],
+    [
+      'the MTLS_BASE_URL token endpoint',
+      'https://mtls.example.com/realms/acme/protocol/openid-connect/token',
+    ],
+  ])('accepts %s as the audience', async (_label, aud) => {
+    await expect(run({ body: await body({ aud }) })).resolves.toMatchObject({
+      method: 'private_key_jwt',
+    });
+  });
+
+  it('refuses a replayed assertion with the generic description', async () => {
+    const replayed = await body();
+    await run({ body: replayed });
+    const err = await failure({ body: replayed });
+    expect(err).toMatchObject({
+      reason: 'invalid_assertion',
+      detail: 'replayed',
+      code: 'invalid_client',
+      httpStatus: 401,
+      description: 'Invalid client assertion',
+    });
+  });
+
+  it.each([
+    [
+      'another audience',
+      { aud: 'https://elsewhere.example/token' },
+      'audience_mismatch',
+    ],
+    [
+      'an expired assertion',
+      { exp: Math.floor(Date.now() / 1000) - 120 },
+      'expired',
+    ],
+    ['no jti', { jti: undefined }, 'missing_jti'],
+    ['another subject', { sub: 'backend' }, 'subject_mismatch'],
+  ])('refuses %s, logging only the reason', async (_label, claims, detail) => {
+    const err = await failure({
+      body: await body(claims, { client_id: 'pk' }),
+    });
+    expect(err.reason).toBe('invalid_assertion');
+    expect(err.detail).toBe(detail);
+    expect(err.description).toBe('Invalid client assertion');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining(detail));
+    for (const [message] of warn.mock.calls) {
+      expect(String(message)).not.toMatch(/eyJ/);
+    }
+  });
+
+  it('refuses a wrong client_assertion_type', async () => {
+    const err = await failure({
+      body: await body(
+        {},
+        { client_assertion_type: 'urn:nope', client_id: 'pk' },
+      ),
+    });
+    expect(err.detail).toBe('wrong_assertion_type');
+  });
+
+  it('refuses a key the client did not register', async () => {
+    clients.set(
+      'pk',
+      pkClient({ jwks: { keys: [{ ...jwk, kid: 'other' }] } as never }),
+    );
+    const err = await failure({ body: await body() });
+    expect(err.detail).toBe('no_matching_key');
+  });
+
+  it('is missing_assertion without one, and wrong_method with a secret', async () => {
+    expect((await failure({ body: { client_id: 'pk' } })).reason).toBe(
+      'missing_assertion',
+    );
+    expect(
+      (await failure({ body: { client_id: 'pk', client_secret: 'right' } }))
+        .reason,
+    ).toBe('wrong_method');
+    expect(
+      (await failure({ authorization: basic('pk', 'right') })).reason,
+    ).toBe('wrong_method');
+  });
+
+  it('is invalid_request with Basic or a secret as well as an assertion', async () => {
+    const err = await failure({
+      body: await body({}, { client_secret: 'right' }),
+    });
+    expect(err.reason).toBe('multiple_methods');
+    const viaBasic = await failure({
+      body: await body(),
+      authorization: basic('pk', 'right'),
+    });
+    expect(viaBasic.reason).toBe('multiple_methods');
+  });
+
+  it('refuses an assertion from a client that registered a secret method', async () => {
+    const err = await failure({
+      body: await body(
+        { iss: 'backend', sub: 'backend' },
+        { client_id: 'backend' },
+      ),
+    });
+    expect(err.reason).toBe('wrong_method');
+  });
+
+  it('is unsupported without the assertion services', async () => {
+    authenticator = make(false);
+    expect((await failure({ body: await body() })).reason).toBe(
+      'unsupported_method',
+    );
+  });
+
+  it('runs beforeCredentialCheck before the assertion is checked', async () => {
+    const check = jest.fn(() => {
+      throw new OAuthTokenError('unauthorized_client', 'nope');
+    });
+    await expect(
+      run({ body: await body(), beforeCredentialCheck: check }),
+    ).rejects.toMatchObject({ code: 'unauthorized_client' });
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it('is invalid_assertion without a realm name to check aud against', async () => {
+    const err = await failure({ body: await body(), realm: { id: 'realm-1' } });
+    expect(err.detail).toBe('audience_mismatch');
   });
 });

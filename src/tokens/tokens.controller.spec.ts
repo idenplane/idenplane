@@ -446,4 +446,83 @@ describe('TokensController', () => {
       expect(mockTokensService.userinfo).not.toHaveBeenCalled();
     });
   });
+
+  describe('introspection by a resource server (RFC 7662 §4)', () => {
+    const API = 'https://api.example.com';
+    const apiClient = {
+      id: 'c3',
+      clientId: 'orders-api',
+      clientType: 'CONFIDENTIAL',
+      clientSecret: 'hashed-secret',
+      enabled: true,
+      resourceIdentifier: API,
+    };
+    const introspectAs = (client: Record<string, unknown>, secret = true) => {
+      mockPrisma.client.findUnique.mockResolvedValue(client);
+      return controller.introspect(
+        realm,
+        {
+          token: 'tok',
+          client_id: client['clientId'] as string,
+          ...(secret ? { client_secret: 'raw-secret' } : {}),
+        },
+        mockReq(),
+      );
+    };
+
+    it("answers the API named by the token's resource identifier", async () => {
+      const token = { active: true, azp: 'web-app', aud: API, sub: 'user-1' };
+      mockTokensService.introspect.mockResolvedValue(token);
+
+      await expect(introspectAs(apiClient)).resolves.toEqual(token);
+    });
+
+    it('answers a client named in aud by its client_id (an audience mapper)', async () => {
+      const token = {
+        active: true,
+        azp: 'web-app',
+        aud: ['web-app', 'orders-api'],
+      };
+      mockTokensService.introspect.mockResolvedValue(token);
+
+      await expect(
+        introspectAs({ ...apiClient, resourceIdentifier: null }),
+      ).resolves.toEqual(token);
+    });
+
+    it('still answers the client the token was issued to', async () => {
+      const token = { active: true, azp: 'confidential-app', aud: API };
+      mockTokensService.introspect.mockResolvedValue(token);
+
+      await expect(introspectAs(confidentialClient)).resolves.toEqual(token);
+    });
+
+    it('tells any other client the token is inactive', async () => {
+      mockTokensService.introspect.mockResolvedValue({
+        active: true,
+        azp: 'web-app',
+        aud: API,
+      });
+
+      await expect(
+        introspectAs({
+          ...apiClient,
+          clientId: 'third-party',
+          resourceIdentifier: 'https://other.example.com',
+        }),
+      ).resolves.toEqual({ active: false });
+    });
+
+    it('does not let a public client in aud introspect without a credential', async () => {
+      mockTokensService.introspect.mockResolvedValue({
+        active: true,
+        azp: 'web-app',
+        aud: ['web-app', 'public-app'],
+      });
+
+      await expect(introspectAs(publicClient, false)).resolves.toEqual({
+        active: false,
+      });
+    });
+  });
 });

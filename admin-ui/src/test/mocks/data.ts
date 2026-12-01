@@ -107,6 +107,7 @@ export function makeClient(overrides: Partial<Client> = {}): Client {
     requireConsent: false,
     backchannelLogoutUri: null,
     backchannelLogoutSessionRequired: false,
+    resourceIdentifier: null,
     serviceAccountUserId: null,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',

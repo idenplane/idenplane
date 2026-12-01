@@ -29,4 +29,14 @@ export class CreateSsoConnectionDto {
   @ApiProperty({ description: 'Provider-specific configuration object' })
   @IsObject()
   config!: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    example: 'acme-okta',
+    description:
+      'Alias of the realm identity provider this connection signs users in through (the identity broker).',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  identityProviderAlias?: string;
 }

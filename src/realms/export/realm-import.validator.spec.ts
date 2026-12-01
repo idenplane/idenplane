@@ -224,6 +224,23 @@ describe('validateV2Import', () => {
     expect(paths(p)).toContain('clients[0].tlsClientAuthSanIp');
   });
 
+  it('checks private_key_jwt keys like the client API', () => {
+    const p = base();
+    p['clients'][0].tokenEndpointAuthMethod = 'private_key_jwt';
+    expect(validateV2Import(p).problems[0]).toEqual({
+      path: 'clients[0].tokenEndpointAuthMethod',
+      message: expect.stringContaining('exactly one of jwks and jwksUri'),
+    });
+    p['clients'][0].jwksUri = 'http://app.example.com/jwks';
+    expect(validateV2Import(p).problems[0]?.message).toMatch(/https/);
+    p['clients'][0].jwksUri = 'https://app.example.com/jwks';
+    expect(paths(p)).not.toContain('clients[0].tokenEndpointAuthMethod');
+    p['clients'][0].tokenEndpointAuthMethod = null;
+    expect(validateV2Import(p).problems[0]?.message).toMatch(
+      /only to private_key_jwt/,
+    );
+  });
+
   it('refuses SMS MFA without a provider', () => {
     const p = base();
     p['realm'].smsMfaEnabled = true;
@@ -280,5 +297,32 @@ describe('isRealmSlug', () => {
     ['a/b', false],
   ])('%s → %s', (name, ok) => {
     expect(isRealmSlug(name)).toBe(ok);
+  });
+});
+
+describe('validateV2Import: client scope names', () => {
+  it('skips a scope whose name the admin API would refuse, with a warning that does not repeat it', () => {
+    const payload = base();
+    payload['clientScopes'].push({
+      name: '<script>x</script>',
+      protocolMappers: [],
+    });
+    payload['clients'][0]['optionalScopes'] = ['<script>x</script>'];
+
+    const result = validateV2Import(payload);
+
+    // Not a failed import, and the assignment to it is not a problem.
+    expect(result.problems).toEqual([]);
+    expect(result.warnings).toEqual([
+      'clientScopes[1]: not imported, its name may contain only letters, digits and : . _ - / * (1 to 255 characters); the clients that had it assigned do not get it',
+    ]);
+    expect(result.warnings.join(' ')).not.toContain('<script>');
+  });
+
+  it('still fails an assignment to a scope that is not in the file', () => {
+    const payload = base();
+    payload['clients'][0]['optionalScopes'] = ['missing'];
+
+    expect(paths(payload)).toContain('clients[0].optionalScopes[0]');
   });
 });
