@@ -8,7 +8,7 @@ export type { IdenplanePluginOptions } from './plugin.js';
 
 // Composables
 export { useAuth, useUser, usePermissions } from './composables.js';
-export type { UseAuthReturn, UseUserReturn, UsePermissionsReturn } from './composables.js';
+export type { LoginOptions, UseAuthReturn, UseUserReturn, UsePermissionsReturn } from './composables.js';
 
 // Navigation guard
 export { createAuthGuard } from './guard.js';

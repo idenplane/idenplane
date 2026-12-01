@@ -24,7 +24,7 @@ Implements the **OAuth 2.0 Authorization Code flow with PKCE** (RFC 7636) using 
 
 ```kotlin
 dependencies {
-    implementation("com.idenplane:idenplane-android:1.0.0")
+    implementation("com.idenplane:idenplane-android:1.1.0")
 }
 ```
 
@@ -110,6 +110,34 @@ binding.signInButton.setOnClickListener {
     }
 }
 ```
+
+### Open the login page in the app's language
+
+`login()` takes optional authorization request parameters (1.1.0+):
+
+```kotlin
+import com.idenplane.sdk.LoginOptions
+import java.util.Locale
+
+// ui_locales: open the login page in the app's language
+authMe.login(this@MainActivity, LoginOptions(uiLocales = listOf(Locale.getDefault().toLanguageTag())))
+
+// Prefill the user, force re-authentication, or go straight to an identity provider
+authMe.login(this@MainActivity, LoginOptions(loginHint = "alice@example.com", prompt = "login"))
+authMe.login(this@MainActivity, LoginOptions(idpHint = "google"))
+authMe.login(this@MainActivity, LoginOptions(acrValues = listOf("mfa"), extraParams = mapOf("max_age" to "300")))
+```
+
+| Option | Sent as |
+|--------|---------|
+| `uiLocales` | `ui_locales` (space-separated) |
+| `loginHint` | `login_hint` |
+| `prompt` | `prompt` (`login`, `consent`, `select_account`, `none`) |
+| `acrValues` | `acr_values` (space-separated) |
+| `idpHint` | `kc_idp_hint` |
+| `extraParams` | as given |
+
+To send a language on every login, set `AuthConfig(uiLocales = listOf("ar"), ...)`; `LoginOptions.uiLocales` wins. The named options win over an `extraParams` entry of the same name, and `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `LoginOptions` throws `IllegalArgumentException`.
 
 ### Handle the redirect callback
 

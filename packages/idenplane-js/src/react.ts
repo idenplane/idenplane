@@ -1,8 +1,10 @@
 // Re-export core for convenience
 export { IdenplaneClient } from './client.js';
 export type {
+  AuthorizationParams,
   IdenplaneConfig,
   IdenplaneEventMap,
+  LoginOptions,
   TokenClaims,
   TokenResponse,
   UserInfo,

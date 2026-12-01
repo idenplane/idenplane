@@ -26,6 +26,13 @@ function useClient(): IdenplaneClient {
 
 // ── useAuth ───────────────────────────────────────────────────────
 
+/**
+ * Options of `login()`: `scope`, `state`, and the authorization request
+ * parameters of `idenplane-sdk` 2.1+ (`uiLocales`, `loginHint`, `prompt`,
+ * `acrValues`, `idpHint`, `extraParams`).
+ */
+export type LoginOptions = NonNullable<Parameters<IdenplaneClient['login']>[0]>;
+
 export interface UseAuthReturn {
   /** Whether the user is currently authenticated with a valid token */
   isAuthenticated: Readonly<Ref<boolean>>;
@@ -33,8 +40,8 @@ export interface UseAuthReturn {
   user: Readonly<Ref<UserInfo | null>>;
   /** Whether the auth client is still initializing */
   isLoading: Readonly<Ref<boolean>>;
-  /** Redirect to the Idenplane login page */
-  login: (options?: { scope?: string[] }) => Promise<void>;
+  /** Redirect to the Idenplane login page, e.g. `login({ uiLocales: 'ar' })` */
+  login: (options?: LoginOptions) => Promise<void>;
   /** Log the user out and clear tokens */
   logout: () => Promise<void>;
   /** Get the current access token string */

@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import type { IdenplaneClient } from './client.js';
-import type { UserInfo } from './types.js';
+import type { LoginOptions, UserInfo } from './types.js';
 
 /**
  * Internal shape of the auth context value. Not part of the public API —
@@ -11,7 +11,7 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   isLoading: boolean;
   user: UserInfo | null;
-  login: (options?: { scope?: string[] }) => Promise<void>;
+  login: (options?: LoginOptions) => Promise<void>;
   logout: () => Promise<void>;
   getToken: () => string | null;
 }

@@ -293,6 +293,60 @@ class IdenplaneClientTest {
     }
 
     @Test
+    void buildAuthorizationUrl_addsTheOptionalParameters() {
+        AuthorizationRequestOptions options = AuthorizationRequestOptions.builder()
+                .uiLocales("ar", "en")
+                .loginHint("alice+1@example.com")
+                .prompt("login")
+                .acrValues("mfa", "phr")
+                .idpHint("google")
+                .extraParam("max_age", "300")
+                .extraParam("ui_locales", "de")
+                .build();
+
+        String url = client.buildAuthorizationUrl("https://app.example.com/callback", "s", "c", List.of(), options);
+
+        assertThat(url).contains("ui_locales=ar+en");
+        assertThat(url).doesNotContain("ui_locales=de");
+        assertThat(url).contains("login_hint=alice%2B1%40example.com");
+        assertThat(url).contains("prompt=login");
+        assertThat(url).contains("acr_values=mfa+phr");
+        assertThat(url).contains("kc_idp_hint=google");
+        assertThat(url).contains("max_age=300");
+        assertThat(url).contains("code_challenge_method=S256");
+    }
+
+    @Test
+    void buildAuthorizationUrl_withoutOptionsAddsNothing() {
+        String url = client.buildAuthorizationUrl("https://app.example.com/callback", "s", "c", List.of(), null);
+
+        assertThat(url).doesNotContain("ui_locales").doesNotContain("prompt").doesNotContain("kc_idp_hint");
+    }
+
+    @Test
+    void buildAuthorizationUrl_usesTheClientUiLocalesUnlessTheOptionsSetThem() {
+        IdenplaneClient withLocale = IdenplaneClient.builder(ISSUER, CLIENT_ID)
+                .transport(transport)
+                .uiLocales("fr")
+                .build();
+
+        assertThat(withLocale.buildAuthorizationUrl("https://app.example.com/cb", "s", "c", List.of()))
+                .contains("ui_locales=fr");
+        assertThat(withLocale.buildAuthorizationUrl("https://app.example.com/cb", "s", "c", List.of(),
+                AuthorizationRequestOptions.builder().uiLocales("ar").build()))
+                .contains("ui_locales=ar").doesNotContain("ui_locales=fr");
+    }
+
+    @Test
+    void authorizationRequestOptions_refuseEveryProtectedParameter() {
+        for (String name : AuthorizationRequestOptions.PROTECTED_PARAMS) {
+            assertThatThrownBy(() -> AuthorizationRequestOptions.builder().extraParam(name, "attacker"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("extraParams cannot set \"" + name + "\"");
+        }
+    }
+
+    @Test
     void exchangeAuthorizationCode_postsExpectedFormAndParsesResponse() {
         transport.withPostResponse(TOKEN_ENDPOINT, "{"
                 + "\"access_token\":\"at-123\","

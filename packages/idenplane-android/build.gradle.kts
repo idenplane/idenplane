@@ -141,7 +141,7 @@ dependencies {
 // on an actual publish is triggering publish-android.yml (tag push or
 // workflow_dispatch), which nothing in this change does.
 mavenPublishing {
-    coordinates("com.idenplane", "idenplane-android", "1.0.0")
+    coordinates("com.idenplane", "idenplane-android", "1.1.0")
 
     // Explicit rather than relying on the plugin's auto-detected default for
     // com.android.library — this is the "release" component, with sources

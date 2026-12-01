@@ -1,5 +1,6 @@
 package com.idenplane.sdk.reactive;
 
+import com.idenplane.sdk.AuthorizationRequestOptions;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.models.OpenIDConfiguration;
 import com.idenplane.sdk.models.TokenClaims;
@@ -87,6 +88,14 @@ public final class ReactiveIdenplaneClient {
     public Mono<String> buildAuthorizationUrl(String redirectUri, String state, String codeChallenge,
                                                List<String> scopes) {
         return blocking(() -> delegate.buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes));
+    }
+
+    /**
+     * @see IdenplaneClient#buildAuthorizationUrl(String, String, String, List, AuthorizationRequestOptions)
+     */
+    public Mono<String> buildAuthorizationUrl(String redirectUri, String state, String codeChallenge,
+                                               List<String> scopes, AuthorizationRequestOptions options) {
+        return blocking(() -> delegate.buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes, options));
     }
 
     /**

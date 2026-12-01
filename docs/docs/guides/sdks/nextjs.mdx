@@ -332,6 +332,25 @@ export function SignInButton() {
 }
 ```
 
+### Example: Open the login page in the app's language
+
+`login()` takes `uiLocales` (`ui_locales`), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` (`idenplane-sdk` 2.1.0+), typed as `LoginOptions`:
+
+```tsx
+'use client';
+import { useAuth, type LoginOptions } from 'idenplane-nextjs';
+import { useLocale } from 'next-intl'; // or your i18n library
+
+export function LocalizedSignIn() {
+  const { login } = useAuth();
+  const locale = useLocale();
+  const options: LoginOptions = { uiLocales: locale };
+  return <button onClick={() => login(options)}>Sign In</button>; // ui_locales=<locale>
+}
+```
+
+`<AuthProvider uiLocales="ar">`, or `uiLocales` on the `IdenplaneClient` configuration, sends a language on every login; `useBrowserLocale: true` sends the browser's languages. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
+
 ### Example: Accessing the Token
 
 ```tsx
