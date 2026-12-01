@@ -27,6 +27,7 @@ import {
   type ValidatedImport,
 } from './export/realm-import.validator.js';
 import { importV1, v1Clients } from './export/realm-import.v1.js';
+import { isValidClientScopeName } from '../scopes/scope-names.js';
 import {
   encryptEmailProviderConfig,
   encryptSmsProviderConfig,
@@ -512,6 +513,8 @@ export class RealmImportService {
     const scopeId = new Map<string, string>();
     const scopes = items(payload, 'clientScopes');
     for (const s of scopes) {
+      // Skipped with a warning by validateV2Import.
+      if (!isValidClientScopeName(s['name'])) continue;
       const scope = await tx.clientScope.create({
         data: {
           ...createData(spec['ClientScope'], s),
@@ -528,7 +531,7 @@ export class RealmImportService {
         } as Prisma.ClientScopeUncheckedCreateInput,
         select: { id: true },
       });
-      scopeId.set(s['name'] as string, scope.id);
+      scopeId.set(s['name'], scope.id);
     }
     if (scopes.length === 0) await seedDefaultScopesIn(tx, realmId);
 
@@ -599,11 +602,14 @@ export class RealmImportService {
       });
       clientId.set(key, row.id);
 
+      // Assignments to a scope skipped for its name are left out.
       const scopeRows = (list: string) =>
-        (c[list] as string[] | undefined)?.map((name) => ({
-          clientId: row.id,
-          clientScopeId: scopeId.get(name)!,
-        })) ?? [];
+        ((c[list] as string[] | undefined) ?? [])
+          .filter((name) => scopeId.has(name))
+          .map((name) => ({
+            clientId: row.id,
+            clientScopeId: scopeId.get(name)!,
+          }));
       await tx.clientDefaultScope.createMany({
         data: scopeRows('defaultScopes'),
       });
@@ -1036,7 +1042,7 @@ export class RealmImportService {
       clientsImported: clients.length,
       rolesImported: count('roles'),
       groupsImported: groups.length,
-      scopesImported: scopes.length,
+      scopesImported: scopeId.size,
       idpsImported: idps.length,
       usersImported: users.length,
       flowsImported: count('authenticationFlows'),
