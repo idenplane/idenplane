@@ -13,7 +13,7 @@
 <form method="POST" action="/realms/{{realmName}}/login" class="auth-form">
   <div class="form-group">
     <label for="username">{{msg "loginUsername"}}</label>
-    <input type="text" id="username" name="username" value="{{login_hint}}" required autocomplete="username" autofocus placeholder="{{msg "loginUsername"}}">
+    <input type="text" id="username" name="username" value="{{login_hint}}" required autocomplete="{{#if webAuthnEnabled}}username webauthn{{else}}username{{/if}}" autofocus placeholder="{{msg "loginUsername"}}">
   </div>
 
   <div class="form-group">
@@ -45,6 +45,155 @@
   <button type="submit" class="btn-primary">{{msg "loginSignIn"}}</button>
 </form>
 {{/unless}}
+
+{{!-- Passkey autofill: with passkeys on, the username field offers the
+      user's passkeys (WebAuthn conditional mediation). --}}
+{{#if webAuthnEnabled}}
+{{#unless passwordFormHidden}}
+<div id="passkey-login-status" class="auth-error" style="display: none; margin-top: 1rem;"></div>
+<script nonce="{{scriptNonce}}" data-passkey-autofill>
+(function() {
+  var realmName = '{{realmName}}';
+  var oauthParams = {
+    client_id: '{{client_id}}',
+    redirect_uri: '{{redirect_uri}}',
+    response_type: '{{response_type}}',
+    scope: '{{scope}}',
+    state: '{{state}}',
+    nonce: '{{nonce}}',
+    code_challenge: '{{code_challenge}}',
+    code_challenge_method: '{{code_challenge_method}}'
+  };
+  // The rest of the request the password form carries (prompt, and what is
+  // asked of acr), read from its hidden fields.
+  var _authForm = document.querySelector('form.auth-form');
+  ['prompt', 'acr_values', 'claims'].forEach(function(name) {
+    var field = _authForm && _authForm.querySelector('input[name="' + name + '"]');
+    if (field && field.value) oauthParams[name] = field.value;
+  });
+
+  function showPasskeyError(msg) {
+    var el = document.getElementById('passkey-login-status');
+    el.style.display = msg ? 'flex' : 'none';
+    el.textContent = msg || '';
+  }
+
+  // A pending request offers the user's passkeys in the username field's
+  // autofill list; submitting the password form aborts it.
+  var _conditional = null;      // AbortController of the pending request
+  var _conditionalRenew = null; // timer that renews it before the challenge expires
+  // The server keeps a challenge (and its cookie) for 5 minutes.
+  var CONDITIONAL_RENEW_MS = 4.5 * 60 * 1000;
+  // Failed autofill attempts are offered again, a few times at most.
+  var _conditionalRetries = 3;
+
+  function abortConditional() {
+    if (_conditionalRenew) { clearTimeout(_conditionalRenew); _conditionalRenew = null; }
+    if (_conditional) { _conditional.abort(); _conditional = null; }
+  }
+
+  async function startConditionalPasskey() {
+    if (!window.PublicKeyCredential ||
+        typeof PublicKeyCredential.isConditionalMediationAvailable !== 'function') return;
+    if (!document.querySelector('input[autocomplete~="webauthn"]')) return;
+    try {
+      if (!(await PublicKeyCredential.isConditionalMediationAvailable())) return;
+    } catch (e) {
+      return;
+    }
+    abortConditional();
+    var controller = new AbortController();
+    _conditional = controller;
+    try {
+      var optRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/options', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+        credentials: 'same-origin',
+        signal: controller.signal,
+      });
+      if (!optRes.ok) throw new Error((await optRes.json()).message);
+      var options = await optRes.json();
+      options.challenge = base64urlToBuffer(options.challenge);
+      if (options.allowCredentials) {
+        options.allowCredentials = options.allowCredentials.map(function(c) {
+          return Object.assign({}, c, { id: base64urlToBuffer(c.id) });
+        });
+      }
+      if (controller.signal.aborted) return;
+      _conditionalRenew = setTimeout(function() {
+        if (_conditional === controller) startConditionalPasskey();
+      }, CONDITIONAL_RENEW_MS);
+
+      var assertion = await navigator.credentials.get({
+        mediation: 'conditional',
+        publicKey: options,
+        signal: controller.signal,
+      });
+      if (controller.signal.aborted || !assertion) return;
+      // The user picked a passkey: the request is done.
+      clearTimeout(_conditionalRenew);
+      _conditionalRenew = null;
+      _conditional = null;
+
+      var body = Object.assign({}, oauthParams, { response: encodeAssertion(assertion) });
+      var rememberMe = document.getElementById('rememberMe');
+      if (rememberMe && rememberMe.checked) body.rememberMe = 'true';
+      var verifyRes = await fetch('/realms/' + realmName + '/webauthn/authenticate/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+        credentials: 'same-origin',
+      });
+      var data = await verifyRes.json();
+      if (!verifyRes.ok) throw new Error(data.message);
+      window.location.href = data.redirectUrl || ('/realms/' + realmName + '/account');
+    } catch (err) {
+      if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
+      if (_conditional === controller) _conditional = null;
+      if (err && err.name !== 'NotAllowedError') showPasskeyError(err.message);
+      // Offer the passkeys again (the challenge was spent).
+      if (_conditionalRetries-- > 0) startConditionalPasskey();
+    }
+  }
+
+  if (_authForm) { _authForm.addEventListener('submit', abortConditional); }
+
+  function base64urlToBuffer(base64url) {
+    var b64 = base64url.replace(/-/g, '+').replace(/_/g, '/');
+    var bin = atob(b64);
+    var buf = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) buf[i] = bin.charCodeAt(i);
+    return buf.buffer;
+  }
+
+  function bufferToBase64url(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var str = '';
+    for (var i = 0; i < bytes.length; i++) str += String.fromCharCode(bytes[i]);
+    return btoa(str).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
+  }
+
+  function encodeAssertion(assertion) {
+    var response = assertion.response;
+    return {
+      id: assertion.id,
+      rawId: bufferToBase64url(assertion.rawId),
+      type: assertion.type,
+      response: {
+        clientDataJSON: bufferToBase64url(response.clientDataJSON),
+        authenticatorData: bufferToBase64url(response.authenticatorData),
+        signature: bufferToBase64url(response.signature),
+        userHandle: response.userHandle ? bufferToBase64url(response.userHandle) : null,
+      },
+    };
+  }
+
+  startConditionalPasskey();
+})();
+</script>
+{{/unless}}
+{{/if}}
 
 {{#if identityProviders.length}}
 <div class="auth-divider" style="margin-top: 1rem;"><span>or</span></div>
