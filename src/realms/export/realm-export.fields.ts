@@ -834,6 +834,7 @@ export const EXPORT_MODELS = {
       firstName: 'String?',
       lastName: 'String?',
       enabled: 'Boolean @default',
+      locale: 'String?',
     },
     excluded: {
       id: ID,

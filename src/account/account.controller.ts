@@ -8,6 +8,7 @@ import {
   Req,
   Res,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -36,12 +37,13 @@ import {
   type SmsEnrollmentData,
 } from '../sms/sms-otp.service.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
+import { attachLocaleUser } from '../theme/i18n.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import { DataExportService } from './data-export.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
 import { EmailService } from '../email/email.service.js';
-import { escapeHtml } from '../common/utils/html-escape.util.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { SessionsService } from '../sessions/sessions.service.js';
@@ -80,6 +82,7 @@ export class AccountController {
     private readonly smsOtp: SmsOtpService,
     private readonly sessions: SessionsService,
     private readonly bruteForce: BruteForceService,
+    @Optional() private readonly themeEmail?: ThemeEmailService,
   ) {}
 
   /**
@@ -137,7 +140,14 @@ export class AccountController {
   private async getSessionUser(realm: Realm, req: Request) {
     const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (!sessionToken) return null;
-    return this.loginService.validateLoginSession(realm, sessionToken);
+    const user = await this.loginService.validateLoginSession(
+      realm,
+      sessionToken,
+    );
+    // The account pages use the user's saved language, and save one they
+    // pick here.
+    if (user) attachLocaleUser(req, user);
+    return user;
   }
 
   /**
@@ -425,7 +435,7 @@ export class AccountController {
         : undefined,
     });
 
-    void this.sendPasswordChangedEmail(realm.name, user, req);
+    void this.sendPasswordChangedEmail(realm, user, req);
 
     res.redirect(
       `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgPasswordChanged'))}`,
@@ -438,35 +448,32 @@ export class AccountController {
    * email delivery, matching sendBlockedLoginEmail's fire-and-forget shape.
    */
   private async sendPasswordChangedEmail(
-    realmName: string,
-    user: { email: string | null; username: string },
+    realm: Realm,
+    user: { email: string | null; username: string; locale?: string | null },
     req: Request,
   ): Promise<void> {
-    if (!user.email) return;
-
-    const time = escapeHtml(new Date().toUTCString());
-    const ip = escapeHtml(resolveClientIp(req));
-    const device = escapeHtml(req.headers?.['user-agent'] ?? 'Unknown');
-
-    const html = `
-      <h2>Your Password Was Changed</h2>
-      <p>The password for account "${escapeHtml(user.username)}" was just changed.</p>
-      <table style="border-collapse:collapse;margin-top:12px">
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Time</td><td>${time}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">IP Address</td><td>${ip}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Device</td><td>${device}</td></tr>
-      </table>
-      <p style="margin-top:16px">
-        If this was you, no action is required.<br/>
-        If you did not make this change, contact your administrator immediately.
-      </p>
-    `;
+    if (!user.email || !this.themeEmail) return;
 
     try {
+      // In the user's language (the themed "password-changed" email).
+      const locale = await this.themeEmail.localeFor(realm, {
+        locale: user.locale ?? null,
+      });
+      const html = this.themeEmail.renderEmail(
+        realm,
+        'password-changed',
+        {
+          username: user.username,
+          time: new Date().toUTCString(),
+          ipAddress: resolveClientIp(req),
+          device: req.headers?.['user-agent'] ?? '',
+        },
+        locale,
+      );
       await this.emailService.sendEmail(
-        realmName,
+        realm.name,
         user.email,
-        'Your Password Was Changed',
+        this.themeEmail.getSubject(realm, 'passwordChangedSubject', locale),
         html,
       );
     } catch (err) {

@@ -1,0 +1,12 @@
+<h2>{{msg "suspiciousLoginTitle"}}</h2>
+<p>{{msg "suspiciousLoginBody"}}</p>
+<table style="border-collapse:collapse;margin-top:12px">
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "emailDetailTime"}}</td><td style="padding:4px 12px">{{time}}</td></tr>
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "emailDetailIpAddress"}}</td><td style="padding:4px 12px">{{#if ipAddress}}{{ipAddress}}{{else}}{{msg "emailDetailUnknown"}}{{/if}}</td></tr>
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "emailDetailLocation"}}</td><td style="padding:4px 12px">{{#if location}}{{location}}{{else}}{{msg "emailDetailUnknownLocation"}}{{/if}}</td></tr>
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "emailDetailDevice"}}</td><td style="padding:4px 12px">{{#if device}}{{device}}{{else}}{{msg "emailDetailUnknown"}}{{/if}}</td></tr>
+</table>
+<p style="margin-top:16px">
+  {{msg "suspiciousLoginIfYou"}}<br/>
+  {{msg "suspiciousLoginIfNotYou"}}
+</p>

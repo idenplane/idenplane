@@ -1,10 +1,22 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { readFileSync } from 'fs';
 import Handlebars from 'handlebars';
 import { ThemeService } from './theme.service.js';
 import { ThemeTemplateService } from './theme-template.service.js';
 import { ThemeMessageService } from './theme-message.service.js';
+import { I18nService } from './i18n.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+
+/**
+ * Who an email goes to, as far as its language goes: a user id, or the
+ * user's saved locale when the caller already has it (`locale: null` = no
+ * saved locale, so no lookup is needed).
+ */
+export type EmailRecipient =
+  | { userId: string; locale?: undefined }
+  | { email: string; locale?: undefined }
+  | { locale: string | null };
 
 @Injectable()
 export class ThemeEmailService {
@@ -15,7 +27,47 @@ export class ThemeEmailService {
     private readonly themeService: ThemeService,
     private readonly templateService: ThemeTemplateService,
     private readonly messageService: ThemeMessageService,
+    @Optional() private readonly i18n: I18nService = new I18nService(),
+    @Optional() private readonly prisma?: PrismaService,
   ) {}
+
+  /**
+   * The language to write an email to a recipient in: their saved locale
+   * when the realm accepts it, else the realm's default, else English.
+   * Never throws; a failed lookup gives the realm's default.
+   */
+  async localeFor(
+    realm: Realm,
+    recipient?: EmailRecipient | null,
+  ): Promise<string> {
+    if (!recipient) return this.i18n.recipientLocale(realm);
+    if ('locale' in recipient && recipient.locale !== undefined) {
+      return this.i18n.recipientLocale(realm, recipient.locale);
+    }
+    let saved: string | null = null;
+    if (this.prisma) {
+      try {
+        const user =
+          'userId' in recipient
+            ? await this.prisma.user.findUnique({
+                where: { id: recipient.userId },
+                select: { locale: true },
+              })
+            : 'email' in recipient
+              ? await this.prisma.user.findFirst({
+                  where: { realmId: realm.id, email: recipient.email },
+                  select: { locale: true },
+                })
+              : null;
+        saved = user?.locale ?? null;
+      } catch (err) {
+        this.logger.warn(
+          `Could not read the recipient's locale: ${(err as Error).message}`,
+        );
+      }
+    }
+    return this.i18n.recipientLocale(realm, saved);
+  }
 
   /**
    * Renders an email template with theme support.
@@ -23,40 +75,66 @@ export class ThemeEmailService {
    * @param realm - The current realm
    * @param templateName - Email template name (e.g., "verify-email", "reset-password")
    * @param data - Template data (URLs, user info, etc.)
-   * @returns Rendered HTML string
+   * @param locale - The recipient's language (see `localeFor`); the realm's
+   *                 default when omitted.
+   * @returns Rendered HTML string, wrapped in an element that carries the
+   *          language and text direction.
    */
   renderEmail(
     realm: Realm,
     templateName: string,
     data: Record<string, any>,
+    locale?: string,
   ): string {
+    const lang = locale ?? this.i18n.recipientLocale(realm);
     const themeName = this.themeService.getRealmThemeName(realm, 'email');
     const templatePath = this.templateService.resolve(
       themeName,
       'email',
       templateName,
     );
-    const messages = this.messageService.getMessages(themeName, 'email', 'en');
+    const messages = this.messageService.getMessages(themeName, 'email', lang);
     const colors = this.themeService.resolveColors(themeName, realm);
+    const isRtl = this.i18n.isRtl(lang);
 
     const compiled = this.getCompiledTemplate(templatePath);
 
-    return compiled({
+    const body = compiled({
       ...data,
       ...colors,
       _messages: messages,
       realmName: realm.name,
       realmDisplayName: realm.displayName ?? realm.name,
+      locale: lang,
+      isRtl,
+      dir: isRtl ? 'rtl' : 'ltr',
     });
+    // `dir`/`lang` for mail clients that keep them; the inline style for
+    // the ones (and the sanitizer) that keep only `style`.
+    const style = isRtl
+      ? 'direction:rtl;text-align:right'
+      : 'direction:ltr;text-align:left';
+    return `<div dir="${isRtl ? 'rtl' : 'ltr'}" lang="${lang}" style="${style}">${body}</div>`;
   }
 
   /**
-   * Gets a message value for use as email subject.
+   * Gets a message value for use as email subject, in the given language
+   * (the realm's default when omitted). `{0}`, `{1}`… are replaced by `args`.
    */
-  getSubject(realm: Realm, messageKey: string): string {
+  getSubject(
+    realm: Realm,
+    messageKey: string,
+    locale?: string,
+    args: Array<string | number> = [],
+  ): string {
+    const lang = locale ?? this.i18n.recipientLocale(realm);
     const themeName = this.themeService.getRealmThemeName(realm, 'email');
-    const messages = this.messageService.getMessages(themeName, 'email', 'en');
-    return messages[messageKey] ?? messageKey;
+    const messages = this.messageService.getMessages(themeName, 'email', lang);
+    let text = messages[messageKey] ?? messageKey;
+    args.forEach((arg, i) => {
+      text = text.replace(`{${i}}`, String(arg));
+    });
+    return text;
   }
 
   private getCompiledTemplate(

@@ -632,14 +632,16 @@ export class CreateRealmDto {
   // Localisation
   @ApiPropertyOptional({
     default: 'en',
-    description: 'Default locale for this realm',
+    description:
+      'Default locale for this realm: used when nothing else picks a language (after Accept-Language), and for emails to users with no saved locale',
   })
   @IsOptional()
   @IsString()
   defaultLocale?: string;
 
   @ApiPropertyOptional({
-    description: 'List of locales supported by this realm',
+    description:
+      'Locales the pages and emails of this realm may use; empty (the default) = every bundled locale',
     type: [String],
   })
   @IsOptional()

@@ -24,6 +24,7 @@ import {
   isValidClientScopeName,
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
+import { normalizeLocaleTag } from '../theme/i18n.service.js';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -68,6 +69,47 @@ function keycloakRememberMe(data: KeycloakRealmExport): {
     };
   }
   return { ssoSessionIdleTimeoutRememberMe: idle };
+}
+
+/**
+ * Keycloak's localization settings in Idenplane's terms, keeping only the
+ * languages Idenplane bundles. With internationalization off, Keycloak
+ * shows one language (the default locale, else English): the realm gets
+ * just that one. With it on and none of its locales bundled, the realm
+ * keeps Idenplane's default (every bundled language). `dropped` lists the
+ * locales that are not bundled.
+ */
+export function keycloakLocales(data: KeycloakRealmExport): {
+  settings: { defaultLocale?: string; supportedLocales?: string[] };
+  dropped: string[];
+} {
+  const defaultLocale = data.defaultLocale
+    ? (normalizeLocaleTag(data.defaultLocale) ?? undefined)
+    : undefined;
+  if (!data.internationalizationEnabled) {
+    if (data.internationalizationEnabled === undefined && !defaultLocale) {
+      return { settings: {}, dropped: [] };
+    }
+    const only = defaultLocale ?? 'en';
+    return {
+      settings: { defaultLocale: only, supportedLocales: [only] },
+      dropped: [],
+    };
+  }
+  const supported: string[] = [];
+  const dropped: string[] = [];
+  for (const tag of data.supportedLocales ?? []) {
+    const locale = normalizeLocaleTag(tag);
+    if (!locale) dropped.push(tag);
+    else if (!supported.includes(locale)) supported.push(locale);
+  }
+  return {
+    settings: {
+      ...(defaultLocale ? { defaultLocale } : {}),
+      ...(supported.length ? { supportedLocales: supported } : {}),
+    },
+    dropped,
+  };
 }
 
 @Injectable()
@@ -193,6 +235,13 @@ export class KeycloakImporterService {
         return 'dry-run-realm-id';
       }
 
+      const locales = keycloakLocales(data);
+      if (locales.dropped.length) {
+        report.warnings.push({
+          entity: 'realm',
+          message: `Locales not available in Idenplane were left out: ${locales.dropped.join(', ')}`,
+        });
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
@@ -208,6 +257,7 @@ export class KeycloakImporterService {
             ? Math.max(60, data.ssoSessionIdleTimeout)
             : 0,
           ...keycloakRememberMe(data),
+          ...locales.settings,
           ...(data.smtpServer?.host && {
             smtpHost: data.smtpServer.host,
             smtpPort: parseInt(data.smtpServer.port ?? '587', 10),
@@ -526,6 +576,10 @@ export class KeycloakImporterService {
               emailVerified: user.emailVerified ?? false,
               passwordHash: hash,
               passwordAlgorithm: algorithm,
+              // Keycloak keeps the user's language in the `locale` attribute.
+              locale: normalizeLocaleTag(
+                user.attributes?.['locale']?.[0] ?? '',
+              ),
             },
           });
 
