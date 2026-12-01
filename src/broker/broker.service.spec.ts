@@ -1411,4 +1411,117 @@ describe('BrokerService', () => {
       expect(events.recordLoginEvent).not.toHaveBeenCalled();
     });
   });
+
+  describe('organizations', () => {
+    let organizations: { autoAssignUserByEmailDomain: jest.Mock };
+
+    beforeEach(() => {
+      organizations = {
+        autoAssignUserByEmailDomain: jest.fn().mockResolvedValue([]),
+      };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        organizations as any,
+      );
+    });
+
+    it('hands the typed address to the provider as its login_hint', async () => {
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.signJwt.mockResolvedValue('signed-state-jwt');
+
+      const url = new URL(
+        await service.initiateLogin(mockRealm, 'google', {
+          client_id: 'my-app',
+          redirect_uri: 'https://example.com/callback',
+          login_hint: ' bob@corp.example ',
+        }),
+      );
+      expect(url.searchParams.get('login_hint')).toBe('bob@corp.example');
+      // PKCE and the nonce towards the provider are still there.
+      expect(url.searchParams.get('code_challenge_method')).toBe('S256');
+
+      const plain = new URL(
+        await service.initiateLogin(mockRealm, 'google', {
+          client_id: 'my-app',
+          redirect_uri: 'https://example.com/callback',
+        }),
+      );
+      expect(plain.searchParams.has('login_hint')).toBe(false);
+    });
+
+    /** A callback for an already linked user, with `userinfo` from the provider. */
+    async function callback(idp: typeof mockIdp, userinfo: object) {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue({
+        realmId: 'realm-1',
+        realmName: 'test-realm',
+        alias: 'google',
+        clientId: 'my-app',
+        redirectUri: 'https://example.com/callback',
+      });
+      idpService.findByAlias.mockResolvedValue(idp);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({ access_token: 'at' }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue(userinfo),
+        });
+      prisma.federatedIdentity.findUnique.mockResolvedValue({
+        userId: 'user-1',
+        user: mockUser,
+      });
+      prisma.user.update.mockResolvedValue(mockUser);
+      await service.handleCallback(mockRealm, 'google', 'code', 'state');
+    }
+
+    it('offers the user to the organizations that auto-assign, with the address the provider verified', async () => {
+      await callback(
+        { ...mockIdp, trustEmail: true },
+        { sub: 'ext-1', email: 'bob@corp.example', email_verified: true },
+      );
+      expect(organizations.autoAssignUserByEmailDomain).toHaveBeenCalledWith(
+        'realm-1',
+        { id: 'user-1', email: 'bob@corp.example', emailVerified: true },
+        { viaIdentityProviderAlias: 'google' },
+      );
+    });
+
+    it('counts the address as unverified unless the provider is trusted for email and verified it', async () => {
+      await callback(mockIdp, {
+        sub: 'ext-1',
+        email: 'bob@corp.example',
+        email_verified: true,
+      });
+      expect(
+        organizations.autoAssignUserByEmailDomain,
+      ).toHaveBeenLastCalledWith(
+        'realm-1',
+        expect.objectContaining({ emailVerified: false }),
+        { viaIdentityProviderAlias: 'google' },
+      );
+
+      await callback(
+        { ...mockIdp, trustEmail: true },
+        { sub: 'ext-1', email: 'bob@corp.example' },
+      );
+      expect(
+        organizations.autoAssignUserByEmailDomain,
+      ).toHaveBeenLastCalledWith(
+        'realm-1',
+        expect.objectContaining({ emailVerified: false }),
+        { viaIdentityProviderAlias: 'google' },
+      );
+    });
+  });
 });

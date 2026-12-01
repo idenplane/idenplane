@@ -14,6 +14,7 @@ import {
 } from '../../api/organizations';
 import type { OrgMember } from '../../api/organizations';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import OrganizationSsoCard from './OrganizationSsoCard';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 
 type OrgRole = 'owner' | 'admin' | 'member';
@@ -353,6 +354,8 @@ export default function OrganizationDetailPage() {
           </button>
         </div>
       </form>
+
+      <OrganizationSsoCard realmName={name!} slug={slug!} org={org} canWrite={canWrite} />
 
       {/* Members */}
       <div className="rounded-lg border border-line bg-surface shadow-sm">

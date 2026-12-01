@@ -8,6 +8,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
 import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { SessionsModule } from '../sessions/sessions.module.js';
     AuthFlowRuntimeModule,
     CaptchaModule,
     SessionsModule,
+    OrganizationsCoreModule,
   ],
   controllers: [LoginController],
 })

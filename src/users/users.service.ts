@@ -4,6 +4,7 @@ import {
   NotFoundException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
@@ -19,6 +20,7 @@ import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
 import type { Realm } from '@prisma/client';
 import { SessionsService } from '../sessions/sessions.service.js';
+import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 
 const USER_SELECT = {
   id: true,
@@ -48,6 +50,8 @@ export class UsersService {
     private readonly bruteForceService: BruteForceService,
     private readonly consentService: ConsentService,
     private readonly sessions: SessionsService,
+    @Optional()
+    private readonly organizations?: OrganizationHomeRealmService,
   ) {}
 
   async create(realm: Realm, dto: CreateUserDto) {
@@ -126,6 +130,10 @@ export class UsersService {
         realm.passwordHistoryCount,
       );
     }
+
+    // An address the admin marks verified, in an organization's verified
+    // domain, makes the user a member where the organization auto-assigns.
+    await this.organizations?.autoAssignUserByEmailDomain(realm.id, user);
 
     // Send verification email if user has email and SMTP is configured
     if (user.email) {
@@ -266,6 +274,14 @@ export class UsersService {
     // the user is re-enabled.
     if (dto.enabled === false && user.enabled) {
       await this.sessions.revokeAllUserSessions(realm, userId);
+    }
+
+    // An address that is verified now and was not (or is new): auto-assign.
+    if (
+      updated.emailVerified &&
+      (!user.emailVerified || updated.email !== user.email)
+    ) {
+      await this.organizations?.autoAssignUserByEmailDomain(realm.id, updated);
     }
 
     return updated;

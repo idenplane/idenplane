@@ -18,7 +18,12 @@
 
   <div class="form-group">
     <label for="password">{{msg "loginPassword"}}</label>
-    <input type="password" id="password" name="password" required autocomplete="current-password">
+    <input type="password" id="password" name="password" {{#unless organizationSso}}required{{/unless}} autocomplete="current-password">
+    {{#if organizationSso}}
+    {{!-- Home-realm discovery: an address in an organization's verified domain
+          goes to its SSO without a password. --}}
+    <small id="organization-sso-hint" style="display: block; margin-top: 0.35rem; color: #6b7280; font-size: 0.8rem;">{{msg "loginOrganizationSsoHint"}}</small>
+    {{/if}}
   </div>
 
   <div class="form-group" style="display: flex; justify-content: space-between; align-items: center;">

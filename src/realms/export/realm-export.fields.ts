@@ -608,6 +608,8 @@ export const EXPORT_MODELS = {
       primaryColor: 'String?',
       requireMfa: 'Boolean @default',
       verifiedDomains: 'String[] @default',
+      ssoRedirectByEmailDomain: 'Boolean @default',
+      autoAssignMembers: 'Boolean @default',
     },
     excluded: {
       id: ID,
@@ -623,6 +625,7 @@ export const EXPORT_MODELS = {
       type: 'String',
       name: 'String',
       enabled: 'Boolean @default',
+      identityProviderAlias: 'String?',
     },
     // Provider configuration of free shape, which holds client secrets; the
     // secret-named keys are encrypted at rest.
