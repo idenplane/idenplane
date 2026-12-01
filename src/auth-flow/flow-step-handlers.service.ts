@@ -7,7 +7,10 @@ import {
 } from '@nestjs/common';
 import type { Realm, User } from '@prisma/client';
 import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
-import { LoginService } from '../login/login.service.js';
+import {
+  INVALID_CREDENTIALS_MESSAGE,
+  LoginService,
+} from '../login/login.service.js';
 import { SecondFactorVerifier } from '../login/second-factor-verifier.service.js';
 import {
   PasskeyUserMismatchError,
@@ -372,11 +375,15 @@ export class FlowStepHandlers {
   /**
    * `webauthn` steps: the assertion must answer the challenge bound to this
    * browser, and once the user is identified it must be their own passkey.
+   * The brute-force lockouts apply as on a password step: a blocked IP is
+   * refused before the assertion is looked at ("Invalid credentials"), a
+   * locked account once the passkey is proven (`locked`).
    */
   async webauthn(
     realm: Realm,
     input: WebAuthnStepInput,
     expectedUserId: string | null,
+    ip: string,
   ): Promise<StepOutcome & { user?: User }> {
     if (!input.binding) {
       return {
@@ -386,11 +393,13 @@ export class FlowStepHandlers {
       };
     }
     try {
+      await this.loginService.assertIpNotLocked(realm, ip);
       const { user } = await this.webAuthnService.verifyAuthentication(
         realm,
         input.response,
         input.binding,
-        undefined,
+        (candidate) =>
+          this.loginService.assertAccountNotLocked(realm, candidate),
         expectedUserId ?? undefined,
       );
       return {
@@ -402,6 +411,12 @@ export class FlowStepHandlers {
     } catch (err) {
       if (err instanceof PasskeyUserMismatchError) {
         return { kind: 'user_mismatch' };
+      }
+      if (err instanceof UnauthorizedException) {
+        // A lockout, with the answer a password step gets.
+        return err.message.startsWith(LOCKED_MESSAGE)
+          ? { kind: 'locked', message: err.message }
+          : { kind: 'failed', message: INVALID_CREDENTIALS_MESSAGE };
       }
       if (
         err instanceof BadRequestException &&

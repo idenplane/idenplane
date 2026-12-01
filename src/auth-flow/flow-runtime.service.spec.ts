@@ -524,6 +524,7 @@ describe('FlowRuntimeService.dispatch', () => {
         realm,
         expect.anything(),
         alice.id,
+        expect.any(String),
       );
       expect(store.destroy).toHaveBeenCalledWith('txn-1');
     });

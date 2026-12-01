@@ -229,18 +229,24 @@ export class WebAuthnController {
       );
     }
     res.clearCookie(WEBAUTHN_LOGIN_COOKIE, { path: `/realms/${realm.name}` });
+    // The per-IP lockout, before the assertion is looked at: a blocked IP
+    // gets the answer a password sign-in from it gets.
+    await this.loginService.assertIpNotLocked(realm, resolveClientIp(req));
     const { user } = await this.webAuthnService.verifyAuthentication(
       realm,
       body.response as AuthenticationResponseJSON,
       binding,
       // The same account gates as a password sign-in, checked before the
-      // sign-in counts as a use of the passkey: a disabled account and an
-      // unverified email are refused. (Password expiry does not apply: no
-      // password was used.)
+      // sign-in counts as a use of the passkey: a disabled account, a
+      // brute-force-locked account and an unverified email are refused.
+      // (Password expiry does not apply: no password was used.)
       (candidate) => {
         if (!candidate.enabled) {
           throw new ForbiddenException('This account is disabled.');
         }
+        // Only once the passkey is proven, so the answer tells no one else
+        // whether the account is locked.
+        this.loginService.assertAccountNotLocked(realm, candidate);
         if (
           realm.requireEmailVerification &&
           candidate.email &&

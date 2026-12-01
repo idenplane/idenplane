@@ -175,7 +175,7 @@ Every WebAuthn credential carries a signature counter that must strictly increas
 
 ### Repeated failures lock the account, not just the passkey
 
-Failed WebAuthn verifications call the same brute-force tracking used for passwords (`recordWebAuthnFailure`), counted against the realm's `maxLoginFailures`/`failureResetTime` window. Enough failed passkey attempts will lock the user's account the same way repeated password failures do — see the [`invalid_grant` lockout row](#invalid_grant-what-each-cause-means) for how to clear it.
+Failed WebAuthn verifications call the same brute-force tracking used for passwords (`recordWebAuthnFailure`), counted against the realm's `maxLoginFailures`/`failureResetTime` window. Enough failed passkey attempts will lock the user's account the same way repeated password failures do — see the [`invalid_grant` lockout row](#invalid_grant-what-each-cause-means) for how to clear it. While the account is locked, its passkeys are refused too (`401` "Account is temporarily locked. Please try again later."), and a sign-in from an IP blocked by the per-IP lockout gets `401` "Invalid credentials".
 
 :::note Attestation is not verified
 Registration uses `attestationType: 'none'`, so "attestation failures" are not a failure mode you'll encounter here — the server does not request or validate authenticator attestation statements.

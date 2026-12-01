@@ -1106,7 +1106,12 @@ export class FlowRuntimeService {
         // cookie rotation.
         return this.handlers.totp(realm, pinned.id, submission, txn.id, ip);
       case 'webauthn':
-        return this.handlers.webauthn(realm, submission, pinned?.id ?? null);
+        return this.handlers.webauthn(
+          realm,
+          submission,
+          pinned?.id ?? null,
+          ip,
+        );
       case 'email_otp':
         if (!pinned) {
           throw new Error('An email_otp step needs an identified user');

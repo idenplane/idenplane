@@ -768,6 +768,45 @@ describe('LoginService', () => {
     });
 
     // -----------------------------------------------------------------------
+    // The lockout checks a passkey sign-in shares with the password sign-in
+    // -----------------------------------------------------------------------
+
+    describe('assertIpNotLocked / assertAccountNotLocked', () => {
+      it('refuses a blocked IP with the generic answer', async () => {
+        bruteForce.checkIpLocked.mockResolvedValue({ locked: true });
+        await expect(
+          service.assertIpNotLocked(realm, '203.0.113.9'),
+        ).rejects.toThrow(new UnauthorizedException('Invalid credentials'));
+        expect(bruteForce.checkIpLocked).toHaveBeenCalledWith(
+          realm,
+          '203.0.113.9',
+        );
+      });
+
+      it('lets an IP that is not blocked through', async () => {
+        await expect(
+          service.assertIpNotLocked(realm, '203.0.113.9'),
+        ).resolves.toBeUndefined();
+      });
+
+      it('refuses a locked account with the answer the password sign-in gives', () => {
+        bruteForce.checkLocked.mockReturnValue({ locked: true });
+        expect(() => service.assertAccountNotLocked(realm, dbUser)).toThrow(
+          new UnauthorizedException(
+            'Account is temporarily locked. Please try again later.',
+          ),
+        );
+        expect(bruteForce.checkLocked).toHaveBeenCalledWith(realm, dbUser);
+      });
+
+      it('lets an account that is not locked through', () => {
+        expect(() =>
+          service.assertAccountNotLocked(realm, dbUser),
+        ).not.toThrow();
+      });
+    });
+
+    // -----------------------------------------------------------------------
     // validateCredentials — user with no passwordHash (non-federated)
     // -----------------------------------------------------------------------
 

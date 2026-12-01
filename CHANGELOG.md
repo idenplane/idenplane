@@ -13,6 +13,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **The Auth0 and Zitadel importers no longer store grant types Idenplane does not support.** Since 0.18.0 the admin API refuses a client `grantTypes` entry the server does not serve, but the importers still copied whatever the export listed, such as Auth0's or Zitadel's `implicit`, so the admin console refused to save the imported client until the value was removed by hand. Imported grant types are now filtered to the ones a client may list (the discovery document's `grant_types_supported`, the `device_code` alias and `urn:ietf:params:oauth:grant-type:mfa-otp`), and the migration report has a warning naming the client and the grant types that were dropped (dry runs included). Clients imported before keep their stored values.
 
+### Security
+
+- **A brute-force-locked account can no longer sign in with a passkey, and a blocked IP cannot either.** The brute-force protection locks an account after too many failed sign-ins (including failed passkey assertions), and since 0.17.0 blocks an IP after too many failures from it, but no passkey path checked either lock: a locked account, or anyone at a blocked IP, could still sign in with a passkey. The passkey sign-in now applies both, with the answers the password sign-in gives, on the login page's **Sign in with a passkey** button, passkey autofill (usernameless) and passkey steps in custom authentication flows:
+  - a blocked IP is refused with `401` "Invalid credentials" before the assertion is looked at;
+  - a locked account is refused with `401` "Account is temporarily locked. Please try again later." only once the passkey is proven (so the answer tells no one else whether the account is locked), and before the sign-in counts as a use of the passkey. In a custom flow it ends the sign-in like a locked password step.
+
 ## [0.18.0] - 2026-12-01
 
 Sign-in gets harder to abuse and easier to use. The sign-in page can ask for a CAPTCHA after failed attempts, and the forgot-password page can always ask for one. Passkeys are offered in the username field's autofill, and a disabled account can no longer sign in with a passkey. Protocol mappers can add claims to the ID token and the UserInfo response. The admin console can set and change an API key's allowed IP ranges and limits. Continuous verification no longer scores a device that reports nothing as non-compliant. A database migration runs at startup: read _Before you upgrade_.

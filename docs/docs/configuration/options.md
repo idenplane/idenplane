@@ -338,12 +338,13 @@ Brute-force protection locks an account for a while after repeated failed sign-i
 2. While it is locked, sign-in is refused before the password is checked, with the same answer for a right and a wrong password.
 3. The lock ends by itself. Failures stay counted for the rest of the window, so a wrong password right after the lock locks it again (progressive lockout).
 4. A successful sign-in clears the failures.
+5. A locked account cannot sign in with a passkey either (the **Sign in with a passkey** button, passkey autofill, or a passkey step in a custom authentication flow): once the passkey is verified, the sign-in is refused with the same "Account is temporarily locked" answer, before it counts as a use of the passkey (since 0.19.0).
 
 ### Per-IP lockout
 
 The account lockout does not stop password spraying: one client trying a common password against many usernames, a few guesses each. The per-IP lockout counts the failed sign-ins of each client IP across all usernames of the realm, unknown usernames included:
 
-1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page, the password grant, device approval and (for `master`) the admin console.
+1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page (password and passkey sign-in, custom authentication flows included), the password grant, device approval and (for `master`) the admin console.
 2. A blocked attempt gets the same "Invalid credentials" answer as any failed sign-in, before the username or password is looked at, so the block reveals nothing about accounts. It is not counted, so it does not extend the block.
 3. No account is locked. The cost is that everyone signing in from the blocked IP, for example behind one office NAT, is refused until the block ends. Raise `ipLockoutMaxFailures` for realms with many users behind one address, or turn the lockout off.
 4. The client IP is the one used for the rate limits: `X-Forwarded-For` counts only from a trusted proxy (`TRUSTED_PROXIES`).
