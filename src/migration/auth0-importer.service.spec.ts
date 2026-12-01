@@ -191,6 +191,74 @@ describe('Auth0ImporterService', () => {
     expect(deviceAppCall[0].data.grantTypes).not.toContain('device_code');
   });
 
+  it('drops grant types Idenplane does not support, with a warning', async () => {
+    const report = await service.importData(
+      {
+        clients: [
+          {
+            client_id: 'legacy-spa',
+            name: 'Legacy SPA',
+            grant_types: [
+              'implicit',
+              'authorization_code',
+              'http://auth0.com/oauth/grant-type/password-realm',
+              'refresh_token',
+            ],
+            token_endpoint_auth_method: 'none',
+          },
+        ],
+      } as Auth0Export,
+      { dryRun: false, targetRealm: 'test' },
+    );
+
+    expect(prisma.client.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientId: 'legacy-spa',
+          grantTypes: ['authorization_code', 'refresh_token'],
+        }),
+      }),
+    );
+    expect(report.summary.clients.created).toBe(1);
+    const warning = report.warnings.find((w) =>
+      w.message.includes("Client 'legacy-spa'"),
+    );
+    expect(warning).toEqual({
+      entity: 'client',
+      message: expect.stringContaining(
+        'implicit, http://auth0.com/oauth/grant-type/password-realm',
+      ),
+    });
+  });
+
+  it('reports dropped grant types on a dry run too, and none for supported ones', async () => {
+    const report = await service.importData(
+      {
+        clients: [
+          {
+            client_id: 'legacy-spa',
+            name: 'Legacy SPA',
+            grant_types: ['implicit', 'authorization_code'],
+          },
+          {
+            client_id: 'modern-app',
+            name: 'Modern App',
+            grant_types: ['authorization_code', 'refresh_token'],
+          },
+        ],
+      } as Auth0Export,
+      { dryRun: true, targetRealm: 'test' },
+    );
+
+    expect(prisma.client.create).not.toHaveBeenCalled();
+    const grantWarnings = report.warnings.filter((w) =>
+      w.message.includes('grant types'),
+    );
+    expect(grantWarnings).toHaveLength(1);
+    expect(grantWarnings[0].message).toContain("Client 'legacy-spa'");
+    expect(grantWarnings[0].message).toContain('implicit');
+  });
+
   it('should import roles', async () => {
     const report = await service.importData(mockAuth0Export, {
       dryRun: false,

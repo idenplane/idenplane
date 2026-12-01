@@ -236,6 +236,54 @@ describe('ZitadelImporterService', () => {
     });
   });
 
+  it('drops grant types Idenplane does not support (implicit), with a warning', async () => {
+    const report = await service.importData(
+      {
+        projects: [
+          {
+            projectId: 'proj-2',
+            name: 'Legacy',
+            apps: [
+              {
+                appId: 'app-9',
+                name: 'Legacy SPA',
+                oidcConfig: {
+                  clientId: 'legacy-spa',
+                  redirectUris: [],
+                  authMethodType: 'OIDC_AUTH_METHOD_TYPE_NONE',
+                  grantTypes: [
+                    'OIDC_GRANT_TYPE_IMPLICIT',
+                    'OIDC_GRANT_TYPE_AUTHORIZATION_CODE',
+                    'OIDC_GRANT_TYPE_TOKEN_EXCHANGE',
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      } as ZitadelExport,
+      { dryRun: false, targetRealm: 'test' },
+    );
+
+    expect(prisma.client.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientId: 'legacy-spa',
+          grantTypes: ['authorization_code'],
+        }),
+      }),
+    );
+    const warning = report.warnings.find((w) =>
+      w.message.includes("App 'Legacy SPA'"),
+    );
+    expect(warning).toEqual({
+      entity: 'client',
+      message: expect.stringContaining(
+        'implicit, OIDC_GRANT_TYPE_TOKEN_EXCHANGE',
+      ),
+    });
+  });
+
   it('should import generic OIDC IdPs and skip non-OIDC IdPs with a warning', async () => {
     const report = await service.importData(mockZitadelExport, {
       dryRun: false,

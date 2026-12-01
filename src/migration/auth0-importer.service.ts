@@ -4,6 +4,7 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import type { Auth0Export } from './auth0-types.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { auth0Password } from './password-import.js';
+import { partitionClientGrantTypes } from '../clients/grant-types.js';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
 import {
   idpCreateData,
@@ -117,9 +118,20 @@ export class Auth0ImporterService {
           report.summary.clients.skipped++;
           continue;
         }
+        // Only grant types Idenplane serves are stored: anything else (e.g.
+        // implicit) would leave a client the admin API refuses to save.
+        const { supported: grantTypes, unsupported } =
+          partitionClientGrantTypes(
+            this.mapAuth0GrantTypes(client.grant_types ?? []),
+          );
+        if (unsupported.length) {
+          report.warnings.push({
+            entity: 'client',
+            message: `Client '${client.client_id}': grant types Idenplane does not support were not imported: ${unsupported.join(', ')}.`,
+          });
+        }
         if (!dryRun) {
           const isPublic = client.token_endpoint_auth_method === 'none';
-          const grantTypes = this.mapAuth0GrantTypes(client.grant_types ?? []);
           const secretHash = client.client_secret
             ? await this.crypto.hashSecret(client.client_secret)
             : null;
