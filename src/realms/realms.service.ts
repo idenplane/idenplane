@@ -24,6 +24,7 @@ import { MASTER_REALM } from './realm.constants.js';
 import { NEW_REALM_SECURITY_DEFAULTS as SECURE } from './realm-security-defaults.js';
 import {
   captchaConfigProblem,
+  captchaProviderProblem,
   type CaptchaRealmFields,
 } from '../captcha/captcha-config.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
@@ -76,14 +77,28 @@ export class RealmsService {
       throw new ConflictException(`Realm '${dto.name}' already exists`);
     }
     assertSmsMfaDeliverable(dto.smsMfaEnabled, dto.smsProvider);
-    assertCaptchaConfigured({
-      captchaEnabled: dto.captchaEnabled ?? false,
+    const captchaProviderFields = {
       captchaProvider: dto.captchaProvider ?? null,
       recaptchaSiteKey: dto.recaptchaSiteKey ?? null,
       recaptchaSecretKey: recaptchaSecretKey ?? null,
       hcaptchaSiteKey: dto.hcaptchaSiteKey ?? null,
       hcaptchaSecretKey: hcaptchaSecretKey ?? null,
       captchaScoreThreshold: dto.captchaScoreThreshold ?? 0.5,
+    };
+    // Secure by default: a new realm created with a complete CAPTCHA
+    // provider gets the sign-in CAPTCHA (shown only after failed sign-ins).
+    // Without a provider there is nothing to show, so it stays off.
+    const captchaOnLogin =
+      dto.captchaOnLogin ??
+      captchaProviderProblem(
+        captchaProviderFields,
+        (key) => process.env[key],
+      ) === null;
+    assertCaptchaConfigured({
+      ...captchaProviderFields,
+      captchaEnabled: dto.captchaEnabled ?? false,
+      captchaOnLogin,
+      captchaOnResetPassword: dto.captchaOnResetPassword ?? false,
     });
 
     const keyPair = await this.jwkService.generateRsaKeyPair();
@@ -213,6 +228,9 @@ export class RealmsService {
         hcaptchaSiteKey: dto.hcaptchaSiteKey,
         hcaptchaSecretKey: this.crypto.encryptSecret(hcaptchaSecretKey),
         captchaScoreThreshold: dto.captchaScoreThreshold,
+        captchaOnLogin,
+        captchaLoginAfterFailures: dto.captchaLoginAfterFailures,
+        captchaOnResetPassword: dto.captchaOnResetPassword,
         // SCIM provisioning
         scimEnabled: dto.scimEnabled,
         // RFC 8705 certificate client authentication
@@ -300,6 +318,9 @@ export class RealmsService {
     if (CAPTCHA_FIELDS.some((field) => dto[field] !== undefined)) {
       assertCaptchaConfigured({
         captchaEnabled: dto.captchaEnabled ?? existing.captchaEnabled,
+        captchaOnLogin: dto.captchaOnLogin ?? existing.captchaOnLogin,
+        captchaOnResetPassword:
+          dto.captchaOnResetPassword ?? existing.captchaOnResetPassword,
         captchaProvider:
           dto.captchaProvider !== undefined
             ? dto.captchaProvider
@@ -441,6 +462,9 @@ export class RealmsService {
       hcaptchaSiteKey: dto.hcaptchaSiteKey,
       hcaptchaSecretKey: this.crypto.encryptSecret(hcaptchaSecretKey),
       captchaScoreThreshold: dto.captchaScoreThreshold,
+      captchaOnLogin: dto.captchaOnLogin,
+      captchaLoginAfterFailures: dto.captchaLoginAfterFailures,
+      captchaOnResetPassword: dto.captchaOnResetPassword,
       // SCIM provisioning
       scimEnabled: dto.scimEnabled,
       scimUserAutocreate: dto.scimUserAutocreate,
@@ -491,6 +515,8 @@ function withoutPlaceholder(value: string | undefined): string | undefined {
 
 const CAPTCHA_FIELDS = [
   'captchaEnabled',
+  'captchaOnLogin',
+  'captchaOnResetPassword',
   'captchaProvider',
   'recaptchaSiteKey',
   'recaptchaSecretKey',
@@ -499,9 +525,10 @@ const CAPTCHA_FIELDS = [
 ] as const satisfies readonly (keyof UpdateRealmDto)[];
 
 /**
- * CAPTCHA can only be switched on with a provider, its site key and a
- * secret (the realm's, or the provider's environment fallback); otherwise
- * every self-registration would be refused.
+ * CAPTCHA can only be switched on (for registration, sign-in or password
+ * reset) with a provider, its site key and a secret (the realm's, or the
+ * provider's environment fallback); otherwise every request that needs a
+ * CAPTCHA would be refused.
  */
 function assertCaptchaConfigured(realm: CaptchaRealmFields): void {
   const problem = captchaConfigProblem(realm, (key) => process.env[key]);

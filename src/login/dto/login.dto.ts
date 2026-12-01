@@ -86,6 +86,17 @@ export class LoginDto {
   @IsOptional()
   @IsString()
   claims?: string;
+
+  // The CAPTCHA widget's answer, posted only while the sign-in page asks for
+  // one (after failed sign-ins, with captchaOnLogin). The server reads the
+  // field of the realm's provider only.
+  @IsOptional()
+  @IsString()
+  'g-recaptcha-response'?: string;
+
+  @IsOptional()
+  @IsString()
+  'h-captcha-response'?: string;
 }
 
 /** A form that posts nothing but its CSRF token. */
@@ -214,6 +225,16 @@ export class ForgotPasswordDto extends OAuthContextDto {
   @IsString()
   @Matches(NO_HTML, { message: `email ${NO_HTML_MSG}` })
   email!: string;
+
+  // The CAPTCHA widget's answer, with captchaOnResetPassword (the field of
+  // the realm's provider is the one read).
+  @IsOptional()
+  @IsString()
+  'g-recaptcha-response'?: string;
+
+  @IsOptional()
+  @IsString()
+  'h-captcha-response'?: string;
 }
 
 // Field names match reset-password.hbs: token, password, confirmPassword.

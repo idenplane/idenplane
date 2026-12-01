@@ -68,9 +68,18 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import {
   CAPTCHA_TOKEN_FIELD,
   captchaCspSources,
+  captchaProviderWidget,
   captchaWidget,
   isCaptchaProvider,
+  type CaptchaWidget,
 } from '../captcha/captcha-config.js';
+import {
+  CAPTCHA_ACTION_RESET_PASSWORD,
+  LoginCaptchaService,
+  LoginCaptchaUnavailableException,
+  RESET_CAPTCHA_UNAVAILABLE_MESSAGE,
+  captchaTokenFrom,
+} from '../captcha/login-captcha.service.js';
 import {
   CsrfOnlyDto,
   EmailOtpDto,
@@ -120,6 +129,7 @@ export class LoginController {
     private readonly captcha: CaptchaService,
     private readonly passwords: PasswordVerificationService,
     private readonly sessions: SessionsService,
+    private readonly loginCaptcha: LoginCaptchaService,
   ) {}
 
   /**
@@ -210,6 +220,11 @@ export class LoginController {
       };
     });
 
+    // With captchaOnLogin, the widget appears once this client IP has had
+    // enough failed sign-ins, or when the last attempt (whose account had)
+    // sent the browser back here with captcha=1. Otherwise the page, and
+    // its CSP, are the same as without CAPTCHA.
+    const captcha = await this.loginCaptchaWidget(realm, query, req);
     const enforceAcr = isEnforceAcrOnFreshLoginEnabled();
     this.themeRender.render(
       res,
@@ -218,6 +233,7 @@ export class LoginController {
       'login',
       {
         pageTitle: 'Sign In',
+        captcha,
         registrationAllowed: realm.registrationAllowed,
         webAuthnEnabled: realm.webAuthnEnabled ?? false,
         client_id: query['client_id'] ?? '',
@@ -241,7 +257,32 @@ export class LoginController {
         csrfToken,
       },
       req,
+      captcha ? { cspSources: captchaCspSources(captcha.provider) } : undefined,
     );
+  }
+
+  /**
+   * The CAPTCHA widget the sign-in page shows, or null while none is
+   * required. `captcha=1` only asks for the widget to be shown (the server
+   * decides on every sign-in whether it is required), so it cannot be used
+   * to skip one.
+   */
+  private async loginCaptchaWidget(
+    realm: Realm,
+    query: Record<string, string>,
+    req: Request,
+  ): Promise<CaptchaWidget | null> {
+    if (!realm.captchaOnLogin) return null;
+    const widget = captchaProviderWidget(realm);
+    if (!widget) return null;
+    if (query['captcha'] === '1') return widget;
+    return (await this.loginCaptcha.isRequired(
+      realm,
+      resolveClientIp(req),
+      null,
+    ))
+      ? widget
+      : null;
   }
 
   @Post('login')
@@ -275,11 +316,23 @@ export class LoginController {
       return;
     }
     try {
+      // After failed sign-ins (captchaOnLogin) a CAPTCHA is checked before
+      // the password; a missing or wrong one answers "Invalid credentials".
       const user = await this.loginService.validateCredentials(
         realm,
         body.username,
         body.password,
         resolveClientIp(req),
+        {
+          beforePasswordCheck: (found) =>
+            this.loginCaptcha.enforce(
+              realm,
+              resolveClientIp(req),
+              found?.id ?? null,
+              captchaTokenFrom(realm, body),
+              this.hostedHostname(),
+            ),
+        },
       );
 
       // Risk assessment, email verification and password expiry, in that
@@ -316,7 +369,11 @@ export class LoginController {
       // credentials" or the lockout notice) is shown. Anything else is an
       // internal error: log it, show a generic message, never its text.
       let errMessage: string;
-      if (err instanceof HttpException && err.getStatus() < 500) {
+      if (
+        err instanceof HttpException &&
+        (err.getStatus() < 500 ||
+          err instanceof LoginCaptchaUnavailableException)
+      ) {
         errMessage = err.message;
       } else {
         this.logger.error(
@@ -338,7 +395,35 @@ export class LoginController {
       for (const key of loginFormParamKeys()) {
         if (b[key]) params.set(key, b[key]);
       }
+      // The next attempt needs a CAPTCHA (this IP or this account has had
+      // enough failures): have the page show the widget.
+      if (await this.loginCaptchaRequiredAfterFailure(realm, req, body)) {
+        params.set('captcha', '1');
+      }
       res.redirect(`/realms/${realm.name}/login?${params.toString()}`);
+    }
+  }
+
+  /** Whether the sign-in after a failed one must solve a CAPTCHA. */
+  private async loginCaptchaRequiredAfterFailure(
+    realm: Realm,
+    req: Request,
+    body: LoginDto,
+  ): Promise<boolean> {
+    if (!realm.captchaOnLogin) return false;
+    try {
+      return await this.loginCaptcha.isRequiredFor(
+        realm,
+        resolveClientIp(req),
+        typeof body.username === 'string' ? body.username : null,
+      );
+    } catch (err) {
+      // Only decides whether the widget is shown: the next sign-in checks
+      // again whether a CAPTCHA is required.
+      this.logger.warn(
+        `Could not tell whether sign-in needs a CAPTCHA in realm "${realm.name}": ${(err as Error).message}`,
+      );
+      return false;
     }
   }
 
@@ -1493,6 +1578,10 @@ export class LoginController {
     @Res() res: Response,
   ) {
     const csrfToken = this.setCsrfCookie(realm, res);
+    // With captchaOnResetPassword the page always shows the widget.
+    const captcha = realm.captchaOnResetPassword
+      ? captchaProviderWidget(realm)
+      : null;
     this.themeRender.render(
       res,
       realm,
@@ -1500,11 +1589,13 @@ export class LoginController {
       'forgot-password',
       {
         pageTitle: 'Forgot Password',
+        captcha,
         info: query['info'] ?? '',
         error: query['error'] ?? '',
         csrfToken,
       },
       req,
+      captcha ? { cspSources: captchaCspSources(captcha.provider) } : undefined,
     );
   }
 
@@ -1522,6 +1613,24 @@ export class LoginController {
     const successMessage = encodeURIComponent(
       'If an account with that email exists, we sent a password reset link.',
     );
+
+    // CAPTCHA (captchaOnResetPassword), before any account lookup. Its
+    // answer never depends on the address, so it reveals nothing.
+    if (realm.captchaOnResetPassword) {
+      try {
+        await this.captcha.verifyToken(realm, captchaTokenFrom(realm, body), {
+          action: CAPTCHA_ACTION_RESET_PASSWORD,
+          remoteIp: resolveClientIp(req),
+          expectedHostname: this.hostedHostname(),
+          unavailableMessage: RESET_CAPTCHA_UNAVAILABLE_MESSAGE,
+        });
+      } catch (err) {
+        if (!(err instanceof HttpException)) throw err;
+        return res.redirect(
+          `/realms/${realm.name}/forgot-password?error=${encodeURIComponent(err.message)}`,
+        );
+      }
+    }
 
     if (email) {
       const user = await this.prisma.user.findUnique({

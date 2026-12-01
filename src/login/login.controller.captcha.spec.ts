@@ -1,0 +1,359 @@
+import {
+  BadRequestException,
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import type { Realm, User } from '@prisma/client';
+import type { Request, Response } from 'express';
+import { LoginController } from './login.controller.js';
+import { LoginCaptchaUnavailableException } from '../captcha/login-captcha.service.js';
+import type { ForgotPasswordDto, LoginDto } from './dto/login.dto.js';
+
+/**
+ * The CAPTCHA parts of the hosted sign-in and forgot-password pages:
+ * the widget only when a CAPTCHA is required, the token handed to the
+ * check, and the answers. LoginCaptchaService and CaptchaService are stubs:
+ * no provider is ever called.
+ */
+describe('LoginController CAPTCHA', () => {
+  const IP = '203.0.113.9';
+  let loginService: { validateCredentials: jest.Mock };
+  let themeRender: { render: jest.Mock };
+  let loginCaptcha: {
+    isRequired: jest.Mock;
+    isRequiredFor: jest.Mock;
+    enforce: jest.Mock;
+  };
+  let captcha: { verifyToken: jest.Mock };
+  let prisma: {
+    identityProvider: { findMany: jest.Mock };
+    user: { findUnique: jest.Mock };
+  };
+  let emailService: { isConfigured: jest.Mock };
+  let events: { recordLoginEvent: jest.Mock };
+  let controller: LoginController;
+
+  const realm = (over: Partial<Realm> = {}): Realm =>
+    ({
+      id: 'realm-1',
+      name: 'acme',
+      registrationAllowed: false,
+      webAuthnEnabled: false,
+      captchaEnabled: false,
+      captchaOnLogin: true,
+      captchaLoginAfterFailures: 3,
+      captchaOnResetPassword: false,
+      captchaProvider: 'hcaptcha',
+      hcaptchaSiteKey: 'hc-site',
+      recaptchaSiteKey: null,
+      ...over,
+    }) as Realm;
+
+  const req = () =>
+    ({
+      cookies: { csrf: 'csrf-token' },
+      headers: { 'user-agent': 'jest' },
+      socket: { remoteAddress: IP },
+      ip: IP,
+    }) as unknown as Request;
+  const res = () =>
+    ({
+      cookie: jest.fn(),
+      redirect: jest.fn(),
+      status: jest.fn(),
+    }) as unknown as Response & { redirect: jest.Mock };
+
+  /** The view model and render options of the last rendered page. */
+  const rendered = () => {
+    const call = themeRender.render.mock.calls.at(-1)!;
+    return {
+      page: call[3] as string,
+      vars: call[4] as Record<string, unknown>,
+      options: call[6] as { cspSources?: Record<string, string[]> } | undefined,
+    };
+  };
+
+  beforeEach(() => {
+    loginService = { validateCredentials: jest.fn() };
+    themeRender = { render: jest.fn() };
+    loginCaptcha = {
+      isRequired: jest.fn().mockResolvedValue(false),
+      isRequiredFor: jest.fn().mockResolvedValue(false),
+      enforce: jest.fn().mockResolvedValue(undefined),
+    };
+    captcha = { verifyToken: jest.fn().mockResolvedValue(undefined) };
+    prisma = {
+      identityProvider: { findMany: jest.fn().mockResolvedValue([]) },
+      user: { findUnique: jest.fn().mockResolvedValue(null) },
+    };
+    emailService = { isConfigured: jest.fn().mockResolvedValue(false) };
+    events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
+    const csrfService = {
+      generateToken: () => 'csrf-token',
+      cookieName: () => 'csrf',
+      validate: () => true,
+    };
+    const config = {
+      get: (key: string, fallback?: string) =>
+        key === 'BASE_URL' ? 'https://idp.example.com' : fallback,
+    };
+    const flowRuntime = {
+      showLoginPage: jest.fn().mockResolvedValue(false),
+      dispatch: jest.fn().mockResolvedValue(false),
+    };
+    const any = {} as any;
+    controller = new LoginController(
+      loginService as any, // loginService
+      any, // oauthService
+      any, // consentService
+      any, // verificationService
+      emailService as any,
+      prisma as any,
+      any, // crypto
+      config as any,
+      any, // passwordPolicyService
+      any, // mfaService
+      themeRender as any,
+      any, // themeEmail
+      events as any,
+      any, // customAttributesService
+      csrfService as any,
+      any, // loginFlow
+      any, // smsOtp
+      any, // primaryAuthGates
+      any, // secondFactorVerifier
+      flowRuntime as any,
+      captcha as any,
+      any, // passwords
+      any, // sessions
+      loginCaptcha as any,
+    );
+  });
+
+  describe('GET login', () => {
+    it('renders no widget, and keeps the CSP, while no CAPTCHA is required', async () => {
+      await controller.showLoginForm(realm(), {}, req(), res());
+      const { page, vars, options } = rendered();
+      expect(page).toBe('login');
+      expect(vars['captcha']).toBeNull();
+      expect(options).toBeUndefined();
+      expect(loginCaptcha.isRequired).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'realm-1' }),
+        expect.any(String),
+        null,
+      );
+    });
+
+    it('renders the widget and admits the provider in the CSP once the IP needs a CAPTCHA', async () => {
+      loginCaptcha.isRequired.mockResolvedValue(true);
+      await controller.showLoginForm(realm(), {}, req(), res());
+      const { vars, options } = rendered();
+      expect(vars['captcha']).toMatchObject({
+        provider: 'hcaptcha',
+        siteKey: 'hc-site',
+        tokenField: 'h-captcha-response',
+      });
+      expect(options?.cspSources?.['script-src']).toContain(
+        'https://hcaptcha.com',
+      );
+    });
+
+    it('renders the widget when the last attempt asked for it (captcha=1)', async () => {
+      await controller.showLoginForm(realm(), { captcha: '1' }, req(), res());
+      expect(rendered().vars['captcha']).not.toBeNull();
+      expect(loginCaptcha.isRequired).not.toHaveBeenCalled();
+    });
+
+    it('ignores captcha=1, and queries nothing, with captchaOnLogin off', async () => {
+      await controller.showLoginForm(
+        realm({ captchaOnLogin: false }),
+        { captcha: '1' },
+        req(),
+        res(),
+      );
+      expect(rendered().vars['captcha']).toBeNull();
+      expect(loginCaptcha.isRequired).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('POST login', () => {
+    const body = (over: Record<string, string> = {}) =>
+      ({
+        username: 'alice',
+        password: 'wrong',
+        _csrf: 'csrf-token',
+        client_id: 'web',
+        ...over,
+      }) as unknown as LoginDto;
+
+    it("hands the realm provider's token to the check that runs before the password", async () => {
+      const user = { id: 'user-1' } as User;
+      loginService.validateCredentials.mockImplementation(
+        async (_r, _u, _p, _ip, options) => {
+          await options.beforePasswordCheck(user);
+          throw new UnauthorizedException('Invalid credentials');
+        },
+      );
+      await controller.handleLogin(
+        realm(),
+        body({ 'h-captcha-response': 'hc-tok', 'g-recaptcha-response': 'x' }),
+        req(),
+        res(),
+      );
+      expect(loginCaptcha.enforce).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'realm-1' }),
+        expect.any(String),
+        'user-1',
+        'hc-tok',
+        'idp.example.com',
+      );
+    });
+
+    it('answers a failed sign-in with the generic error and asks for the widget once a CAPTCHA is required', async () => {
+      loginService.validateCredentials.mockRejectedValue(
+        new UnauthorizedException('Invalid credentials'),
+      );
+      loginCaptcha.isRequiredFor.mockResolvedValue(true);
+      const response = res();
+      await controller.handleLogin(realm(), body(), req(), response);
+      const location = new URL(
+        response.redirect.mock.calls[0][0] as string,
+        'https://idp.example.com',
+      );
+      expect(location.pathname).toBe('/realms/acme/login');
+      expect(location.searchParams.get('error')).toBe('Invalid credentials');
+      expect(location.searchParams.get('captcha')).toBe('1');
+      expect(location.searchParams.get('client_id')).toBe('web');
+      expect(loginCaptcha.isRequiredFor).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'realm-1' }),
+        expect.any(String),
+        'alice',
+      );
+    });
+
+    it('does not ask for the widget below the threshold', async () => {
+      loginService.validateCredentials.mockRejectedValue(
+        new UnauthorizedException('Invalid credentials'),
+      );
+      const response = res();
+      await controller.handleLogin(realm(), body(), req(), response);
+      expect(response.redirect.mock.calls[0][0]).not.toContain('captcha=');
+    });
+
+    it('never looks the CAPTCHA up with captchaOnLogin off', async () => {
+      loginService.validateCredentials.mockRejectedValue(
+        new UnauthorizedException('Invalid credentials'),
+      );
+      await controller.handleLogin(
+        realm({ captchaOnLogin: false }),
+        body(),
+        req(),
+        res(),
+      );
+      expect(loginCaptcha.isRequiredFor).not.toHaveBeenCalled();
+    });
+
+    it('shows the "temporarily unavailable" message when a required CAPTCHA cannot be verified', async () => {
+      loginService.validateCredentials.mockRejectedValue(
+        new LoginCaptchaUnavailableException(),
+      );
+      const response = res();
+      await controller.handleLogin(realm(), body(), req(), response);
+      const location = new URL(
+        response.redirect.mock.calls[0][0] as string,
+        'https://idp.example.com',
+      );
+      expect(location.searchParams.get('error')).toBe(
+        'Sign-in is temporarily unavailable. Please try again later.',
+      );
+    });
+  });
+
+  describe('forgot password', () => {
+    const body = (over: Record<string, string> = {}) =>
+      ({
+        email: 'alice@example.com',
+        _csrf: 'csrf-token',
+        ...over,
+      }) as unknown as ForgotPasswordDto;
+
+    it('renders no widget with captchaOnResetPassword off', () => {
+      controller.showForgotPasswordForm(realm(), {}, req(), res());
+      expect(rendered().vars['captcha']).toBeNull();
+      expect(rendered().options).toBeUndefined();
+    });
+
+    it('always renders the widget with captchaOnResetPassword on', () => {
+      controller.showForgotPasswordForm(
+        realm({ captchaOnResetPassword: true, captchaOnLogin: false }),
+        {},
+        req(),
+        res(),
+      );
+      expect(rendered().page).toBe('forgot-password');
+      expect(rendered().vars['captcha']).toMatchObject({
+        provider: 'hcaptcha',
+      });
+      expect(rendered().options?.cspSources).toBeDefined();
+    });
+
+    it('does not call the provider with captchaOnResetPassword off', async () => {
+      const response = res();
+      await controller.handleForgotPassword(realm(), body(), req(), response);
+      expect(captcha.verifyToken).not.toHaveBeenCalled();
+      expect(response.redirect.mock.calls[0][0]).toContain('info=');
+    });
+
+    it('verifies the token for reset_password before looking the address up', async () => {
+      const response = res();
+      await controller.handleForgotPassword(
+        realm({ captchaOnResetPassword: true }),
+        body({ 'h-captcha-response': 'hc-tok' }),
+        req(),
+        response,
+      );
+      expect(captcha.verifyToken).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'realm-1' }),
+        'hc-tok',
+        expect.objectContaining({
+          action: 'reset_password',
+          expectedHostname: 'idp.example.com',
+        }),
+      );
+      expect(prisma.user.findUnique).toHaveBeenCalled();
+      expect(response.redirect.mock.calls[0][0]).toContain('info=');
+    });
+
+    it('sends the user back with the CAPTCHA error and looks nothing up', async () => {
+      captcha.verifyToken.mockRejectedValue(
+        new BadRequestException('CAPTCHA required'),
+      );
+      const response = res();
+      await controller.handleForgotPassword(
+        realm({ captchaOnResetPassword: true }),
+        body(),
+        req(),
+        response,
+      );
+      expect(response.redirect).toHaveBeenCalledWith(
+        '/realms/acme/forgot-password?error=CAPTCHA%20required',
+      );
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('fails closed when the provider is down', async () => {
+      captcha.verifyToken.mockRejectedValue(
+        new ServiceUnavailableException('Password reset is down'),
+      );
+      const response = res();
+      await controller.handleForgotPassword(
+        realm({ captchaOnResetPassword: true }),
+        body(),
+        req(),
+        response,
+      );
+      expect(response.redirect.mock.calls[0][0]).toContain('error=');
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+    });
+  });
+});

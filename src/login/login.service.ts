@@ -34,6 +34,15 @@ export class LoginService {
     username: string,
     password: string,
     ip?: string,
+    options: {
+      /**
+       * Runs once the account is looked up (null: unknown username), before
+       * any lockout or password check. The hosted sign-in page checks its
+       * CAPTCHA here; whatever it throws is the answer, and nothing is
+       * counted as a failed sign-in.
+       */
+      beforePasswordCheck?: (user: User | null) => Promise<void>;
+    } = {},
   ): Promise<User> {
     // Per-IP lockout: refused before the account is even looked up, with
     // the answer any failed sign-in gets.
@@ -42,6 +51,7 @@ export class LoginService {
     }
 
     const user = await findUserByLoginName(this.prisma, realm.id, username);
+    await options.beforePasswordCheck?.(user);
 
     // If user exists with a federation link, authenticate via LDAP
     if (user && user.federationLink && this.federationService) {

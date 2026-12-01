@@ -114,6 +114,8 @@ describe('RealmsService', () => {
           refreshTokenLifespan: undefined,
           // Brute-force protection and audit events on by default.
           ...NEW_REALM_SECURITY_DEFAULTS,
+          // No CAPTCHA provider, so no CAPTCHA on sign-in.
+          captchaOnLogin: false,
           signingKeys: {
             create: {
               kid: 'kid-1',
@@ -425,6 +427,102 @@ describe('RealmsService', () => {
       });
       const { data } = prisma.realm.create.mock.calls[0][0];
       expect(data.recaptchaSecretKey).toBeUndefined();
+    });
+
+    describe('CAPTCHA on sign-in and password reset', () => {
+      const hcaptcha = {
+        captchaProvider: 'hcaptcha',
+        hcaptchaSiteKey: 'hc-site',
+        hcaptchaSecretKey: 'hc-secret',
+      };
+      const created = () => prisma.realm.create.mock.calls[0][0].data;
+
+      it('turns the sign-in CAPTCHA on for a new realm created with a complete provider', async () => {
+        await service.create({ name: 'test-realm', ...hcaptcha });
+        expect(created().captchaOnLogin).toBe(true);
+        expect(created().captchaOnResetPassword).toBeUndefined();
+      });
+
+      it('leaves it off for a new realm without a complete provider', async () => {
+        await service.create({
+          name: 'test-realm',
+          captchaProvider: 'hcaptcha',
+          hcaptchaSiteKey: 'hc-site',
+        });
+        expect(created().captchaOnLogin).toBe(false);
+      });
+
+      it('keeps an explicit choice', async () => {
+        await service.create({
+          name: 'test-realm',
+          ...hcaptcha,
+          captchaOnLogin: false,
+          captchaLoginAfterFailures: 5,
+          captchaOnResetPassword: true,
+        });
+        expect(created()).toMatchObject({
+          captchaOnLogin: false,
+          captchaLoginAfterFailures: 5,
+          captchaOnResetPassword: true,
+        });
+      });
+
+      it.each(['captchaOnLogin', 'captchaOnResetPassword'] as const)(
+        'refuses %s without a provider on create',
+        async (field) => {
+          await expect(
+            service.create({ name: 'test-realm', [field]: true }),
+          ).rejects.toThrow(/captchaProvider/);
+        },
+      );
+
+      it.each(['captchaOnLogin', 'captchaOnResetPassword'] as const)(
+        'refuses to turn %s on for a realm without a provider',
+        async (field) => {
+          prisma.realm.findUnique.mockResolvedValue({
+            ...mockRealm,
+            captchaEnabled: false,
+            captchaOnLogin: false,
+            captchaOnResetPassword: false,
+            captchaProvider: null,
+            recaptchaSiteKey: null,
+            recaptchaSecretKey: null,
+            hcaptchaSiteKey: null,
+            hcaptchaSecretKey: null,
+            captchaScoreThreshold: 0.5,
+          });
+          await expect(
+            service.update('test-realm', { [field]: true }),
+          ).rejects.toThrow(/captchaProvider/);
+          expect(prisma.realm.update).not.toHaveBeenCalled();
+        },
+      );
+
+      it('saves the sign-in CAPTCHA settings on update', async () => {
+        prisma.realm.findUnique.mockResolvedValue({
+          ...mockRealm,
+          captchaEnabled: false,
+          captchaOnLogin: false,
+          captchaOnResetPassword: false,
+          captchaProvider: 'hcaptcha',
+          recaptchaSiteKey: null,
+          recaptchaSecretKey: null,
+          hcaptchaSiteKey: 'hc-site',
+          hcaptchaSecretKey: crypto.encryptSecret('hc-secret'),
+          captchaScoreThreshold: 0.5,
+        });
+        prisma.realm.update.mockResolvedValue(mockRealm);
+        await service.update('test-realm', {
+          captchaOnLogin: true,
+          captchaLoginAfterFailures: 4,
+          captchaOnResetPassword: true,
+        });
+        expect(prisma.realm.update.mock.calls[0][0].data).toMatchObject({
+          captchaOnLogin: true,
+          captchaLoginAfterFailures: 4,
+          captchaOnResetPassword: true,
+        });
+      });
     });
 
     it('should never return SMS secrets from findByName', async () => {
