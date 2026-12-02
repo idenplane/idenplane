@@ -20,9 +20,9 @@ Idenplane serves plain HTTP on port 3000. Terminate TLS in front of it with a ce
 
 Then set:
 
-| Setting | Value |
-|---|---|
-| `BASE_URL` | The public `https://` origin, for example `https://auth.example.com`. Issuer URLs, redirects and e-mail links are built from it. |
+| Setting           | Value                                                                                                                                                                                                                                                                                                                                                                         |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BASE_URL`        | The public `https://` origin, for example `https://auth.example.com`. Issuer URLs, redirects and e-mail links are built from it.                                                                                                                                                                                                                                              |
 | `TRUSTED_PROXIES` | The address or CIDR of your proxy or ingress only. Client IPs for rate limits and audit logs come from `X-Forwarded-For`, and only these hops are trusted. `*` trusts one hop, the proxy directly in front of the app; it is acceptable only when that proxy is the one thing that can reach the app, as in the bundled TLS compose files. For a chain of proxies, list them. |
 
 **Check:** `curl https://auth.example.com/realms/master/.well-known/openid-configuration` shows `"issuer": "https://auth.example.com/realms/master"`.
@@ -35,12 +35,12 @@ Applications on other sites can use single sign-on: the SSO cookie is `SameSite=
 
 Four values protect the installation. Generate each one once and keep it.
 
-| Key | What it protects | Can it change later? |
-|---|---|---|
-| `ADMIN_PASSWORD` | The initial `admin` user, created on the first start | Only used once. Afterwards, change the password in the console. |
-| `ADMIN_API_KEY` | The static admin API credential (at least 32 characters) | Yes. Clients using it must be updated. |
-| `WEBHOOK_SECRET_KEY` | Encrypts every stored secret at rest (see below) | Only by [rotating the encryption key](#rotating-the-encryption-key). Simply replacing it makes stored secrets unreadable, and Idenplane refuses to start. |
-| `WEBHOOK_ENCRYPTION_SALT` | Derives the key above | Only by rotating the encryption key, as above. |
+| Key                       | What it protects                                         | Can it change later?                                                                                                                                      |
+| ------------------------- | -------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ADMIN_PASSWORD`          | The initial `admin` user, created on the first start     | Only used once. Afterwards, change the password in the console.                                                                                           |
+| `ADMIN_API_KEY`           | The static admin API credential (at least 32 characters) | Yes. Clients using it must be updated.                                                                                                                    |
+| `WEBHOOK_SECRET_KEY`      | Encrypts every stored secret at rest (see below)         | Only by [rotating the encryption key](#rotating-the-encryption-key). Simply replacing it makes stored secrets unreadable, and Idenplane refuses to start. |
+| `WEBHOOK_ENCRYPTION_SALT` | Derives the key above                                    | Only by rotating the encryption key, as above.                                                                                                            |
 
 Keep them in a secret manager, not in a file on the server:
 
@@ -70,7 +70,11 @@ Each value encrypted by this version starts with `ek1.` and a short key id (8 he
 
 ### Rotating the encryption key
 
-To replace `WEBHOOK_SECRET_KEY` (and, if you like, `WEBHOOK_ENCRYPTION_SALT`) with new values, for example after a leak or under a key-rotation policy, keep the old pair available as the *previous* key while Idenplane re-encrypts every stored secret with the new one.
+:::tip Without downtime
+Since 0.24.0, a key can also be rotated without stopping anything: configure the old key as decrypt-only (`SECRETS_DECRYPT_KEY_1`) and move the stored secrets with the re-encryption job while the server runs. The encryption key can also be wrapped by AWS KMS or HashiCorp Vault Transit. See [Secrets Encryption Keys](secrets-encryption-keys.md). The procedure below, with a restart, still works.
+:::
+
+To replace `WEBHOOK_SECRET_KEY` (and, if you like, `WEBHOOK_ENCRYPTION_SALT`) with new values, for example after a leak or under a key-rotation policy, keep the old pair available as the _previous_ key while Idenplane re-encrypts every stored secret with the new one.
 
 1. **Back up** the database and the current `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`. The server must already have started once on this version, with the current key.
 2. **Generate a new key**, and a new salt if you want to change it too: `openssl rand -hex 32` and `openssl rand -hex 16`.
@@ -85,6 +89,7 @@ To replace `WEBHOOK_SECRET_KEY` (and, if you like, `WEBHOOK_ENCRYPTION_SALT`) wi
    - rewrites the key check row with the new key, last. If the start is interrupted, the next one simply continues: values already moved are skipped.
 
    When it is done, it logs `Key rotation complete: every stored secret is encrypted with the current key (id …)`.
+
 6. **Remove `WEBHOOK_SECRET_KEY_PREVIOUS` and `WEBHOOK_ENCRYPTION_SALT_PREVIOUS`** and restart. From now on only the new key is needed. Keep the old one with the pre-rotation backup only, since that backup needs it.
 
 What it covers: every value listed above, in the configuration tables, webhook secrets, NHI private keys, SMS phone numbers and all TOTP seeds. It does not cover short-lived state:
@@ -124,10 +129,11 @@ DATABASE_URL=postgresql://idenplane:<password>@db.example.com:5432/idenplane?ssl
 - `sslmode=require` alone encrypts, but it does not prove that you are talking to your database. Don't rely on it.
 
 **Check:**
+
 - Start with a wrong `sslrootcert`. The container must exit during migrations with `certificate verify failed`.
 - With the right one, run `SELECT ssl FROM pg_stat_ssl JOIN pg_stat_activity USING (pid) WHERE usename = 'idenplane'` on the database. Every row should be `t`.
 
-Use a connection pooler in *session* mode, or connect directly. Transaction mode needs `CACHE_L1=off` and `LEADER_ELECTION=off`; see the 0.6.0 upgrade notes.
+Use a connection pooler in _session_ mode, or connect directly. Transaction mode needs `CACHE_L1=off` and `LEADER_ELECTION=off`; see the 0.6.0 upgrade notes.
 
 ---
 
@@ -143,7 +149,7 @@ kind: CronJob
 metadata:
   name: idenplane-db-backup
 spec:
-  schedule: "17 2 * * *"
+  schedule: '17 2 * * *'
   concurrencyPolicy: Forbid
   jobTemplate:
     spec:
@@ -152,10 +158,10 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name: backup
-              image: postgres:17-bookworm   # client major >= server major
+              image: postgres:17-bookworm # client major >= server major
               envFrom:
                 - secretRef:
-                    name: idenplane-backup     # PGHOST, PGUSER, PGPASSWORD, PGDATABASE, AWS_* , BUCKET
+                    name: idenplane-backup # PGHOST, PGUSER, PGPASSWORD, PGDATABASE, AWS_* , BUCKET
               env:
                 - name: PGSSLMODE
                   value: verify-full
@@ -165,7 +171,7 @@ spec:
                 - name: db-ca
                   mountPath: /etc/db-ca
                   readOnly: true
-              command: ["/bin/sh", "-c"]
+              command: ['/bin/sh', '-c']
               args:
                 - |
                   set -e
@@ -192,4 +198,4 @@ Set the bucket's lifecycle rule to your retention, for example 30 daily copies a
 - [ ] `/console` and `/admin` are reachable only from your network or VPN, if your users don't need them.
 - [ ] `WEB_CONCURRENCY=auto`, or several replicas, if one CPU is not enough; see [environment variables](../configuration/environment-variables.md).
 - [ ] Metrics (`/admin/metrics`, scraped with the `x-admin-api-key` header) are collected, and the readiness endpoint (`/health/ready`) is monitored. With Redis configured, its `redis` status should be `up`; `redis.enabled: false` means the server is not using Redis.
-- [ ] You know where the CHANGELOG's *Before you upgrade* notes are, and you take a backup before every upgrade ([Upgrading](upgrading.mdx)).
+- [ ] You know where the CHANGELOG's _Before you upgrade_ notes are, and you take a backup before every upgrade ([Upgrading](upgrading.mdx)).

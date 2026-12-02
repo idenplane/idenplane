@@ -948,6 +948,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   EncryptionKeyCheck:
     'proves which key this instance encrypts secrets with; never leaves the instance',
   MaintenanceTask: 'progress of instance start-up data tasks, not realm data',
+  EncryptionDataKey:
+    'KMS-wrapped data keys that encrypt this instance secrets at rest; never leave the instance',
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',

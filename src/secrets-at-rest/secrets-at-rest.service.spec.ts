@@ -30,34 +30,58 @@ function fakeDb(opts: {
 }) {
   const writes: string[] = [];
   const updates: Record<string, Array<{ data: Record<string, any> }>> = {};
-  const record = (name: string, result: unknown) =>
-    jest.fn((args: { data: Record<string, any> }) => {
+  // Copies, so that a test's writes (applied below) stay its own.
+  const keyCheck = opts.keyCheck ? { ...opts.keyCheck } : opts.keyCheck;
+  const record = (
+    name: string,
+    result: unknown,
+    apply?: (args: { where?: any; data: Record<string, any> }) => void,
+  ) =>
+    jest.fn((args: { where?: any; data: Record<string, any> }) => {
       writes.push(name);
       (updates[name] ??= []).push(args);
+      apply?.(args);
       return Promise.resolve(result);
     });
+  /** Apply an update to the row of `rows` with the id in `where`. */
+  const applyTo =
+    (rows: Array<Record<string, unknown>> | undefined) =>
+    ({ where, data }: { where?: any; data: Record<string, any> }) => {
+      const row = rows?.find((r) => r['id'] === where?.id);
+      if (row) Object.assign(row, data);
+    };
   const empty = () => Promise.resolve([]);
   const tx = {
     $executeRawUnsafe: jest.fn(() => Promise.resolve(0)),
     encryptionKeyCheck: {
       findUnique: jest.fn(() =>
         Promise.resolve(
-          opts.keyCheck
-            ? { ...opts.keyCheck, sweptAt: null, updatedAt: new Date(0) }
+          keyCheck
+            ? { ...keyCheck, sweptAt: null, updatedAt: new Date(0) }
             : null,
         ),
       ),
       create: record('encryptionKeyCheck.create', {}),
-      update: record('encryptionKeyCheck.update', {}),
+      update: record('encryptionKeyCheck.update', {}, ({ data }) => {
+        if (keyCheck && data['keyCheck']) keyCheck.keyCheck = data['keyCheck'];
+      }),
     },
     webhook: {
       findMany: jest.fn(() => Promise.resolve(opts.webhooks ?? [])),
-      updateMany: record('webhook.updateMany', { count: 1 }),
+      updateMany: record(
+        'webhook.updateMany',
+        { count: 1 },
+        applyTo(opts.webhooks),
+      ),
     },
     nhiCredential: { findMany: jest.fn(empty) },
     realm: {
       findMany: jest.fn(() => Promise.resolve(opts.realms ?? [])),
-      updateMany: record('realm.updateMany', { count: 1 }),
+      updateMany: record(
+        'realm.updateMany',
+        { count: 1 },
+        applyTo(opts.realms),
+      ),
     },
     identityProvider: { findMany: jest.fn(empty) },
     userFederation: { findMany: jest.fn(empty) },
@@ -235,6 +259,7 @@ describe('SecretsAtRestService key rotation', () => {
     expect(rotating.open(realmData.smtpPassword)).toEqual({
       plaintext: 'smtp-pass',
       slot: 'current',
+      keyId: rotating.currentKeyId,
     });
     const keyCheck = updates['encryptionKeyCheck.update'][0].data.keyCheck;
     expect(rotating.open(keyCheck)?.slot).toBe('current');
@@ -339,6 +364,154 @@ describe('SecretsAtRestService key rotation', () => {
         prisma as any,
         cryptoWithKey('the-new-key'),
       ).run(),
+    ).rejects.toThrow(StoredSecretsKeyError);
+    expect(writes).toEqual([]);
+  });
+});
+
+describe('SecretsAtRestService with decrypt-only keys and the re-encryption job', () => {
+  /** A CryptoService built under these variables (undefined: unset). */
+  const cryptoWithEnv = (env: Record<string, string | undefined>) => {
+    const saved = Object.keys(env).map((k) => [k, process.env[k]] as const);
+    for (const [k, v] of Object.entries(env)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    try {
+      return new CryptoService();
+    } finally {
+      for (const [k, v] of saved) {
+        if (v === undefined) delete process.env[k];
+        else process.env[k] = v;
+      }
+    }
+  };
+  const oldKey = cryptoWithKey('the-old-key');
+  const unknown = cryptoWithKey('a-third-key');
+  // The new key encrypts; the old one only decrypts.
+  const ring = cryptoWithEnv({
+    WEBHOOK_SECRET_KEY: 'the-new-key',
+    SECRETS_DECRYPT_KEY_1: 'the-old-key',
+  });
+  const realmRow = (smtpPassword: string | null) => ({
+    id: 'r1',
+    name: 'acme',
+    updatedAt: new Date(0),
+    smtpPassword,
+    recaptchaSecretKey: null,
+    hcaptchaSecretKey: null,
+    emailProviderConfig: null,
+    smsProviderConfig: null,
+  });
+  const seeded = () =>
+    fakeDb({
+      keyCheck: {
+        keyCheck: oldKey.encrypt(KEY_CHECK_PLAINTEXT),
+        sweepVersion: 1,
+      },
+      realms: [realmRow(oldKey.encrypt('smtp-pass'))],
+      webhooks: [{ id: 'w', secret: oldKey.encrypt('hook') }],
+    });
+
+  it('the start-up sweep accepts the old key and moves nothing (no downtime)', async () => {
+    const { prisma, writes } = seeded();
+    const result = await new SecretsAtRestService(prisma as any, ring).run();
+    expect(result.rotated).toBe(false);
+    expect(result.encrypted).toEqual({});
+    // Only the sweep marker.
+    expect(writes).toEqual(['encryptionKeyCheck.update']);
+  });
+
+  it('a dry run counts the values per key and writes nothing', async () => {
+    const { prisma, writes } = seeded();
+    const result = await new SecretsAtRestService(
+      prisma as any,
+      ring,
+    ).reencrypt({ dryRun: true });
+    expect(writes).toEqual([]);
+    expect(result).toMatchObject({
+      dryRun: true,
+      activeKeyId: ring.currentKeyId,
+      rewritten: {},
+      remaining: {
+        realms: { [oldKey.currentKeyId]: 1 },
+        webhooks: { [oldKey.currentKeyId]: 1 },
+      },
+      unreadable: [],
+      keyCheckOnActiveKey: false,
+    });
+  });
+
+  it('moves every value to the active key, then the key check, and reports nothing left', async () => {
+    const { prisma, writes, updates } = seeded();
+    const progress: string[] = [];
+    const result = await new SecretsAtRestService(
+      prisma as any,
+      ring,
+    ).reencrypt({
+      onProgress: (phase, step) => progress.push(`${phase} ${step}`),
+    });
+    expect(writes).toEqual([
+      'webhook.updateMany',
+      'realm.updateMany',
+      'encryptionKeyCheck.update',
+    ]);
+    expect(result.rewritten).toEqual({ webhooks: 1, realms: 1 });
+    expect(result.remaining).toEqual({});
+    expect(result.values).toEqual({
+      realms: { active: 1 },
+      webhooks: { active: 1 },
+    });
+    expect(result.keyCheckOnActiveKey).toBe(true);
+    const keyCheck = updates['encryptionKeyCheck.update'][0].data.keyCheck;
+    expect(ring.open(keyCheck)?.slot).toBe('current');
+    expect(
+      ring.open(updates['realm.updateMany'][0].data.smtpPassword),
+    ).toMatchObject({ plaintext: 'smtp-pass', slot: 'current' });
+    expect(progress).toEqual(
+      expect.arrayContaining([
+        'rewrite configuration',
+        'rewrite user_credentials',
+        'rewrite nhi_credentials',
+        'verify configuration',
+      ]),
+    );
+  });
+
+  it('is resumable: a second run finds nothing to move', async () => {
+    const { prisma, writes } = seeded();
+    const service = new SecretsAtRestService(prisma as any, ring);
+    await service.reencrypt();
+    writes.length = 0;
+    const again = await service.reencrypt();
+    expect(again.rewritten).toEqual({});
+    expect(writes).toEqual([]);
+  });
+
+  it('reports a value no key opens, leaves it, and still finishes', async () => {
+    const { prisma, writes } = fakeDb({
+      keyCheck: {
+        keyCheck: oldKey.encrypt(KEY_CHECK_PLAINTEXT),
+        sweepVersion: 1,
+      },
+      realms: [realmRow(unknown.encrypt('lost'))],
+      webhooks: [{ id: 'w', secret: oldKey.encrypt('hook') }],
+    });
+    const result = await new SecretsAtRestService(
+      prisma as any,
+      ring,
+    ).reencrypt();
+    expect(result.unreadable).toEqual(['realms acme smtpPassword']);
+    expect(result.remaining).toEqual({ realms: { unreadable: 1 } });
+    // Nothing else depends on the old key: the key check moves too.
+    expect(result.keyCheckOnActiveKey).toBe(true);
+    expect(writes).toEqual(['webhook.updateMany', 'encryptionKeyCheck.update']);
+  });
+
+  it('refuses to run before the start-up check has written the key check', async () => {
+    const { prisma, writes } = fakeDb({ realms: [realmRow('x')] });
+    await expect(
+      new SecretsAtRestService(prisma as any, ring).reencrypt(),
     ).rejects.toThrow(StoredSecretsKeyError);
     expect(writes).toEqual([]);
   });

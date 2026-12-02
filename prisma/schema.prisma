@@ -68,6 +68,24 @@ model EncryptionKeyCheck {
   @@map("encryption_key_check")
 }
 
+/// A data key that encrypts secrets at rest, wrapped by an external KMS
+/// (SECRETS_KMS_PROVIDER): only the KMS can unwrap it. The newest row of the
+/// configured provider and KMS key encrypts; the others only decrypt.
+model EncryptionDataKey {
+  id         String   @id @default(uuid())
+  /// The key id written in each envelope (key-ring.ts keyIdOf).
+  keyId      String   @map("key_id")
+  /// aws-kms or vault-transit.
+  provider   String
+  /// The KMS key it is wrapped with, as configured (SECRETS_KMS_KEY_ID).
+  kmsKeyRef  String   @map("kms_key_ref")
+  wrappedKey String   @map("wrapped_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([provider, kmsKeyRef, createdAt])
+  @@map("encryption_data_keys")
+}
+
 /// Progress of a one-off data task run at start-up, one row per task
 /// (e.g. AdminEventPurgeService): lets it resume, and skip once done.
 model MaintenanceTask {
