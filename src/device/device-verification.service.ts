@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import type { Client, DeviceCode, Prisma, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -113,7 +114,8 @@ export class DeviceVerificationService {
     realm: Realm,
     rawUserCode: unknown,
   ): Promise<
-    { kind: 'ok'; token: string; expiresAt: Date } | { kind: DeviceCodeProblem }
+    | { kind: 'ok'; handle: string; expiresAt: Date }
+    | { kind: DeviceCodeProblem }
   > {
     const userCode = DeviceVerificationService.normalizeUserCode(rawUserCode);
     if (!userCode) return { kind: 'invalid' };
@@ -128,20 +130,21 @@ export class DeviceVerificationService {
     const problem = this.problemOf(device);
     if (problem) return { kind: problem };
 
-    const token = this.crypto.generateSecret(32);
+    // The browser's handle: random, only its hash is stored.
+    const handle = randomBytes(32).toString('base64url');
     const data: PendingDeviceVerification = {
       realmId: realm.id,
       deviceCodeId: device.id,
     };
     await this.prisma.pendingAction.create({
       data: {
-        tokenHash: this.crypto.sha256(token),
+        tokenHash: this.crypto.sha256(handle),
         type: DEVICE_VERIFICATION_TYPE,
         data: data as unknown as Prisma.InputJsonValue,
         expiresAt: device.expiresAt,
       },
     });
-    return { kind: 'ok', token, expiresAt: device.expiresAt };
+    return { kind: 'ok', handle, expiresAt: device.expiresAt };
   }
 
   /** The verification a browser handle stands for, with its code and client. */

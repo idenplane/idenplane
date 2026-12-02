@@ -11,7 +11,12 @@ import {
   HttpStatus,
   ForbiddenException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiExcludeEndpoint,
+} from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
 import { DeviceService } from './device.service.js';
@@ -294,7 +299,7 @@ export class DeviceController {
         error: serverText(PROBLEM_MESSAGES[started.kind]),
       });
     }
-    res.cookie(DEVICE_REQUEST_COOKIE, started.token, {
+    res.cookie(DEVICE_REQUEST_COOKIE, started.handle, {
       httpOnly: true,
       secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
       // Lax: an external identity provider sends the browser back here.
@@ -332,19 +337,9 @@ export class DeviceController {
   }
 
   @Get('device/continue')
-  @ApiOperation({
-    summary: 'Device verification: sign-in check and confirmation screen',
-  })
-  @ApiResponse({
-    status: 200,
-    description:
-      'Confirmation screen (client, scopes, user_code), or the code entry page when the verification has expired',
-  })
-  @ApiResponse({ status: 302, description: 'Not signed in: to the login page' })
-  @ApiResponse({
-    status: 403,
-    description: 'The sign-in does not meet the client requirement',
-  })
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
   async continueVerification(
     @CurrentRealm() realm: Realm,
     @Req() req: Request,
@@ -417,17 +412,9 @@ export class DeviceController {
   @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
-  @ApiOperation({ summary: 'Approve or deny the device (signed in)' })
-  @ApiResponse({
-    status: 200,
-    description: 'Device approved or denied; confirmation page',
-  })
-  @ApiResponse({
-    status: 403,
-    description:
-      'Invalid CSRF token, or not signed in as the user the confirmation screen was shown to',
-  })
-  @ApiResponse({ status: 429, description: 'Too many requests' })
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
   async decide(
     @CurrentRealm() realm: Realm,
     @Body() body: Record<string, string | undefined>,
@@ -491,11 +478,9 @@ export class DeviceController {
   }
 
   @Post('device/switch-account')
-  @ApiOperation({
-    summary: 'Device verification: sign in with another account',
-  })
-  @ApiResponse({ status: 303, description: 'To the login page' })
-  @ApiResponse({ status: 403, description: 'Invalid or missing CSRF token' })
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
   async switchAccount(
     @CurrentRealm() realm: Realm,
     @Body() body: Record<string, string | undefined>,

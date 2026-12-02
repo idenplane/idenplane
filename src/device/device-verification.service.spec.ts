@@ -25,7 +25,7 @@ describe('DeviceVerificationService', () => {
   const user = { id: 'user-1', username: 'alice', enabled: true };
 
   let prisma: MockPrismaService;
-  let crypto: { generateSecret: jest.Mock; sha256: jest.Mock };
+  let crypto: { sha256: jest.Mock };
   let loginService: {
     validateLoginSession: jest.Mock;
     findLoginSession: jest.Mock;
@@ -76,7 +76,6 @@ describe('DeviceVerificationService', () => {
   beforeEach(() => {
     prisma = createMockPrismaService();
     crypto = {
-      generateSecret: jest.fn().mockReturnValue('opaque-handle'),
       sha256: jest.fn((v: string) => `sha256(${v})`),
     };
     loginService = {
@@ -136,15 +135,16 @@ describe('DeviceVerificationService', () => {
 
       expect(result).toEqual({
         kind: 'ok',
-        token: 'opaque-handle',
+        handle: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
         expiresAt: dc.expiresAt,
       });
+      const { handle } = result as { handle: string };
       expect(prisma.deviceCode.findUnique).toHaveBeenCalledWith({
         where: { userCode: 'ABCD-EFGH' },
       });
       expect(prisma.pendingAction.create).toHaveBeenCalledWith({
         data: {
-          tokenHash: 'sha256(opaque-handle)',
+          tokenHash: `sha256(${handle})`,
           type: DEVICE_VERIFICATION_TYPE,
           data: { realmId: realm.id, deviceCodeId: 'dc-1' },
           expiresAt: dc.expiresAt,

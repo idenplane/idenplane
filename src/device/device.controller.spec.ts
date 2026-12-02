@@ -121,7 +121,7 @@ describe('DeviceController (verification pages)', () => {
       const expiresAt = new Date(Date.now() + 300_000);
       verification.start.mockResolvedValue({
         kind: 'ok',
-        token: 'opaque',
+        handle: 'opaque',
         expiresAt,
       });
       const r = res();
