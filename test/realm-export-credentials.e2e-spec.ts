@@ -152,7 +152,11 @@ describe('Realm export with encrypted credentials (e2e)', () => {
       action: 'export-credentials',
       usersWithCredentials: 1,
     });
-    expect(JSON.stringify(events)).not.toContain(PASSPHRASE);
+    expect(
+      JSON.stringify(events, (_k, v: unknown) =>
+        typeof v === 'bigint' ? v.toString() : v,
+      ),
+    ).not.toContain(PASSPHRASE);
     await expectChained(SOURCE, events[0]);
   });
 
