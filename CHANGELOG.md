@@ -9,12 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.23.0] - 2026-12-02
 
-- **One database migration runs at startup.** `20261230090000_key_rotation_audit_chain` adds the three rotation settings to `realms` (existing realms get `signingKeyRotationDays` `0`: they keep rotating by hand; realms created afterwards get 90), `activates_at` to `realm_signing_keys`, `seq`, `prev_hash` and `hash` to `admin_events` with a unique index on `(realm_id, seq)`, and the `admin_event_chains` table. It does not rewrite `admin_events`: it counts each realm's events once to reserve their positions. After the server starts, a backfill numbers and hashes the existing admin events in the order they were recorded, 1000 per transaction (on every server at start-up, then every 5 minutes on the leader), once the start-up removal of secrets from older admin events has finished. Until a realm's backfill is done, `…/admin-events/verify` reports its unhashed events as `pending`. Events an older server writes during a rolling upgrade are picked up the same way.
-- **Turn on scheduled rotation for existing realms once no client pins the key.** Relying parties must pick the key by the token's `kid` and refresh the JWKS on an unknown `kid` (every OpenID Connect library does); SAML service providers must read the metadata, or get the next certificate within `signingKeyPrePublishHours`. Then set `signingKeyRotationDays` (for example `90`).
-- **Admin event rows have new fields.** `GET …/admin-events` and the JSON export now include `seq` (a number), `prevHash` and `hash`. Code that reads `admin_events` directly gets `seq` as a `BIGINT`.
-- **The device verification page has no username and password fields any more.** A theme that overrides `device.hbs` must be updated: the page posts only `user_code` (and `_csrf`), and the new `device-consent.hbs` renders the confirmation screen. A device code approved before the upgrade still works for a user without a second factor; one with a second factor approves the device again. A database migration (`20261231090000_device_code_auth_context`) adds three columns to `device_codes`.
+SAML applications get Single Logout, IdP-initiated sign-in and setup from their metadata, and Keycloak SAML clients import as SAML applications. Signing keys can rotate on a schedule, with the next key published before it signs, and the admin event trail is hash-chained so a changed or deleted row is detected. Devices (RFC 8628) sign in through the hosted login with MFA, passkeys and identity providers, and a confirmation screen; denying needs the signed-in user. Keycloak users keep their authenticator apps and linked accounts, Auth0 organizations are imported, and a realm can be exported with its credentials encrypted under a passphrase. Go and Python APIs can verify Idenplane access tokens (`idenplane` Python SDK 0.5.0). Database migrations run at startup: read _Before you upgrade_.
 
 ### Added
 
@@ -52,6 +49,15 @@ The new settings are in the admin API, the admin console, and realm export and i
 
 - **Denying a device needs the signed-in user.** The **Deny** button of the verification page worked without signing in, so anyone who saw a user code (on a shared screen, say) could cancel that device's sign-in. Approving and denying now both need the signed-in user the confirmation screen was shown to, and a CSRF token.
 - **A device code is redeemed once.** Two concurrent token requests for the same approved device code could both get tokens; the code is now removed with a conditional delete, and only the request that removed it gets them.
+
+### Before you upgrade
+
+- **Three database migrations run at startup.** `20261229090000_saml_slo_idp_initiated` adds the `saml_session_participants` table and six columns to SAML service providers, all with defaults (IdP-initiated SSO stays off, logout keeps working as before until an SP has an `sloUrl`). `20261231090000_device_code_auth_context` is described below. `20261230090000_key_rotation_audit_chain` adds the three rotation settings to `realms` (existing realms get `signingKeyRotationDays` `0`: they keep rotating by hand; realms created afterwards get 90), `activates_at` to `realm_signing_keys`, `seq`, `prev_hash` and `hash` to `admin_events` with a unique index on `(realm_id, seq)`, and the `admin_event_chains` table. It does not rewrite `admin_events`: it counts each realm's events once to reserve their positions. After the server starts, a backfill numbers and hashes the existing admin events in the order they were recorded, 1000 per transaction (on every server at start-up, then every 5 minutes on the leader), once the start-up removal of secrets from older admin events has finished. Until a realm's backfill is done, `…/admin-events/verify` reports its unhashed events as `pending`. Events an older server writes during a rolling upgrade are picked up the same way.
+- **Turn on scheduled rotation for existing realms once no client pins the key.** Relying parties must pick the key by the token's `kid` and refresh the JWKS on an unknown `kid` (every OpenID Connect library does); SAML service providers must read the metadata, or get the next certificate within `signingKeyPrePublishHours`. Then set `signingKeyRotationDays` (for example `90`).
+- **Admin event rows have new fields.** `GET …/admin-events` and the JSON export now include `seq` (a number), `prevHash` and `hash`. Code that reads `admin_events` directly gets `seq` as a `BIGINT`.
+- **The device verification page has no username and password fields any more.** A theme that overrides `device.hbs` must be updated: the page posts only `user_code` (and `_csrf`), and the new `device-consent.hbs` renders the confirmation screen. A device code approved before the upgrade still works for a user without a second factor; one with a second factor approves the device again. A database migration (`20261231090000_device_code_auth_context`) adds three columns to `device_codes`.
+- **Keycloak SAML clients are imported as SAML service providers.** A Keycloak export's `protocol: saml` clients were imported as OAuth clients before; re-running an import of the same export creates SAML service providers for them.
+- **TOTP factors with a period other than 30 seconds** keep a used code claimed for `max(90, 3×period)` seconds, so a code cannot be replayed inside its window.
 
 ## [0.22.0] - 2026-12-02
 
@@ -1558,7 +1564,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.22.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.23.0...HEAD
+[0.23.0]: https://github.com/idenplane/idenplane/releases/tag/v0.23.0
 [0.22.0]: https://github.com/idenplane/idenplane/releases/tag/v0.22.0
 [0.21.0]: https://github.com/idenplane/idenplane/releases/tag/v0.21.0
 [0.20.0]: https://github.com/idenplane/idenplane/releases/tag/v0.20.0
