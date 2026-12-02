@@ -1,0 +1,78 @@
+---
+id: audit-trail
+title: Tamper-Evident Audit Trail
+description: How Idenplane hash-chains admin events per realm, verifies the chain, keeps it verifiable through retention, and how to anchor it outside the database.
+---
+
+# Tamper-Evident Audit Trail
+
+Since 0.23.0 every admin event (what the admin API, SCIM, impersonation and the server's own scheduled jobs record) is part of a hash chain per realm. Changing, deleting, inserting or reordering a recorded event afterwards shows up when the chain is verified.
+
+## How the chain works
+
+Each admin event of a realm has a position, `seq` (1, 2, 3, ...), and two hashes:
+
+```text
+hash = SHA-256( prevHash + "\n" + canonical(event) )      (hex)
+```
+
+- `prevHash` is the `hash` of the event before it, or 64 zeros for the realm's first event.
+- `canonical(event)` is the JSON array `["idenplane.admin-event.v1", seq, id, realmId, adminUserId, operationType, resourceType, resourcePath, representation, ipAddress, createdAt]`, with `seq` as a string, `createdAt` in ISO 8601 with milliseconds, object keys sorted and no whitespace.
+
+The hash is computed in the same transaction that records the event, under a lock on the realm's chain head (`admin_event_chains`), so two events never chain to the same predecessor. Events of different realms do not wait for each other.
+
+Login events are not chained. They are written on the sign-in path, at far higher rates, and a failed write does not fail the sign-in; chaining them would put a per-realm lock on every sign-in.
+
+## Verifying
+
+```bash
+curl "https://idp.example.com/admin/realms/my-realm/admin-events/verify" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+```json
+{
+  "ok": false,
+  "checked": 41,
+  "pending": 0,
+  "anchor": { "seq": 0, "hash": "0000…" },
+  "head": { "seq": 57, "hash": "9c1e…" },
+  "firstBreak": {
+    "seq": 42,
+    "id": "3f0c…",
+    "createdAt": "2026-11-30T09:12:44.120Z",
+    "reason": "modified",
+    "message": "The row was changed after it was recorded: its hash does not match its content."
+  },
+  "verifiedAt": "2026-12-01T10:00:00.000Z"
+}
+```
+
+| `reason` | Meaning |
+|---|---|
+| `modified` | The event at `seq` was changed after it was recorded. |
+| `linkage` | The event at `seq` does not follow the one before it: an event before it was deleted, inserted or moved. |
+| `missing-hash` | The event has no hash although its position was already hashed. |
+| `truncated` | The last events are missing: the last remaining event is not the head the chain recorded. |
+
+The walk runs in one repeatable-read transaction, so events recorded meanwhile are not reported as breaks. `pending` counts events not hashed yet (see [Upgrading](#upgrading-older-events)). In the console: **Events → Admin events → Verify integrity**.
+
+## Anchoring the chain outside the database
+
+The chain shows changes made by someone who can write to the `admin_events` table but does not rewrite every later hash. Someone with full database access can rewrite an event and recompute every hash after it, the head included. To catch that, keep a copy of the chain somewhere they cannot reach:
+
+- **Audit log streams** (`POST /admin/realms/{realm}/audit-streams`) receive every admin event with its `seq` and `hash`. Compare the stream's latest hash for a position with what the database holds.
+- **Record the head** (`head.seq` and `head.hash` from the verify response) periodically, for example in a ticket or a write-once bucket. A later verification whose chain no longer contains that hash at that position was rewritten.
+
+## Retention and clearing
+
+The hourly clean-up deletes admin events older than `adminEventRetentionDays`. It deletes only the oldest part of the chain, up to the first event that is newer than the cut-off, and records the hash of the last deleted event as the chain's anchor in the same transaction. Verification starts at the anchor, so what remains still verifies.
+
+Deleting all of a realm's admin events moves the anchor to the head: the next event chains to the last one deleted.
+
+## Upgrading: older events
+
+Events recorded before 0.23.0 have no position or hash. The upgrade migration reserves positions 1..n of each realm for them (it only counts them; it does not rewrite the table). After the server starts, a backfill numbers them in the order they were recorded and hashes them, 1000 events per transaction, on every server, and then every 5 minutes on the elected leader. It waits for the start-up removal of secrets from older admin events to finish, because that rewrites events.
+
+Until a realm's backfill is done, its new events get their position at once and their hash from the backfill; verification reports them as `pending`. The backfill also picks up events an older server writes during a rolling upgrade.
+
+The backfill hashes older events as they are when it runs: it cannot prove they were not changed before the upgrade.

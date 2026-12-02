@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AdminEventChainStore } from './admin-event-chain.js';
 
 const SECONDS_PER_DAY = 86_400;
 
@@ -8,7 +9,11 @@ const SECONDS_PER_DAY = 86_400;
 export class EventsCleanupService {
   private readonly logger = new Logger(EventsCleanupService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly chain: AdminEventChainStore;
+
+  constructor(private readonly prisma: PrismaService) {
+    this.chain = new AdminEventChainStore(prisma);
+  }
 
   @Interval(3600_000) // every hour
   async cleanupExpiredEvents(): Promise<void> {
@@ -41,13 +46,13 @@ export class EventsCleanupService {
         where: { realmId: realm.id, createdAt: { lt: loginCutoff } },
       });
 
-      const adminResult = await this.prisma.adminEvent.deleteMany({
-        where: { realmId: realm.id, createdAt: { lt: adminCutoff } },
-      });
+      // Only a prefix of the realm's admin event hash chain is deleted, and
+      // its last hash kept as the anchor, so what remains still verifies.
+      const adminCount = await this.chain.purgeBefore(realm.id, adminCutoff);
 
-      if (loginResult.count > 0 || adminResult.count > 0) {
+      if (loginResult.count > 0 || adminCount > 0) {
         this.logger.debug(
-          `Cleaned up ${loginResult.count} login events and ${adminResult.count} admin events for realm ${realm.id}`,
+          `Cleaned up ${loginResult.count} login events and ${adminCount} admin events for realm ${realm.id}`,
         );
       }
     }

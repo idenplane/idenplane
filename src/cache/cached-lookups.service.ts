@@ -6,6 +6,10 @@ import { CacheService } from './cache.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
 import type { UserGrants } from '../auth/user-grants.js';
+import {
+  PUBLISHED_KEYS,
+  PUBLISHED_KEY_ORDER,
+} from '../realms/signing-key-schedule.js';
 
 /** The user columns a token or an introspection response can carry. */
 const USER_PROFILE_SELECT = {
@@ -87,17 +91,19 @@ export class CachedLookupsService {
 
   /**
    * The realm's published keys, newest (the current signing key) first:
-   * every active key, the ones a rotation left behind included, until an
-   * admin retires them. Public halves only. These are the keys in the
-   * realm's JWKS, and the only ones a token of the realm verifies with.
+   * every active key, the ones a rotation left behind included, until they
+   * are retired, then the key the rotation schedule published ahead of time.
+   * Public halves only. These are the keys in the realm's JWKS, and the only
+   * ones a token of the realm verifies with. The pending key verifies too:
+   * a process that saw its activation first may already sign with it.
    */
   async verificationKeys(realmId: string): Promise<VerificationKey[]> {
     const cached =
       this.cache.getLocalVerificationKeys<VerificationKey[]>(realmId);
     if (cached) return cached;
     const keys = await this.prisma.realmSigningKey.findMany({
-      where: { realmId, active: true },
-      orderBy: { createdAt: 'desc' },
+      where: { realmId, ...PUBLISHED_KEYS },
+      orderBy: PUBLISHED_KEY_ORDER,
       select: { kid: true, algorithm: true, publicKey: true, createdAt: true },
     });
     this.cache.setLocalVerificationKeys(realmId, keys);

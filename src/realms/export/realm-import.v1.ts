@@ -211,6 +211,12 @@ export async function importV1(
       adminEventsEnabled:
         (realmData['adminEventsEnabled'] as boolean) ??
         SECURE.adminEventsEnabled,
+      signingKeyRotationDays:
+        (realmData['signingKeyRotationDays'] as number) ??
+        SECURE.signingKeyRotationDays,
+      signingKeyPrePublishHours:
+        (realmData['signingKeyPrePublishHours'] as number) ?? 24,
+      signingKeyRetainDays: (realmData['signingKeyRetainDays'] as number) ?? 0,
       theme: (realmData['theme'] as Prisma.InputJsonValue) ?? {},
       signingKeys: {
         create: {

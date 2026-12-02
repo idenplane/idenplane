@@ -258,6 +258,10 @@ describe('Purge of secrets recorded by older admin events (e2e)', () => {
     }
     expect(events).toHaveLength(1);
     expect(events[0].representation).toMatchObject({ secret: REDACTED });
-    expect(JSON.stringify(events)).not.toContain('dummy-new-signing-secret');
+    expect(
+      JSON.stringify(events, (_k, v: unknown) =>
+        typeof v === 'bigint' ? String(v) : v,
+      ),
+    ).not.toContain('dummy-new-signing-secret');
   });
 });

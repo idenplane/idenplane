@@ -142,10 +142,33 @@ export interface SigningKey {
   createdAt: string;
   /** The key new tokens and SAML responses are signed with. */
   current: boolean;
+  /** current: signs; previous: replaced, still verifies; next: published by the schedule, signs from activatesAt. */
+  status?: 'current' | 'previous' | 'next';
+  /** When the key starts (or started) signing; null if from its creation. */
+  activatesAt?: string | null;
+  /** When the rotation schedule retires a previous key; null if nothing will. */
+  retiresAt?: string | null;
 }
 
 export async function getSigningKeys(name: string): Promise<SigningKey[]> {
   const { data } = await apiClient.get<SigningKey[]>(`/realms/${name}/keys`);
+  return data;
+}
+
+/** A realm's scheduled signing key rotation and what it does next. */
+export interface SigningKeyRotation {
+  rotationDays: number;
+  prePublishHours: number;
+  retainDays: number;
+  /** The retention that applies: the setting, or the minimum the realm's lifetimes need. */
+  effectiveRetainDays: number;
+  nextPublishAt: string | null;
+  nextActivationAt: string | null;
+  retiresAt: Record<string, string | null>;
+}
+
+export async function getSigningKeyRotation(name: string): Promise<SigningKeyRotation> {
+  const { data } = await apiClient.get<SigningKeyRotation>(`/realms/${name}/keys/rotation`);
   return data;
 }
 

@@ -237,6 +237,16 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/key-rotation',
+          label: 'Signing Key Rotation',
+        },
+        {
+          type: 'doc',
+          id: 'guides/audit-trail',
+          label: 'Tamper-Evident Audit Trail',
+        },
+        {
+          type: 'doc',
           id: 'guides/account-console',
           label: 'Account Console',
         },
