@@ -86,8 +86,15 @@ export class AdminEventInterceptor implements NestInterceptor {
     // write with no pre-existing realm to attach the event to. Special-case
     // it: the new realm's id is in the response body once creation succeeds.
     const isRealmCreation = method === 'POST' && path === '/admin/realms';
+    // PUT/PATCH /admin/realms/{name} (the realm settings) is not behind
+    // RealmGuard either: the updated realm's id is in the response body too.
+    const isRealmUpdate =
+      (method === 'PUT' || method === 'PATCH') &&
+      /^\/admin\/realms\/[^/]+$/.test(path);
 
-    if ((!realm && !isRealmCreation) || !adminUser) return next.handle();
+    if ((!realm && !isRealmCreation && !isRealmUpdate) || !adminUser) {
+      return next.handle();
+    }
 
     const operationType = METHOD_TO_OPERATION[method];
     if (!operationType) return next.handle();
@@ -100,8 +107,15 @@ export class AdminEventInterceptor implements NestInterceptor {
 
     return next.handle().pipe(
       tap((response: unknown) => {
-        const realmId = realm?.id ?? this.extractRealmId(response);
+        const realmId = realm?.id ?? this.extractId(response);
         if (!realmId) return;
+        // The new resource's id, which the request path does not have yet:
+        // the webhook event for a created user or client carries it. (A new
+        // realm's id is already the event's realmId.)
+        const createdId =
+          operationType === OperationType.CREATE && realm
+            ? this.extractId(response)
+            : null;
 
         void this.eventsService.recordAdminEvent({
           realmId,
@@ -111,14 +125,16 @@ export class AdminEventInterceptor implements NestInterceptor {
           resourcePath: redactAdminResourcePath(request.path),
           representation,
           ipAddress: request.ip,
+          ...(createdId ? { createdId } : {}),
         });
       }),
     );
   }
 
-  /** Reads `id` off a successful creation response (used only when the
-   * request itself had no realm to resolve — see isRealmCreation above). */
-  private extractRealmId(response: unknown): string | null {
+  /** Reads `id` off a successful response: the realm's when the request had
+   * no realm to resolve (realm creation and update, see above), and a new
+   * resource's for its webhook event. */
+  private extractId(response: unknown): string | null {
     if (response && typeof response === 'object' && 'id' in response) {
       const id = (response as { id?: unknown }).id;
       return typeof id === 'string' ? id : null;

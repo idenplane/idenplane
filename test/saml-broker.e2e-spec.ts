@@ -2,7 +2,12 @@ import type { INestApplication } from '@nestjs/common';
 import { inflateRawSync } from 'zlib';
 import request from 'supertest';
 import type { App } from 'supertest/types';
-import { createTestApp, type SeededRealm, type TestContext } from './setup';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type SeededRealm,
+  type TestContext,
+} from './setup';
 import { Browser, useThemeViews } from './helpers/browser';
 import {
   REDIRECT_URI,
@@ -264,6 +269,91 @@ describe('SAML identity-provider broker (e2e)', () => {
       where: { externalUserId: 'okta-existing-1' },
     });
     expect(link?.userId).toBe(user.id);
+  });
+
+  it("applies the provider's mappers: an IdP group grants a role and a group, and FORCE takes them back", async () => {
+    const admin = (method: 'get' | 'post' | 'delete', path: string) =>
+      request(app.getHttpServer())
+        [method](
+          `/admin/realms/${REALM}/identity-providers/${ALIAS}/mappers${path}`,
+        )
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY);
+    const role = await ctx.prisma.role.create({
+      data: { realmId: seeded.realm.id, name: 'engineer' },
+    });
+    const group = await ctx.prisma.group.create({
+      data: { realmId: seeded.realm.id, name: 'engineering' },
+    });
+    const roleMapper = await admin('post', '')
+      .send({
+        name: 'eng-role',
+        mapperType: 'role',
+        claim: 'memberOf',
+        claimValue: 'cn=engineering',
+        target: 'engineer',
+      })
+      .expect(201);
+    expect(roleMapper.body).toMatchObject({ syncMode: 'FORCE' });
+    await admin('post', '')
+      .send({
+        name: 'eng-group',
+        mapperType: 'group',
+        claim: 'memberOf',
+        claimValue: 'cn=engineering',
+        target: 'engineering',
+      })
+      .expect(201);
+    // A role the realm does not have, and a duplicate name, are refused.
+    await admin('post', '')
+      .send({ name: 'x', mapperType: 'role', target: 'no-such-role' })
+      .expect(400);
+    await admin('post', '')
+      .send({ name: 'eng-role', mapperType: 'role', target: 'engineer' })
+      .expect(409);
+    expect((await admin('get', '').expect(200)).body).toHaveLength(2);
+
+    const signIn = async (memberOf: string[]) => {
+      const browser = new Browser(app);
+      const { requestId, relayState } = await toIdp(browser);
+      const acs = await postToAcs(
+        idpResponse(requestId, {
+          nameId: 'okta-mapped-1',
+          attributes: { email: ['mapped.saml@example.test'], memberOf },
+        }),
+        relayState,
+      );
+      codeFrom(
+        (await browser.get(acs.headers['location'] as string)).headers[
+          'location'
+        ],
+      );
+      const link = await ctx.prisma.federatedIdentity.findFirstOrThrow({
+        where: { externalUserId: 'okta-mapped-1' },
+      });
+      const [roles, groups] = await Promise.all([
+        ctx.prisma.userRole.count({
+          where: { userId: link.userId, roleId: role.id },
+        }),
+        ctx.prisma.userGroup.count({
+          where: { userId: link.userId, groupId: group.id },
+        }),
+      ]);
+      return { roles, groups };
+    };
+
+    try {
+      expect(await signIn(['cn=engineering', 'cn=all'])).toEqual({
+        roles: 1,
+        groups: 1,
+      });
+      expect(await signIn(['cn=all'])).toEqual({ roles: 0, groups: 0 });
+    } finally {
+      for (const m of (await admin('get', '').expect(200)).body as {
+        id: string;
+      }[]) {
+        await admin('delete', `/${m.id}`).expect(204);
+      }
+    }
   });
 
   it('refuses a replayed response', async () => {

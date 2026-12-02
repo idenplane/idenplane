@@ -4,6 +4,7 @@ import { getPolicies } from '../../api/authorization';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
 import DecisionTestPanel from './DecisionTestPanel';
+import { conditionSummary } from './policyForm';
 
 export default function PolicyListPage() {
   const { name } = useParams<{ name: string }>();
@@ -47,13 +48,15 @@ export default function PolicyListPage() {
               <tr>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Effect</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Priority</th>
+                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Client</th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Conditions</th>
                 <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
               {policies.map((policy) => {
-                const conditionsSnippet = JSON.stringify(policy.conditions);
+                const conditionsSnippet = conditionSummary(policy);
                 return (
                   <tr key={policy.id} className="hover:bg-hover">
                     <td className="whitespace-nowrap px-6 py-4">
@@ -70,13 +73,17 @@ export default function PolicyListPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
                         className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                          policy.effect === 'allow'
+                          policy.effect === 'ALLOW'
                             ? 'bg-success-soft text-success-fg'
                             : 'bg-danger-soft text-danger-fg'
                         }`}
                       >
-                        {policy.effect}
+                        {policy.effect === 'ALLOW' ? 'Allow' : 'Deny'}
                       </span>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{policy.priority}</td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                      {policy.clientId ? <code className="font-mono text-xs">{policy.clientId}</code> : 'All clients'}
                     </td>
                     <td className="px-6 py-4 text-sm text-subtle">
                       <code className="block max-w-xs truncate font-mono text-xs">

@@ -4,6 +4,8 @@ import { useParams, useNavigate } from 'react-router';
 import { createProxyApplication } from '../../api/proxyApplications';
 import { getClients } from '../../api/clients';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { splitLines } from '../../utils/redirectUris';
+import AccessRuleFields from './AccessRuleFields';
 import { suggestCookieDomain } from '../../utils/suggestCookieDomain';
 
 export default function ProxyApplicationCreatePage() {
@@ -17,6 +19,8 @@ export default function ProxyApplicationCreatePage() {
   const [redirectUris, setRedirectUris] = useState('');
   const [cookieDomain, setCookieDomain] = useState('');
   const [cookieDomainTouched, setCookieDomainTouched] = useState(false);
+  const [allowedRoles, setAllowedRoles] = useState('');
+  const [allowedGroups, setAllowedGroups] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   const { data: clients } = useQuery({
@@ -31,11 +35,10 @@ export default function ProxyApplicationCreatePage() {
         slug,
         name: appName,
         clientId,
-        allowedRedirectUris: redirectUris
-          .split('\n')
-          .map((u) => u.trim())
-          .filter(Boolean),
+        allowedRedirectUris: splitLines(redirectUris),
         cookieDomain,
+        allowedRoles: splitLines(allowedRoles),
+        allowedGroups: splitLines(allowedGroups),
       }),
     onSuccess: (view) => {
       void queryClient.invalidateQueries({
@@ -192,6 +195,16 @@ export default function ProxyApplicationCreatePage() {
             URI.
           </p>
         </div>
+
+        <AccessRuleFields
+          roles={allowedRoles}
+          groups={allowedGroups}
+          onRolesChange={setAllowedRoles}
+          onGroupsChange={setAllowedGroups}
+          field={field}
+          label={label}
+          hint={hint}
+        />
 
         <div className="flex gap-3">
           <button

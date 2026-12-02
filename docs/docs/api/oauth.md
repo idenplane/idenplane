@@ -180,6 +180,7 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "revocation_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
   "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "acr", "amr", "azp", "name", "email", "email_verified", "preferred_username", "given_name", "family_name", "updated_at", "realm_access", "resource_access"],
   "code_challenge_methods_supported": ["S256"],
+  "ui_locales_supported": ["en", "es", "fr", "de", "pt", "zh", "ja", "ko", "ar", "ru"],
   "backchannel_logout_supported": true,
   "backchannel_logout_session_supported": true,
   "acr_values_supported": ["urn:idenplane:acr:password", "urn:idenplane:acr:mfa", "urn:idenplane:acr:webauthn"],

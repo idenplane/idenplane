@@ -45,6 +45,10 @@ export const SERVER_MESSAGES = {
   errorTitleLinkNotHere: 'This sign-in link cannot be used here',
   errorTitleSignInInProgress: 'Sign-in in progress',
   errorTitleSignInUnavailable: 'Sign-in unavailable',
+  pageTitleAccessDenied: 'Access denied',
+  errorTitleNoAppAccess: 'You don’t have access to this application',
+  msgNoAppAccess:
+    'You are signed in, but your account is not allowed to use this application. Ask your administrator for access.',
   msgNoSignInInProgress:
     'There is no sign-in in progress in this browser. Please start again from the application.',
   msgSignInFailedTryAgain: 'Sign-in failed. Please try again.',

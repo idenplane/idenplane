@@ -113,7 +113,14 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
       }),
     ),
     roles: array(
-      model('Role', { clientId: { type: 'string', nullable: true } }),
+      model('Role', {
+        clientId: { type: 'string', nullable: true },
+        composites: {
+          ...roleRefs,
+          description:
+            'The roles this composite role contains (empty: not composite)',
+        },
+      }),
     ),
     groups: array(
       model('Group', {
@@ -121,7 +128,11 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
         roles: roleRefs,
       }),
     ),
-    identityProviders: array(model('IdentityProvider')),
+    identityProviders: array(
+      model('IdentityProvider', {
+        mappers: array(model('IdentityProviderMapper')),
+      }),
+    ),
     samlServiceProviders: array(model('SamlServiceProvider')),
     userFederations: array(
       model('UserFederation', {

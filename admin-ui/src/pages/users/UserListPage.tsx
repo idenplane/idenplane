@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useQuery, keepPreviousData } from '@tanstack/react-query';
 import { useParams, useNavigate } from 'react-router';
-import { getUsers } from '../../api/users';
+import { getUsers, type UserListFilters } from '../../api/users';
+import UserSearchFilters from '../../components/users/UserSearchFilters';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
 import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons, cn } from '../../components/ui';
@@ -12,10 +13,12 @@ export default function UserListPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
+  const [filters, setFilters] = useState<UserListFilters>({});
+  const filtered = Object.values(filters).some(Boolean);
 
   const { data, isLoading, error, isPlaceholderData } = useQuery({
-    queryKey: ['users', name, page],
-    queryFn: () => getUsers(name!, page, PAGE_SIZE),
+    queryKey: ['users', name, page, filters],
+    queryFn: () => getUsers(name!, page, PAGE_SIZE, filters),
     enabled: !!name,
     staleTime: 60_000,
     placeholderData: keepPreviousData,
@@ -57,6 +60,14 @@ export default function UserListPage() {
             </Button>
           </CanWrite>
         }
+      />
+
+      <UserSearchFilters
+        realmName={name!}
+        onApply={(next) => {
+          setFilters(next);
+          setPage(1);
+        }}
       />
 
       <Card padding="none">
@@ -122,7 +133,10 @@ export default function UserListPage() {
             ) : (
               <tr>
                 <td colSpan={5} className="p-0">
-                  <EmptyState icon={Icons.Users} title="No users found in this realm." />
+                  <EmptyState
+                    icon={Icons.Users}
+                    title={filtered ? 'No users match these filters.' : 'No users found in this realm.'}
+                  />
                 </td>
               </tr>
             )}

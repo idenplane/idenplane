@@ -109,6 +109,100 @@ describe('EventsService', () => {
       expect(sent).not.toContain('s3cret');
     });
 
+    it('sends an admin change to webhooks as its event type, redacted', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.adminEvent.create.mockResolvedValue({});
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.USER,
+        resourcePath: '/admin/realms/acme/users',
+        representation: { username: 'jo', password: 'hunter2-long' },
+        ipAddress: '203.0.113.7',
+        createdId: 'user-9',
+      });
+
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith({
+        realmId: 'realm-1',
+        eventType: 'user.created',
+        payload: expect.objectContaining({
+          userId: 'user-9',
+          adminUserId: 'admin-1',
+          operationType: 'CREATE',
+          resourceType: 'USER',
+          resourcePath: '/admin/realms/acme/users',
+          ipAddress: '203.0.113.7',
+          representation: expect.objectContaining({ username: 'jo' }),
+        }),
+      });
+      const sent = JSON.stringify(webhooks.dispatchEvent.mock.calls[0][0]);
+      expect(sent).not.toContain('hunter2-long');
+    });
+
+    it('sends a role grant and a group membership change to webhooks', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.adminEvent.create.mockResolvedValue({});
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.USER,
+        resourcePath: '/admin/realms/acme/users/u1/role-mappings/realm',
+        representation: { roles: ['admin'] },
+      });
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.DELETE,
+        resourceType: ResourceType.USER,
+        resourcePath: '/admin/realms/acme/users/u1/groups/g1',
+      });
+
+      expect(webhooks.dispatchEvent.mock.calls.map((c) => c[0])).toEqual([
+        expect.objectContaining({
+          eventType: 'role.assigned',
+          payload: expect.objectContaining({ userId: 'u1' }),
+        }),
+        expect.objectContaining({
+          eventType: 'group.member_removed',
+          payload: expect.objectContaining({ userId: 'u1', groupId: 'g1' }),
+        }),
+      ]);
+    });
+
+    it('sends no webhook for an admin change that has no event type', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.adminEvent.create.mockResolvedValue({});
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.UPDATE,
+        resourceType: ResourceType.THEME,
+        resourcePath: '/admin/realms/acme/themes/t1',
+      });
+
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
+      expect(streams.dispatchToStreams).toHaveBeenCalled();
+    });
+
+    it('sends no admin webhook for a realm with admin events off', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: false });
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'admin-1',
+        operationType: OperationType.UPDATE,
+        resourceType: ResourceType.REALM,
+        resourcePath: '/admin/realms/acme',
+      });
+
+      expect(webhooks.dispatchEvent).not.toHaveBeenCalled();
+    });
+
     it('still records events when a listener is not available', async () => {
       const moduleRef = {
         get: jest.fn(() => {

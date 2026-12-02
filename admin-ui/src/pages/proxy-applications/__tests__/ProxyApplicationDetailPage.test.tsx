@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -96,6 +96,65 @@ describe('ProxyApplicationDetailPage', () => {
     expect(
       await screen.findByRole('button', { name: /^enable$/i }),
     ).toBeInTheDocument();
+  });
+
+  it('says any signed-in user may use an application without access rules', async () => {
+    renderDetail();
+    expect(
+      await screen.findByText(/any signed-in user of the realm may use/i),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText(/allowed roles/i)).toHaveValue('');
+  });
+
+  it('shows the access rules of an application that has them', async () => {
+    server.use(
+      http.get('/admin/realms/:name/proxy-applications/:slug', () =>
+        HttpResponse.json(
+          makeProxyApplicationView({
+            application: makeProxyApplication({
+              allowedRoles: ['admin', 'grafana-proxy:editor'],
+              allowedGroups: ['/ops'],
+            }),
+          }),
+        ),
+      ),
+    );
+
+    renderDetail();
+    expect(
+      await screen.findByText(/only users with one of these roles/i),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByLabelText(/allowed roles/i)).toHaveValue(
+        'admin\ngrafana-proxy:editor',
+      ),
+    );
+    expect(screen.getByLabelText(/allowed groups/i)).toHaveValue('/ops');
+  });
+
+  it('saves edited access rules', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.put(
+        '/admin/realms/:name/proxy-applications/:slug',
+        async ({ request }) => {
+          body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(makeProxyApplicationView());
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByRole('heading', { name: 'Grafana' });
+
+    await user.type(screen.getByLabelText(/allowed roles/i), 'admin');
+    await user.click(screen.getByRole('button', { name: /save access rules/i }));
+
+    await waitFor(() => expect(body).toBeDefined());
+    expect(body).toEqual({ allowedRoles: ['admin'], allowedGroups: [] });
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      /access rules saved/i,
+    );
   });
 
   it('reports how many sessions were revoked', async () => {

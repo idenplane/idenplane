@@ -1,6 +1,6 @@
 {
   "name": "idenplane-sdk",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Client SDK for Idenplane Identity and Access Management Server",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -46,6 +46,16 @@
         "types": "./dist/token.d.cts",
         "default": "./dist/token.cjs"
       }
+    },
+    "./webhooks": {
+      "import": {
+        "types": "./dist/webhooks.d.ts",
+        "default": "./dist/webhooks.js"
+      },
+      "require": {
+        "types": "./dist/webhooks.d.cts",
+        "default": "./dist/webhooks.cjs"
+      }
     }
   },
   "peerDependencies": {
@@ -89,7 +99,8 @@
     "authentication",
     "identity",
     "pkce",
-    "react"
+    "react",
+    "webhooks"
   ],
   "license": "MIT",
   "repository": {

@@ -18,6 +18,7 @@ import { SessionsModule } from '../sessions/sessions.module.js';
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { CacheModule } from '../cache/cache.module.js';
 import { RealtimeModule } from '../realtime/realtime.module.js';
+import { ThemeModule } from '../theme/theme.module.js';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { RealtimeModule } from '../realtime/realtime.module.js';
     StepUpCoreModule,
     CacheModule,
     RealtimeModule,
+    ThemeModule,
   ],
   providers: [
     ContinuousRiskAssessmentService,

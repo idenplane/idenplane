@@ -1,11 +1,12 @@
 /* eslint-disable @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access -- webhookEvent model pending migration */
 import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import { createHmac } from 'crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { safePost } from '../common/security/safe-http-client.js';
+import { patternsMatching } from './webhook-event-types.js';
+import { signWebhookBody, webhookHeaders } from './webhook-signature.js';
 
 /**
  * Retry back-off delays in milliseconds: 1 s → 10 s → 60 s → 10 min.
@@ -163,12 +164,13 @@ export class WebhookSchedulerService {
     attempts: number;
     maxAttempts: number;
   }): Promise<void> {
-    // Find all enabled webhooks for this realm that subscribe to this event.
+    // Find all enabled webhooks for this realm that subscribe to this event:
+    // by its name, `*`, or a `prefix.*` wildcard that covers it.
     const webhooks = await this.prisma.webhook.findMany({
       where: {
         realmId: event.realmId,
         enabled: true,
-        eventTypes: { has: event.eventType },
+        eventTypes: { hasSome: patternsMatching(event.eventType) },
       },
     });
 
@@ -260,7 +262,6 @@ export class WebhookSchedulerService {
   ): Promise<void> {
     // The secret is stored encrypted; decrypt it before HMAC signing.
     const plaintextSecret = this.crypto.decrypt(webhook.secret);
-    const signature = this.signPayload(plaintextSecret, body);
 
     const delivery = await this.prisma.webhookDelivery.create({
       data: {
@@ -272,7 +273,11 @@ export class WebhookSchedulerService {
     });
 
     try {
-      const response = await this.doHttpPost(webhook.url, body, signature);
+      const response = await this.doHttpPost(
+        webhook.url,
+        body,
+        plaintextSecret,
+      );
       const success = response.statusCode >= 200 && response.statusCode < 300;
 
       await this.prisma.webhookDelivery.update({
@@ -305,8 +310,9 @@ export class WebhookSchedulerService {
 
   // ─── HMAC signing ─────────────────────────────────────────────────────────
 
+  /** The deprecated body-only signature (see webhook-signature.ts). */
   signPayload(secret: string, body: string): string {
-    return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+    return signWebhookBody(secret, body);
   }
 
   // ─── HTTP POST ────────────────────────────────────────────────────────────
@@ -315,18 +321,14 @@ export class WebhookSchedulerService {
    * POST through the SSRF-safe client rather than `fetch`. The queue can hold
    * an event for minutes before it is delivered, so the target must be
    * re-resolved and re-validated at delivery time -- see
-   * `src/common/security/safe-http-client.ts`.
+   * `src/common/security/safe-http-client.ts`. Signed as it is sent, so the
+   * signed timestamp is the time of this attempt.
    */
   private async doHttpPost(
     url: string,
     body: string,
-    signature: string,
+    secret: string,
   ): Promise<{ statusCode: number; body: string }> {
-    return safePost(url, body, {
-      'Content-Type': 'application/json',
-      'X-Webhook-Signature': signature,
-      'X-Webhook-Timestamp': new Date().toISOString(),
-      'User-Agent': 'Idenplane-Webhook/1.0',
-    });
+    return safePost(url, body, webhookHeaders(secret, body));
   }
 }

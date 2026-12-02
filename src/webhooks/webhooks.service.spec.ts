@@ -14,6 +14,7 @@ const mockFetch = jest.fn(() => {
 });
 global.fetch = mockFetch as any;
 
+import { createHmac } from 'crypto';
 import { NotFoundException } from '@nestjs/common';
 import { SsrfBlockedError } from '../common/security/safe-http-client.js';
 import { WebhooksService } from './webhooks.service.js';
@@ -55,6 +56,23 @@ describe('WebhooksService', () => {
     crypto = new CryptoService();
     service = new WebhooksService(prisma as any, crypto);
     jest.clearAllMocks();
+  });
+
+  describe('listEventTypes', () => {
+    it('serves the one list of event types, admin events included', () => {
+      const types = service.listEventTypes().map((e) => e.type);
+      expect(types).toEqual(
+        expect.arrayContaining([
+          'user.login',
+          'user.client_login_error',
+          'user.created',
+          'role.assigned',
+          'group.member_added',
+          'realm.updated',
+          'nhi.credential.rotation_due',
+        ]),
+      );
+    });
   });
 
   // ─── HMAC Signing ─────────────────────────────────────
@@ -411,7 +429,10 @@ describe('WebhooksService', () => {
     });
 
     it('should mark as failed when endpoint returns non-2xx and all retries exhausted', async () => {
-      mockSafePost.mockResolvedValue({ statusCode: 500, body: 'Internal Server Error' });
+      mockSafePost.mockResolvedValue({
+        statusCode: 500,
+        body: 'Internal Server Error',
+      });
 
       jest.spyOn(service as any, 'sleep').mockResolvedValue(undefined);
 
@@ -444,6 +465,38 @@ describe('WebhooksService', () => {
           'X-Webhook-Signature': expect.stringMatching(/^sha256=[a-f0-9]{64}$/),
         }),
       );
+    });
+
+    it('signs each attempt with the time it is sent', async () => {
+      jest.setSystemTime(new Date('2026-12-01T10:00:00Z'));
+      mockSafePost
+        .mockRejectedValueOnce(new Error('Timeout'))
+        .mockResolvedValueOnce({ statusCode: 200, body: 'OK' });
+      // Each wait before a retry takes a second here.
+      jest.spyOn(service as any, 'sleep').mockImplementation(async () => {
+        jest.setSystemTime(Date.now() + 1_000);
+      });
+
+      await (service as any).deliverWebhook(webhookRecord, 'user.login', {});
+
+      const sent = mockSafePost.mock.calls.map(
+        (c) =>
+          [
+            c[1],
+            (c[2] as Record<string, string>)['X-Idenplane-Signature'],
+          ] as const,
+      );
+      const t0 = Date.parse('2026-12-01T10:00:00Z') / 1000;
+      expect(sent.map(([, h]) => h.split(',')[0])).toEqual([
+        `t=${t0}`,
+        `t=${t0 + 1}`,
+      ]);
+      for (const [body, header] of sent) {
+        const t = header.slice(2, header.indexOf(','));
+        expect(header).toBe(
+          `t=${t},v1=${createHmac('sha256', plaintextSecret).update(`${t}.${body}`).digest('hex')}`,
+        );
+      }
     });
 
     it('should sign the payload with the decrypted secret, not the ciphertext', async () => {
@@ -518,7 +571,9 @@ describe('WebhooksService', () => {
 
       await (service as any).deliverWebhook(webhookRecord, 'user.login', {});
 
-      const lastUpdate = prisma.webhookDelivery.update.mock.calls.at(-1)![0] as {
+      const lastUpdate = prisma.webhookDelivery.update.mock.calls.at(
+        -1,
+      )![0] as {
         data: { response?: string };
       };
       expect(lastUpdate.data.response).toBe(

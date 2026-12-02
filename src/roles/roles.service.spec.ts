@@ -102,15 +102,27 @@ describe('RolesService', () => {
   });
 
   describe('findRealmRoles', () => {
-    it('should return all realm roles ordered by name', async () => {
-      const roles = [mockRole, { ...mockRole, id: 'role-2', name: 'viewer' }];
+    it('should return all realm roles ordered by name, with composite', async () => {
+      const roles = [
+        { ...mockRole, _count: { composites: 2 } },
+        {
+          ...mockRole,
+          id: 'role-2',
+          name: 'viewer',
+          _count: { composites: 0 },
+        },
+      ];
       prisma.role.findMany.mockResolvedValue(roles);
 
       const result = await service.findRealmRoles(mockRealm);
 
-      expect(result).toEqual(roles);
+      expect(result).toEqual([
+        { ...mockRole, composite: true },
+        { ...mockRole, id: 'role-2', name: 'viewer', composite: false },
+      ]);
       expect(prisma.role.findMany).toHaveBeenCalledWith({
         where: { realmId: 'realm-1', clientId: null },
+        include: { _count: { select: { composites: true } } },
         orderBy: { name: 'asc' },
       });
     });
@@ -276,9 +288,10 @@ describe('RolesService', () => {
 
       const result = await service.findClientRoles(mockRealm, 'my-app');
 
-      expect(result).toEqual(roles);
+      expect(result).toEqual([{ ...roles[0], composite: false }]);
       expect(prisma.role.findMany).toHaveBeenCalledWith({
         where: { realmId: 'realm-1', clientId: 'client-uuid-1' },
+        include: { _count: { select: { composites: true } } },
         orderBy: { name: 'asc' },
       });
     });
@@ -617,6 +630,207 @@ describe('RolesService', () => {
           undefined as any,
         ),
       ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  // ─── Composite roles ─────────────────────────────────────
+
+  describe('composite roles', () => {
+    const role = (
+      id: string,
+      name: string,
+      clientId: string | null = null,
+    ) => ({
+      ...mockRole,
+      id,
+      name,
+      clientId,
+    });
+
+    it('adds realm and client roles to a realm role', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.role.findMany
+        .mockResolvedValueOnce([
+          { id: 'viewer', name: 'viewer', clientId: null },
+        ])
+        .mockResolvedValueOnce([
+          { id: 'read', name: 'invoice:read', clientId: 'client-uuid-1' },
+        ]);
+      prisma.roleComposite.createMany.mockResolvedValue({ count: 2 });
+
+      await service.addRealmRoleComposites(mockRealm, 'manager', {
+        realmRoles: ['viewer'],
+        clientRoles: [{ clientId: 'my-app', roles: ['invoice:read'] }],
+      });
+
+      expect(prisma.roleComposite.createMany).toHaveBeenCalledWith({
+        data: [
+          { parentRoleId: 'manager', childRoleId: 'viewer' },
+          { parentRoleId: 'manager', childRoleId: 'read' },
+        ],
+        skipDuplicates: true,
+      });
+      expect(mockClientsService.findByClientId).toHaveBeenCalledWith(
+        mockRealm,
+        'my-app',
+      );
+    });
+
+    it('refuses a role containing itself', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.role.findMany.mockResolvedValueOnce([
+        { id: 'manager', name: 'manager', clientId: null },
+      ]);
+
+      await expect(
+        service.addRealmRoleComposites(mockRealm, 'manager', {
+          realmRoles: ['manager'],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.roleComposite.createMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a link that closes a cycle (400)', async () => {
+      // viewer already contains manager, through editor.
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.role.findMany.mockResolvedValueOnce([
+        { id: 'viewer', name: 'viewer', clientId: null },
+      ]);
+      prisma.roleComposite.findMany.mockImplementation(({ where }: any) =>
+        Promise.resolve(
+          where.parentRoleId.in.includes('viewer')
+            ? [{ childRoleId: 'editor' }]
+            : where.parentRoleId.in.includes('editor')
+              ? [{ childRoleId: 'manager' }]
+              : [],
+        ),
+      );
+
+      await expect(
+        service.addRealmRoleComposites(mockRealm, 'manager', {
+          realmRoles: ['viewer'],
+        }),
+      ).rejects.toThrow(/would create a cycle/);
+      expect(prisma.roleComposite.createMany).not.toHaveBeenCalled();
+    });
+
+    it('reports roles that do not exist (404)', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.role.findMany.mockResolvedValueOnce([]);
+
+      await expect(
+        service.addRealmRoleComposites(mockRealm, 'manager', {
+          realmRoles: ['ghost'],
+        }),
+      ).rejects.toThrow(/Roles not found: ghost/);
+    });
+
+    it('needs at least one role to add', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+
+      await expect(
+        service.addRealmRoleComposites(mockRealm, 'manager', {}),
+      ).rejects.toThrow(BadRequestException);
+    });
+
+    it('makes a client role composite', async () => {
+      prisma.role.findFirst.mockResolvedValue(
+        role('approve', 'invoice:approve', 'client-uuid-1'),
+      );
+      prisma.role.findMany.mockResolvedValueOnce([
+        { id: 'viewer', name: 'viewer', clientId: null },
+      ]);
+
+      await service.addClientRoleComposites(
+        mockRealm,
+        'my-app',
+        'invoice:approve',
+        {
+          realmRoles: ['viewer'],
+        },
+      );
+
+      expect(prisma.roleComposite.createMany).toHaveBeenCalledWith({
+        data: [{ parentRoleId: 'approve', childRoleId: 'viewer' }],
+        skipDuplicates: true,
+      });
+    });
+
+    it('lists the contained roles, realm roles first', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.roleComposite.findMany.mockResolvedValue([
+        {
+          childRole: {
+            ...role('read', 'invoice:read'),
+            client: { clientId: 'billing' },
+          },
+        },
+        { childRole: { ...role('viewer', 'viewer'), client: null } },
+      ]);
+
+      const out = await service.getRealmRoleComposites(mockRealm, 'manager');
+
+      expect(out.map((r) => r.name)).toEqual(['viewer', 'invoice:read']);
+      expect(prisma.roleComposite.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { parentRoleId: 'manager' } }),
+      );
+    });
+
+    it('removes contained roles', async () => {
+      prisma.role.findFirst.mockResolvedValue(role('manager', 'manager'));
+      prisma.role.findMany.mockResolvedValueOnce([
+        { id: 'viewer', name: 'viewer', clientId: null },
+      ]);
+      prisma.roleComposite.deleteMany.mockResolvedValue({ count: 1 });
+
+      await service.removeRealmRoleComposites(mockRealm, 'manager', {
+        realmRoles: ['viewer', 'ghost'],
+      });
+
+      expect(prisma.roleComposite.deleteMany).toHaveBeenCalledWith({
+        where: { parentRoleId: 'manager', childRoleId: { in: ['viewer'] } },
+      });
+    });
+  });
+
+  describe('getUserEffectiveRoles', () => {
+    it('returns realm and client roles, through groups and composites', async () => {
+      prisma.user.findFirst.mockResolvedValue({ id: 'user-1' });
+      const view = (id: string, name: string, client: string | null) => ({
+        id,
+        name,
+        clientId: client ? `db-${client}` : null,
+        client: client ? { clientId: client } : null,
+      });
+      prisma.userRole.findMany.mockResolvedValue([
+        { role: view('manager', 'manager', null) },
+      ]);
+      prisma.userGroup.findMany.mockResolvedValue([{ groupId: 'g1' }]);
+      prisma.group.findMany.mockResolvedValue([
+        {
+          parentId: null,
+          groupRoles: [{ role: view('deploy', 'deploy', 'ci') }],
+        },
+      ]);
+      prisma.roleComposite.findMany.mockImplementation(({ where }: any) =>
+        Promise.resolve(
+          where.parentRoleId.in.includes('manager')
+            ? [{ childRole: view('viewer', 'viewer', null) }]
+            : [],
+        ),
+      );
+
+      expect(await service.getUserEffectiveRoles(mockRealm, 'user-1')).toEqual({
+        realmRoles: ['manager', 'viewer'],
+        clientRoles: { ci: ['deploy'] },
+      });
+    });
+
+    it('404s for a user of another realm', async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      await expect(
+        service.getUserEffectiveRoles(mockRealm, 'elsewhere'),
+      ).rejects.toThrow(NotFoundException);
     });
   });
 });

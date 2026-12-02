@@ -53,6 +53,19 @@ export class WebhooksController {
     return this.webhooksService.findAll(realm);
   }
 
+  // Declared before `:id`, which would otherwise take `event-types` as an id.
+  @Get('event-types')
+  @ApiOperation({
+    summary: 'List the event types a webhook can subscribe to',
+    description:
+      "Each entry has the event `type`, its `category` (login, registration, admin, nhi) and a `description`. A webhook's `eventTypes` can also hold a wildcard such as `user.*`, or `*`.",
+  })
+  @ApiResponse({ status: 200, description: 'List of event types' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  eventTypes() {
+    return this.webhooksService.listEventTypes();
+  }
+
   @Get(':id')
   @ApiOperation({ summary: 'Get a webhook by ID' })
   @ApiResponse({ status: 200, description: 'Webhook details' })

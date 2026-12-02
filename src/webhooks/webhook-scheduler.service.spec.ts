@@ -13,6 +13,7 @@ const mockFetch = jest.fn(() => {
 });
 global.fetch = mockFetch as any;
 
+import { createHmac } from 'crypto';
 import { WebhookSchedulerService } from './webhook-scheduler.service.js';
 import { SsrfBlockedError } from '../common/security/safe-http-client.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -349,6 +350,51 @@ describe('WebhookSchedulerService', () => {
         JSON.stringify(pendingEvent.payload),
       );
       expect(sig).not.toBe(wrongSig);
+    });
+
+    it('signs the time of sending with the body in X-Idenplane-Signature', async () => {
+      prisma.webhookEvent.findMany.mockResolvedValue([pendingEvent]);
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
+      prisma.webhook.findMany.mockResolvedValue([mockWebhook]);
+      prisma.webhookDelivery.create.mockResolvedValue({ id: 'del-1' });
+      prisma.webhookDelivery.update.mockResolvedValue({});
+      prisma.webhookEvent.update.mockResolvedValue({});
+      mockSafePost.mockResolvedValueOnce({ statusCode: 200, body: 'OK' });
+
+      const before = Math.floor(Date.now() / 1000);
+      await service.processQueue();
+
+      const [, sentBody, sentHeaders] = mockSafePost.mock.calls[0] as [
+        string,
+        string,
+        Record<string, string>,
+      ];
+      const match = /^t=(\d+),v1=([a-f0-9]{64})$/.exec(
+        sentHeaders['X-Idenplane-Signature'],
+      );
+      expect(match).not.toBeNull();
+      const t = Number(match![1]);
+      expect(t).toBeGreaterThanOrEqual(before);
+      expect(match![2]).toBe(
+        createHmac('sha256', PLAINTEXT_SECRET)
+          .update(`${t}.${sentBody}`)
+          .digest('hex'),
+      );
+    });
+
+    it('finds subscribers by the event type and by the wildcards covering it', async () => {
+      prisma.webhookEvent.findMany.mockResolvedValue([pendingEvent]);
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
+      prisma.webhook.findMany.mockResolvedValue([]);
+      prisma.webhookEvent.update.mockResolvedValue({});
+
+      await service.processQueue();
+
+      const where = prisma.webhook.findMany.mock.calls[0][0].where;
+      expect(where).toMatchObject({ realmId: 'realm-1', enabled: true });
+      expect([...where.eventTypes.hasSome].sort()).toEqual(
+        ['*', 'user.*', 'user.login'].sort(),
+      );
     });
 
     it('should fail the event without leaking the target when SSRF policy blocks delivery', async () => {

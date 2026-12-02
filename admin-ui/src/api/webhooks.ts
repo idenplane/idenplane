@@ -72,3 +72,15 @@ export async function getWebhookDeliveries(realmName: string, id: string): Promi
   const { data } = await apiClient.get<WebhookDelivery[]>(`/realms/${realmName}/webhooks/${id}/deliveries`);
   return data;
 }
+
+/** An event type a webhook can subscribe to, from the server's one list. */
+export interface WebhookEventType {
+  type: string;
+  category: 'login' | 'registration' | 'admin' | 'nhi';
+  description: string;
+}
+
+export async function getWebhookEventTypes(realmName: string): Promise<WebhookEventType[]> {
+  const { data } = await apiClient.get<WebhookEventType[]>(`/realms/${realmName}/webhooks/event-types`);
+  return data;
+}

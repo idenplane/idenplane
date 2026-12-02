@@ -1,6 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { http, HttpResponse } from 'msw';
+import { server } from '../../../test/mocks/server';
+import { makeProxyApplicationView } from '../../../test/mocks/data';
 import { render } from '../../../test/utils';
 import ProxyApplicationCreatePage from '../ProxyApplicationCreatePage';
 
@@ -63,6 +66,44 @@ describe('ProxyApplicationCreatePage', () => {
     expect(
       screen.getByRole('option', { name: /public-app/i }),
     ).toBeInTheDocument();
+  });
+
+  it('sends the allowed roles and groups, one per line', async () => {
+    let body: Record<string, unknown> | undefined;
+    server.use(
+      http.post(
+        '/admin/realms/:name/proxy-applications',
+        async ({ request }) => {
+          body = (await request.json()) as Record<string, unknown>;
+          return HttpResponse.json(makeProxyApplicationView(), {
+            status: 201,
+          });
+        },
+      ),
+    );
+    const user = userEvent.setup();
+    renderCreate();
+
+    await user.type(screen.getByLabelText(/^slug$/i), 'grafana');
+    await user.type(screen.getByLabelText(/^name$/i), 'Grafana');
+    await screen.findByRole('option', { name: /my-app/i });
+    await user.selectOptions(screen.getByLabelText(/oauth client/i), 'my-app');
+    await user.type(
+      screen.getByLabelText(/allowed redirect uris/i),
+      'https://grafana.example.com/*',
+    );
+    await user.type(
+      screen.getByLabelText(/allowed roles/i),
+      'admin{enter}{enter} my-app:viewer ',
+    );
+    await user.type(screen.getByLabelText(/allowed groups/i), '/ops');
+    await user.click(
+      screen.getByRole('button', { name: /create application/i }),
+    );
+
+    await waitFor(() => expect(body).toBeDefined());
+    expect(body!.allowedRoles).toEqual(['admin', 'my-app:viewer']);
+    expect(body!.allowedGroups).toEqual(['/ops']);
   });
 
   it('renders the submit and cancel actions', () => {

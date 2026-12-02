@@ -475,8 +475,12 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
     const b = await ask(unknown, 'code', 'nobody-here@example.test');
     expect(b.status).toBe(a.status);
     expect(b.headers['location']).toBe(a.headers['location']);
+    // The attributes, without the value and Expires: the two requests can
+    // land on different seconds, and Max-Age says the same thing.
     const strip = (cookie: string | undefined) =>
-      (cookie ?? '').replace(/^[^=]+=[^;]*/, '');
+      (cookie ?? '')
+        .replace(/^[^=]+=[^;]*/, '')
+        .replace(/;\s*Expires=[^;]*/i, '');
     expect(strip(unknown.raw.get(PASSWORDLESS_COOKIE))).toBe(
       strip(known.raw.get(PASSWORDLESS_COOKIE)),
     );

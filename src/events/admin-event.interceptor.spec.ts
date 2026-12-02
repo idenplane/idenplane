@@ -60,6 +60,67 @@ describe('AdminEventInterceptor', () => {
       });
     });
 
+    it('passes the id a creation returned, for its webhook event', (done) => {
+      const context = createContext({
+        method: 'POST',
+        path: '/admin/realms/test/users',
+      });
+      const created = { handle: () => of({ id: 'user-9', username: 'jo' }) };
+
+      interceptor.intercept(context as any, created).subscribe({
+        complete: () => {
+          expect(eventsService.recordAdminEvent).toHaveBeenCalledWith(
+            expect.objectContaining({
+              operationType: OperationType.CREATE,
+              createdId: 'user-9',
+            }),
+          );
+          done();
+        },
+      });
+    });
+
+    it('passes no created id for an update', (done) => {
+      const context = createContext({
+        method: 'PUT',
+        path: '/admin/realms/test/users/u1',
+      });
+      const updated = { handle: () => of({ id: 'u1' }) };
+
+      interceptor.intercept(context as any, updated).subscribe({
+        complete: () => {
+          const call = eventsService.recordAdminEvent.mock.calls[0][0];
+          expect(call).not.toHaveProperty('createdId');
+          done();
+        },
+      });
+    });
+
+    it('records a realm settings update, which has no realm guard, by the id in the response', (done) => {
+      const context = createContext({
+        method: 'PATCH',
+        path: '/admin/realms/acme',
+        body: { displayName: 'Acme' },
+        realm: undefined,
+      });
+      const updated = { handle: () => of({ id: 'realm-9', name: 'acme' }) };
+
+      interceptor.intercept(context as any, updated).subscribe({
+        complete: () => {
+          expect(eventsService.recordAdminEvent).toHaveBeenCalledWith({
+            realmId: 'realm-9',
+            adminUserId: 'admin-1',
+            operationType: OperationType.UPDATE,
+            resourceType: ResourceType.REALM,
+            resourcePath: '/admin/realms/acme',
+            representation: { displayName: 'Acme' },
+            ipAddress: '127.0.0.1',
+          });
+          done();
+        },
+      });
+    });
+
     it('records a write sent with a differently cased /ADMIN prefix', (done) => {
       // Express routes case-insensitively, so this reaches the admin handler.
       const context = createContext({
