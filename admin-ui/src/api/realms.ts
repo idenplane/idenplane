@@ -41,13 +41,42 @@ export async function exportRealm(
   return data;
 }
 
+/**
+ * The export with users' password hashes and authenticator seeds, encrypted
+ * with `passphrase`. A POST, so the passphrase never goes in a URL.
+ */
+export async function exportRealmWithCredentials(
+  name: string,
+  options: { includeSecrets?: boolean; passphrase: string },
+): Promise<Record<string, unknown>> {
+  const { data } = await apiClient.post(`/realms/${name}/export`, {
+    includeUsers: true,
+    includeSecrets: options.includeSecrets === true,
+    includeCredentials: true,
+    passphrase: options.passphrase,
+  });
+  return data;
+}
+
+/** True when an export file carries encrypted credentials (needs a passphrase). */
+export function hasEncryptedCredentials(payload: Record<string, unknown>): boolean {
+  const credentials = payload['credentials'];
+  return (
+    typeof credentials === 'object' &&
+    credentials !== null &&
+    (credentials as Record<string, unknown>)['format'] === 'idenplane-credentials'
+  );
+}
+
 export async function importRealm(
   payload: Record<string, unknown>,
-  options?: { overwrite?: boolean },
+  options?: { overwrite?: boolean; passphrase?: string },
 ): Promise<Record<string, unknown>> {
   const params = new URLSearchParams();
   if (options?.overwrite) params.set('overwrite', 'true');
-  const { data } = await apiClient.post(`/realms/import?${params.toString()}`, payload);
+  const { data } = await apiClient.post(`/realms/import?${params.toString()}`, payload, {
+    headers: options?.passphrase ? { 'X-Credentials-Passphrase': options.passphrase } : undefined,
+  });
   return data;
 }
 

@@ -130,6 +130,9 @@ const TOP_LEVEL = [
   'usersIncluded',
   'realm',
   'omitted',
+  // Encrypted password hashes and authenticator seeds (includeCredentials),
+  // checked once decrypted: see credentials-envelope.ts.
+  'credentials',
   ...V2_SECTIONS,
 ];
 
@@ -181,6 +184,13 @@ export function validateV2Import(payload: Item): ValidatedImport {
   }
   if ('omitted' in payload && !Array.isArray(payload['omitted'])) {
     fail('omitted', 'must be an array');
+  }
+  if ('credentials' in payload) {
+    if (!isRecord(payload['credentials'])) {
+      fail('credentials', 'must be an object');
+    } else if (!Array.isArray(payload['users'])) {
+      fail('credentials', 'needs the users they belong to (users)');
+    }
   }
 
   /** The objects of an optional array section; problems for the rest. */

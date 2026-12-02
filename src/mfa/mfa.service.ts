@@ -88,6 +88,15 @@ export const MFA_ENROLLMENT_TTL_SECONDS = 15 * 60;
 /** TTL in seconds for a used TOTP code entry — covers the full ±1-step window (3 periods × 30s). */
 const TOTP_USED_CODE_TTL_SECONDS = 90;
 
+/**
+ * How long a used code stays claimed for a factor with this period: its
+ * whole ±1-step window. Factors imported from Keycloak can have 60-second
+ * codes, which stay valid for three minutes.
+ */
+export function usedTotpCodeTtlSeconds(period: number): number {
+  return Math.max(TOTP_USED_CODE_TTL_SECONDS, 3 * period);
+}
+
 /** Rate limiting for MFA challenge creation */
 const MFA_CHALLENGE_RATE_LIMIT_MAX_REQUESTS = 5;
 const MFA_CHALLENGE_RATE_LIMIT_WINDOW_SECONDS = 300;
@@ -119,13 +128,15 @@ export class MfaService {
    * Public for the admin console, which claims the code an authenticator is
    * activated with, so it cannot be replayed as a sign-in code.
    */
-  async claimTotpCode(userId: string, code: string): Promise<boolean> {
+  async claimTotpCode(
+    userId: string,
+    code: string,
+    ttlSeconds = TOTP_USED_CODE_TTL_SECONDS,
+  ): Promise<boolean> {
     const key = `totp:used:${userId}:${code}`;
     const codeHash = this.crypto.sha256(code);
     const now = new Date();
-    const expiresAt = new Date(
-      now.getTime() + TOTP_USED_CODE_TTL_SECONDS * 1000,
-    );
+    const expiresAt = new Date(now.getTime() + ttlSeconds * 1000);
 
     try {
       await this.prisma.usedTotpCode.create({
@@ -143,7 +154,7 @@ export class MfaService {
     // Fast-path copies, so a replay is refused before the database is asked.
     if (this.redis?.isAvailable()) {
       try {
-        await this.redis.set(key, '1', TOTP_USED_CODE_TTL_SECONDS);
+        await this.redis.set(key, '1', ttlSeconds);
         return true;
       } catch (err) {
         this.logger.warn(
@@ -297,7 +308,13 @@ export class MfaService {
 
     // Claim the code so it cannot be replayed within the TOTP window; a
     // concurrent request that claimed it first wins and this one is refused.
-    if (!(await this.claimTotpCode(userId, code))) {
+    if (
+      !(await this.claimTotpCode(
+        userId,
+        code,
+        usedTotpCodeTtlSeconds(credential.period),
+      ))
+    ) {
       this.logger.warn(
         `Replay attack detected: concurrent TOTP code reuse for user ${userId}`,
       );

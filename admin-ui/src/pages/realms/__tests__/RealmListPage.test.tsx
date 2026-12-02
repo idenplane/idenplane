@@ -129,5 +129,89 @@ describe('RealmListPage', () => {
       await upload({ version: 2, realm: { name: 'copy' } });
       expect(await screen.findByText(/invalid realm import: .*authFlow: no flow named/i)).toBeInTheDocument();
     });
+
+    describe('with encrypted credentials', () => {
+      const withCredentials = {
+        version: 2,
+        realm: { name: 'copy' },
+        users: [{ username: 'alice' }],
+        credentials: { format: 'idenplane-credentials', version: 1 },
+      };
+
+      it('asks for the passphrase and sends it in the header, not the URL', async () => {
+        const seen: Array<{ header: string | null; url: string }> = [];
+        server.use(
+          http.post('/admin/realms/import', ({ request }) => {
+            seen.push({
+              header: request.headers.get('x-credentials-passphrase'),
+              url: request.url,
+            });
+            return HttpResponse.json(
+              { realmName: 'copy', version: 2, warnings: [], credentialsImported: 1 },
+              { status: 201 },
+            );
+          }),
+        );
+        await upload(withCredentials);
+        const user = userEvent.setup();
+        expect(await screen.findByRole('dialog', { name: /encrypted user credentials/i })).toBeInTheDocument();
+        expect(seen).toHaveLength(0);
+
+        await user.type(screen.getByLabelText('Passphrase'), 'correct horse battery');
+        await user.click(screen.getByRole('button', { name: 'Import' }));
+
+        expect(await screen.findByText(/realm "copy" imported successfully/i)).toBeInTheDocument();
+        expect(seen).toEqual([
+          { header: 'correct horse battery', url: expect.not.stringContaining('correct') },
+        ]);
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      });
+
+      it('lets the admin try again after a wrong passphrase', async () => {
+        let attempts = 0;
+        server.use(
+          http.post('/admin/realms/import', () => {
+            attempts++;
+            return attempts === 1
+              ? HttpResponse.json(
+                  {
+                    statusCode: 400,
+                    message: 'Invalid realm import: the credentials could not be decrypted: the passphrase is wrong, or the file was modified',
+                    code: 'credentials_passphrase_invalid',
+                  },
+                  { status: 400 },
+                )
+              : HttpResponse.json({ realmName: 'copy', version: 2, warnings: [] }, { status: 201 });
+          }),
+        );
+        await upload(withCredentials);
+        const user = userEvent.setup();
+        await user.type(await screen.findByLabelText('Passphrase'), 'wrong passphrase here');
+        await user.click(screen.getByRole('button', { name: 'Import' }));
+        expect(await screen.findByText(/passphrase is wrong/i)).toBeInTheDocument();
+        expect(screen.getByRole('dialog')).toBeInTheDocument();
+
+        await user.clear(screen.getByLabelText('Passphrase'));
+        await user.type(screen.getByLabelText('Passphrase'), 'the right passphrase');
+        await user.click(screen.getByRole('button', { name: 'Import' }));
+        expect(await screen.findByText(/realm "copy" imported successfully/i)).toBeInTheDocument();
+      });
+
+      it('imports nothing when cancelled', async () => {
+        let called = false;
+        server.use(
+          http.post('/admin/realms/import', () => {
+            called = true;
+            return HttpResponse.json({}, { status: 201 });
+          }),
+        );
+        await upload(withCredentials);
+        const user = userEvent.setup();
+        await screen.findByRole('dialog');
+        await user.click(screen.getByRole('button', { name: 'Cancel' }));
+        expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+        expect(called).toBe(false);
+      });
+    });
   });
 });

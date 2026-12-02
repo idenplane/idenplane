@@ -278,7 +278,7 @@ Exports the realm's configuration as JSON (format `version: 2`). Import the file
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `includeUsers` | false | Include users, their role and group mappings, custom attribute values and organization memberships. Never their passwords or MFA factors. |
+| `includeUsers` | false | Include users, their role and group mappings, custom attribute values and organization memberships. Not their passwords or MFA factors: for those, see [Credentials](#credentials). |
 | `includeSecrets` | false | Include secrets (see [Secrets](#secrets)). |
 
 ### Request Example
@@ -327,7 +327,8 @@ References between objects use names, never database ids:
 **Never exported:**
 
 - The realm's signing keys. The imported realm gets a new key pair, so tokens issued by the old realm are not valid there.
-- Password hashes and other user credentials: TOTP, passkeys, recovery codes and enrolled phone numbers.
+- Password hashes and authenticator (TOTP) seeds, except encrypted with a passphrase when you ask for them (see [Credentials](#credentials)).
+- Passkeys, recovery codes and enrolled phone numbers.
 - Sessions, tokens and one-time codes.
 - API keys and SCIM tokens.
 - Brute-force and risk counters.
@@ -344,7 +345,7 @@ Without `includeSecrets`, the file contains no secrets. With it, the file contai
 - identity provider client secrets, LDAP bind credentials and webhook signing secrets, **decrypted**;
 - audit stream HTTP headers and organization SSO connection configuration, with their encrypted values **decrypted**. Without `includeSecrets` these two are left out whole.
 
-Realm signing keys and TOTP seeds are never exported; the imported realm gets a new key pair.
+Realm signing keys are never exported; the imported realm gets a new key pair. Password hashes and TOTP seeds are not secrets in this sense: they travel only encrypted, see [Credentials](#credentials).
 
 Values encrypted at rest are exported decrypted. The importing server encrypts them again with its own `WEBHOOK_SECRET_KEY`, so the two servers do not need the same key.
 
@@ -380,6 +381,64 @@ Confidential clients that authenticate with a secret have none until you regener
 
 The full shape is in the OpenAPI document (`/api`).
 
+### Credentials
+
+Without credentials, every user of an imported realm must reset their password and enrol MFA again. To move a realm between environments with its users' sign-ins intact, export it with **encrypted credentials**:
+
+```
+POST /admin/realms/:realmName/export
+```
+
+```bash
+curl -X POST "http://localhost:3000/admin/realms/partner-portal/export" \
+  -H "x-admin-api-key: your-api-key-here" \
+  -H "Content-Type: application/json" \
+  -d '{"includeSecrets": true, "includeCredentials": true, "passphrase": "<a long passphrase>"}' \
+  -o partner-portal.json
+```
+
+| Body field | Default | Description |
+|---|---|---|
+| `includeUsers` | false | As the query parameter of `GET`. |
+| `includeSecrets` | false | As the query parameter of `GET`. |
+| `includeCredentials` | false | Add the `credentials` section. Users are then always included. |
+| `passphrase` | | Required with `includeCredentials`: 12 to 1024 characters. |
+
+The `POST` takes its options in the body so the passphrase never appears in a URL or an access log; without `includeCredentials` it returns the same file as `GET`. It requires the `super-admin` role and is limited to 10 requests a minute.
+
+The `credentials` section holds, per user (by username):
+
+- the **password hash** as stored (Argon2id, or a hash imported from Keycloak, Auth0 or another system), its algorithm and when it was set;
+- the verified **authenticator (TOTP)** seed and its parameters.
+
+Passkeys (bound to the host name they were registered on), SMS factors (users verify their number again), recovery codes and password history are not carried.
+
+The section is encrypted: the key is derived from the passphrase with **scrypt** (N=2^17, r=8, p=1, a random 16-byte salt) and the data is encrypted with **AES-256-GCM** (a random 96-bit IV), with every envelope field bound to the ciphertext, so a wrong passphrase and a modified file are both refused:
+
+```json
+"credentials": {
+  "format": "idenplane-credentials",
+  "version": 1,
+  "kdf": { "name": "scrypt", "N": 131072, "r": 8, "p": 1, "salt": "…" },
+  "cipher": "aes-256-gcm",
+  "iv": "…",
+  "ciphertext": "…",
+  "tag": "…"
+}
+```
+
+To import such a file, send the passphrase in the `X-Credentials-Passphrase` header (see [Import Realm](#import-realm)). The admin console's **Export Realm** dialog has the option, and **Import Realm** asks for the passphrase when the file has encrypted credentials.
+
+Both the export and the import are recorded in the realm's admin event trail (`REALM`, `CREATE`, `representation.action` `export-credentials` or `import-credentials`, with the number of users), even when admin events are turned off. The passphrase is never stored, logged or recorded.
+
+:::danger Security caveats
+- **The file and the passphrase together are your users' credentials.** With both, anyone can run an offline guessing attack on the password hashes and generate every user's one-time codes. The passphrase protects the file only as well as it resists guessing: use a long random one (a password manager's generator, 20 characters or more).
+- **Keep them apart.** Send the passphrase through a different channel than the file, and do not store them together.
+- **Delete the file** once the import is done. It does not expire, and a later password change does not change the copy in the file.
+- **Weak hashes stay weak.** Hashes imported from other systems (PBKDF2 with few iterations, for example) travel as they are until the user's next sign-in upgrades them to Argon2id.
+- Only a `super-admin` can make or import such a file; check the admin event trail for `export-credentials` events you did not expect.
+:::
+
 ## Import Realm
 
 ```
@@ -393,6 +452,12 @@ Creates a realm from an export file. Requires the `super-admin` role.
 | Parameter | Default | Description |
 |-----------|---------|-------------|
 | `overwrite` | false | Replace an existing realm with the same name |
+
+### Headers
+
+| Header | Description |
+|--------|-------------|
+| `X-Credentials-Passphrase` | The passphrase of a file with an encrypted `credentials` section (see [Credentials](#credentials)). Without it, such a file is refused with `400` and `"code": "credentials_passphrase_required"`; with a wrong one (or a modified file), `400` and `"code": "credentials_passphrase_invalid"`. Nothing is imported in either case. |
 
 ### Request Example
 
@@ -440,9 +505,12 @@ The request body may be up to **10 MB**, the limit of the import endpoints (ever
   "idpsImported": 1,
   "usersImported": 0,
   "flowsImported": 1,
+  "credentialsImported": 0,
   "warnings": []
 }
 ```
+
+`credentialsImported` is the number of users whose password hash or authenticator came from the `credentials` section.
 
 Importing a realm whose name already exists returns `409` unless `overwrite=true` is set.
 

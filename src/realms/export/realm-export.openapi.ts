@@ -186,6 +186,29 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
         reason: { type: 'string' },
       },
     }),
+    credentials: {
+      type: 'object',
+      description:
+        "Only with includeCredentials: the users' password hashes and authenticator seeds, encrypted with a key derived from the export passphrase (scrypt, AES-256-GCM). An import needs the same passphrase in the X-Credentials-Passphrase header.",
+      properties: {
+        format: { type: 'string', enum: ['idenplane-credentials'] },
+        version: { type: 'integer', enum: [1] },
+        kdf: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', enum: ['scrypt'] },
+            N: { type: 'integer' },
+            r: { type: 'integer' },
+            p: { type: 'integer' },
+            salt: { type: 'string', format: 'byte' },
+          },
+        },
+        cipher: { type: 'string', enum: ['aes-256-gcm'] },
+        iv: { type: 'string', format: 'byte' },
+        ciphertext: { type: 'string', format: 'byte' },
+        tag: { type: 'string', format: 'byte' },
+      },
+    },
   },
 };
 
@@ -204,6 +227,11 @@ export const REALM_IMPORT_RESULT_SCHEMA: SchemaObject = {
     idpsImported: { type: 'integer' },
     usersImported: { type: 'integer' },
     flowsImported: { type: 'integer' },
+    credentialsImported: {
+      type: 'integer',
+      description:
+        'Users whose password hash or authenticator came from the encrypted credentials section',
+    },
     warnings: {
       type: 'array',
       items: { type: 'string' },

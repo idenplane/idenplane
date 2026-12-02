@@ -15,6 +15,22 @@ export interface KeycloakCredential {
   hashIterations?: number;
   algorithm?: string;
   temporary?: boolean;
+  userLabel?: string;
+  /** Lower first: the order Keycloak offers a user's credentials in. */
+  priority?: number;
+  /** Before Keycloak 7, on `totp`/`hotp` credentials. */
+  digits?: number;
+  period?: number;
+  counter?: number;
+}
+
+/** A link of a Keycloak user to an identity provider account. */
+export interface KeycloakFederatedIdentity {
+  /** The identity provider's alias. */
+  identityProvider: string;
+  /** The user's id at the identity provider (the `sub`, or SAML NameID). */
+  userId: string;
+  userName?: string;
 }
 
 export interface KeycloakUser {
@@ -29,6 +45,7 @@ export interface KeycloakUser {
   clientRoles?: Record<string, string[]>;
   groups?: string[];
   attributes?: Record<string, string[]>;
+  federatedIdentities?: KeycloakFederatedIdentity[];
 }
 
 export interface KeycloakClient {

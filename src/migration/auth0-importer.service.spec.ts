@@ -83,7 +83,15 @@ describe('Auth0ImporterService', () => {
       },
       identityProvider: {
         findFirst: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'idp-1' }),
+      },
+      organization: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'org-1' }),
+      },
+      organizationMember: {
+        createMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
     };
 
@@ -344,14 +352,158 @@ describe('Auth0ImporterService', () => {
     );
   });
 
-  it('should warn about organizations', async () => {
-    const report = await service.importData(mockAuth0Export, {
-      dryRun: false,
-      targetRealm: 'test',
+  describe('organizations', () => {
+    const withOrgs = (
+      organizations: Auth0Export['organizations'],
+    ): Auth0Export => ({
+      ...mockAuth0Export,
+      connections: [
+        {
+          id: 'con_db',
+          name: 'Username-Password-Authentication',
+          strategy: 'auth0',
+        },
+        {
+          id: 'con_google',
+          name: 'google-social',
+          strategy: 'google-oauth2',
+          options: { client_id: 'goog-id', client_secret: 'goog-secret' },
+        },
+        { id: 'con_sms', name: 'sms', strategy: 'sms' },
+      ],
+      organizations,
     });
-    expect(report.warnings.some((w) => w.entity === 'organizations')).toBe(
-      true,
-    );
+
+    it('creates the organization with branding, SSO connections and members', async () => {
+      prisma.user.create
+        .mockResolvedValueOnce({ id: 'u-alice' })
+        .mockResolvedValueOnce({ id: 'u-bob' });
+      const report = await service.importData(
+        withOrgs([
+          {
+            id: 'org_1',
+            name: 'acme_corp',
+            display_name: 'ACME Corp',
+            branding: {
+              logo_url: 'https://cdn.example.com/acme.png',
+              colors: { primary: '#FF5733', page_background: '#000000' },
+            },
+            metadata: { tier: 'gold' },
+            enabled_connections: [
+              { connection_id: 'con_db' },
+              {
+                connection_id: 'con_google',
+                assign_membership_on_login: true,
+              },
+              { connection_id: 'con_sms' },
+            ],
+            members: [
+              { user_id: 'auth0|123', roles: [{ id: 'rol_1', name: 'Admin' }] },
+              { user_id: 'auth0|456', roles: ['billing'] },
+              { user_id: 'auth0|999' },
+            ],
+          },
+        ]),
+        { dryRun: false, targetRealm: 'test' },
+      );
+
+      expect(prisma.organization.create).toHaveBeenCalledWith({
+        data: {
+          realmId: 'realm-1',
+          slug: 'acme-corp',
+          name: 'acme_corp',
+          displayName: 'ACME Corp',
+          logoUrl: 'https://cdn.example.com/acme.png',
+          primaryColor: '#FF5733',
+          autoAssignMembers: true,
+          verifiedDomains: [],
+          ssoConnections: {
+            create: [
+              {
+                type: 'oidc',
+                name: 'google-social',
+                enabled: true,
+                identityProviderAlias: 'google-social',
+                config: {},
+              },
+            ],
+          },
+        },
+        select: { id: true },
+      });
+      expect(prisma.organizationMember.createMany).toHaveBeenCalledWith({
+        data: [
+          { organizationId: 'org-1', userId: 'u-alice', role: 'admin' },
+          { organizationId: 'org-1', userId: 'u-bob', role: 'member' },
+        ],
+        skipDuplicates: true,
+      });
+      expect(report.summary.organizations).toEqual({
+        created: 1,
+        skipped: 0,
+        failed: 0,
+      });
+      const notes = report.warnings
+        .filter((w) => w.entity === 'organization')
+        .map((w) => w.message);
+      expect(notes).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('page_background'),
+          expect.stringContaining('metadata (tier)'),
+          expect.stringContaining("connection 'sms' (sms) was not imported"),
+          expect.stringContaining('1 member(s)'),
+          expect.stringContaining('(billing)'),
+        ]),
+      );
+    });
+
+    it('adds this export’s members to an organization that already exists', async () => {
+      prisma.organization.findUnique.mockResolvedValue({ id: 'org-old' });
+      prisma.user.findFirst.mockImplementation(({ where }: any) =>
+        where.username === 'alice@example.com'
+          ? Promise.resolve({ id: 'u-existing' })
+          : Promise.resolve(null),
+      );
+      const report = await service.importData(
+        withOrgs([
+          {
+            name: 'acme-corp',
+            members: [{ user_id: 'auth0|123', roles: ['owner'] }],
+          },
+        ]),
+        { dryRun: false, targetRealm: 'test' },
+      );
+      expect(prisma.organization.create).not.toHaveBeenCalled();
+      expect(prisma.organizationMember.createMany).toHaveBeenCalledWith({
+        data: [
+          { organizationId: 'org-old', userId: 'u-existing', role: 'owner' },
+        ],
+        skipDuplicates: true,
+      });
+      expect(report.summary.organizations.skipped).toBe(1);
+    });
+
+    it('refuses a name that cannot be a slug', async () => {
+      const report = await service.importData(
+        withOrgs([{ name: 'Not A Slug!' }]),
+        { dryRun: false, targetRealm: 'test' },
+      );
+      expect(prisma.organization.create).not.toHaveBeenCalled();
+      expect(report.summary.organizations.failed).toBe(1);
+      expect(report.errors).toContainEqual(
+        expect.objectContaining({ entity: 'organization' }),
+      );
+    });
+
+    it('writes nothing in a dry run', async () => {
+      const report = await service.importData(
+        withOrgs([{ name: 'acme', members: [{ user_id: 'auth0|123' }] }]),
+        { dryRun: true, targetRealm: 'test' },
+      );
+      expect(prisma.organization.create).not.toHaveBeenCalled();
+      expect(prisma.organizationMember.createMany).not.toHaveBeenCalled();
+      expect(report.summary.organizations.created).toBe(1);
+    });
   });
 
   it('should work in dry-run mode', async () => {

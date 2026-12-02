@@ -28,6 +28,11 @@ export interface MigrationReport {
     groups: MigrationEntityStats;
     scopes: MigrationEntityStats;
     identityProviders: MigrationEntityStats;
+    /** Authenticator (TOTP) factors carried over with their users. */
+    otpCredentials: MigrationEntityStats;
+    /** Links of users to identity provider accounts. */
+    federatedIdentities: MigrationEntityStats;
+    organizations: MigrationEntityStats;
   };
   errors: MigrationError[];
   warnings: MigrationWarning[];
@@ -55,6 +60,9 @@ export function createEmptyReport(
       groups: zero(),
       scopes: zero(),
       identityProviders: zero(),
+      otpCredentials: zero(),
+      federatedIdentities: zero(),
+      organizations: zero(),
     },
     errors: [],
     warnings: [],
