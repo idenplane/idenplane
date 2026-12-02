@@ -1,7 +1,8 @@
 /**
  * Smoke test: spawns the MCP server and verifies all 21 tools are listed.
- * Does NOT require a running Idenplane instance — uses dummy env vars.
- * tools/list does not invoke handlers, so no network calls are made.
+ * Does NOT require a running Idenplane instance: a stand-in answers the
+ * permissions lookup the server makes at startup with a full-access key.
+ * tools/list does not invoke handlers, so no other call is made.
  *
  * Run: node tests/smoke.mjs
  */
@@ -12,6 +13,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
+import { startFakeIdenplane } from './fake-idenplane.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const serverPath = join(__dirname, '..', 'dist', 'index.js');
@@ -42,12 +44,13 @@ const EXPECTED_TOOLS = [
 
 describe('MCP server smoke test', () => {
   it('lists all 21 expected tools without a live Idenplane instance', async () => {
+    const idenplane = await startFakeIdenplane();
     const transport = new StdioClientTransport({
       command: 'node',
       args: [serverPath],
       env: {
         ...process.env,
-        IDENPLANE_URL: 'http://localhost:9999',
+        IDENPLANE_URL: idenplane.url,
         IDENPLANE_ADMIN_TOKEN: 'dummy',
       },
     });
@@ -67,6 +70,7 @@ describe('MCP server smoke test', () => {
       );
     } finally {
       await client.close();
+      await idenplane.close();
     }
   });
 });

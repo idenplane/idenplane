@@ -2393,6 +2393,38 @@ model AdminRealmAssignment {
   @@map("admin_realm_assignments")
 }
 
+/// A scoped admin API key (src/admin-api-keys): a named credential for the
+/// admin API limited to a set of permissions (`users:read`, ...), to some
+/// realms or all, optionally to an expiry and to client IP ranges. The key
+/// itself is shown once and only its hash is stored. The static
+/// ADMIN_API_KEY is not a row here and keeps full access.
+model AdminApiKey {
+  id          String    @id @default(uuid())
+  name        String
+  /// Public part of the key (`iak_<prefix>_<secret>`), to find the row.
+  keyPrefix   String    @unique @map("key_prefix")
+  /// Hash of the secret part (CryptoService.hashSecret).
+  keyHash     String    @map("key_hash")
+  /// Admin permissions, `<resource>:read` or `<resource>:write`.
+  permissions String[]  @default([])
+  /// Every realm, the master realm and server-wide routes included.
+  allRealms   Boolean   @default(false) @map("all_realms")
+  /// The realms it is limited to when `allRealms` is false (ids; never master).
+  realmIds    String[]  @default([]) @map("realm_ids")
+  /// Client IPs or CIDR blocks it may be used from; empty: anywhere.
+  allowedIps  String[]  @default([]) @map("allowed_ips")
+  expiresAt   DateTime? @map("expires_at")
+  lastUsedAt  DateTime? @map("last_used_at")
+  /// Who created it: an admin user id, `api-key:admin` or `api-key:<key id>`.
+  createdBy   String    @map("created_by")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  revokedAt   DateTime? @map("revoked_at")
+  revokedBy   String?   @map("revoked_by")
+
+  @@index([createdAt])
+  @@map("admin_api_keys")
+}
+
 model ServiceAccount {
   id          String   @id @default(uuid())
   realmId     String   @map("realm_id")

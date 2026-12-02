@@ -73,6 +73,8 @@ export const ResourceType = {
   ADMIN_REALM_ASSIGNMENT: 'ADMIN_REALM_ASSIGNMENT',
   /** An admin's console second factors, and the admin MFA requirement. */
   ADMIN_MFA: 'ADMIN_MFA',
+  /** Scoped admin API keys: created, revoked, and refused uses. */
+  ADMIN_API_KEY: 'ADMIN_API_KEY',
 } as const;
 
 export type ResourceTypeValue =

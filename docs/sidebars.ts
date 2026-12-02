@@ -299,6 +299,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'security/scoped-admin-api-keys',
+          label: 'Scoped Admin API Keys',
+        },
+        {
+          type: 'doc',
           id: 'security/threat-model',
           label: 'Threat Model',
         },

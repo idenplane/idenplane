@@ -55,6 +55,24 @@ export const handlers = [
     ]);
   }),
 
+  // Scoped admin API keys
+  http.get(`${BASE}/api-keys`, () =>
+    HttpResponse.json([
+      {
+        id: 'key-1', name: 'mcp-reader', keyPrefix: 'iak_0a1b2c3d4e5f_', permissions: ['users:read', 'groups:read'],
+        allRealms: false, realms: ['test-realm'], allowedIps: ['203.0.113.0/24'], expiresAt: null,
+        lastUsedAt: '2026-11-30T10:00:00.000Z', createdAt: '2026-11-01T10:00:00.000Z', createdBy: 'admin-1',
+        revokedAt: null, status: 'active',
+      },
+      {
+        id: 'key-2', name: 'old-ci', keyPrefix: 'iak_ffeeddccbbaa_', permissions: ['clients:write'],
+        allRealms: true, realms: [], allowedIps: [], expiresAt: null, lastUsedAt: null,
+        createdAt: '2026-10-01T10:00:00.000Z', createdBy: 'api-key:admin', revokedAt: '2026-10-02T10:00:00.000Z',
+        status: 'revoked',
+      },
+    ]),
+  ),
+
   // Admin console MFA
   http.get(`${BASE}/admin-mfa/policy`, () =>
     HttpResponse.json({ required: false, source: 'setting' }),

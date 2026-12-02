@@ -82,6 +82,7 @@ const UpgradeStatusPage = lazy(() => import('./pages/upgrade/UpgradeStatusPage')
 const StartUpgradePage = lazy(() => import('./pages/upgrade/StartUpgradePage'));
 const MigrationHistoryPage = lazy(() => import('./pages/upgrade/MigrationHistoryPage'));
 const AdminAccountsPage = lazy(() => import('./pages/admin-accounts/AdminAccountsPage'));
+const AdminApiKeysPage = lazy(() => import('./pages/admin-api-keys/AdminApiKeysPage'));
 const AdminMfaPage = lazy(() => import('./pages/mfa/AdminMfaPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
@@ -208,6 +209,7 @@ export default function App() {
           <Route path="/console/realms/:name/nhi/:id" element={<NhiDetailPage />} />
           <Route path="/console/realms/:name/nhi-analytics" element={<NhiAnalyticsPage />} />
           <Route path="/console/admin-accounts" element={<RequireSuperAdmin><AdminAccountsPage /></RequireSuperAdmin>} />
+          <Route path="/console/admin-api-keys" element={<RequireSuperAdmin><AdminApiKeysPage /></RequireSuperAdmin>} />
           <Route path="/console/plugins" element={<RequireSuperAdmin><PluginsPage /></RequireSuperAdmin>} />
           <Route path="/console/system-status" element={<RequireSuperAdmin><SystemStatusPage /></RequireSuperAdmin>} />
           <Route path="/console/upgrade" element={<RequireSuperAdmin><UpgradeStatusPage /></RequireSuperAdmin>} />

@@ -47,6 +47,12 @@ import {
   VIEW_ONLY,
   type AdminPrincipal,
 } from '../admin-rbac/admin-access-policy.js';
+import {
+  ADMIN_PERMISSIONS,
+  READ_ONLY_PERMISSIONS,
+  REALM_ADMIN_PERMISSIONS,
+  impliedPermissions,
+} from '../admin-rbac/admin-permissions.js';
 import { AdminMfaService } from '../admin-mfa/admin-mfa.service.js';
 import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
 import {
@@ -402,6 +408,69 @@ export class AdminAuthController {
               authTime: admin?.authTime ?? null,
             }
           : null,
+    };
+  }
+
+  /**
+   * Who am I, in permissions: what the caller may do as admin permissions
+   * (`users:read`, ...) and in which realms. For a scoped admin API key,
+   * exactly its own scope; this is what the MCP server reads to decide
+   * which tools to offer. For an admin user or the static admin API key,
+   * the permissions its role amounts to (the role still decides each
+   * request).
+   */
+  @Get('permissions')
+  @AdminScope('self')
+  @ApiOperation({
+    summary: "The caller's admin permissions and realms",
+    description:
+      'For a scoped admin API key: its permissions, realms, expiry and name. For an admin user or the static admin API key: what its role amounts to.',
+  })
+  @ApiResponse({ status: 200, description: 'Permissions and realms' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  async getPermissions(@Req() req: AdminRequest) {
+    const principal = req.adminPrincipal;
+    if (!principal) {
+      throw new UnauthorizedException('Not authenticated');
+    }
+    const key = principal.apiKey;
+    if (key) {
+      return {
+        kind: principal.kind,
+        scoped: true,
+        apiKey: {
+          id: key.id,
+          name: key.name,
+          expiresAt: key.expiresAt?.toISOString() ?? null,
+          allowedIps: [...key.allowedIps],
+        },
+        permissions: impliedPermissions(key.permissions),
+        allRealms: key.allRealms,
+        realms: key.allRealms
+          ? []
+          : await this.principals.realmNames(key.realmIds),
+      };
+    }
+    const superAdmin = principal.roles.includes(SUPER_ADMIN);
+    const realmAdmin = principal.roles.includes(REALM_ADMIN);
+    const viewOnly = principal.roles.includes(VIEW_ONLY);
+    return {
+      kind: principal.kind,
+      scoped: false,
+      apiKey: null,
+      permissions: superAdmin
+        ? [...ADMIN_PERMISSIONS]
+        : impliedPermissions([
+            ...(viewOnly ? READ_ONLY_PERMISSIONS : []),
+            ...(realmAdmin ? REALM_ADMIN_PERMISSIONS : []),
+          ]),
+      allRealms: superAdmin || viewOnly,
+      realms:
+        superAdmin || viewOnly
+          ? []
+          : realmAdmin
+            ? await this.principals.realmNames(principal.realmIds)
+            : [],
     };
   }
 

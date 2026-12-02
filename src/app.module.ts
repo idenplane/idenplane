@@ -76,6 +76,7 @@ import { ProxyAuthModule } from './proxy-auth/proxy-auth.module.js';
 import { AdminApiKeyGuard } from './common/guards/admin-api-key.guard.js';
 import { AdminAuthorizationGuard } from './common/guards/admin-authorization.guard.js';
 import { AdminRbacModule } from './admin-rbac/admin-rbac.module.js';
+import { AdminApiKeysModule } from './admin-api-keys/admin-api-keys.module.js';
 import { AdminEventInterceptor } from './events/admin-event.interceptor.js';
 import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
 
@@ -120,6 +121,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     MfaModule,
     AdminAuthModule,
     AdminRbacModule,
+    AdminApiKeysModule,
     RealmsModule,
     SetupWizardModule,
     InstanceBootstrapModule,

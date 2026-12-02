@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Scoped admin API keys.** A super-admin can create named keys for the admin API, each limited to a set of permissions (`users:read`, `users:write`, `clients:read`, ... one read and one write per resource: realms, users, groups, roles, clients, sessions, events, identity providers, authentication, authorization, organizations, impersonation, system, admin accounts, API keys; a write includes the read), to some realms or all, and optionally to an expiry and to client addresses (IPs or CIDR blocks). The key (`iak_…`) is shown once and only its hash is stored; each key records its last use and can be revoked at once. It is sent like `ADMIN_API_KEY`, in `x-admin-api-key`. Every admin route maps to one permission (`src/admin-rbac/admin-permissions.ts`), deny by default: a route with no mapping is refused to every scoped key, and a fitness test fails when a new admin route has none. Server-wide routes need a key for all realms; the master realm is never in a key's realm list, and changing it needs `admin-accounts:write`. A key with `api-keys:write` can create and revoke keys, but never one with more permissions, more realms, a later expiry or more addresses than its own, and it sees only keys within its power; a key without it cannot manage keys at all. API: `GET`/`POST /admin/api-keys`, `POST /admin/api-keys/{id}/revoke`, and `GET /admin/auth/permissions` (who am I, in permissions). Admin console: **Admin API Keys**, with a read-only preset. Creating, revoking and every refused use of a key are admin events of the master realm (`ADMIN_API_KEY`), recorded even with admin events off. See [Scoped admin API keys](docs/docs/security/scoped-admin-api-keys.md).
+- **The MCP server offers only the tools its key allows.** `idenplane-mcp` reads the key's own permissions at start-up (`GET /admin/auth/permissions`) and leaves out of `tools/list` every tool the key lacks a permission for; each tool declares the permission it needs. `IDENPLANE_MCP_READ_ONLY=true` offers only the read tools whatever the key holds. It does not start when the key is refused, and offers every tool, as before, against a server older than 0.24.0. The README now sets it up with a scoped key from the read-only preset.
+
+### Security
+
+- **An AI agent no longer needs the full-power admin key.** The MCP server, scripts and CI jobs had to use `ADMIN_API_KEY`, which can do everything in every realm, including making admins. Give them a scoped admin API key with only the permissions and realms they need instead; the server enforces it on every admin route.
+
+### Before you upgrade
+
+- **A database migration runs at startup.** `20270103090000_admin_api_keys` adds the `admin_api_keys` table. Nothing else changes: `ADMIN_API_KEY` is not a scoped key and keeps full access, and admin users keep their roles.
+- **Update `idenplane-mcp` together with the server, and give it a scoped key.** The new MCP server asks the server for its key's permissions at start-up and does not start if the key is refused; with `ADMIN_API_KEY` it still offers every tool. Create a key with the read-only preset in **Admin API Keys** and set it as `IDENPLANE_ADMIN_TOKEN`.
+
 ## [0.23.0] - 2026-12-02
 
 SAML applications get Single Logout, IdP-initiated sign-in and setup from their metadata, and Keycloak SAML clients import as SAML applications. Signing keys can rotate on a schedule, with the next key published before it signs, and the admin event trail is hash-chained so a changed or deleted row is detected. Devices (RFC 8628) sign in through the hosted login with MFA, passkeys and identity providers, and a confirmation screen; denying needs the signed-in user. Keycloak users keep their authenticator apps and linked accounts, Auth0 organizations are imported, and a realm can be exported with its credentials encrypted under a passphrase. Go and Python APIs can verify Idenplane access tokens (`idenplane` Python SDK 0.5.0). Database migrations run at startup: read _Before you upgrade_.

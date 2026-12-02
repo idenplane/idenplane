@@ -960,6 +960,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   UsageTracking: 'when this instance started metering usage, not realm data',
   AdminSecurityPolicy:
     'server-wide admin console MFA requirement: instance security policy, not realm data',
+  AdminApiKey:
+    'scoped admin API keys: instance access control (hashed credentials), not realm data',
   PendingAction: 'in-flight login/MFA/consent state; ' + RUNTIME,
   StepUpRecord: 'step-up session state; ' + RUNTIME,
 

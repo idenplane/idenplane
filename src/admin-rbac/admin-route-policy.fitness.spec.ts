@@ -7,6 +7,8 @@ import {
   type AdminRouteEntry,
 } from './admin-route-inventory.js';
 import { accessMatrix, accessMatrixMarkdown } from './admin-access-matrix.js';
+import { accessForMethod } from './admin-access-policy.js';
+import { KEY_SELF_ROUTES, routePermission } from './admin-permissions.js';
 
 /*
  * Fitness test: every admin route the application mounts has an
@@ -20,6 +22,8 @@ import { accessMatrix, accessMatrixMarkdown } from './admin-access-matrix.js';
 /** Routes any admin may call. Adding one needs a deliberate review. */
 const SELF_ROUTES = [
   'GET /admin/auth/me',
+  // Who am I, in permissions (the MCP server reads it).
+  'GET /admin/auth/permissions',
   'GET /admin/realms',
   'GET /admin/realms/themes',
   // The signed-in admin's own console MFA (docs/docs/security/admin-mfa.md).
@@ -65,6 +69,8 @@ const RECENT_MFA_ROUTES = [
   'DELETE /admin/admin-accounts/:userId/mfa',
   // Lifting a per-IP sign-in block (brute-force.controller.ts).
   'POST /admin/realms/:realmName/brute-force/blocked-ips/:ip/unblock',
+  // Creating a scoped admin API key.
+  'POST /admin/api-keys',
 ];
 
 const key = (e: AdminRouteEntry) => `${e.method} ${e.paths.join(', ')}`;
@@ -143,6 +149,9 @@ describe('admin route authorization (fitness)', () => {
       ['DELETE', '/admin/admin-accounts/:userId/mfa'],
       ['GET', '/admin/admin-mfa/policy'],
       ['PUT', '/admin/admin-mfa/policy'],
+      ['GET', '/admin/api-keys'],
+      ['POST', '/admin/api-keys'],
+      ['POST', '/admin/api-keys/:id/revoke'],
     ]) {
       expect([method, path, scopeOf(method, path)]).toEqual([
         method,
@@ -180,6 +189,112 @@ describe('admin route authorization (fitness)', () => {
       param: 'realmName',
       lookup: 'name',
     });
+  });
+
+  // Scoped admin API keys (admin-permissions.ts): deny by default.
+  it('maps every admin route to a scoped-key permission', () => {
+    const unmapped = routes
+      .map((r) => ({
+        r,
+        p: routePermission(r.method, r.paths, r.policy.scope),
+      }))
+      .filter(({ p }) => p.kind === 'unmapped')
+      .map(
+        ({ r, p }) =>
+          `${key(r)} (${r.controller}.${r.handler}): ${p.kind === 'unmapped' ? p.reason : ''}`,
+      );
+    expect(unmapped).toEqual([]);
+  });
+
+  it('lets a scoped key call only the reviewed own-account routes', () => {
+    const anyKey = routes
+      .filter(
+        (r) =>
+          routePermission(r.method, r.paths, r.policy.scope).kind === 'self',
+      )
+      .map(key)
+      .sort();
+    expect(anyKey).toEqual([...KEY_SELF_ROUTES].sort());
+  });
+
+  it('maps sensitive routes to the expected permission', () => {
+    const permissionOf = (method: string, path: string) => {
+      const r = routes.find(
+        (e) => e.method === method && e.paths.includes(path),
+      );
+      if (!r) return `missing ${method} ${path}`;
+      const p = routePermission(r.method, r.paths, r.policy.scope);
+      return p.kind === 'permission'
+        ? `${p.resource}:${accessForMethod(r.method, r.policy)}`
+        : p.kind;
+    };
+    const expected: [string, string, string][] = [
+      ['GET', '/admin/realms/:realmName/users', 'users:read'],
+      ['POST', '/admin/realms/:realmName/users', 'users:write'],
+      [
+        'POST',
+        '/admin/realms/:realmName/users/:userId/role-mappings/realm',
+        'users:write',
+      ],
+      [
+        'POST',
+        '/admin/realms/:realmName/users/:userId/impersonate',
+        'impersonation:write',
+      ],
+      [
+        'GET',
+        '/admin/realms/:realmName/users/:userId/sessions',
+        'sessions:read',
+      ],
+      ['GET', '/admin/realms/:realmName/clients', 'clients:read'],
+      [
+        'POST',
+        '/admin/realms/:realmName/clients/:clientId/regenerate-secret',
+        'clients:write',
+      ],
+      ['GET', '/admin/realms/:realmName/clients/:clientId/roles', 'roles:read'],
+      ['GET', '/admin/realms/:realmName/roles', 'roles:read'],
+      ['GET', '/admin/realms/:realmName/groups', 'groups:read'],
+      [
+        'DELETE',
+        '/admin/realms/:realmName/sessions/:sessionId',
+        'sessions:write',
+      ],
+      ['GET', '/admin/realms/:realmName/events', 'events:read'],
+      ['GET', '/admin/realms/:realmName/admin-events', 'events:read'],
+      ['GET', '/admin/realms/:realmName', 'realms:read'],
+      ['PUT', '/admin/realms/:realmName', 'realms:write'],
+      // A secret read is a write.
+      ['GET', '/admin/realms/:realmName/export', 'realms:write'],
+      ['POST', '/admin/realms', 'realms:write'],
+      ['GET', '/admin/realms/:realm/auth-flows', 'authentication:read'],
+      ['GET', '/admin/realms/:realmName/policies', 'authorization:read'],
+      ['GET', '/admin/realms/:realmName/organizations', 'organizations:read'],
+      [
+        'GET',
+        '/admin/realms/:realmName/identity-providers',
+        'identity-providers:read',
+      ],
+      ['GET', '/realms/:realmName/registration/pending', 'users:read'],
+      ['POST', '/realms/:realmName/registration/admin/fields', 'realms:write'],
+      ['GET', '/admin/admin-accounts', 'admin-accounts:read'],
+      ['PUT', '/admin/admin-mfa/policy', 'admin-accounts:write'],
+      ['GET', '/admin/api-keys', 'api-keys:read'],
+      ['POST', '/admin/api-keys', 'api-keys:write'],
+      ['POST', '/admin/upgrade', 'system:write'],
+      ['GET', '/admin/plugins', 'system:read'],
+      ['POST', '/setup-wizard/complete', 'system:write'],
+      ['POST', '/admin/auth/mfa/totp', 'admin-user-only'],
+      ['POST', '/admin/auth/step-up', 'admin-user-only'],
+      ['GET', '/admin/auth/me', 'self'],
+    ];
+    for (const [method, path, permission] of expected) {
+      expect([method, path, permissionOf(method, path)]).toEqual([
+        method,
+        path,
+        permission,
+      ]);
+    }
   });
 
   it('writes the access matrix when asked', () => {

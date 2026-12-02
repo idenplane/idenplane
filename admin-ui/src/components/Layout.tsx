@@ -93,6 +93,7 @@ export default function Layout() {
     ...(permissions.canManageServer
       ? [
           { to: '/console/admin-accounts', label: 'Admin Accounts', icon: Icons.Shield, end: false },
+          { to: '/console/admin-api-keys', label: 'Admin API Keys', icon: Icons.Keys, end: false },
           { to: '/console/plugins', label: 'Plugins', icon: Icons.Zap, end: false },
           { to: '/console/system-status', label: 'System Status', icon: Icons.Server, end: false },
           { to: '/console/upgrade', label: 'Upgrade', icon: Icons.Upgrade, end: false },
