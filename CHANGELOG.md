@@ -26,6 +26,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **The iOS SDK is built in CI.** A new `iOS SDK` workflow runs `swift build` and `swift test` on macOS, and builds the SDK for the iOS Simulator, whenever `Package.swift` or `packages/idenplane-ios` changes, every Monday, and on demand. Its first run found that the SDK did not compile (`TokenStorage` used a private type outside its scope); that is fixed, and the default window anchor of the sign-in sheet, which was released at once because the session holds it weakly, is now kept alive.
 - **Outlook conditional comments in email templates.** `<!--[if mso]>…<![endif]-->` and `<!--[if !mso]><!-->…<!--<![endif]-->` with `mso` or `IE` conditions are no longer removed from emails. What an Outlook-only block holds is sanitized tag by tag with the same allow-list (plus the VML and Office elements of Outlook buttons and DPI settings), so nothing in it can run script or end the comment early. Other comments are still removed.
 
+### Changed
+
+- **Dependencies updated** (patch and minor releases; none closes a known vulnerability): server `argon2` 0.45.2, `nodemailer` 10.6.1 and `ws` 8.23.1 (all three ship in the Docker image); Java SDK `com.nimbusds:nimbus-jose-jwt` 10.11. Dev tools: `eslint` 10.16.0 (server, admin console and the Next.js example) and `eslint-config-prettier` 10.1.9.
+
 ### Fixed
 
 - **Realm settings changes are recorded in the admin event trail.** `PUT` and `PATCH /admin/realms/{realm}` are not behind the guard that tells the admin event recorder which realm a request is for, so a change to a realm's settings left no admin event (and reached no audit stream). It is now recorded against the realm in the response, and sent to webhooks as `realm.updated`.
