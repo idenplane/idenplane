@@ -503,6 +503,19 @@ export class KeycloakImporterService {
     const db = tx ?? this.prisma;
     for (const [clientId, roles] of Object.entries(data.roles?.client ?? {})) {
       if (this.isKeycloakBuiltinClient(clientId) || !roles?.length) continue;
+      // A SAML client becomes a SAML service provider (importSamlClient),
+      // which has no client roles: said the same way in a dry run.
+      if (
+        (data.clients ?? []).some(
+          (c) => c.clientId === clientId && c.protocol === 'saml',
+        )
+      ) {
+        report.warnings.push({
+          entity: 'role',
+          message: `Roles of SAML client '${clientId}' were not imported: a SAML application has no client roles`,
+        });
+        continue;
+      }
       const client = dryRun
         ? (data.clients ?? []).some((c) => c.clientId === clientId)
           ? { id: 'dry-run-client-id' }
