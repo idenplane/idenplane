@@ -12,7 +12,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Added
 
 - **`ui_locales_supported` in OIDC discovery.** `/.well-known/openid-configuration` now lists the languages the hosted pages accept in `ui_locales`: the realm's supported locales plus its default locale, or all ten bundled languages when the realm lists none.
-- **The iOS SDK is built in CI.** A new `iOS SDK` workflow runs `swift build` and `swift test` on macOS, and builds the SDK for the iOS Simulator, whenever `Package.swift` or `packages/idenplane-ios` changes, every Monday, and on demand.
+- **The iOS SDK is built in CI.** A new `iOS SDK` workflow runs `swift build` and `swift test` on macOS, and builds the SDK for the iOS Simulator, whenever `Package.swift` or `packages/idenplane-ios` changes, every Monday, and on demand. Its first run found that the SDK did not compile (`TokenStorage` used a private type outside its scope); that is fixed, and the default window anchor of the sign-in sheet, which was released at once because the session holds it weakly, is now kept alive.
 - **Outlook conditional comments in email templates.** `<!--[if mso]>…<![endif]-->` and `<!--[if !mso]><!-->…<!--<![endif]-->` with `mso` or `IE` conditions are no longer removed from emails. What an Outlook-only block holds is sanitized tag by tag with the same allow-list (plus the VML and Office elements of Outlook buttons and DPI settings), so nothing in it can run script or end the comment early. Other comments are still removed.
 
 ### Fixed
