@@ -12,20 +12,39 @@ interface Row {
   privateKey: string;
   active: boolean;
   createdAt: Date;
+  activatesAt: Date | null;
 }
+
+/** The realm, with rotation on and the default lifetimes. */
+const REALM = {
+  id: 'r1',
+  name: 'acme',
+  signingKeyRotationDays: 90,
+  signingKeyPrePublishHours: 24,
+  signingKeyRetainDays: 0,
+  accessTokenLifespan: 300,
+  refreshTokenLifespan: 1800,
+  ssoSessionMaxLifespanRememberMe: 2592000,
+  impersonationMaxDuration: 1800,
+};
 
 /** Just enough of Prisma over an in-memory realm_signing_keys table. */
 function fakePrisma() {
   const rows: Row[] = [];
   let clock = 1_000;
-  const match = (r: Row, where: Record<string, unknown>) =>
+  const match = (r: Row, where: Record<string, unknown>): boolean =>
     Object.entries(where).every(([k, v]) => {
+      if (k === 'OR') {
+        return (v as Record<string, unknown>[]).some((w) => match(r, w));
+      }
       const val = (r as unknown as Record<string, unknown>)[k];
       if (v && typeof v === 'object' && 'not' in v)
         return val !== (v as { not: unknown }).not;
       return val === v;
     });
+  // Active first, then newest first (PUBLISHED_KEY_ORDER).
   const newestFirst = (a: Row, b: Row) =>
+    Number(b.active) - Number(a.active) ||
     b.createdAt.getTime() - a.createdAt.getTime();
   const pick = (r: Row, select?: Record<string, boolean>) =>
     select
@@ -38,9 +57,14 @@ function fakePrisma() {
       : r;
   const realmSigningKey = {
     create: jest.fn(
-      async ({ data }: { data: Omit<Row, 'active' | 'createdAt'> }) => {
+      async ({
+        data,
+      }: {
+        data: Omit<Row, 'active' | 'createdAt' | 'activatesAt'>;
+      }) => {
         const row = {
           active: true,
+          activatesAt: null,
           createdAt: new Date(clock++),
           ...data,
         } as Row;
@@ -83,8 +107,9 @@ function fakePrisma() {
   };
   const prisma = {
     realm: {
-      findUnique: jest.fn(async ({ where }: { where: { name: string } }) =>
-        where.name === 'acme' ? { id: 'r1' } : null,
+      findUnique: jest.fn(
+        async ({ where }: { where: { name?: string; id?: string } }) =>
+          where.name === 'acme' || where.id === 'r1' ? REALM : null,
       ),
     },
     realmSigningKey,
@@ -120,6 +145,9 @@ describe('RealmSigningKeysService', () => {
       algorithm: 'RS256',
       createdAt: expect.any(String),
       current: true,
+      status: 'current',
+      activatesAt: null,
+      retiresAt: null,
     });
     expect(Object.keys(only!)).not.toContain('privateKey');
     expect(Object.keys(only!)).not.toContain('publicKey');
@@ -168,6 +196,63 @@ describe('RealmSigningKeysService', () => {
     expect(done.retired).toBe(first);
     expect(done.keys.map((k) => k.kid)).toEqual([r.current]);
     await expect(service.retire('acme', first)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it('lists a key the schedule published ahead of time last, as next; previous keys with their retirement', async () => {
+    const first = db.rows[0]!.kid;
+    const r = await service.rotate('acme');
+    // As the scheduler publishes one: not active, with its activation time.
+    await db.prisma.realmSigningKey.create({
+      data: {
+        realmId: 'r1',
+        ...signingKeySecrets.createData(crypto, await jwk.generateRsaKeyPair()),
+        active: false,
+        activatesAt: new Date('2030-01-01T00:00:00.000Z'),
+      } as never,
+    });
+    const pending = db.rows[db.rows.length - 1]!.kid;
+    const keys = await service.list('acme');
+    expect(keys.map((k) => [k.kid, k.status, k.current])).toEqual([
+      [r.current, 'current', true],
+      [first, 'previous', false],
+      [pending, 'next', false],
+    ]);
+    expect(keys[2]!.activatesAt).toBe('2030-01-01T00:00:00.000Z');
+    // The previous key goes 31 days (the automatic retention) after the current one took over.
+    const current = db.rows.find((x) => x.kid === r.current)!;
+    expect(keys[1]!.retiresAt).toBe(
+      new Date(current.createdAt.getTime() + 31 * 86_400_000).toISOString(),
+    );
+  });
+
+  it('a manual rotation drops the key the schedule published ahead of time', async () => {
+    await db.prisma.realmSigningKey.create({
+      data: {
+        realmId: 'r1',
+        ...signingKeySecrets.createData(crypto, await jwk.generateRsaKeyPair()),
+        active: false,
+        activatesAt: new Date('2030-01-01T00:00:00.000Z'),
+      } as never,
+    });
+    const pending = db.rows[1]!.kid;
+    const r = await service.rotate('acme');
+    expect(r.retired).toEqual([]);
+    expect(db.rows.map((x) => x.kid)).not.toContain(pending);
+    expect(r.keys.map((k) => k.status)).toEqual(['current', 'previous']);
+  });
+
+  it('shows the schedule', async () => {
+    const s = await service.schedule('acme');
+    expect(s).toMatchObject({
+      rotationDays: 90,
+      prePublishHours: 24,
+      effectiveRetainDays: 31,
+      nextPublishAt: expect.any(String),
+      nextActivationAt: expect.any(String),
+    });
+    await expect(service.schedule('nope')).rejects.toBeInstanceOf(
       NotFoundException,
     );
   });

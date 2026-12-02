@@ -94,6 +94,12 @@ export interface Realm {
   adminEventsEnabled: boolean;
   loginEventRetentionDays?: number;
   adminEventRetentionDays?: number;
+  /** Scheduled signing key rotation: a new key every this many days (0 = off). */
+  signingKeyRotationDays?: number;
+  /** The next key is published this many hours before it signs. */
+  signingKeyPrePublishHours?: number;
+  /** A replaced key stays published this many days (0 = automatic). */
+  signingKeyRetainDays?: number;
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;

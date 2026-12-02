@@ -154,6 +154,9 @@ export const EXPORT_MODELS = {
       adminEventsEnabled: 'Boolean @default',
       loginEventRetentionDays: 'Int @default',
       adminEventRetentionDays: 'Int @default',
+      signingKeyRotationDays: 'Int @default',
+      signingKeyPrePublishHours: 'Int @default',
+      signingKeyRetainDays: 'Int @default',
       rateLimitEnabled: 'Boolean @default',
       clientRateLimitPerMinute: 'Int @default',
       clientRateLimitPerHour: 'Int @default',
@@ -1002,6 +1005,9 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   NhiUsageStats: RUNTIME,
   LoginEvent: LOG,
   AdminEvent: LOG,
+  AdminEventChain:
+    'the head of the admin event hash chain, which belongs with the events (not exported); ' +
+    LOG,
   NhiAuditLog: LOG,
   SmsDeliveryLog: LOG,
   WebhookDelivery: LOG,

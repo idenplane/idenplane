@@ -48,6 +48,11 @@ const SECRET_JSON_SHAPES: Record<SecretJsonKind, SecretJsonShape> = {
 };
 import { providerConfigSecrets } from '../realm-secrets.util.js';
 import { EXPORT_MODELS, type ModelExportSpec } from './realm-export.fields.js';
+import {
+  MAX_PRE_PUBLISH_HOURS,
+  MAX_RETAIN_DAYS,
+  MAX_ROTATION_DAYS,
+} from '../signing-key-schedule.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
 import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
@@ -360,6 +365,32 @@ export function validateV2Import(payload: Item): ValidatedImport {
     if (provider === undefined || provider === 'none') {
       fail('realm.smsMfaEnabled', 'needs an smsProvider other than "none"');
     }
+  }
+  // Scheduled signing key rotation: the admin API's bounds, and a key must
+  // be published before its period ends.
+  const rotation = {
+    signingKeyRotationDays: MAX_ROTATION_DAYS,
+    signingKeyPrePublishHours: MAX_PRE_PUBLISH_HOURS,
+    signingKeyRetainDays: MAX_RETAIN_DAYS,
+  };
+  for (const [field, max] of Object.entries(rotation)) {
+    const v = realm[field];
+    if (typeof v === 'number' && Number.isInteger(v) && (v < 0 || v > max)) {
+      fail(`realm.${field}`, `must be between 0 and ${max}`);
+    }
+  }
+  const days = realm['signingKeyRotationDays'];
+  const hours = realm['signingKeyPrePublishHours'] ?? 24;
+  if (
+    typeof days === 'number' &&
+    typeof hours === 'number' &&
+    days > 0 &&
+    hours >= days * 24
+  ) {
+    fail(
+      'realm.signingKeyPrePublishHours',
+      'must be shorter than the rotation period (signingKeyRotationDays)',
+    );
   }
   const browserFlow = realm['browserFlow'] ?? null;
   if (browserFlow !== null && typeof browserFlow !== 'string') {

@@ -59,6 +59,12 @@ export interface PurgeResult {
  * Rows an older version still running writes during a rolling upgrade, at
  * ids the walk has passed, are left; raise ADMIN_EVENT_PURGE_VERSION to
  * walk again.
+ *
+ * Admin events are hash-chained (events/admin-event-chain.ts), and the
+ * chain's backfill waits for this task to complete at the current version
+ * before it hashes older rows. A row rewritten after it was hashed no
+ * longer verifies: raising ADMIN_EVENT_PURGE_VERSION therefore also needs
+ * the rewritten rows' realms re-chained from the first changed row.
  */
 @Injectable()
 export class AdminEventPurgeService

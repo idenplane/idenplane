@@ -372,7 +372,7 @@ POST  /admin/realms/{realm}/brute-force/blocked-ips/{ip}/unblock # lift a block 
 | `eventsEnabled` | boolean | `true` for new realms | Record sign-in events (realms created before 0.10.0 keep their setting) |
 | `adminEventsEnabled` | boolean | `true` | Record admin changes |
 | `loginEventRetentionDays` | integer | `30` | Days sign-in events are kept |
-| `adminEventRetentionDays` | integer | `90` | Days admin events are kept |
+| `adminEventRetentionDays` | integer | `90` | Days admin events are kept. Retention deletes the oldest part of the [hash chain](../guides/audit-trail.mdx) and keeps its last hash, so the rest still verifies |
 
 Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `REFRESH_TOKEN`, `CODE_TO_TOKEN`, `CLIENT_LOGIN` and the MFA events. Each can also go to a [webhook](../guides/webhooks.mdx).
 
@@ -382,8 +382,23 @@ Recorded sign-in events include `LOGIN`, `LOGIN_ERROR`, `LOGOUT`, `REGISTER`, `R
 GET /admin/realms/{realm}/events
 GET /admin/realms/{realm}/events/login/export
 GET /admin/realms/{realm}/admin-events
+GET /admin/realms/{realm}/admin-events/verify
 GET /admin/realms/{realm}/events/admin/export
 ```
+
+Admin events are tamper-evident since 0.23.0: each is chained to the one before it by a SHA-256 hash, and `GET .../admin-events/verify` reports the first event that was changed, deleted or reordered. See [Audit trail](../guides/audit-trail.mdx).
+
+---
+
+## Signing Key Rotation
+
+| Option | Type | Default | Description |
+|--------|------|---------|-------------|
+| `signingKeyRotationDays` | integer | `90` for new realms | Rotate the realm signing key every this many days; `0` turns scheduled rotation off. Realms created before 0.23.0 keep `0` |
+| `signingKeyPrePublishHours` | integer | `24` | The next key is in the JWKS and SAML metadata this long before it signs. Shorter than the rotation period |
+| `signingKeyRetainDays` | integer | `0` (automatic) | Days a replaced key stays published. Never less than one day more than the longest token and session lifetime of the realm (31 days with the defaults) |
+
+See the [key rotation guide](../guides/key-rotation.mdx).
 
 ---
 
@@ -594,6 +609,11 @@ const defaultRealmConfig = {
   adminEventsEnabled: true,
   loginEventRetentionDays: 30,
   adminEventRetentionDays: 90,
+
+  // Signing key rotation (new realms since 0.23.0)
+  signingKeyRotationDays: 90, // 0 = by hand only
+  signingKeyPrePublishHours: 24,
+  signingKeyRetainDays: 0, // 0 = automatic, from the realm's lifetimes
 
   // Themes
   loginTheme: 'idenplane',

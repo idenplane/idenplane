@@ -98,6 +98,9 @@ Creates a new realm. Requires `super-admin` role.
 | `ssoSessionIdleTimeout` | integer | No | Idle timeout in seconds (default `0`, off). A browser SSO session not used for this long ends, and a normal refresh token not used for this long expires; offline tokens are not affected. `0` or at least `60`; make it longer than `accessTokenLifespan`. See [Idle timeout](../configuration/options.md#idle-timeout). |
 | `ssoSessionMaxLifespanRememberMe` | integer | No | Lifetime in seconds of a browser SSO session created with "remember me", and of its cookie (default `2592000`, 30 days). Never less than `refreshTokenLifespan`. `0` turns remember-me off; at most `31536000`. OAuth sessions are not affected. See [Remember me](../configuration/options.md#remember-me). |
 | `ssoSessionIdleTimeoutRememberMe` | integer | No | Idle timeout in seconds of a remembered browser SSO session (default `0`: `ssoSessionIdleTimeout` applies). `0` or `60` to `31536000`. Refresh tokens are not affected. |
+| `signingKeyRotationDays` | integer | No | Rotate the signing key every this many days (default `90` for a new realm; `0` = scheduled rotation off). `0` to `3650`. See [Scheduled rotation](#scheduled-rotation). |
+| `signingKeyPrePublishHours` | integer | No | Hours the next key is published before it signs (default `24`). `0` to `720`, and shorter than the rotation period. |
+| `signingKeyRetainDays` | integer | No | Days a replaced key stays published before it is retired (default `0` = automatic, from the realm's lifetimes). `0` to `3650`; never less than the automatic minimum. |
 | `bruteForceEnabled` | boolean | No | Temporary lockout after repeated failed sign-ins. Defaults to `true` for a new realm. |
 | `maxLoginFailures` | integer | No | Failures within `failureResetTime` that lock the account (default `10`) |
 | `lockoutDuration` | integer | No | Lockout length in seconds (default `300`) |
@@ -469,12 +472,13 @@ Version 1 files never contained the settings that format 2 added, so those setti
 
 Each realm signs its access tokens, ID tokens, logout tokens and SAML responses with an RSA key (RS256). A realm can publish more than one key:
 
-- **The current key** is the newest. Everything new is signed with it.
-- **Previous keys** stay published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata, so what they signed keeps verifying, until an admin retires them.
+- **The current key** is the newest active key. Everything new is signed with it.
+- **Previous keys** stay published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata, so what they signed keeps verifying, until an admin or the [rotation schedule](#scheduled-rotation) retires them.
+- **The next key** (with scheduled rotation) is published before it signs anything, so relying parties and SAML service providers have it in time. It is listed last in the JWKS.
 
 A token is verified with the published key its `kid` header names. A token whose key was retired, or whose `kid` the realm does not publish, is refused everywhere: userinfo, introspection, revocation, logout and the admin console. The console tab is **Realm settings → Signing keys**.
 
-All three endpoints need an admin. Rotating and retiring need `super-admin`. Both are written to the server log, and recorded as admin events when the realm records them (`adminEventsEnabled`).
+All four endpoints need an admin. Rotating and retiring need `super-admin`. Both are written to the server log, and recorded as admin events when the realm records them (`adminEventsEnabled`). The schedule's own steps are always recorded, by `system`.
 
 ### List Signing Keys
 
@@ -484,12 +488,44 @@ GET /admin/realms/:realmName/keys
 
 ```json
 [
-  { "kid": "6f1c…", "algorithm": "RS256", "createdAt": "2026-12-01T09:00:00.000Z", "current": true },
-  { "kid": "0b9e…", "algorithm": "RS256", "createdAt": "2026-06-01T09:00:00.000Z", "current": false }
+  { "kid": "6f1c…", "algorithm": "RS256", "createdAt": "2026-12-01T09:00:00.000Z", "current": true,
+    "status": "current", "activatesAt": "2026-12-02T09:00:00.000Z", "retiresAt": null },
+  { "kid": "0b9e…", "algorithm": "RS256", "createdAt": "2026-06-01T09:00:00.000Z", "current": false,
+    "status": "previous", "activatesAt": null, "retiresAt": "2027-01-02T09:00:00.000Z" },
+  { "kid": "d41a…", "algorithm": "RS256", "createdAt": "2027-02-28T09:00:00.000Z", "current": false,
+    "status": "next", "activatesAt": "2027-03-02T09:00:00.000Z", "retiresAt": null }
 ]
 ```
 
-There is no key material in the response. The public keys are in the JWKS.
+`status` is `current`, `previous` or `next`. `activatesAt` is when a scheduled key starts (or started) signing; `retiresAt` is when the schedule retires a previous key (`null` with scheduled rotation off). There is no key material in the response. The public keys are in the JWKS.
+
+### Scheduled rotation
+
+```
+GET /admin/realms/:realmName/keys/rotation
+```
+
+With `signingKeyRotationDays` above `0` the realm rotates its key by itself. The schedule runs on one server of the cluster (the elected leader), every 5 minutes:
+
+1. **Publish.** `signingKeyPrePublishHours` before the current key is `signingKeyRotationDays` old, a new key is added to the JWKS and SAML metadata. It signs nothing yet.
+2. **Activate.** At its time it becomes the current key. Every server picks it up with its next request, as after a manual rotation.
+3. **Retire.** A replaced key stays published for the retention, then it is deleted. The retention is `signingKeyRetainDays`, but never less than one day more than the longest of `accessTokenLifespan`, `refreshTokenLifespan`, `ssoSessionMaxLifespanRememberMe` and `impersonationMaxDuration` (31 days with the defaults: the 30-day "remember me" session, whose ID token logout takes as `id_token_hint`). `0` means exactly that minimum.
+
+Each step is an admin event of the realm (`adminUserId` `system`, `representation.action` `published`, `activated` or `retired`). A manual rotation still works: it drops a key the schedule had published, and the schedule counts its next period from the new key. With rotation turned off, a key already published still activates at its time, and nothing is retired automatically.
+
+```json
+{
+  "rotationDays": 90,
+  "prePublishHours": 24,
+  "retainDays": 0,
+  "effectiveRetainDays": 31,
+  "nextPublishAt": "2027-02-28T09:00:00.000Z",
+  "nextActivationAt": "2027-03-01T09:00:00.000Z",
+  "retiresAt": { "0b9e…": "2027-01-02T09:00:00.000Z" }
+}
+```
+
+New realms rotate every 90 days. Realms created before 0.23.0 keep `0` (rotation by hand only) until you set it. See the [key rotation guide](../guides/key-rotation.mdx).
 
 ### Rotate the Signing Key
 
@@ -659,6 +695,9 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "ssoSessionIdleTimeout": "integer (seconds, 0 = off)",
   "ssoSessionMaxLifespanRememberMe": "integer (seconds, 0 = remember me off)",
   "ssoSessionIdleTimeoutRememberMe": "integer (seconds, 0 = ssoSessionIdleTimeout)",
+  "signingKeyRotationDays": "integer (days, 0 = scheduled rotation off)",
+  "signingKeyPrePublishHours": "integer (hours)",
+  "signingKeyRetainDays": "integer (days, 0 = automatic)",
   "bruteForceEnabled": "boolean",
   "maxLoginFailures": "integer",
   "lockoutDuration": "integer (seconds)",

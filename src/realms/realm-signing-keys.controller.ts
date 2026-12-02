@@ -35,12 +35,24 @@ export class RealmSigningKeysController {
   @ApiOperation({
     summary: "List a realm's signing keys",
     description:
-      'The keys the realm publishes in its JWKS and SAML metadata, the current signing key first. No key material: the public keys are in the JWKS.',
+      'The keys the realm publishes in its JWKS and SAML metadata, the current signing key first and a key the rotation schedule published ahead of time (status next) last. No key material: the public keys are in the JWKS.',
   })
   @ApiResponse({ status: 200, description: 'The published keys' })
   @ApiResponse({ status: 404, description: 'Realm not found' })
   list(@Param('realmName') realmName: string) {
     return this.keys.list(realmName);
+  }
+
+  @Get('rotation')
+  @ApiOperation({
+    summary: "A realm's signing key rotation schedule",
+    description:
+      'The rotation settings (signingKeyRotationDays, signingKeyPrePublishHours, signingKeyRetainDays: set them with PUT /admin/realms/{realm}), the retention that applies, when the next key is published and when it starts signing, and when each previous key is retired.',
+  })
+  @ApiResponse({ status: 200, description: 'The rotation schedule' })
+  @ApiResponse({ status: 404, description: 'Realm not found' })
+  schedule(@Param('realmName') realmName: string) {
+    return this.keys.schedule(realmName);
   }
 
   @Post('rotate')
@@ -49,7 +61,7 @@ export class RealmSigningKeysController {
   @ApiOperation({
     summary: "Rotate a realm's signing key",
     description:
-      'Adds a new key, which signs every token, ID token and SAML response from now on. The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).',
+      'Adds a new key, which signs every token, ID token and SAML response from now on (a key the rotation schedule published ahead of time is dropped; the schedule counts from the new key). The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).',
   })
   @ApiResponse({
     status: 200,

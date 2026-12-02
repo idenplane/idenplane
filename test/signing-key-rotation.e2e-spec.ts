@@ -112,6 +112,11 @@ describe('Signing key rotation (e2e)', () => {
         algorithm: 'RS256',
         createdAt: expect.any(String),
         current: true,
+        status: 'current',
+        activatesAt: null,
+        // The fixture realm rotates on schedule (the column default), but a
+        // key that is current is not retired.
+        retiresAt: null,
       },
     ]);
     await admin(http().get('/admin/realms/no-such-realm/keys')).expect(404);
