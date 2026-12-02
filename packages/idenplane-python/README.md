@@ -6,11 +6,11 @@
 
 <p align="center">
   <strong>Official server-side Python SDK for <a href="https://idenplane.com">Idenplane</a></strong><br />
-  <sub>OIDC discovery and admin user management against the Idenplane realm-management API.</sub>
+  <sub>Access-token verification for Python APIs (FastAPI, Flask), OIDC discovery and admin user management against the Idenplane realm-management API.</sub>
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.4.0-blue" alt="v0.4.0" />
+  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="v0.5.0" />
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />
@@ -24,7 +24,7 @@
 pip install idenplane
 ```
 
-Requires Python 3.10 or newer. The only runtime dependency is `requests`.
+Requires Python 3.10 or newer. The runtime dependencies are `requests` and `PyJWT[crypto]`. The FastAPI and Flask integrations are extras: `pip install "idenplane[fastapi]"` or `"idenplane[flask]"`.
 
 ---
 
@@ -57,6 +57,128 @@ with Client(cfg) as client:
     )
     print(user["id"])
 ```
+
+---
+
+## Protecting an API with access tokens
+
+`idenplane.verify.TokenVerifier` validates the access tokens an Idenplane realm issues, so a Python API can accept them on its routes. FastAPI and Flask integrations are optional extras:
+
+```bash
+pip install "idenplane[fastapi]"   # or "idenplane[flask]"
+```
+
+### FastAPI
+
+```python
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
+from idenplane.integrations.fastapi import require_token
+from idenplane.verify import AccessTokenClaims, TokenVerifier
+
+verifier = TokenVerifier(
+    "https://auth.example.com/realms/my-realm",
+    audience="my-spa",  # client ID(s) whose access tokens this API accepts
+)
+app = FastAPI()
+
+OrdersReader = Annotated[AccessTokenClaims, Depends(require_token(verifier, scopes=["orders:read"]))]
+Admin = Annotated[AccessTokenClaims, Depends(require_token(verifier, realm_roles=["admin"]))]
+
+
+@app.get("/orders")
+def list_orders(claims: OrdersReader) -> dict[str, str | None]:
+    return {"user": claims.subject}
+
+
+@app.delete("/orders/{order_id}")
+def delete_order(order_id: str, claims: Admin) -> None: ...
+```
+
+`Depends(require_token(verifier, scopes=[...]))` as a default value works too. The dependency is a plain function, so FastAPI runs it in its thread pool and fetching the keys never blocks the event loop. A refused request gets an `HTTPException` with the `WWW-Authenticate` header and `{"error": ..., "error_description": ...}` as its `detail`.
+
+### Flask
+
+```python
+from flask import Flask
+from idenplane.integrations.flask import current_claims, require_token
+from idenplane.verify import TokenVerifier
+
+verifier = TokenVerifier("https://auth.example.com/realms/my-realm", audience="my-spa")
+app = Flask(__name__)
+
+
+@app.get("/orders")
+@require_token(verifier, scopes=["orders:read"], client_roles={"billing": ["viewer"]})
+def list_orders():
+    return {"user": current_claims().subject}
+```
+
+### Any other framework
+
+`verifier.authorize(authorization_header, scopes=..., realm_roles=..., client_roles=...)` returns the claims or raises `AuthorizationError`, which carries the status (`status_code`), the `WWW-Authenticate` value (`headers`) and a JSON body (`to_dict()`). For Django:
+
+```python
+from django.http import JsonResponse
+from idenplane.verify import AuthorizationError
+
+
+def orders(request):
+    try:
+        claims = verifier.authorize(request.headers.get("Authorization"), scopes=["orders:read"])
+    except AuthorizationError as exc:
+        return JsonResponse(exc.to_dict(), status=exc.status_code, headers=exc.headers)
+    return JsonResponse({"user": claims.subject})
+```
+
+### What is checked
+
+A token is accepted when:
+
+- it is a JWS signed with a key of the realm's JWKS (found through discovery), with an asymmetric algorithm (`RS256` is what Idenplane uses; `PS*`, `ES*` and `EdDSA` are accepted too, `none` and `HS*` never);
+- `iss` is the issuer exactly, and `aud` contains one of the audiences given;
+- `exp` (required) has not passed and `nbf` has, with 30 seconds of clock skew (`leeway`);
+- the `typ` claim is `Bearer`: ID tokens, logout tokens and admin tokens are signed with the same key and are refused;
+- a certificate-bound token (`cnf.x5t#S256`, RFC 8705) comes with the client certificate it is bound to: pass `certificate=` (DER) or `certificate_thumbprint=` to `verify`/`authorize`. The integrations read it from the server when it provides one (the ASGI TLS extension, or `SSL_CLIENT_CERT` in the WSGI environ).
+
+An audience is required (`ValueError` without one) unless you pass `verify_audience=False`: without the check, any token the realm issued to any of its clients would be accepted. An Idenplane access token's `aud` is the `client_id` of the client that requested it, plus any resource indicators (RFC 8707) it asked for.
+
+The discovery document and keys are fetched on first use; call `verifier.load()` at start-up to fail fast. Keys are cached for 10 minutes (`jwks_cache_ttl`). A token signed with a key the cache does not know (the realm rotated its keys) makes the verifier fetch the JWKS again, at most once every 30 seconds (`jwks_refresh_interval`).
+
+| Situation | Status | `WWW-Authenticate` |
+|---|---|---|
+| No `Authorization: Bearer` header | `401` | `Bearer` |
+| Token refused | `401` | `Bearer error="invalid_token", error_description="..."` |
+| Malformed header | `400` | `Bearer error="invalid_request", ...` |
+| A required scope is missing | `403` | `Bearer error="insufficient_scope", scope="..."` |
+| A required role is missing | `403` | none |
+| The realm's keys cannot be reached | `503` | none |
+
+### Verifying directly
+
+```python
+from idenplane.verify import TokenExpiredError, TokenVerificationError
+
+try:
+    claims = verifier.verify(token)
+except TokenExpiredError:
+    ...  # the client should refresh it
+except TokenVerificationError:
+    ...  # refused
+# claims.subject, claims.scopes, claims.has_scope("orders:read"),
+# claims.realm_roles, claims.has_realm_role("admin"),
+# claims.client_roles("billing"), claims.has_client_role("billing", "viewer"),
+# claims["custom_claim"], claims.raw
+```
+
+Other failures (the keys could not be fetched) raise `IdenplaneError`.
+
+### Introspection
+
+`introspection_client_id=` and `introspection_client_secret=` let the verifier ask the realm's introspection endpoint (RFC 7662), as a confidential client, about tokens that are not JWTs. With `introspect_always=True` it also introspects every JWT after checking it locally, so a revoked token is refused before it expires; that costs one request to Idenplane per call. The server answers `active: true` only to the client a token was issued to or a client named in its `aud`. `verifier.introspect(token)` does one introspection on demand.
+
+Signatures are checked with [PyJWT](https://pyjwt.readthedocs.io/) (`PyJWT[crypto]`); the JWKS is fetched and cached by the SDK (with `requests`) so that refetching for unknown keys is rate-limited and symmetric keys are never used.
 
 ---
 

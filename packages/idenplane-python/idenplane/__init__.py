@@ -1,6 +1,8 @@
 """Idenplane Python SDK.
 
-Server-side Python SDK for the Idenplane admin API: OIDC discovery, user
+Server-side Python SDK for Idenplane: access-token verification for APIs
+(:mod:`idenplane.verify`, with FastAPI and Flask integrations in
+:mod:`idenplane.integrations`), and the admin API: OIDC discovery, user
 management, role management, and group management. Mirrors the Go SDK
 (``idenplane-go``) feature-for-feature.
 
@@ -15,6 +17,11 @@ Quick start::
     )) as client:
         oidc = client.discovery.get("my-realm")
         user = client.users.create({"username": "alice", "enabled": True})
+
+    verifier = TokenVerifier(
+        "https://auth.example.com/realms/my-realm", audience="my-spa"
+    )
+    claims = verifier.verify(access_token)
 """
 
 from idenplane._version import __version__
@@ -37,9 +44,18 @@ from idenplane.users import (
     User,
     UserService,
 )
+from idenplane.verify import (
+    AccessTokenClaims,
+    AuthorizationError,
+    TokenExpiredError,
+    TokenVerificationError,
+    TokenVerifier,
+)
 
 __all__ = [
+    "AccessTokenClaims",
     "AuthError",
+    "AuthorizationError",
     "Client",
     "Config",
     "CreateGroupRequest",
@@ -58,6 +74,9 @@ __all__ = [
     "Role",
     "RoleService",
     "ServerError",
+    "TokenExpiredError",
+    "TokenVerificationError",
+    "TokenVerifier",
     "UpdateGroupRequest",
     "UpdateRoleRequest",
     "UpdateUserRequest",
