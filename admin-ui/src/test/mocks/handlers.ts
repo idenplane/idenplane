@@ -116,6 +116,10 @@ export const handlers = [
     return HttpResponse.json({ users: sliced, total: users.length });
   }),
 
+  http.get(`${BASE}/realms/:name/users/:id/role-mappings/effective`, () => {
+    return HttpResponse.json({ realmRoles: [], clientRoles: {} });
+  }),
+
   http.get(`${BASE}/realms/:name/users/:id`, ({ params }) => {
     return HttpResponse.json(
       makeUser({ id: params.id as string }),

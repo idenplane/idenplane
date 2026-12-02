@@ -39,6 +39,7 @@ export interface ConditionContext {
     email: string | null;
     emailVerified: boolean;
     groups: string[];
+    /** Every role held: direct, through groups and composites (realm and client). */
     roles: string[];
     totpEnrolled: boolean;
     webauthnEnrolled: boolean;

@@ -1,5 +1,10 @@
 import Foundation
 import AuthenticationServices
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Main entry point for the Idenplane iOS SDK.
 ///
@@ -39,6 +44,9 @@ public final class IdenplaneClient: NSObject {
     /// `ASWebAuthenticationSession` must be held by a strong reference or iOS will
     /// silently cancel the session before the callback fires (see issue #368).
     private var authSession: ASWebAuthenticationSession?
+    /// The default window anchor provider. The session holds its provider
+    /// weakly, so the client keeps this one alive.
+    private var defaultContextProvider: DefaultPresentationContextProvider?
 
     // MARK: - Init
 
@@ -125,6 +133,7 @@ public final class IdenplaneClient: NSObject {
             ) { [weak self] url, error in
                 // Release the strong reference now that the callback has fired.
                 self?.authSession = nil
+                self?.defaultContextProvider = nil
                 if let error {
                     continuation.resume(throwing: IdenplaneError.networkError(error))
                 } else if let url {
@@ -139,7 +148,9 @@ public final class IdenplaneClient: NSObject {
             if let provider = presentationContextProvider {
                 session.presentationContextProvider = provider
             } else {
-                session.presentationContextProvider = DefaultPresentationContextProvider()
+                let provider = DefaultPresentationContextProvider()
+                defaultContextProvider = provider
+                session.presentationContextProvider = provider
             }
 
             // Retain the session on self so ARC does not deallocate it before

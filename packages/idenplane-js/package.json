@@ -46,6 +46,16 @@
         "types": "./dist/token.d.cts",
         "default": "./dist/token.cjs"
       }
+    },
+    "./webhooks": {
+      "import": {
+        "types": "./dist/webhooks.d.ts",
+        "default": "./dist/webhooks.js"
+      },
+      "require": {
+        "types": "./dist/webhooks.d.cts",
+        "default": "./dist/webhooks.cjs"
+      }
     }
   },
   "peerDependencies": {
@@ -89,7 +99,8 @@
     "authentication",
     "identity",
     "pkce",
-    "react"
+    "react",
+    "webhooks"
   ],
   "license": "MIT",
   "repository": {

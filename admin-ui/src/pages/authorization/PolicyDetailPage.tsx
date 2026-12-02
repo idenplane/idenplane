@@ -1,10 +1,59 @@
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getPolicy, updatePolicy, deletePolicy, testPolicy } from '../../api/authorization';
+import {
+  getPolicy,
+  updatePolicy,
+  deletePolicy,
+  testPolicy,
+  type PolicyInput,
+  type PolicyTestRequest,
+  type PolicyTestResult,
+} from '../../api/authorization';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import PolicyFormFields from './PolicyFormFields';
+import {
+  emptyPolicyForm,
+  policyFormFrom,
+  policyInputFrom,
+  type PolicyFormErrors,
+} from './policyForm';
+
+/** A request to start testing from, in the shape the test endpoint takes. */
+const TEST_TEMPLATE = JSON.stringify(
+  {
+    subject: { userId: 'user-id', roles: ['admin'], groups: [], attributes: {} },
+    resource: { type: 'report', id: 'report-1', attributes: {} },
+    action: 'read',
+    environment: { ip: '203.0.113.7' },
+  },
+  null,
+  2,
+);
+
+/** The test request in the box, or what is wrong with it. */
+function parseTestRequest(text: string): { request?: PolicyTestRequest; error?: string } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return { error: 'Invalid JSON.' };
+  }
+  const r = parsed as Record<string, unknown> | null;
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: 'Must be a JSON object.' };
+  const isObject = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (!isObject(r['subject'])) return { error: '"subject" must be an object.' };
+  if (!isObject(r['resource'])) return { error: '"resource" must be an object.' };
+  if (typeof r['action'] !== 'string' || r['action'] === '') {
+    return { error: '"action" must be a non-empty string.' };
+  }
+  if (r['environment'] !== undefined && !isObject(r['environment'])) {
+    return { error: '"environment" must be an object.' };
+  }
+  return { request: r as unknown as PolicyTestRequest };
+}
 
 export default function PolicyDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -13,18 +62,12 @@ export default function PolicyDetailPage() {
   const queryClient = useQueryClient();
 
   const [showDelete, setShowDelete] = useState(false);
-  const [conditionsError, setConditionsError] = useState('');
-  const [testInput, setTestInput] = useState('{}');
+  const [errors, setErrors] = useState<PolicyFormErrors>({});
+  const [testInput, setTestInput] = useState(TEST_TEMPLATE);
   const [testInputError, setTestInputError] = useState('');
-  const [testResult, setTestResult] = useState<unknown>(null);
+  const [testResult, setTestResult] = useState<PolicyTestResult | null>(null);
 
-  const [form, setForm] = useState({
-    name: '',
-    description: '',
-    effect: 'allow' as 'allow' | 'deny',
-    conditions: '{}',
-    enabled: true,
-  });
+  const [form, setForm] = useState(emptyPolicyForm);
 
   const { data: policy, isLoading } = useQuery({
     queryKey: ['policy', name, policyId],
@@ -35,26 +78,12 @@ export default function PolicyDetailPage() {
   const [seededPolicy, setSeededPolicy] = useState(policy);
   if (policy && policy !== seededPolicy) {
     setSeededPolicy(policy);
-    setForm({
-      name: policy.name,
-      description: policy.description ?? '',
-      effect: policy.effect,
-      conditions: JSON.stringify(policy.conditions, null, 2),
-      enabled: policy.enabled,
-    });
+    setForm(policyFormFrom(policy));
+    setErrors({});
   }
 
   const updateMutation = useMutation({
-    mutationFn: () => {
-      const parsed = JSON.parse(form.conditions);
-      return updatePolicy(name!, policyId!, {
-        name: form.name,
-        description: form.description || undefined,
-        effect: form.effect,
-        conditions: parsed,
-        enabled: form.enabled,
-      });
-    },
+    mutationFn: (input: PolicyInput) => updatePolicy(name!, policyId!, input),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['policy', name, policyId] });
       queryClient.invalidateQueries({ queryKey: ['policies', name] });
@@ -70,45 +99,22 @@ export default function PolicyDetailPage() {
   });
 
   const testMutation = useMutation({
-    mutationFn: () => {
-      const ctx = JSON.parse(testInput);
-      return testPolicy(name!, policyId!, ctx);
-    },
+    mutationFn: (request: PolicyTestRequest) => testPolicy(name!, policyId!, request),
     onSuccess: (result) => setTestResult(result),
   });
 
-  function validateConditions(value: string): boolean {
-    try {
-      JSON.parse(value);
-      setConditionsError('');
-      return true;
-    } catch {
-      setConditionsError('Invalid JSON — please fix before saving.');
-      return false;
-    }
-  }
-
-  function validateTestInput(value: string): boolean {
-    try {
-      JSON.parse(value);
-      setTestInputError('');
-      return true;
-    } catch {
-      setTestInputError('Invalid JSON context.');
-      return false;
-    }
-  }
-
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
-    if (!validateConditions(form.conditions)) return;
-    updateMutation.mutate();
+    const { input, errors: found } = policyInputFrom(form, true);
+    setErrors(found);
+    if (input) updateMutation.mutate(input);
   }
 
   function handleRunTest(e: FormEvent) {
     e.preventDefault();
-    if (!validateTestInput(testInput)) return;
-    testMutation.mutate();
+    const { request, error } = parseTestRequest(testInput);
+    setTestInputError(error ?? '');
+    if (request) testMutation.mutate(request);
   }
 
   if (isLoading) {
@@ -142,89 +148,7 @@ export default function PolicyDetailPage() {
       >
         <h2 className="text-lg font-semibold text-fg">Policy Settings</h2>
 
-        <div className="grid grid-cols-2 gap-4">
-          <div>
-            <label htmlFor="policy-name" className="mb-1.5 block text-sm font-medium text-muted">Name</label>
-            <input
-              id="policy-name"
-              type="text"
-              required
-              value={form.name}
-              onChange={(e) => setForm({ ...form, name: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-          <div>
-            <label htmlFor="policy-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
-            <input
-              id="policy-description"
-              type="text"
-              value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
-              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            />
-          </div>
-        </div>
-
-        <div>
-          <p className="mb-2 text-sm font-medium text-muted">Effect</p>
-          <div className="flex gap-6">
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
-              <input
-                type="radio"
-                name="effect"
-                value="allow"
-                checked={form.effect === 'allow'}
-                onChange={() => setForm({ ...form, effect: 'allow' })}
-                className="text-accent focus:ring-accent"
-              />
-              <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">Allow</span>
-            </label>
-            <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
-              <input
-                type="radio"
-                name="effect"
-                value="deny"
-                checked={form.effect === 'deny'}
-                onChange={() => setForm({ ...form, effect: 'deny' })}
-                className="text-accent focus:ring-accent"
-              />
-              <span className="inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">Deny</span>
-            </label>
-          </div>
-        </div>
-
-        <div>
-          <label htmlFor="policy-conditions" className="mb-1.5 block text-sm font-medium text-muted">
-            Conditions (JSON)
-          </label>
-          <textarea
-            id="policy-conditions"
-            rows={8}
-            value={form.conditions}
-            onChange={(e) => {
-              setForm({ ...form, conditions: e.target.value });
-              if (conditionsError) validateConditions(e.target.value);
-            }}
-            onBlur={(e) => validateConditions(e.target.value)}
-            className={`w-full rounded-md border px-3 py-2 font-mono text-sm shadow-sm focus:ring-1 focus:outline-none ${conditionsError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
-          />
-          {conditionsError && (
-            <p className="mt-1 text-xs text-danger">{conditionsError}</p>
-          )}
-        </div>
-
-        <div>
-          <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
-            <input
-              type="checkbox"
-              checked={form.enabled}
-              onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
-              className="rounded border-line-strong text-accent focus:ring-accent"
-            />
-            Enabled
-          </label>
-        </div>
+        <PolicyFormFields form={form} errors={errors} onChange={setForm} />
 
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
@@ -244,7 +168,7 @@ export default function PolicyDetailPage() {
         <div className="flex justify-end">
           <button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending || !!conditionsError}
+            disabled={!canWrite || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
@@ -256,23 +180,20 @@ export default function PolicyDetailPage() {
       <section className="rounded-lg border border-line bg-surface p-6 shadow-sm space-y-4">
         <h2 className="text-lg font-semibold text-fg">Test Policy</h2>
         <p className="text-sm text-subtle">
-          Provide an evaluation context as JSON to test how this policy responds.
+          Test this policy alone against a request: the subject, the resource, the action and,
+          optionally, the environment. Other policies are not considered.
         </p>
 
         <form onSubmit={handleRunTest} className="space-y-4">
           <div>
             <label htmlFor="test-context" className="mb-1.5 block text-sm font-medium text-muted">
-              Context (JSON)
+              Request (JSON)
             </label>
             <textarea
               id="test-context"
               rows={6}
               value={testInput}
-              onChange={(e) => {
-                setTestInput(e.target.value);
-                if (testInputError) validateTestInput(e.target.value);
-              }}
-              onBlur={(e) => validateTestInput(e.target.value)}
+              onChange={(e) => setTestInput(e.target.value)}
               className={`w-full rounded-md border px-3 py-2 font-mono text-sm shadow-sm focus:ring-1 focus:outline-none ${testInputError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
             />
             {testInputError && (
@@ -288,7 +209,7 @@ export default function PolicyDetailPage() {
 
           <button
             type="submit"
-            disabled={!canWrite || testMutation.isPending || !!testInputError}
+            disabled={!canWrite || testMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {testMutation.isPending ? 'Running...' : 'Run Test'}
@@ -298,6 +219,11 @@ export default function PolicyDetailPage() {
         {testResult !== null && (
           <div className="rounded-md bg-sunken border border-line p-4">
             <p className="mb-2 text-xs font-medium uppercase tracking-wider text-subtle">Result</p>
+            <p data-testid="policy-test-outcome" className="mb-2 text-sm text-fg">
+              {testResult.matched
+                ? `Matched: this policy would ${testResult.effect === 'DENY' ? 'deny' : 'allow'} the request.`
+                : 'Not matched: this policy does not apply to the request.'}
+            </p>
             <pre className="overflow-auto font-mono text-sm text-fg">
               {JSON.stringify(testResult, null, 2)}
             </pre>

@@ -14,6 +14,7 @@ import type {
   ResourceTypeValue,
 } from './event-types.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
+import { adminWebhookEvent } from '../webhooks/admin-webhook-events.js';
 import { PluginManagerService } from '../plugins/plugin-manager.service.js';
 import { AuditStreamsService } from './audit-streams.service.js';
 
@@ -41,6 +42,11 @@ export interface RecordAdminEventParams {
    * events that must always leave a trace (admin MFA changes and resets).
    */
   always?: boolean;
+  /**
+   * The id a successful creation returned (the admin API interceptor sets
+   * it). Not stored: it names the new user or client in the webhook event.
+   */
+  createdId?: string;
 }
 
 export interface QueryEventsParams {
@@ -205,6 +211,26 @@ export class EventsService implements OnApplicationBootstrap {
       this.logger.warn(
         `Failed to record admin event: ${(err as Error).message}`,
       );
+    }
+
+    // A user, role, group membership, client or realm settings change is
+    // also a webhook event (non-blocking, best-effort). Like a login event,
+    // it is sent only while the realm records these events.
+    const webhookEvent = adminWebhookEvent(params);
+    if (webhookEvent) {
+      void this.webhooksService?.dispatchEvent({
+        realmId: params.realmId,
+        eventType: webhookEvent.eventType,
+        payload: {
+          ...webhookEvent.ids,
+          adminUserId: params.adminUserId,
+          operationType: params.operationType,
+          resourceType: params.resourceType,
+          resourcePath: params.resourcePath,
+          representation,
+          ipAddress: params.ipAddress,
+        },
+      });
     }
 
     this.auditStreams?.dispatchToStreams(

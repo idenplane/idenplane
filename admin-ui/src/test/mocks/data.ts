@@ -334,6 +334,8 @@ export function makeProxyApplication(
     emailHeader: 'X-Forwarded-Email',
     nameHeader: 'X-Forwarded-Preferred-Username',
     groupsHeader: 'X-Forwarded-Groups',
+    allowedRoles: [],
+    allowedGroups: [],
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
     ...overrides,

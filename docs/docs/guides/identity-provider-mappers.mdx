@@ -1,0 +1,156 @@
+---
+id: identity-provider-mappers
+title: Roles and groups from identity providers, and to SAML applications
+description: Turn the groups and claims an external identity provider (Entra ID, Okta, Google Workspace, Keycloak) sends into Idenplane roles, group memberships and user attributes, and send a user's roles and groups to SAML applications.
+---
+
+# Roles and groups from identity providers, and to SAML applications
+
+Roles and groups move both ways:
+
+- **In**, from an identity provider users sign in through: **identity provider mappers** turn what the provider sends (OpenID Connect claims, SAML attributes) into roles, group memberships and user attributes in the realm. *"Members of the `engineering` group in Entra ID get the `developer` role here"* is one mapper.
+- **Out**, to an application that uses Idenplane as its SAML identity provider: a SAML service provider's **attributes** add the user's roles, groups and other attributes to the assertion.
+
+## Identity provider mappers
+
+A mapper belongs to one identity provider (OpenID Connect, OAuth 2.0 or SAML) and runs when a user signs in through it, after the external account is linked to (or creates) the local account and before the session is created.
+
+| Type | What it does |
+|---|---|
+| `role` | Grants a realm role, or a client role (`targetClientId`). |
+| `group` | Adds the user to a group. |
+| `attribute` | Copies the claim's (first) value into `firstName`, `lastName` or a custom attribute of the realm. |
+
+### When a mapper applies
+
+A mapper reads one **claim** (OpenID Connect) or **attribute** (SAML, by its `Name`):
+
+| `claim` | `claimValue` | A `role` or `group` mapper applies |
+|---|---|---|
+| set | set | when the claim is that value, or is a list that contains it (exact, case-sensitive) |
+| set | empty | when the claim has any value |
+| empty | – | at every sign-in through the provider (a "hardcoded" role or group) |
+
+What a mapper reads:
+
+- **OpenID Connect**: the ID token's claims (only when the provider verifies its ID tokens: `jwksUrl` and `issuer` are set) overlaid with the userinfo answer's. A claim name with dots that is not itself a claim reads a nested claim: `realm_access.roles` (Keycloak), `resource_access.my-app.roles`.
+- **OAuth 2.0** (GitHub and others): the userinfo answer.
+- **SAML**: the assertion's attributes, by `Name` (for example `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` for Entra ID, `groups` for Okta). FriendlyName is not matched.
+
+A mapper only ever grants the role or group the admin set in it. The claim's values are compared with `claimValue`, never used as role or group names, so a provider cannot hand out a role nobody mapped.
+
+### Sync modes
+
+| `syncMode` | Applied | Takes back |
+|---|---|---|
+| `FORCE` (default) | at every sign-in through the provider | what it gave, when it no longer applies |
+| `IMPORT` | at the first sign-in through the provider only: the one that creates the account, or links it by email | never |
+
+**FORCE is the default** because it keeps the realm in step with the directory: a user removed from the `engineering` group in Entra ID loses the `developer` role here at their next sign-in through Entra ID. Use IMPORT for a starting set of roles that admins manage here afterwards.
+
+A FORCE mapper only takes back **what it gave**. Idenplane records each role, membership and attribute value a mapper gives a user, so:
+
+- a role an admin assigned by hand (before or after) is never removed by a mapper;
+- a role two mappers give stays until neither applies;
+- deleting a mapper keeps what it gave (it is no longer taken back).
+
+An attribute mapper in FORCE mode overwrites the value at every sign-in, and removes the value it set when the claim is missing. A value the custom attribute refuses (not one of its options, not a number for a number attribute) is skipped with a warning in the server log; the sign-in goes on.
+
+Roles and groups change at sign-in only: a user removed from a group at the provider keeps the role here until they next sign in through the provider. To remove access as soon as the directory changes, also provision users with [SCIM](/guides/scim).
+
+### Admin console access
+
+Mappers never give access to the admin console. In the `master` realm, a mapper cannot target the `super-admin`, `realm-admin` or `view-only` role, a role that contains one (a composite role, at any depth), or a group that carries either (directly or through a parent group): the admin API refuses it, and a sign-in skips it. Admin roles are assigned by admins only.
+
+### Set up mappers
+
+In the admin console, open **Identity Providers**, the provider, and **Mappers → Add Mapper**. Or with the admin API:
+
+```bash
+# Entra ID group "engineering" (by its object ID, as Entra sends it) → realm role "developer"
+curl -X POST https://iam.example.com/admin/realms/acme/identity-providers/entra/mappers \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "name": "engineering-developers",
+    "mapperType": "role",
+    "claim": "groups",
+    "claimValue": "4b5c1f6e-0000-4000-8000-000000000001",
+    "target": "developer"
+  }'
+
+# Okta group "Support" → group "support", first sign-in only
+curl -X POST https://iam.example.com/admin/realms/acme/identity-providers/okta/mappers \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "support", "mapperType": "group", "syncMode": "IMPORT",
+        "claim": "groups", "claimValue": "Support", "target": "support" }'
+
+# The "department" claim → custom attribute "department"
+curl -X POST https://iam.example.com/admin/realms/acme/identity-providers/okta/mappers \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{ "name": "department", "mapperType": "attribute",
+        "claim": "department", "target": "department" }'
+```
+
+| Method | Path | |
+|---|---|---|
+| `GET` | `/admin/realms/{realm}/identity-providers/{alias}/mappers` | list |
+| `POST` | `/admin/realms/{realm}/identity-providers/{alias}/mappers` | add (`409` for a name in use) |
+| `GET`, `PUT`, `DELETE` | `/admin/realms/{realm}/identity-providers/{alias}/mappers/{mapperId}` | read, change, delete |
+
+A mapper whose role, client, group or custom attribute does not exist is refused (`400`). If one is deleted later, the mapper is skipped at sign-in (with a warning in the server log) and the sign-in goes on.
+
+### Provider notes
+
+- **Microsoft Entra ID**: add a *groups claim* to the token (App registration → Token configuration). Entra sends group **object IDs**, not names, in the `groups` claim (OIDC) or the `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` attribute (SAML): use the object ID as `claimValue`. A user in more than 200 groups (150 for SAML) gets a link to Microsoft Graph instead of the list, which mappers cannot follow: assign only the groups the application needs ("Groups assigned to the application"). App roles arrive in the `roles` claim.
+- **Okta**: add a groups claim to the ID token (or the `groups` attribute statement of a SAML app), with a filter for the groups the realm needs. Okta sends group names.
+- **Google Workspace**: Google's OpenID Connect sign-in sends no groups. Use its SAML app with a group membership attribute.
+- **Keycloak**: realm roles are in `realm_access.roles`, client roles in `resource_access.{client}.roles`, groups in `groups` with a *Group Membership* mapper on the client.
+
+### Export, import and migration
+
+Mappers are in realm exports (`identityProviders[].mappers[]`) and imported with them; a mapper whose target the imported realm does not have is skipped with a warning. What mappers gave each user is not exported: after an import, FORCE mappers take back only what they give from then on.
+
+The [Keycloak importer](/migration/keycloak) carries over Keycloak's identity provider mappers:
+
+| Keycloak | Idenplane |
+|---|---|
+| Claim to Role (`oidc-role-idp-mapper`), SAML Attribute to Role (`saml-role-idp-mapper`) | `role` |
+| Hardcoded Role (`oidc-hardcoded-role-idp-mapper`), Hardcoded Group (`oidc-hardcoded-group-idp-mapper`) | `role` / `group` without a claim |
+| Advanced Claim/Attribute to Role or Group, with one claim and no regular expression | `role` / `group` |
+| External Role to Role (`keycloak-oidc-role-to-role-idp-mapper`), for realm roles | `role` on `realm_access.roles` |
+| Attribute Importer (`oidc-user-attribute-idp-mapper`, `saml-user-attribute-idp-mapper`) | `attribute` (`firstName`, `lastName`, custom attributes) |
+
+The sync mode is the mapper's, or the provider's for `INHERIT`; Keycloak's `LEGACY` and `IMPORT` become IMPORT. A Keycloak group path (`/staff/engineering`) maps to the group of its last name. Other mapper types (username templates, hardcoded attributes, regular expressions, several claims at once, FriendlyName-only SAML attributes, email) are named in the import report's warnings.
+
+## Roles and groups to SAML applications
+
+When Idenplane is the SAML identity provider of an application (**SAML Providers** in the admin console, `/admin/realms/{realm}/saml-service-providers`), each assertion carries the user's `email`, `firstName`, `lastName`, `username` and `uid`. A service provider's `attributeStatements` adds more:
+
+```json
+{
+  "includeDefaults": true,
+  "roles": { "name": "Role" },
+  "groups": { "name": "groups", "fullPath": false },
+  "attributes": [
+    { "name": "department", "source": "user-attribute", "value": "department" },
+    { "name": "tenant", "source": "static", "value": "acme" }
+  ]
+}
+```
+
+| Setting | What the assertion gets |
+|---|---|
+| `includeDefaults` (default `true`) | the five attributes above; `false` leaves them out (the NameID stays) |
+| `roles.name` | one attribute, one value per realm role of the user, direct, through groups and through composite roles (as in tokens); with `roles.clientId`, also the user's roles of that client. Left out when the user has none. |
+| `groups.name` | one attribute, one value per group the user is a member of: its name, or its path (`/parent/child`) with `fullPath` |
+| `attributes[]` | `static`: a fixed value. `user-attribute`: a user field (`email`, `firstName`, `lastName`, `username`, `id`) or a custom attribute of the realm (left out when the user has none). |
+
+Every attribute takes `nameFormat`: `basic` (default), `uri` or `unspecified`. Names must be unique in the assertion. A custom attribute that does not exist is refused (`400`). `{}`, the value of every service provider created before 0.22.0, sends the five attributes only, as before.
+
+In the admin console: **SAML Providers**, the provider, **Attributes**.
+
+## Not supported (yet)
+
+- **SCIM**: roles and groups pushed by a SCIM client are a separate path; SCIM attribute mappings do not use these mappers.
+- Matching claim values with regular expressions, and mappers that require several claims at once.
+- Mappers that set the email address or the username (they come from the provider's settings).

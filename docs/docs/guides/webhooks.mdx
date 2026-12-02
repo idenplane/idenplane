@@ -1,7 +1,7 @@
 ---
 id: webhooks
 title: Webhooks
-description: Subscribe to Idenplane realm events over HTTP — payload format, HMAC-SHA256 signature verification, delivery retries, and the Admin API for managing webhooks.
+description: Subscribe to Idenplane realm events over HTTP — event types and wildcards, payload format, timestamped HMAC-SHA256 signature verification, delivery retries, and the Admin API for managing webhooks.
 ---
 
 # Webhooks
@@ -16,32 +16,77 @@ This page covers setup, the payload format, and retries. For deep debugging — 
 
 ### Event Types
 
-`eventTypes` is a plain array of strings; there's no fixed enum enforced server-side, and a webhook only fires for events where `eventTypes` contains the *exact* string the server dispatches. The events Idenplane actually emits today are:
+A webhook fires for the events its `eventTypes` cover: an event type name, a [wildcard](#wildcards), or `*`. The list below is the one the server keeps (`src/webhooks/webhook-event-types.ts`): the Admin API serves it at `GET /admin/realms/{realm}/webhooks/event-types`, the admin console builds its form from it, and a test checks this page against it.
 
-| Event type | Emitted when |
+**Login events** come from the realm's login-event stream. They are sent only while `eventsEnabled` is on for the realm (while it is off, the event is skipped and no webhook is sent).
+
+| Event type | Sent when |
 |---|---|
-| `user.login` | Successful login |
-| `user.login_error` | Failed login attempt |
-| `user.logout` | Logout |
-| `user.register` | A user registered through the hosted registration page (see also `user.registered` below) |
-| `user.token_refresh` / `user.token_refresh_error` | Refresh token grant success/failure |
-| `user.code_to_token` | Authorization code exchange succeeded |
-| `user.client_login` | Client-credentials grant succeeded |
-| `user.mfa_challenge` / `user.mfa_verify` / `user.mfa_verify_error` | MFA challenge issued / verified / failed |
-| `user.password_reset` | Password reset completed |
-| `user.device_code_to_token` | Device-code grant completion |
-| `user.impersonation_start` / `user.impersonation_end` | Admin impersonation session start/end |
-| `user.send_update_email` / `user.update_email` | A user asked to change their email address in the account console (the confirmation link was sent) / opened the link and the address changed |
+| `user.login` | A user signed in (also through an external identity provider) |
+| `user.login_error` | A sign-in failed |
+| `user.logout` | A user signed out |
+| `user.register` | A user registered through the hosted registration page (`/realms/{realm}/register`; it does not send `user.registered` or `user.approval_pending`) |
+| `user.token_refresh` | A refresh token was used |
+| `user.token_refresh_error` | A refresh token grant failed |
+| `user.code_to_token` | An authorization code was exchanged for tokens |
+| `user.client_login` | A client signed in with the client credentials grant |
+| `user.client_login_error` | A client credentials grant failed |
+| `user.mfa_challenge` | A second factor was asked for |
+| `user.mfa_verify` | A second factor was verified |
+| `user.mfa_verify_error` | A second factor was wrong |
+| `user.password_reset` | A user reset their password |
+| `user.device_code_to_token` | A device code was exchanged for tokens |
+| `user.impersonation_start` | An admin started impersonating a user |
+| `user.impersonation_end` | An impersonation session ended |
+| `user.authz_decision` | An application asked the [decision API](/guides/authorization-decisions) about a user |
+| `user.authz_denied` | A client's authorization policy refused a code or tokens for a user |
+| `user.send_update_email` | A user asked to change their email address in the account console (the confirmation link was sent) |
+| `user.update_email` | A user opened that link and the address changed |
 | `user.revoke_grant` | A user revoked an application's access in the account console |
 | `user.remove_federated_identity` | A user unlinked an identity provider account in the account console |
-| `user.approval_pending` | Registration through the registration API created a user awaiting admin approval |
-| `user.registered` | Registration through the registration API completed (no approval required) |
-| `user.approved` / `user.rejected` | An admin approved/rejected a pending registration |
+
+**Registration events** come from the registration API and are not gated by `eventsEnabled`.
+
+| Event type | Sent when |
+|---|---|
+| `user.registered` | A registration completed (no approval required) |
+| `user.approval_pending` | A registration created a user awaiting admin approval |
+| `user.approved` | An admin approved a pending registration |
+| `user.rejected` | An admin rejected a pending registration |
+
+**Admin events** are admin changes recorded in the realm's admin event trail (admin API and SCIM). They are sent only while `adminEventsEnabled` is on for the realm.
+
+| Event type | Sent when |
+|---|---|
+| `user.created` | An admin (or SCIM) created a user |
+| `user.updated` | An admin (or SCIM) changed a user's profile |
+| `user.deleted` | An admin (or SCIM) deleted a user |
+| `role.assigned` | An admin granted realm or client roles to a user or a group |
+| `role.removed` | An admin revoked realm or client roles from a user or a group |
+| `group.member_added` | An admin added a user to a group |
+| `group.member_removed` | An admin removed a user from a group |
+| `client.created` | An admin created a client |
+| `client.updated` | An admin changed a client |
+| `client.deleted` | An admin deleted a client |
+| `realm.updated` | An admin changed the realm's settings (`PUT`/`PATCH /admin/realms/{realm}`) |
+
+**Non-human identity events** come from the rotation-policy scheduler.
+
+| Event type | Sent when |
+|---|---|
 | `nhi.credential.rotation_due` | A non-human identity's credential reached its policy's rotation threshold (`autoRotate: true`). Payload: `credentialId`, `nhiIdentityId`, `policyId`. Sent once per credential; it is also flagged `rotationRequired`. Rotate it with `POST .../credentials/{id}/rotate`, which returns the new key: Idenplane never replaces a key it cannot hand to its owner. |
 
-Everything above `user.approval_pending` comes from the realm's login-event stream (they fire only if `eventsEnabled` is on for the realm — the event is skipped, and no webhook dispatch happens, while it's off); `user.approval_pending`, `user.registered`, `user.approved` and `user.rejected` come from the registration flow directly, and `nhi.credential.rotation_due` from the rotation-policy scheduler, and aren't gated by `eventsEnabled`. The admin console's webhook form shows a curated checkbox list that doesn't cover every string above — to subscribe to an event not shown there (e.g. `user.registered`), create or update the webhook through the Admin API with the exact string.
+An exact name the server does not send is still accepted (names saved before this list existed keep working), but it never fires: check yours against the list.
 
-A sign-in through an external identity provider is recorded as `user.login`. Failed code exchanges and failed client-credentials grants do not produce an event. The hosted registration page (`/realms/{realm}/register`) records `user.register`; it does not send `user.registered` or `user.approval_pending`.
+### Wildcards
+
+An entry of `eventTypes` can cover several event types:
+
+- `*` covers every event type, including ones added in later versions.
+- `user.*` covers every event type that starts with `user.` (login, registration and admin user events). A wildcard covers every level below its prefix: `nhi.*` covers `nhi.credential.rotation_due`.
+- A `*` anywhere else (`us*`, `user.*.login`, `**`) is refused with a 400, as is a wildcard that covers no event type (`usr.*`).
+
+For example, `["user.*", "role.*", "group.*"]` subscribes to every user, role and group change.
 
 ### Delivery
 
@@ -59,7 +104,7 @@ Real events go through a durable outbox: a `WebhookEvent` row is written first, 
 - **Secret** — minimum 8 characters, write-only (shown once at creation, left blank on edit to keep the current value)
 - **Description** — optional label
 - **Enabled** — toggle delivery on/off without deleting the webhook
-- **Event Types** — multi-select (see the note above about strings not covered by the console's list)
+- **Event Types** — every event type the server sends, grouped by category (the same list as above), plus **All events** (`*`) and a wildcard per prefix (`user.*`, `role.*`, …)
 
 The detail page has a **Test Webhook** button and a delivery log (event type, status code, success/failure, timestamp) for the most recent 100 deliveries.
 
@@ -71,6 +116,7 @@ Base path: `/admin/realms/{realm}/webhooks`, protected by the admin API key and 
 |---|---|---|
 | `POST` | `/admin/realms/{realm}/webhooks` | Create — returns the plaintext `secret` once |
 | `GET` | `/admin/realms/{realm}/webhooks` | List |
+| `GET` | `/admin/realms/{realm}/webhooks/event-types` | The event types a webhook can subscribe to: `[{ "type", "category", "description" }]` |
 | `GET` | `/admin/realms/{realm}/webhooks/{id}` | Get one |
 | `PUT` / `PATCH` | `/admin/realms/{realm}/webhooks/{id}` | Update; include `secret` to rotate it (returned once again) |
 | `DELETE` | `/admin/realms/{realm}/webhooks/{id}` | Delete |
@@ -158,6 +204,25 @@ A `user.registered` delivery looks like:
 }
 ```
 
+An admin event carries who made the change and what was sent, with secrets (passwords, client secrets) replaced by `[REDACTED]` as in the admin event trail. The ids in the path are fields of their own: `userId`, `groupId`, `clientId` (for a client, the id in the path; `id` for a newly created one). A `group.member_added` delivery looks like:
+
+```json
+{
+  "eventType": "group.member_added",
+  "timestamp": "2026-08-02T10:18:00.000Z",
+  "realmId": "3f1b2c4d-...",
+  "userId": "7b0f...",
+  "groupId": "c21d...",
+  "adminUserId": "a8e2...",
+  "operationType": "CREATE",
+  "resourceType": "USER",
+  "resourcePath": "/admin/realms/acme/users/7b0f.../groups/c21d...",
+  "ipAddress": "203.0.113.9"
+}
+```
+
+`representation` (the redacted request body) is there too for a create or an update, and `adminUserId` is `api-key` for a call made with the admin API key and `scim` for SCIM provisioning.
+
 The **Test Webhook** payload is fixed, regardless of which `eventTypes` the webhook subscribes to:
 
 ```json
@@ -177,50 +242,189 @@ Every delivery — test or real — carries:
 | Header | Value |
 |---|---|
 | `Content-Type` | `application/json` |
-| `X-Webhook-Signature` | `sha256=<hex>` — `HMAC-SHA256(secret, raw_request_body)` |
-| `X-Webhook-Timestamp` | ISO 8601, set at send time |
+| `X-Idenplane-Signature` | `t=<unix seconds>,v1=<hex>` — `v1` is `HMAC-SHA256(secret, "<t>.<raw_request_body>")`. Check this one. |
+| `X-Webhook-Signature` | **Deprecated.** `sha256=<hex>` — `HMAC-SHA256(secret, raw_request_body)`, the body alone |
+| `X-Webhook-Timestamp` | **Deprecated.** ISO 8601, set at send time, not signed |
 | `User-Agent` | `Idenplane-Webhook/1.0` |
+
+`t` is the time the attempt was sent, so every retry carries a fresh timestamp and signature. Because `t` is signed with the body, a receiver can refuse a message whose `t` is too old: someone who captured a delivery cannot replay it later, and cannot change `t` without the secret.
+
+`X-Webhook-Signature` and `X-Webhook-Timestamp` are still sent so existing receivers keep working, but the body-only signature does not cover the time: a captured delivery verifies against it forever. Move receivers to `X-Idenplane-Signature`; the old headers will be removed in a future major version.
 
 ### Verifying the Signature
 
-Compute the HMAC over the *raw* request body bytes — not a re-serialized version of the parsed JSON, since key ordering or whitespace differences will break the comparison. Here's a minimal Express receiver:
+1. Read the raw request body, before any JSON parsing: a re-serialized body (key order, whitespace) does not match.
+2. Split `X-Idenplane-Signature` on `,` into `t=` and `v1=` parts. Ignore parts you don't know (later versions may add a `v2`, or a second `v1` while a secret is being rotated: accept the message if any `v1` matches).
+3. Refuse the message if `t` is more than your tolerance away from your clock. Five minutes is a good default.
+4. Compute `HMAC-SHA256(secret, t + "." + raw_body)` as lowercase hex and compare it to `v1` in constant time.
+
+To also refuse a replay inside the tolerance window, remember the `v1` values (or a hash of the body) you have accepted for the length of the window and refuse a repeat.
+
+#### Node.js with the SDK
+
+The JavaScript SDK has a helper for this, `idenplane-sdk/webhooks`. It uses the Web Crypto API, so it also runs on Deno, Bun, Cloudflare Workers and the Next.js Edge runtime.
 
 ```typescript
 import express from 'express';
-import { createHmac, timingSafeEqual } from 'crypto';
+import {
+  constructWebhookEvent,
+  WebhookVerificationError,
+} from 'idenplane-sdk/webhooks';
 
 const app = express();
 
-// Capture the raw body before any JSON parsing touches it.
-app.use('/webhooks/idenplane', express.raw({ type: 'application/json' }));
-
-app.post('/webhooks/idenplane', (req, res) => {
-  const signatureHeader = req.header('X-Webhook-Signature') ?? '';
-  const rawBody = req.body as Buffer; // Buffer, thanks to express.raw()
-
-  const expected =
-    'sha256=' + createHmac('sha256', process.env.WEBHOOK_SIGNING_SECRET!)
-      .update(rawBody)
-      .digest('hex');
-
-  const signatureBuf = Buffer.from(signatureHeader);
-  const expectedBuf = Buffer.from(expected);
-
-  if (
-    signatureBuf.length !== expectedBuf.length ||
-    !timingSafeEqual(signatureBuf, expectedBuf)
-  ) {
-    return res.status(401).send('invalid signature');
-  }
-
-  const event = JSON.parse(rawBody.toString('utf8'));
-  // ...handle event.eventType
-
-  res.status(200).send('ok');
-});
+// Keep the raw body: the signature covers the exact bytes that were sent.
+app.post(
+  '/webhooks/idenplane',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    try {
+      const event = await constructWebhookEvent({
+        payload: req.body, // Buffer, thanks to express.raw()
+        signatureHeader: req.header('X-Idenplane-Signature'),
+        secret: process.env.WEBHOOK_SIGNING_SECRET!,
+        toleranceSeconds: 300, // the default
+      });
+      // ...handle event.eventType
+      res.status(200).send('ok');
+    } catch (err) {
+      if (err instanceof WebhookVerificationError) {
+        return res.status(401).send(err.code);
+      }
+      throw err;
+    }
+  },
+);
 ```
 
-`timingSafeEqual` throws if the two buffers are different lengths, so check the length first (as above) rather than letting a length mismatch propagate as an unhandled exception.
+`verifyWebhookSignature` takes the same options and only checks the signature. A failure is a `WebhookVerificationError` whose `code` is `missing_header`, `malformed_header`, `timestamp_out_of_range` or `signature_mismatch`.
+
+#### Node.js without the SDK
+
+```typescript
+import { createHmac, timingSafeEqual } from 'crypto';
+
+const TOLERANCE_SECONDS = 300;
+
+export function verifyIdenplaneSignature(
+  rawBody: Buffer,
+  header: string | undefined,
+  secret: string,
+): boolean {
+  if (!header) return false;
+  let t = NaN;
+  const signatures: string[] = [];
+  for (const part of header.split(',')) {
+    const [key, value] = part.split('=', 2);
+    if (key === 't') t = Number(value);
+    if (key === 'v1' && value) signatures.push(value);
+  }
+  if (!Number.isInteger(t) || signatures.length === 0) return false;
+  if (Math.abs(Date.now() / 1000 - t) > TOLERANCE_SECONDS) return false;
+
+  const expected = Buffer.from(
+    createHmac('sha256', secret)
+      .update(`${t}.`)
+      .update(rawBody)
+      .digest('hex'),
+  );
+  return signatures.some((s) => {
+    const given = Buffer.from(s);
+    // timingSafeEqual throws on a length mismatch, so check it first.
+    return given.length === expected.length && timingSafeEqual(given, expected);
+  });
+}
+```
+
+#### Python
+
+```python
+import hashlib
+import hmac
+import time
+
+TOLERANCE_SECONDS = 300
+
+
+def verify_idenplane_signature(raw_body: bytes, header: str | None, secret: str) -> bool:
+    if not header:
+        return False
+    t = None
+    signatures = []
+    for part in header.split(","):
+        key, _, value = part.partition("=")
+        if key == "t" and value.isdigit():
+            t = int(value)
+        elif key == "v1" and value:
+            signatures.append(value)
+    if t is None or not signatures:
+        return False
+    if abs(time.time() - t) > TOLERANCE_SECONDS:
+        return False
+    expected = hmac.new(
+        secret.encode(), f"{t}.".encode() + raw_body, hashlib.sha256
+    ).hexdigest()
+    return any(hmac.compare_digest(expected, s) for s in signatures)
+
+
+# Flask: verify_idenplane_signature(request.get_data(), request.headers.get("X-Idenplane-Signature"), SECRET)
+```
+
+#### Go
+
+```go
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+)
+
+const toleranceSeconds = 300
+
+func VerifyIdenplaneSignature(rawBody []byte, header, secret string) bool {
+	var t int64 = -1
+	var signatures []string
+	for _, part := range strings.Split(header, ",") {
+		key, value, _ := strings.Cut(part, "=")
+		switch key {
+		case "t":
+			if n, err := strconv.ParseInt(value, 10, 64); err == nil {
+				t = n
+			}
+		case "v1":
+			if value != "" {
+				signatures = append(signatures, value)
+			}
+		}
+	}
+	if t < 0 || len(signatures) == 0 {
+		return false
+	}
+	if math.Abs(float64(time.Now().Unix()-t)) > toleranceSeconds {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(strconv.FormatInt(t, 10) + "."))
+	mac.Write(rawBody)
+	expected := []byte(hex.EncodeToString(mac.Sum(nil)))
+	for _, s := range signatures {
+		if hmac.Equal(expected, []byte(s)) {
+			return true
+		}
+	}
+	return false
+}
+
+// net/http: body, _ := io.ReadAll(r.Body); VerifyIdenplaneSignature(body, r.Header.Get("X-Idenplane-Signature"), secret)
+```
+
+#### The deprecated body-only signature
+
+A receiver that still checks `X-Webhook-Signature` compares `"sha256=" + hex(HMAC-SHA256(secret, raw_body))` with the header in constant time. It has no replay protection; switch to `X-Idenplane-Signature` above.
 
 ---
 

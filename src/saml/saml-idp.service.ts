@@ -1,17 +1,34 @@
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
-import { Injectable, BadRequestException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'crypto';
 import { inflate, inflateRaw } from 'zlib';
 import { promisify } from 'util';
 import { SignedXml } from 'xml-crypto';
-import type { Realm, SamlServiceProvider, User } from '@prisma/client';
+import type { Prisma, Realm, SamlServiceProvider, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { CreateSamlSpDto } from './dto/create-saml-sp.dto.js';
 import { UpdateSamlSpDto } from './dto/update-saml-sp.dto.js';
 import { LeaderService } from '../cache/leader.service.js';
 import { samlSsoEndpoint } from './saml-metadata.service.js';
+import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
+import { loadUserGrants, type UserGrants } from '../auth/user-grants.js';
+import {
+  NAME_FORMATS,
+  USER_FIELDS,
+  checkAttributeStatements,
+  customAttributeNames,
+  isUserField,
+  readAttributeStatements,
+  type NameFormat,
+  type SamlAttributeStatements,
+} from './saml-attribute-statements.js';
 import {
   SamlRequestError,
   assertNoXmlSignature,
@@ -97,6 +114,7 @@ export class SamlIdpService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly leader: LeaderService,
+    @Optional() private readonly customAttributes?: CustomAttributesService,
   ) {}
 
   // ─── AUTHN REQUEST VALIDATION ──────────────────────────
@@ -357,7 +375,7 @@ export class SamlIdpService {
 
     const nameId = this.resolveNameId(sp, user);
 
-    const attributeStatement = this.buildAttributeStatement(user);
+    const attributeStatement = await this.buildAttributeStatement(sp, user);
 
     const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
   <saml:Issuer>${this.escapeXml(issuer)}</saml:Issuer>
@@ -421,6 +439,10 @@ export class SamlIdpService {
   // ─── CRUD (called by admin controller) ─────────────────
 
   async createSp(realm: Realm, data: CreateSamlSpDto) {
+    const attributeStatements = await this.checkedAttributeStatements(
+      realm,
+      data.attributeStatements,
+    );
     return this.prisma.samlServiceProvider.create({
       data: {
         realmId: realm.id,
@@ -434,9 +456,38 @@ export class SamlIdpService {
           'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
         signAssertions: data.signAssertions ?? true,
         signResponses: data.signResponses ?? true,
+        ...(attributeStatements ? { attributeStatements } : {}),
         validRedirectUris: data.validRedirectUris ?? [],
       },
     });
+  }
+
+  /**
+   * An `attributeStatements` setting checked (shape, and that every custom
+   * attribute it reads exists in the realm), as stored; undefined when the
+   * request has none.
+   */
+  private async checkedAttributeStatements(
+    realm: Realm,
+    value: unknown,
+  ): Promise<Prisma.InputJsonObject | undefined> {
+    if (value === undefined) return undefined;
+    const checked = checkAttributeStatements(value);
+    if (!checked.ok) throw new BadRequestException(checked.errors);
+    const names = customAttributeNames(checked.config);
+    if (names.length > 0) {
+      const found = await this.prisma.customAttribute.findMany({
+        where: { realmId: realm.id, name: { in: names } },
+        select: { name: true },
+      });
+      const missing = names.filter((n) => !found.some((f) => f.name === n));
+      if (missing.length > 0) {
+        throw new BadRequestException(
+          `attributeStatements: '${missing.join("', '")}' is neither a user field (${USER_FIELDS.join(', ')}) nor a custom attribute of the realm`,
+        );
+      }
+    }
+    return checked.config as unknown as Prisma.InputJsonObject;
   }
 
   async findAllSps(realm: Realm) {
@@ -476,6 +527,12 @@ export class SamlIdpService {
       updateData['signResponses'] = data.signResponses;
     if (data.validRedirectUris !== undefined)
       updateData['validRedirectUris'] = data.validRedirectUris;
+    if (data.attributeStatements !== undefined) {
+      updateData['attributeStatements'] = await this.checkedAttributeStatements(
+        realm,
+        data.attributeStatements,
+      );
+    }
 
     return this.prisma.samlServiceProvider.update({
       where: { id },
@@ -510,28 +567,65 @@ export class SamlIdpService {
     }
   }
 
-  private buildAttributeStatement(user: User): string {
-    const attrs: { name: string; value: string }[] = [];
+  /**
+   * The assertion's AttributeStatement: the five default attributes and
+   * what the provider's `attributeStatements` adds (see
+   * saml-attribute-statements.ts).
+   */
+  private async buildAttributeStatement(
+    sp: SamlServiceProvider,
+    user: User,
+  ): Promise<string> {
+    const config = readAttributeStatements(sp.attributeStatements);
+    const attrs: { name: string; format: NameFormat; values: string[] }[] = [];
+    const add = (name: string, format: NameFormat, values: string[]) => {
+      if (values.length > 0) attrs.push({ name, format, values });
+    };
 
-    if (user.email) {
-      attrs.push({ name: 'email', value: user.email });
+    if (config.includeDefaults) {
+      if (user.email) add('email', 'basic', [user.email]);
+      if (user.firstName) add('firstName', 'basic', [user.firstName]);
+      if (user.lastName) add('lastName', 'basic', [user.lastName]);
+      add('username', 'basic', [user.username]);
+      add('uid', 'basic', [user.id]);
     }
-    if (user.firstName) {
-      attrs.push({ name: 'firstName', value: user.firstName });
+    if (config.roles) {
+      const grants = await this.userGrants(user.id);
+      const roles = [...grants.realmRoles];
+      if (config.roles.clientId) {
+        roles.push(
+          ...(grants.resourceAccess[config.roles.clientId]?.roles ?? []),
+        );
+      }
+      add(config.roles.name, config.roles.nameFormat, [...new Set(roles)]);
     }
-    if (user.lastName) {
-      attrs.push({ name: 'lastName', value: user.lastName });
+    if (config.groups) {
+      add(
+        config.groups.name,
+        config.groups.nameFormat,
+        await this.groupValues(user.id, config.groups.fullPath),
+      );
     }
-    attrs.push({ name: 'username', value: user.username });
-    attrs.push({ name: 'uid', value: user.id });
+    if (config.attributes.length > 0) {
+      const custom = await this.customAttributeValues(user.id, config);
+      for (const a of config.attributes) {
+        let value: string | null | undefined;
+        if (a.source === 'static') value = a.value;
+        else if (isUserField(a.value)) value = user[a.value];
+        else value = custom.get(a.value);
+        add(a.name, a.nameFormat, value ? [value] : []);
+      }
+    }
 
     if (attrs.length === 0) return '';
 
+    const valueXml = (v: string) =>
+      `      <saml:AttributeValue xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">${this.escapeXml(v)}</saml:AttributeValue>`;
     const attrXml = attrs
       .map(
         (a) =>
-          `    <saml:Attribute Name="${this.escapeXml(a.name)}" NameFormat="urn:oasis:names:tc:SAML:2.0:attrname-format:basic">
-      <saml:AttributeValue xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:type="xs:string">${this.escapeXml(a.value)}</saml:AttributeValue>
+          `    <saml:Attribute Name="${this.escapeXml(a.name)}" NameFormat="${NAME_FORMATS[a.format]}">
+${a.values.map(valueXml).join('\n')}
     </saml:Attribute>`,
       )
       .join('\n');
@@ -539,6 +633,67 @@ export class SamlIdpService {
     return `<saml:AttributeStatement>
 ${attrXml}
   </saml:AttributeStatement>`;
+  }
+
+  /** The user's roles as tokens see them (groups and composites included). */
+  private async userGrants(userId: string): Promise<UserGrants> {
+    const attributes = this.customAttributes;
+    if (!attributes) {
+      return loadUserGrants(
+        this.prisma,
+        { getOidcClaimsForUser: () => Promise.resolve({}) },
+        userId,
+      );
+    }
+    return this.lookups.userGrants(userId, () =>
+      loadUserGrants(this.prisma, attributes, userId),
+    );
+  }
+
+  /** The names (or `/parent/child` paths) of the user's groups, sorted. */
+  private async groupValues(
+    userId: string,
+    fullPath: boolean,
+  ): Promise<string[]> {
+    const memberships = await this.prisma.userGroup.findMany({
+      where: { userId },
+      select: { group: { select: { id: true, name: true, parentId: true } } },
+    });
+    if (!fullPath) {
+      return memberships.map((m) => m.group.name).sort();
+    }
+    const paths: string[] = [];
+    for (const { group } of memberships) {
+      const names = [group.name];
+      const seen = new Set([group.id]);
+      let parentId = group.parentId;
+      while (parentId && !seen.has(parentId)) {
+        seen.add(parentId);
+        const parent = await this.prisma.group.findUnique({
+          where: { id: parentId },
+          select: { name: true, parentId: true },
+        });
+        if (!parent) break;
+        names.unshift(parent.name);
+        parentId = parent.parentId;
+      }
+      paths.push(`/${names.join('/')}`);
+    }
+    return paths.sort();
+  }
+
+  /** The user's values of the custom attributes a setting reads. */
+  private async customAttributeValues(
+    userId: string,
+    config: SamlAttributeStatements,
+  ): Promise<Map<string, string>> {
+    const names = customAttributeNames(config);
+    if (names.length === 0) return new Map();
+    const values = await this.prisma.userAttribute.findMany({
+      where: { userId, attribute: { name: { in: names } } },
+      select: { value: true, attribute: { select: { name: true } } },
+    });
+    return new Map(values.map((v) => [v.attribute.name, v.value]));
   }
 
   private signXml(xml: string, privateKeyPem: string, refId: string): string {

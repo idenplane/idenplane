@@ -1,0 +1,11 @@
+<h2>{{msg "sessionTerminatedTitle"}}</h2>
+<p>{{msgArgs "sessionTerminatedGreeting" username}}</p>
+<p>{{msg "sessionTerminatedBody"}}</p>
+<table style="border-collapse:collapse;margin-top:12px">
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "emailDetailTime"}}</td><td style="padding:4px 12px">{{time}}</td></tr>
+  <tr><td style="padding:4px 12px;font-weight:bold">{{msg "sessionTerminatedReason"}}</td><td style="padding:4px 12px">{{reason}}</td></tr>
+</table>
+<p style="margin-top:16px">
+  {{msg "sessionTerminatedSignInAgain"}}<br />
+  {{msg "sessionTerminatedIfNotYou"}}
+</p>

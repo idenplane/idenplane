@@ -137,6 +137,47 @@ describe('ProxyApplicationsService', () => {
     });
   });
 
+  describe('access rules', () => {
+    it('leaves them at their database defaults when not supplied', async () => {
+      await service.create(realm, validDto);
+
+      const { data } = prisma.proxyApplication.create.mock.calls[0][0];
+      expect(data).not.toHaveProperty('allowedRoles');
+      expect(data).not.toHaveProperty('allowedGroups');
+    });
+
+    it('stores them trimmed, without repeats, and paths without a trailing slash', async () => {
+      await service.create(realm, {
+        ...validDto,
+        allowedRoles: [' admin ', 'admin', 'grafana-proxy:viewer'],
+        allowedGroups: ['/engineering/', 'ops', ' ', '/engineering', '/'],
+      });
+
+      const { data } = prisma.proxyApplication.create.mock.calls[0][0];
+      expect(data.allowedRoles).toEqual(['admin', 'grafana-proxy:viewer']);
+      expect(data.allowedGroups).toEqual(['/engineering', 'ops', '/']);
+    });
+
+    it('keeps them on an update that does not mention them, and clears them with []', async () => {
+      prisma.proxyApplication.findUnique.mockResolvedValue({
+        id: 'app-1',
+        clientId: 'client-db-1',
+        cookieDomain: '.example.com',
+        allowedRedirectUris: ['https://grafana.example.com/*'],
+      });
+
+      await service.update(realm, 'grafana', { name: 'Renamed' });
+      let { data } = prisma.proxyApplication.update.mock.calls[0][0];
+      expect(data).not.toHaveProperty('allowedRoles');
+      expect(data).not.toHaveProperty('allowedGroups');
+
+      await service.update(realm, 'grafana', { allowedRoles: [] });
+      ({ data } = prisma.proxyApplication.update.mock.calls[1][0]);
+      expect(data.allowedRoles).toEqual([]);
+      expect(data).not.toHaveProperty('allowedGroups');
+    });
+  });
+
   // The check that earns its keep: a cookie domain that does not cover the app
   // produces an infinite redirect loop with no error anywhere in the logs.
   describe('cookieDomain / allowedRedirectUris agreement', () => {
@@ -282,7 +323,7 @@ describe('ProxyApplicationsService', () => {
       ).rejects.toBeInstanceOf(NotFoundException);
     });
 
-    it('deletes only this application\'s sessions and reports the count', async () => {
+    it("deletes only this application's sessions and reports the count", async () => {
       prisma.proxyApplication.findUnique.mockResolvedValue({ id: 'app-1' });
 
       await expect(service.revokeSessions(realm, 'grafana')).resolves.toEqual({

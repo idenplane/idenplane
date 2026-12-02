@@ -5,6 +5,8 @@ import { ProxyApplicationsController } from './proxy-applications.controller.js'
 import { ProxyApplicationsService } from './proxy-applications.service.js';
 import { AuthModule } from '../auth/auth.module.js';
 import { TokensModule } from '../tokens/tokens.module.js';
+import { CustomAttributesModule } from '../custom-attributes/custom-attributes.module.js';
+import { ThemeModule } from '../theme/theme.module.js';
 
 /**
  * Reverse-proxy / forward-auth mode (#1314).
@@ -16,7 +18,7 @@ import { TokensModule } from '../tokens/tokens.module.js';
  * and token revocation apply here for free.
  */
 @Module({
-  imports: [AuthModule, TokensModule],
+  imports: [AuthModule, TokensModule, CustomAttributesModule, ThemeModule],
   controllers: [ProxyAuthController, ProxyApplicationsController],
   providers: [ProxyAuthService, ProxyApplicationsService],
   exports: [ProxyAuthService],

@@ -1,0 +1,623 @@
+import { BadRequestException } from '@nestjs/common';
+import { BrokerMappersService } from './broker-mappers.service.js';
+
+/**
+ * The runner against a small in-memory realm: roles, groups, custom
+ * attributes, the user's assignments and the mapper grants. Role, group and
+ * attribute changes go through (fakes of) RolesService, GroupsService and
+ * CustomAttributesService, as in the application.
+ */
+function world(realmName = 'acme') {
+  const realm = { id: 'realm-1', name: realmName };
+  const roles = [
+    { id: 'r-dev', name: 'developer', clientId: null as string | null },
+    { id: 'r-ops', name: 'operator', clientId: null as string | null },
+    { id: 'r-app', name: 'editor', clientId: 'c-app' },
+    { id: 'r-super', name: 'super-admin', clientId: null as string | null },
+    { id: 'r-lead', name: 'lead', clientId: null as string | null },
+  ];
+  // A composite role: lead contains operator and super-admin.
+  const composites: Record<string, string[]> = {
+    'r-lead': ['r-ops', 'r-super'],
+  };
+  const clients = [{ id: 'c-app', clientId: 'my-app' }];
+  const groups = [
+    { id: 'g-eng', name: 'engineering', parentId: null, roles: [] as string[] },
+    { id: 'g-adm', name: 'admins', parentId: null, roles: ['super-admin'] },
+    { id: 'g-leads', name: 'leads', parentId: null, roles: ['lead'] },
+  ];
+  const customAttributes = [{ id: 'a-dept', name: 'department' }];
+  let mappers: Record<string, unknown>[] = [];
+  const state = {
+    userRoles: new Set<string>(),
+    userGroups: new Set<string>(),
+    attributes: new Map<string, string>(),
+    user: { firstName: 'Old', lastName: 'Name' } as Record<
+      string,
+      string | null
+    >,
+    grants: [] as {
+      id: string;
+      mapperId: string;
+      userId: string;
+      targetId: string;
+    }[],
+  };
+  let nextGrant = 1;
+
+  const prisma = {
+    identityProviderMapper: {
+      findMany: jest.fn(async () => mappers),
+    },
+    realm: { findUnique: jest.fn(async () => realm) },
+    client: {
+      findUnique: jest.fn(async ({ where }: any) => {
+        const c = clients.find(
+          (x) => x.clientId === where.realmId_clientId.clientId,
+        );
+        return c ? { id: c.id } : null;
+      }),
+    },
+    role: {
+      findFirst: jest.fn(async ({ where }: any) => {
+        const r = roles.find(
+          (x) => x.name === where.name && x.clientId === where.clientId,
+        );
+        return r ? { id: r.id, name: r.name } : null;
+      }),
+    },
+    group: {
+      findFirst: jest.fn(async ({ where }: any) => {
+        const g = groups.find((x) => x.name === where.name);
+        return g ? { id: g.id } : null;
+      }),
+      findUnique: jest.fn(async ({ where }: any) => {
+        const g = groups.find((x) => x.id === where.id);
+        return g
+          ? {
+              parentId: g.parentId,
+              groupRoles: g.roles.map((name) => ({
+                role: { ...roles.find((r) => r.name === name)!, client: null },
+              })),
+            }
+          : null;
+      }),
+    },
+    roleComposite: {
+      findMany: jest.fn(async ({ where }: any) =>
+        (where.parentRoleId.in as string[]).flatMap((id) =>
+          (composites[id] ?? []).map((childId) => ({
+            childRole: {
+              ...roles.find((r) => r.id === childId)!,
+              client: null,
+            },
+          })),
+        ),
+      ),
+    },
+    customAttribute: {
+      findFirst: jest.fn(async ({ where }: any) => {
+        return customAttributes.find((a) => a.name === where.name) ?? null;
+      }),
+    },
+    userRole: {
+      findFirst: jest.fn(async ({ where }: any) =>
+        state.userRoles.has(where.roleId) ? { id: 'ur' } : null,
+      ),
+    },
+    userGroup: {
+      findFirst: jest.fn(async ({ where }: any) =>
+        state.userGroups.has(where.groupId) ? { id: 'ug' } : null,
+      ),
+    },
+    userAttribute: {
+      deleteMany: jest.fn(async ({ where }: any) => {
+        const a = customAttributes.find((x) => x.id === where.attributeId)!;
+        state.attributes.delete(a.name);
+        return { count: 1 };
+      }),
+    },
+    user: {
+      update: jest.fn(async ({ data }: any) => {
+        Object.assign(state.user, data);
+        return state.user;
+      }),
+    },
+    identityProviderMapperGrant: {
+      findFirst: jest.fn(async ({ where }: any) => {
+        return (
+          state.grants.find(
+            (g) => g.userId === where.userId && g.targetId === where.targetId,
+          ) ?? null
+        );
+      }),
+      findUnique: jest.fn(async ({ where }: any) => {
+        const k = where.mapperId_userId_targetId;
+        return (
+          state.grants.find(
+            (g) =>
+              g.mapperId === k.mapperId &&
+              g.userId === k.userId &&
+              g.targetId === k.targetId,
+          ) ?? null
+        );
+      }),
+      upsert: jest.fn(async ({ create }: any) => {
+        const exists = state.grants.find(
+          (g) =>
+            g.mapperId === create.mapperId &&
+            g.userId === create.userId &&
+            g.targetId === create.targetId,
+        );
+        if (!exists) state.grants.push({ id: `gr-${nextGrant++}`, ...create });
+      }),
+      delete: jest.fn(async ({ where }: any) => {
+        state.grants = state.grants.filter((g) => g.id !== where.id);
+      }),
+    },
+  };
+
+  const roleIds = (names: string[], clientUuid: string | null) =>
+    roles
+      .filter((r) => names.includes(r.name) && r.clientId === clientUuid)
+      .map((r) => r.id);
+  const rolesService = {
+    assignRealmRoles: jest.fn(async (_r, _u, names: string[]) => {
+      roleIds(names, null).forEach((id) => state.userRoles.add(id));
+    }),
+    removeUserRealmRoles: jest.fn(async (_r, _u, names: string[]) => {
+      roleIds(names, null).forEach((id) => state.userRoles.delete(id));
+    }),
+    assignClientRoles: jest.fn(async (_r, _u, _c, names: string[]) => {
+      roleIds(names, 'c-app').forEach((id) => state.userRoles.add(id));
+    }),
+    removeUserClientRoles: jest.fn(async (_r, _u, _c, names: string[]) => {
+      roleIds(names, 'c-app').forEach((id) => state.userRoles.delete(id));
+    }),
+  };
+  const groupsService = {
+    addUserToGroup: jest.fn(async (_r, _u, groupId: string) => {
+      state.userGroups.add(groupId);
+    }),
+    removeUserFromGroup: jest.fn(async (_r, _u, groupId: string) => {
+      state.userGroups.delete(groupId);
+    }),
+  };
+  const attributesService = {
+    setUserAttributes: jest.fn(
+      async (_r, _u, values: Record<string, string>) => {
+        for (const [k, v] of Object.entries(values)) {
+          if (v === 'not-allowed') {
+            throw new BadRequestException(`Attribute '${k}' is invalid`);
+          }
+          state.attributes.set(k, v);
+        }
+      },
+    ),
+  };
+
+  const service = new BrokerMappersService(
+    prisma as any,
+    rolesService as any,
+    groupsService as any,
+    attributesService as any,
+  );
+  const idp = { id: 'idp-1', alias: 'entra', realmId: 'realm-1' };
+  let n = 0;
+  const setMappers = (list: Record<string, unknown>[]) => {
+    mappers = list.map((m) => ({
+      id: `m-${++n}`,
+      syncMode: 'FORCE',
+      claim: null,
+      claimValue: null,
+      targetClientId: null,
+      ...m,
+    }));
+  };
+  const signIn = (claims: Record<string, unknown>, firstLogin = false) =>
+    service.apply(idp, claims, 'user-1', firstLogin);
+  return {
+    state,
+    prisma,
+    rolesService,
+    groupsService,
+    attributesService,
+    setMappers,
+    signIn,
+  };
+}
+
+const roleMapper = {
+  name: 'eng-dev',
+  mapperType: 'role',
+  claim: 'groups',
+  claimValue: 'engineering',
+  target: 'developer',
+};
+
+describe('BrokerMappersService', () => {
+  it('does nothing (one query) for a provider without mappers', async () => {
+    const w = world();
+    w.setMappers([]);
+    await w.signIn({ groups: ['engineering'] });
+    expect(w.prisma.realm.findUnique).not.toHaveBeenCalled();
+    expect(w.rolesService.assignRealmRoles).not.toHaveBeenCalled();
+  });
+
+  describe('role mappers', () => {
+    it('FORCE: grants the role while the claim matches and takes it back when it stops', async () => {
+      const w = world();
+      w.setMappers([roleMapper]);
+
+      await w.signIn({ groups: ['engineering', 'sales'] }, true);
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+      expect(w.rolesService.assignRealmRoles).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'realm-1' }),
+        'user-1',
+        ['developer'],
+      );
+      expect(w.state.grants).toHaveLength(1);
+
+      // Still in the group at the next sign-in: nothing changes.
+      await w.signIn({ groups: ['engineering'] });
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+      expect(w.rolesService.assignRealmRoles).toHaveBeenCalledTimes(1);
+
+      // Removed from the group at the provider: the role goes too.
+      await w.signIn({ groups: ['sales'] });
+      expect(w.state.userRoles.has('r-dev')).toBe(false);
+      expect(w.rolesService.removeUserRealmRoles).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        ['developer'],
+      );
+      expect(w.state.grants).toHaveLength(0);
+
+      // The claim missing altogether counts as not matching.
+      await w.signIn({ groups: ['engineering'] });
+      await w.signIn({});
+      expect(w.state.userRoles.has('r-dev')).toBe(false);
+    });
+
+    it('FORCE never takes back a role an admin assigned', async () => {
+      const w = world();
+      w.setMappers([roleMapper]);
+      w.state.userRoles.add('r-dev'); // assigned by an admin
+
+      await w.signIn({ groups: ['engineering'] }, true);
+      expect(w.rolesService.assignRealmRoles).not.toHaveBeenCalled();
+      expect(w.state.grants).toHaveLength(0);
+
+      await w.signIn({ groups: [] });
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+      expect(w.rolesService.removeUserRealmRoles).not.toHaveBeenCalled();
+    });
+
+    it('IMPORT: applied at the first sign-in only, never taken back', async () => {
+      const w = world();
+      w.setMappers([{ ...roleMapper, syncMode: 'IMPORT' }]);
+
+      // A later sign-in of an account linked before the mapper existed.
+      await w.signIn({ groups: ['engineering'] });
+      expect(w.state.userRoles.has('r-dev')).toBe(false);
+
+      await w.signIn({ groups: ['engineering'] }, true);
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+
+      await w.signIn({ groups: [] });
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+      expect(w.rolesService.removeUserRealmRoles).not.toHaveBeenCalled();
+    });
+
+    it('keeps a role another mapper still gives', async () => {
+      const w = world();
+      w.setMappers([
+        roleMapper,
+        {
+          name: 'oncall-dev',
+          mapperType: 'role',
+          claim: 'roles',
+          claimValue: 'oncall',
+          target: 'developer',
+        },
+      ]);
+
+      await w.signIn({ groups: ['engineering'], roles: ['oncall'] }, true);
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+      // Both mappers hold it.
+      expect(w.state.grants).toHaveLength(2);
+
+      await w.signIn({ groups: [], roles: ['oncall'] });
+      expect(w.state.userRoles.has('r-dev')).toBe(true);
+
+      await w.signIn({ groups: [], roles: [] });
+      expect(w.state.userRoles.has('r-dev')).toBe(false);
+    });
+
+    it('a mapper without a claim (hardcoded) grants at every sign-in', async () => {
+      const w = world();
+      w.setMappers([
+        { name: 'everyone', mapperType: 'role', target: 'operator' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.has('r-ops')).toBe(true);
+    });
+
+    it('a mapper without a value applies when the claim has any value', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          name: 'tiered',
+          mapperType: 'role',
+          claim: 'tier',
+          target: 'operator',
+        },
+      ]);
+      await w.signIn({ tier: 'gold' });
+      expect(w.state.userRoles.has('r-ops')).toBe(true);
+      await w.signIn({ tier: '' });
+      expect(w.state.userRoles.has('r-ops')).toBe(false);
+    });
+
+    it('grants and takes back a client role through RolesService', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          ...roleMapper,
+          target: 'editor',
+          targetClientId: 'my-app',
+        },
+      ]);
+      await w.signIn({ groups: ['engineering'] });
+      expect(w.rolesService.assignClientRoles).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        'my-app',
+        ['editor'],
+      );
+      expect(w.state.userRoles.has('r-app')).toBe(true);
+
+      await w.signIn({ groups: [] });
+      expect(w.rolesService.removeUserClientRoles).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        'my-app',
+        ['editor'],
+      );
+      expect(w.state.userRoles.has('r-app')).toBe(false);
+    });
+
+    it('only ever grants the configured role, whatever the claim says', async () => {
+      const w = world();
+      w.setMappers([{ ...roleMapper, claimValue: null }]);
+      await w.signIn({ groups: ['super-admin', 'operator'] });
+      expect([...w.state.userRoles]).toEqual(['r-dev']);
+    });
+
+    it('skips a mapper whose role no longer exists, and signs the user in', async () => {
+      const w = world();
+      w.setMappers([
+        { ...roleMapper, target: 'deleted-role' },
+        { name: 'z', mapperType: 'role', target: 'operator' },
+      ]);
+      await expect(
+        w.signIn({ groups: ['engineering'] }),
+      ).resolves.toBeUndefined();
+      expect(w.state.userRoles.has('r-ops')).toBe(true);
+    });
+  });
+
+  describe('admin console access', () => {
+    it('never grants an admin role in the master realm', async () => {
+      const w = world('master');
+      w.setMappers([
+        { name: 'boss', mapperType: 'role', target: 'super-admin' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.size).toBe(0);
+      expect(w.rolesService.assignRealmRoles).not.toHaveBeenCalled();
+    });
+
+    it('never adds a master-realm user to a group that carries an admin role', async () => {
+      const w = world('master');
+      w.setMappers([{ name: 'adm', mapperType: 'group', target: 'admins' }]);
+      await w.signIn({});
+      expect(w.state.userGroups.size).toBe(0);
+    });
+
+    it('never grants, in the master realm, a role or a group whose composite roles contain an admin role', async () => {
+      const w = world('master');
+      w.setMappers([
+        { name: 'lead', mapperType: 'role', target: 'lead' },
+        { name: 'leads', mapperType: 'group', target: 'leads' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.size).toBe(0);
+      expect(w.state.userGroups.size).toBe(0);
+      expect(w.rolesService.assignRealmRoles).not.toHaveBeenCalled();
+    });
+
+    it('grants such a composite role and group outside the master realm', async () => {
+      const w = world('acme');
+      w.setMappers([
+        { name: 'lead', mapperType: 'role', target: 'lead' },
+        { name: 'leads', mapperType: 'group', target: 'leads' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.has('r-lead')).toBe(true);
+      expect(w.state.userGroups.has('g-leads')).toBe(true);
+    });
+
+    it('a realm role named like an admin role is an ordinary role elsewhere', async () => {
+      const w = world('acme');
+      w.setMappers([
+        { name: 'boss', mapperType: 'role', target: 'super-admin' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.has('r-super')).toBe(true);
+    });
+  });
+
+  describe('group mappers', () => {
+    it('FORCE: joins the group and leaves it when the claim stops matching', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          name: 'eng',
+          mapperType: 'group',
+          claim: 'groups',
+          claimValue: 'engineering',
+          target: 'engineering',
+        },
+      ]);
+      await w.signIn({ groups: ['engineering'] }, true);
+      expect(w.groupsService.addUserToGroup).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        'g-eng',
+      );
+      expect(w.state.userGroups.has('g-eng')).toBe(true);
+
+      await w.signIn({ groups: ['sales'] });
+      expect(w.groupsService.removeUserFromGroup).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        'g-eng',
+      );
+      expect(w.state.userGroups.has('g-eng')).toBe(false);
+    });
+
+    it('IMPORT: joins at the first sign-in and stays', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          name: 'eng',
+          mapperType: 'group',
+          syncMode: 'IMPORT',
+          claim: 'groups',
+          claimValue: 'engineering',
+          target: 'engineering',
+        },
+      ]);
+      await w.signIn({ groups: ['engineering'] }, true);
+      await w.signIn({ groups: [] });
+      expect(w.state.userGroups.has('g-eng')).toBe(true);
+    });
+
+    it('never removes a membership an admin made', async () => {
+      const w = world();
+      w.state.userGroups.add('g-eng');
+      w.setMappers([
+        {
+          name: 'eng',
+          mapperType: 'group',
+          claim: 'groups',
+          claimValue: 'engineering',
+          target: 'engineering',
+        },
+      ]);
+      await w.signIn({ groups: [] });
+      expect(w.state.userGroups.has('g-eng')).toBe(true);
+    });
+  });
+
+  describe('attribute mappers', () => {
+    const deptMapper = {
+      name: 'dept',
+      mapperType: 'attribute',
+      claim: 'department',
+      target: 'department',
+    };
+
+    it('FORCE: copies the value at every sign-in, and removes it when the claim is gone', async () => {
+      const w = world();
+      w.setMappers([deptMapper]);
+      await w.signIn({ department: ['R&D', 'Ops'] }, true);
+      expect(w.attributesService.setUserAttributes).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        { department: 'R&D' },
+      );
+      expect(w.state.attributes.get('department')).toBe('R&D');
+
+      await w.signIn({ department: 'Sales' });
+      expect(w.state.attributes.get('department')).toBe('Sales');
+
+      await w.signIn({});
+      expect(w.state.attributes.has('department')).toBe(false);
+    });
+
+    it('IMPORT: copies at the first sign-in only', async () => {
+      const w = world();
+      w.setMappers([{ ...deptMapper, syncMode: 'IMPORT' }]);
+      await w.signIn({ department: 'R&D' }, true);
+      await w.signIn({ department: 'Sales' });
+      await w.signIn({});
+      expect(w.state.attributes.get('department')).toBe('R&D');
+    });
+
+    it('FORCE leaves a value it never set', async () => {
+      const w = world();
+      w.state.attributes.set('department', 'Set by admin');
+      w.setMappers([deptMapper]);
+      await w.signIn({});
+      expect(w.state.attributes.get('department')).toBe('Set by admin');
+    });
+
+    it('fills firstName and lastName', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          name: 'fn',
+          mapperType: 'attribute',
+          claim: 'givenname',
+          target: 'firstName',
+        },
+        {
+          name: 'ln',
+          mapperType: 'attribute',
+          claim: 'surname',
+          target: 'lastName',
+        },
+      ]);
+      await w.signIn({ givenname: 'Amira', surname: 'Hassan' }, true);
+      expect(w.state.user).toMatchObject({
+        firstName: 'Amira',
+        lastName: 'Hassan',
+      });
+
+      await w.signIn({ givenname: 'Amira' });
+      expect(w.state.user).toMatchObject({
+        firstName: 'Amira',
+        lastName: null,
+      });
+    });
+
+    it('a value the attribute refuses is skipped; the sign-in goes on', async () => {
+      const w = world();
+      w.setMappers([deptMapper]);
+      await expect(
+        w.signIn({ department: 'not-allowed' }),
+      ).resolves.toBeUndefined();
+      expect(w.state.attributes.has('department')).toBe(false);
+      expect(w.state.grants).toHaveLength(0);
+    });
+
+    it('skips a mapper whose attribute does not exist', async () => {
+      const w = world();
+      w.setMappers([{ ...deptMapper, target: 'cost-center' }]);
+      await w.signIn({ department: 'R&D' });
+      expect(w.attributesService.setUserAttributes).not.toHaveBeenCalled();
+    });
+  });
+
+  it('skips a stored mapper that no longer passes the checks', async () => {
+    const w = world();
+    w.setMappers([
+      { name: 'bad', mapperType: 'script', target: 'developer' },
+      roleMapper,
+    ]);
+    await w.signIn({ groups: ['engineering'] });
+    expect([...w.state.userRoles]).toEqual(['r-dev']);
+  });
+});

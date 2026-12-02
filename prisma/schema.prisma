@@ -387,6 +387,7 @@ model User {
   webAuthnFailureTracking    WebAuthnFailureTracking[]
   webAuthnCredentials        WebAuthnCredential[]
   attributes                 UserAttribute[]
+  idpMapperGrants            IdentityProviderMapperGrant[]
   loginRiskAssessments       LoginRiskAssessment[]
   userLoginProfile           UserLoginProfile?
   magicLinkRequests          MagicLinkRequest[]
@@ -612,13 +613,37 @@ model Role {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  realm      Realm       @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  client     Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  userRoles  UserRole[]
-  groupRoles GroupRole[]
+  realm       Realm           @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  client      Client?         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userRoles   UserRole[]
+  groupRoles  GroupRole[]
+  /// The roles this one contains (it is composite when there is any).
+  composites  RoleComposite[] @relation("RoleCompositeParent")
+  /// The composite roles that contain this one.
+  compositeOf RoleComposite[] @relation("RoleCompositeChild")
 
   @@unique([realmId, clientId, name])
   @@map("roles")
+}
+
+/// A composite role's member: whoever holds the parent role also holds the
+/// child (and, transitively, every role the child contains). Realm and
+/// client roles of the same realm can be on either side. The admin API
+/// refuses a link that would close a cycle; role resolution is cycle-safe
+/// and depth-limited regardless (src/roles/effective-roles.ts).
+model RoleComposite {
+  id           String @id @default(uuid())
+  parentRoleId String @map("parent_role_id")
+  childRoleId  String @map("child_role_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  parentRole Role @relation("RoleCompositeParent", fields: [parentRoleId], references: [id], onDelete: Cascade)
+  childRole  Role @relation("RoleCompositeChild", fields: [childRoleId], references: [id], onDelete: Cascade)
+
+  @@unique([parentRoleId, childRoleId])
+  @@index([childRoleId])
+  @@map("role_composites")
 }
 
 // ─── USER-ROLE ASSIGNMENT ─────────────────────────────────
@@ -1105,9 +1130,64 @@ model IdentityProvider {
   federatedIdentities FederatedIdentity[]
   samlRequests        SamlBrokerRequest[]
   samlAssertionIds    SamlBrokerAssertionId[]
+  mappers             IdentityProviderMapper[]
 
   @@unique([realmId, alias])
   @@map("identity_providers")
+}
+
+/// What a sign-in through an identity provider grants or copies (Keycloak's
+/// identity provider mappers; see src/identity-providers/idp-mappers.ts):
+///
+/// - `role`: the realm role `target` (or `targetClientId`'s client role);
+/// - `group`: membership of the group named `target`;
+/// - `attribute`: the claim's value into `firstName`, `lastName` or the
+///   custom attribute named `target`.
+///
+/// A role or group mapper applies when the claim (OIDC) or attribute Name
+/// (SAML) `claim` has the value `claimValue` (or contains it, for a list),
+/// when it has any value (`claimValue` null), or always (`claim` null).
+/// `syncMode` FORCE applies it at every sign-in and takes back what it gave
+/// when it no longer applies; IMPORT applies it at the first sign-in only.
+model IdentityProviderMapper {
+  id                 String  @id @default(uuid())
+  identityProviderId String  @map("identity_provider_id")
+  name               String
+  mapperType         String  @map("mapper_type")
+  syncMode           String  @default("FORCE") @map("sync_mode")
+  claim              String?
+  claimValue         String? @map("claim_value")
+  target             String
+  targetClientId     String? @map("target_client_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  identityProvider IdentityProvider              @relation(fields: [identityProviderId], references: [id], onDelete: Cascade)
+  grants           IdentityProviderMapperGrant[]
+
+  @@unique([identityProviderId, name])
+  @@map("identity_provider_mappers")
+}
+
+/// A role, group membership or attribute value a mapper gave a user, so a
+/// FORCE mapper takes back only what it gave, never what an admin did.
+/// `targetId` is the role id, the group id, the custom attribute id, or
+/// `firstName` / `lastName`.
+model IdentityProviderMapperGrant {
+  id       String @id @default(uuid())
+  mapperId String @map("mapper_id")
+  userId   String @map("user_id")
+  targetId String @map("target_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  mapper IdentityProviderMapper @relation(fields: [mapperId], references: [id], onDelete: Cascade)
+  user   User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([mapperId, userId, targetId])
+  @@index([userId, targetId])
+  @@map("identity_provider_mapper_grants")
 }
 
 /// A SAML sign-in through a `saml` identity provider, from the redirect to
@@ -2813,6 +2893,15 @@ model ProxyApplication {
   emailHeader  String @default("X-Forwarded-Email") @map("email_header")
   nameHeader   String @default("X-Forwarded-Preferred-Username") @map("name_header")
   groupsHeader String @default("X-Forwarded-Groups") @map("groups_header")
+
+  /// Who may use the application once signed in. A user passes `verify` when
+  /// they have one of `allowedRoles` (realm role names, or `<clientId>:<role>`
+  /// for a client role; direct or through a group) or are a member of one of
+  /// `allowedGroups` (group names, or paths such as `/engineering/backend`; a
+  /// member of a subgroup counts as a member of its parents). Both empty: any
+  /// enabled user of the realm, as before 0.22.0.
+  allowedRoles  String[] @default([]) @map("allowed_roles")
+  allowedGroups String[] @default([]) @map("allowed_groups")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

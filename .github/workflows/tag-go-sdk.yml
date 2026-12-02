@@ -14,7 +14,7 @@ name: Tag the Go SDK
 #   - manual dispatch  -> the same for an existing release tag (backfill)
 on:
   push:
-    tags: ['v*']
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       tag:

@@ -137,6 +137,7 @@ export class RealmExportService {
       roles,
       groups,
       groupRoles,
+      roleComposites,
       idps,
       samlSps,
       federations,
@@ -168,7 +169,13 @@ export class RealmExportService {
       this.prisma.role.findMany({ where }),
       this.prisma.group.findMany({ where }),
       this.prisma.groupRole.findMany({ where: { group: { realmId } } }),
-      this.prisma.identityProvider.findMany({ where }),
+      this.prisma.roleComposite.findMany({
+        where: { parentRole: { realmId } },
+      }),
+      this.prisma.identityProvider.findMany({
+        where,
+        include: { mappers: true },
+      }),
       this.prisma.samlServiceProvider.findMany({ where }),
       this.prisma.userFederation.findMany({
         where,
@@ -325,6 +332,11 @@ export class RealmExportService {
       .map((r): Row => ({
         ...this.pick('Role', r, includeSecrets),
         clientId: r.clientId ? (clientKey.get(r.clientId) ?? null) : null,
+        composites: roleList(
+          roleComposites
+            .filter((rc) => rc.parentRoleId === r.id)
+            .map((rc) => rc.childRoleId),
+        ),
       }))
       .sort((a, b) =>
         roleOrder(
@@ -344,7 +356,12 @@ export class RealmExportService {
       .sort(byKey((g) => g['name'] as string));
 
     out['identityProviders'] = idps
-      .map((i) => this.pick('IdentityProvider', i, includeSecrets))
+      .map((i): Row => ({
+        ...this.pick('IdentityProvider', i, includeSecrets),
+        mappers: i.mappers
+          .map((m) => this.pick('IdentityProviderMapper', m, includeSecrets))
+          .sort(byKey((m) => m['name'] as string)),
+      }))
       .sort(byKey((i) => i['alias'] as string));
 
     out['samlServiceProviders'] = samlSps

@@ -231,6 +231,10 @@ export interface ProxyApplication {
   emailHeader: string;
   nameHeader: string;
   groupsHeader: string;
+  /** Realm role names, or `<clientId>:<role>` for a client role. */
+  allowedRoles: string[];
+  /** Group names, or paths such as `/engineering/backend`. */
+  allowedGroups: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -261,6 +265,8 @@ export interface CreateProxyApplicationInput {
   emailHeader?: string;
   nameHeader?: string;
   groupsHeader?: string;
+  allowedRoles?: string[];
+  allowedGroups?: string[];
 }
 
 /** Everything except `slug`, which is immutable: it is baked into the proxy config. */
@@ -274,6 +280,8 @@ export interface Role {
   clientId: string | null;
   name: string;
   description: string | null;
+  /** Set by role lists: whether the role contains other roles. */
+  composite?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -300,6 +308,26 @@ export interface IdentityProvider {
   samlConfig?: SamlIdpConfig | null;
   /** For a `saml` provider: what to register at the IdP. */
   samlSp?: SamlSpEndpoints;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * What a sign-in through an identity provider grants or copies: a role, a
+ * group membership, or an attribute, from a claim (OIDC) or attribute (SAML).
+ */
+export interface IdentityProviderMapper {
+  id: string;
+  identityProviderId: string;
+  name: string;
+  /** role | group | attribute */
+  mapperType: string;
+  /** FORCE (every sign-in) | IMPORT (first sign-in only) */
+  syncMode: string;
+  claim: string | null;
+  claimValue: string | null;
+  target: string;
+  targetClientId: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -357,10 +385,24 @@ export interface SamlServiceProvider {
   nameIdFormat: string;
   signAssertions: boolean;
   signResponses: boolean;
-  attributeStatements: Record<string, unknown>;
+  attributeStatements: SamlAttributeStatements;
   validRedirectUris: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a SAML service provider's assertions carry besides the NameID. */
+export interface SamlAttributeStatements {
+  /** email, firstName, lastName, username, uid (default true). */
+  includeDefaults?: boolean;
+  roles?: { name: string; clientId?: string | null; nameFormat?: string } | null;
+  groups?: { name: string; fullPath?: boolean; nameFormat?: string } | null;
+  attributes?: {
+    name: string;
+    source: 'static' | 'user-attribute';
+    value: string;
+    nameFormat?: string;
+  }[];
 }
 
 export interface Group {

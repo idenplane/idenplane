@@ -15,6 +15,7 @@ import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
+import { realmAcceptedLocales } from '../theme/i18n.service.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -150,6 +151,9 @@ export class WellKnownController {
         'resource_access',
       ],
       code_challenge_methods_supported: ['S256'],
+      // The languages the hosted pages accept in ui_locales (OIDC Discovery
+      // 1.0 §3): the realm's supported locales, or every bundled one.
+      ui_locales_supported: realmAcceptedLocales(realm),
       backchannel_logout_supported: true,
       backchannel_logout_session_supported: true,
       // Step-up authentication (OIDC Core §3.1.2.1 acr_values_supported)

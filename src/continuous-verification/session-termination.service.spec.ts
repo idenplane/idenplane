@@ -1,4 +1,9 @@
+import type { Realm } from '@prisma/client';
 import { SessionTerminationService } from './session-termination.service.js';
+import { ThemeService } from '../theme/theme.service.js';
+import { ThemeTemplateService } from '../theme/theme-template.service.js';
+import { ThemeMessageService } from '../theme/theme-message.service.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
 
 describe('SessionTerminationService', () => {
   let service: SessionTerminationService;
@@ -6,6 +11,29 @@ describe('SessionTerminationService', () => {
   let sessionsService: { revokeSession: jest.Mock };
   let sessionEvents: { emitSessionTerminated: jest.Mock };
   let emailService: { sendEmail: jest.Mock };
+  let themeEmail: ThemeEmailService;
+
+  const realm = {
+    id: 'realm-1',
+    name: 'test-realm',
+    displayName: null,
+    emailTheme: null,
+    themeName: null,
+    theme: {},
+    defaultLocale: 'en',
+    supportedLocales: [],
+  } as unknown as Realm;
+
+  beforeAll(async () => {
+    // The bundled email theme, read from disk.
+    const themes = new ThemeService(undefined as never);
+    await themes.onModuleInit();
+    themeEmail = new ThemeEmailService(
+      themes,
+      new ThemeTemplateService(themes),
+      new ThemeMessageService(themes),
+    );
+  });
 
   const mockProfile = {
     sessionId: 'sess-1',
@@ -35,7 +63,7 @@ describe('SessionTerminationService', () => {
         create: jest.fn().mockResolvedValue({}),
       },
       realm: {
-        findUnique: jest.fn().mockResolvedValue({ name: 'test-realm' }),
+        findUnique: jest.fn().mockResolvedValue(realm),
       },
     };
     sessionsService = { revokeSession: jest.fn().mockResolvedValue(undefined) };
@@ -47,6 +75,7 @@ describe('SessionTerminationService', () => {
       sessionsService as any,
       sessionEvents as any,
       emailService as any,
+      themeEmail,
     );
   });
 
@@ -120,7 +149,6 @@ describe('SessionTerminationService', () => {
 
       expect(prisma.realm.findUnique).toHaveBeenCalledWith({
         where: { id: 'realm-1' },
-        select: { name: true },
       });
       expect(emailService.sendEmail).toHaveBeenCalledWith(
         'test-realm',
@@ -151,6 +179,85 @@ describe('SessionTerminationService', () => {
       expect(html).not.toContain('<script>');
       expect(html).not.toContain('<img src=x onerror=alert(1)>');
       expect(html).toContain('&lt;script&gt;');
+    });
+
+    it("writes the email in the user's language, with the server's reason translated", async () => {
+      prisma.realm.findUnique.mockResolvedValue({
+        ...realm,
+        supportedLocales: ['en', 'fr', 'ar'],
+      });
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+        ...mockProfile,
+        terminationReason: 'Critical risk detected',
+        session: {
+          ...mockProfile.session,
+          user: { username: 'alice', email: 'alice@example.com', locale: 'fr' },
+        },
+      });
+
+      await service.terminateSessionById('sess-1');
+
+      const [, , subject, html] = emailService.sendEmail.mock.calls[0] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      expect(subject).toBe('Votre session a été fermée');
+      expect(html).toContain('lang="fr"');
+      expect(html).toContain('Risque critique détecté');
+      expect(html).toContain('Bonjour alice,');
+      expect(html).not.toContain('Critical risk detected');
+    });
+
+    it('writes Arabic right to left', async () => {
+      prisma.realm.findUnique.mockResolvedValue({
+        ...realm,
+        defaultLocale: 'ar',
+      });
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+        ...mockProfile,
+        session: {
+          ...mockProfile.session,
+          user: { username: 'alice', email: 'alice@example.com', locale: null },
+        },
+      });
+
+      await service.terminateSessionById(
+        'sess-1',
+        'Critical risk threshold exceeded',
+      );
+
+      const [, , subject, html] = emailService.sendEmail.mock.calls[0] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      expect(subject).toBe('تم إنهاء جلستك');
+      expect(html).toContain('dir="rtl"');
+      expect(html).toContain('تم تجاوز حدّ الخطر البالغ');
+    });
+
+    it("sends an administrator's own reason as written", async () => {
+      prisma.sessionRiskProfile.findUnique.mockResolvedValue({
+        ...mockProfile,
+        session: {
+          ...mockProfile.session,
+          user: { username: 'alice', email: 'alice@example.com', locale: 'de' },
+        },
+      });
+
+      await service.terminateSessionById('sess-1', 'Stolen laptop');
+
+      const [, , subject, html] = emailService.sendEmail.mock.calls[0] as [
+        string,
+        string,
+        string,
+        string,
+      ];
+      expect(subject).toBe('Ihre Sitzung wurde beendet');
+      expect(html).toContain('Stolen laptop');
     });
 
     it('does not email when the user has no email on file', async () => {

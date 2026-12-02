@@ -1100,6 +1100,42 @@ describe('BrokerService', () => {
       );
     });
 
+    it("hands the provider's mappers the ID token's claims overlaid with the userinfo answer", async () => {
+      const mappers = { apply: jest.fn().mockResolvedValue(undefined) };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        undefined,
+        mappers as any,
+      );
+      setupCallback({
+        access_token: 'at',
+        id_token: await idToken({
+          groups: ['engineering', 'admins'],
+          email: 'old@example.com',
+        }),
+      });
+
+      await service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt');
+
+      expect(mappers.apply).toHaveBeenCalledTimes(1);
+      const [idp, claims, userId, firstLogin] = mappers.apply.mock.calls[0];
+      expect(idp).toMatchObject({ id: 'idp-1', alias: 'google' });
+      expect(claims).toMatchObject({
+        sub: 'ext-user-123',
+        groups: ['engineering', 'admins'],
+        // The userinfo answer wins for a claim in both.
+        email: 'test@example.com',
+      });
+      expect(userId).toBe('user-1');
+      expect(firstLogin).toBe(false);
+    });
+
     it.each([
       ['an ID token for another nonce', { nonce: 'nonce-2' }],
       ['an ID token from another issuer', { iss: 'https://evil.example.com' }],
@@ -1522,6 +1558,138 @@ describe('BrokerService', () => {
         expect.objectContaining({ emailVerified: false }),
         { viaIdentityProviderAlias: 'google' },
       );
+    });
+  });
+
+  describe('identity provider mappers', () => {
+    let mappers: { apply: jest.Mock };
+
+    beforeEach(() => {
+      mappers = { apply: jest.fn().mockResolvedValue(undefined) };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        undefined,
+        mappers as any,
+      );
+    });
+
+    const userinfo = {
+      sub: 'ext-user-123',
+      email: 'test@example.com',
+      email_verified: true,
+      groups: ['engineering'],
+    };
+
+    async function callback(idp: object) {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue({
+        realmId: 'realm-1',
+        realmName: 'test-realm',
+        alias: 'google',
+        clientId: 'my-app',
+        redirectUri: 'https://example.com/callback',
+      });
+      idpService.findByAlias.mockResolvedValue(idp);
+      (global.fetch as jest.Mock)
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue({ access_token: 'at' }),
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: jest.fn().mockResolvedValue(userinfo),
+        });
+      return service.handleCallback(mockRealm, 'google', 'code', 'state');
+    }
+
+    it('runs them at a later sign-in of a linked account (not the first)', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue({
+        userId: 'user-1',
+        user: mockUser,
+      });
+      prisma.user.update.mockResolvedValue(mockUser);
+
+      await callback(mockIdp);
+
+      expect(mappers.apply).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'idp-1' }),
+        expect.objectContaining({ groups: ['engineering'] }),
+        'user-1',
+        false,
+      );
+    });
+
+    it('runs them as the first sign-in for an account it creates', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
+      prisma.federatedIdentity.create.mockResolvedValue({});
+
+      await callback(mockIdp);
+
+      expect(mappers.apply).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ groups: ['engineering'] }),
+        'new-user',
+        true,
+      );
+    });
+
+    it('runs them as the first sign-in for an account it links by email', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.findFirst.mockResolvedValue(mockUser);
+      prisma.federatedIdentity.create.mockResolvedValue({});
+
+      await callback({ ...mockIdp, trustEmail: true });
+
+      expect(mappers.apply).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'user-1',
+        true,
+      );
+    });
+
+    it('does not run them when the sign-in is refused', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+
+      await expect(callback({ ...mockIdp, linkOnly: true })).rejects.toThrow(
+        UnauthorizedException,
+      );
+      expect(mappers.apply).not.toHaveBeenCalled();
+    });
+
+    it('runs them for a pinned user the identity belongs to, never for another', async () => {
+      const identity = {
+        idp: mockIdp as any,
+        external: { sub: 'ext-user-123', claims: { groups: ['x'] } },
+      };
+      prisma.federatedIdentity.findUnique.mockResolvedValueOnce({
+        userId: 'user-1',
+      });
+      expect(await service.belongsToUser(identity, mockUser as any)).toBe(
+        'linked',
+      );
+      expect(mappers.apply).toHaveBeenCalledWith(
+        mockIdp,
+        { groups: ['x'] },
+        'user-1',
+        false,
+      );
+
+      mappers.apply.mockClear();
+      prisma.federatedIdentity.findUnique.mockResolvedValueOnce({
+        userId: 'other',
+      });
+      expect(await service.belongsToUser(identity, mockUser as any)).toBe(
+        'other_user',
+      );
+      expect(mappers.apply).not.toHaveBeenCalled();
     });
   });
 });

@@ -1,15 +1,94 @@
 import apiClient from './client';
 
+/** The condition operators the policy engine evaluates (src/authorization/policy-engine.ts). */
+export const CONDITION_OPERATORS = [
+  'equals',
+  'notEquals',
+  'contains',
+  'in',
+  'notIn',
+  'greaterThan',
+  'lessThan',
+  'matches',
+  'ipInRange',
+] as const;
+
+export type ConditionOperator = (typeof CONDITION_OPERATORS)[number];
+
+/** One condition: `field` is a dot path into the request, e.g. "subject.roles". */
+export interface PolicyCondition {
+  field: string;
+  operator: ConditionOperator;
+  value: unknown;
+}
+
+/** The four condition lists of a policy, in evaluation order. */
+export const CONDITION_CATEGORIES = [
+  'subjectConditions',
+  'resourceConditions',
+  'actionConditions',
+  'environmentConditions',
+] as const;
+
+export type ConditionCategory = (typeof CONDITION_CATEGORIES)[number];
+
+/** A policy as the admin API returns it. */
 export interface AuthPolicy {
   id: string;
   realmId: string;
   name: string;
   description: string | null;
-  effect: 'allow' | 'deny';
-  conditions: Record<string, unknown>;
   enabled: boolean;
+  effect: 'ALLOW' | 'DENY';
+  priority: number;
+  logic: 'AND' | 'OR';
+  /** Scoped to this client (its clientId); null applies to every client. */
+  clientId: string | null;
+  subjectConditions: PolicyCondition[] | null;
+  resourceConditions: PolicyCondition[] | null;
+  actionConditions: PolicyCondition[] | null;
+  environmentConditions: PolicyCondition[] | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** What the create and update endpoints take. `null` clears a field on update. */
+export interface PolicyInput {
+  name?: string;
+  description?: string | null;
+  enabled?: boolean;
+  effect?: 'ALLOW' | 'DENY';
+  priority?: number;
+  logic?: 'AND' | 'OR';
+  clientId?: string | null;
+  subjectConditions?: PolicyCondition[];
+  resourceConditions?: PolicyCondition[];
+  actionConditions?: PolicyCondition[];
+  environmentConditions?: PolicyCondition[];
+}
+
+/** The request a single policy is tested against. */
+export interface PolicyTestRequest {
+  subject: {
+    userId?: string;
+    roles?: string[];
+    groups?: string[];
+    attributes?: Record<string, unknown>;
+  };
+  resource: {
+    type?: string;
+    id?: string;
+    ownerId?: string;
+    attributes?: Record<string, unknown>;
+  };
+  action: string;
+  environment?: { ip?: string; time?: string };
+}
+
+export interface PolicyTestResult {
+  matched: boolean;
+  effect: 'ALLOW' | 'DENY';
+  detail: unknown;
 }
 
 export async function getPolicies(realmName: string): Promise<AuthPolicy[]> {
@@ -28,7 +107,7 @@ export async function getPolicy(realmName: string, id: string): Promise<AuthPoli
 
 export async function createPolicy(
   realmName: string,
-  payload: Partial<AuthPolicy>,
+  payload: PolicyInput,
 ): Promise<AuthPolicy> {
   const { data } = await apiClient.post<AuthPolicy>(
     `/realms/${realmName}/policies`,
@@ -40,7 +119,7 @@ export async function createPolicy(
 export async function updatePolicy(
   realmName: string,
   id: string,
-  payload: Partial<AuthPolicy>,
+  payload: PolicyInput,
 ): Promise<AuthPolicy> {
   const { data } = await apiClient.put<AuthPolicy>(
     `/realms/${realmName}/policies/${id}`,
@@ -56,11 +135,11 @@ export async function deletePolicy(realmName: string, id: string): Promise<void>
 export async function testPolicy(
   realmName: string,
   id: string,
-  context: Record<string, unknown>,
-): Promise<unknown> {
-  const { data } = await apiClient.post<unknown>(
+  request: PolicyTestRequest,
+): Promise<PolicyTestResult> {
+  const { data } = await apiClient.post<PolicyTestResult>(
     `/realms/${realmName}/policies/${id}/test`,
-    context,
+    request,
   );
   return data;
 }

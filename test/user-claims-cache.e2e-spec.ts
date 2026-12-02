@@ -218,6 +218,47 @@ describe('User claims cache invalidation (e2e)', () => {
     });
   });
 
+  it('follows a composite role as its contents change', async () => {
+    await sql(
+      `INSERT INTO roles (id, realm_id, name, updated_at) VALUES
+       ('e2e-role-bundle', '${realmId}', 'bundle', now()),
+       ('e2e-role-inner', '${realmId}', 'inner', now()),
+       ('e2e-role-deep', '${realmId}', 'deep', now())`,
+    );
+    await sql(
+      `INSERT INTO user_roles (id, user_id, role_id)
+       VALUES ('e2e-ur-bundle', '${SA}', 'e2e-role-bundle')`,
+    );
+    await eventually(async () => {
+      expect((await tokenClaims()).realm_access?.roles).toContain('bundle');
+    });
+    // Cached now: only the role_composites trigger can bring the change in.
+    await sql(
+      `INSERT INTO role_composites (id, parent_role_id, child_role_id) VALUES
+       ('e2e-rc-1', 'e2e-role-bundle', 'e2e-role-inner'),
+       ('e2e-rc-2', 'e2e-role-inner', 'e2e-role-deep')`,
+    );
+    await eventually(async () => {
+      const roles = (await tokenClaims()).realm_access?.roles;
+      expect(roles).toContain('inner');
+      expect(roles).toContain('deep');
+    });
+    await sql(`DELETE FROM role_composites WHERE id = 'e2e-rc-1'`);
+    await eventually(async () => {
+      const roles = (await tokenClaims()).realm_access?.roles;
+      expect(roles).not.toContain('inner');
+      expect(roles).not.toContain('deep');
+    });
+    // The database refuses a role containing itself.
+    await expect(
+      sql(
+        `INSERT INTO role_composites (id, parent_role_id, child_role_id)
+         VALUES ('e2e-rc-self', 'e2e-role-deep', 'e2e-role-deep')`,
+      ),
+    ).rejects.toThrow();
+    await sql(`DELETE FROM user_roles WHERE id = 'e2e-ur-bundle'`);
+  });
+
   it('reports a token inactive as soon as its user is disabled', async () => {
     const token = await tokenFor();
     expect((await introspect(token)).active).toBe(true); // user now cached
