@@ -4,6 +4,7 @@ import {
   Injectable,
   Logger,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
 import type { Prisma, Realm, SamlServiceProvider } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -357,7 +358,10 @@ export class SamlLogoutService {
       {
         spId: sp.id,
         requestId: request.id,
-        relayState: relayState && relayState.length <= 1024 ? relayState : null,
+        relayState:
+          typeof relayState === 'string' && relayState.length <= 1024
+            ? relayState
+            : null,
         nameId: request.nameId,
         sessionIndexes: request.sessionIndexes,
       },
@@ -382,7 +386,8 @@ export class SamlLogoutService {
         ? inbound.query.relayState
         : inbound.relayState;
     if (!encoded) throw new BadRequestException('Missing SAMLResponse');
-    const run = token ? await this.findRun(realm, token) : null;
+    const run =
+      typeof token === 'string' ? await this.findRun(realm, token) : null;
     if (!run?.state.current) {
       throw new BadRequestException(
         'This logout has expired or was already completed',
@@ -469,8 +474,10 @@ export class SamlLogoutService {
     initiator: LogoutState['initiator'],
     res: Response,
   ): Promise<LogoutRun> {
-    const token = this.crypto.generateSecret(32);
-    const binding = this.crypto.generateSecret(32);
+    // Random handles, not credentials: the run's name and the browser
+    // binding (only their hashes are stored).
+    const token = randomBytes(32).toString('hex');
+    const binding = randomBytes(32).toString('hex');
     const state: LogoutState = {
       realmId: realm.id,
       step: 0,
@@ -501,7 +508,9 @@ export class SamlLogoutService {
     realm: Realm,
     token: string,
   ): Promise<{ id: string; state: LogoutState } | null> {
-    if (!/^[0-9a-f]{64}$/.test(token)) return null;
+    if (typeof token !== 'string' || !/^[0-9a-f]{64}$/.test(token)) {
+      return null;
+    }
     const row = await this.prisma.pendingAction.findUnique({
       where: { tokenHash: this.crypto.sha256(token) },
     });
