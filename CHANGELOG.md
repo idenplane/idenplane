@@ -11,6 +11,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **The Java SDK's Maven Central bundle is accepted again.** With the signing fixed, the `java-v1.2.0` publish uploaded its bundle, but the Central Portal rejected it: "Bundle has content that does NOT have a .pom file". The Maven wrapper had moved to Maven 3.10, and under it `central-publishing-maven-plugin` adds Maven's local-repository bookkeeping files (`maven-metadata-local.xml`, `_remote.repositories`) to the bundle. The wrapper is back on Maven 3.9.16, which builds the same bundle as 1.1.0 (artifacts, signatures and checksums only), and Dependabot no longer proposes Maven 3.10 for the Java SDK.
 - **The Java SDK publishes to Maven Central again.** The `java-v1.2.0` publish failed at signing with `gpg: signing failed: No pinentry`. `actions/setup-java` v6 defaults its new `gpg-passphrase-env-var` to `GPG_PASSPHRASE` and tells `maven-gpg-plugin` to read the passphrase from that variable, but `publish-java.yml` passes it in `MAVEN_GPG_PASSPHRASE`, so the plugin got no passphrase. The workflow now names `MAVEN_GPG_PASSPHRASE` in `gpg-passphrase-env-var`, and uses the non-deprecated `server-username-env-var` and `server-password-env-var` inputs. The Android publish signs with Gradle and was not affected.
 
 ## [0.21.0] - 2026-12-02
