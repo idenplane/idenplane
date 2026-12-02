@@ -48,14 +48,18 @@ export class VaultTransitProvider implements KmsProvider {
   }
 
   async unwrap(wrapped: string, keyRef: string): Promise<Buffer> {
-    return this.key(await this.call(`decrypt/${keyRef}`, { ciphertext: wrapped }));
+    return this.key(
+      await this.call(`decrypt/${keyRef}`, { ciphertext: wrapped }),
+    );
   }
 
   private key(data: Record<string, unknown>): Buffer {
     const plaintext = data['plaintext'];
     return checkDataKey(
       this.name,
-      typeof plaintext === 'string' ? Buffer.from(plaintext, 'base64') : undefined,
+      typeof plaintext === 'string'
+        ? Buffer.from(plaintext, 'base64')
+        : undefined,
     );
   }
 
@@ -95,6 +99,7 @@ export class VaultTransitProvider implements KmsProvider {
     } catch (err) {
       throw new Error(
         `vault-transit: ${this.config.mount}/${path} at ${this.config.address} failed: ${(err as Error).message}`,
+        { cause: err },
       );
     }
     const text = await res.text();
@@ -113,7 +118,9 @@ export class VaultTransitProvider implements KmsProvider {
       );
     }
     if (!json.data || typeof json.data !== 'object') {
-      throw new Error(`vault-transit: ${this.config.mount}/${path} returned no data`);
+      throw new Error(
+        `vault-transit: ${this.config.mount}/${path} returned no data`,
+      );
     }
     return json.data;
   }

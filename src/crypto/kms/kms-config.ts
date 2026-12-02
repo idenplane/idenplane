@@ -73,7 +73,9 @@ const VAULT_NAME = /^[A-Za-z0-9_.-]+$/;
 const VAULT_MOUNT = /^[A-Za-z0-9_.-]+(\/[A-Za-z0-9_.-]+)*$/;
 
 /** The KMS configuration, undefined without one; throws KmsConfigError. */
-export function kmsConfigFromEnv(env: NodeJS.ProcessEnv): KmsConfig | undefined {
+export function kmsConfigFromEnv(
+  env: NodeJS.ProcessEnv,
+): KmsConfig | undefined {
   const get = (name: string) => env[name]?.trim() || undefined;
   const provider = get('SECRETS_KMS_PROVIDER');
   const problems: string[] = [];
