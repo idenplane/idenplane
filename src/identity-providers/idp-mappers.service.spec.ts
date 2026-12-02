@@ -30,14 +30,16 @@ describe('IdpMappersService', () => {
       },
       role: {
         findFirst: jest.fn(async ({ where }) =>
-          ['developer', 'super-admin', 'editor'].includes(where.name)
+          ['developer', 'super-admin', 'editor', 'staff', 'console'].includes(
+            where.name,
+          )
             ? { id: `r-${where.name}`, name: where.name }
             : null,
         ),
       },
       group: {
         findFirst: jest.fn(async ({ where }) =>
-          ['engineering', 'ops'].includes(where.name)
+          ['engineering', 'ops', 'leads'].includes(where.name)
             ? { id: `g-${where.name}` }
             : null,
         ),
@@ -51,11 +53,42 @@ describe('IdpMappersService', () => {
               ? {
                   parentId: null,
                   groupRoles: [
-                    { role: { name: 'realm-admin', clientId: null } },
+                    {
+                      role: {
+                        id: 'r-realm-admin',
+                        name: 'realm-admin',
+                        clientId: null,
+                      },
+                    },
                   ],
                 }
-              : { parentId: null, groupRoles: [] },
+              : where.id === 'g-leads'
+                ? {
+                    parentId: null,
+                    groupRoles: [
+                      {
+                        role: { id: 'r-staff', name: 'staff', clientId: null },
+                      },
+                    ],
+                  }
+                : { parentId: null, groupRoles: [] },
         ),
+      },
+      // Composite roles: staff contains lead, which contains realm-admin;
+      // my-app's console role contains super-admin.
+      roleComposite: {
+        findMany: jest.fn(async ({ where }) => {
+          const children: Record<string, { id: string; name: string }[]> = {
+            'r-staff': [{ id: 'r-lead', name: 'lead' }],
+            'r-lead': [{ id: 'r-realm-admin', name: 'realm-admin' }],
+            'r-console': [{ id: 'r-super-admin', name: 'super-admin' }],
+          };
+          return (where.parentRoleId.in as string[]).flatMap((id) =>
+            (children[id] ?? []).map((c) => ({
+              childRole: { ...c, clientId: null, client: null },
+            })),
+          );
+        }),
       },
       customAttribute: {
         findFirst: jest.fn(async ({ where }) =>
@@ -168,6 +201,32 @@ describe('IdpMappersService', () => {
     // Elsewhere a role of that name is an ordinary role.
     await expect(
       service.create(realm, 'entra', { ...roleMapper, target: 'super-admin' }),
+    ).resolves.toBeDefined();
+  });
+
+  it('refuses, in the master realm, a role or a group whose composite roles contain an admin role', async () => {
+    for (const [dto, message] of [
+      [
+        { ...roleMapper, target: 'staff' },
+        "role 'staff' contains 'realm-admin', which gives admin console access",
+      ],
+      [
+        { ...roleMapper, target: 'console', targetClientId: 'my-app' },
+        "role 'console' contains 'super-admin', which gives admin console access",
+      ],
+      [
+        { name: 'g', mapperType: 'group', target: 'leads' },
+        "group 'leads' gives admin console access",
+      ],
+    ] as const) {
+      const err = await service.create(master, 'entra', dto).catch((e) => e);
+      expect(err).toBeInstanceOf(BadRequestException);
+      expect(JSON.stringify(err.getResponse())).toContain(message);
+    }
+    expect(prisma.identityProviderMapper.create).not.toHaveBeenCalled();
+    // Outside the master realm the same roles are ordinary roles.
+    await expect(
+      service.create(realm, 'entra', { ...roleMapper, target: 'staff' }),
     ).resolves.toBeDefined();
   });
 

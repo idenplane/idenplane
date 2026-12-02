@@ -3,6 +3,10 @@ import {
   ADMIN_ROLES,
   MASTER_REALM,
 } from '../admin-rbac/admin-access-policy.js';
+import {
+  expandCompositeRoles,
+  type EffectiveRole,
+} from '../roles/effective-roles.js';
 import { isProfileField, type IdpMapperSettings } from './idp-mappers.js';
 
 type Db = PrismaClient | Prisma.TransactionClient;
@@ -23,12 +27,21 @@ export type MapperTarget =
 const isAdminRoleName = (name: string) =>
   (ADMIN_ROLES as readonly string[]).includes(name);
 
+/** A role as composite expansion reads it. */
+const ROLE_SELECT = {
+  id: true,
+  name: true,
+  clientId: true,
+  client: { select: { clientId: true } },
+} as const;
+
 /**
  * The role, group or attribute a mapper names, or why it cannot be used:
  * it does not exist in the realm, or (in the master realm) it would give
- * admin console access. Mappers never grant that: an admin role, or a
- * group that carries one (directly or through a parent group), is refused
- * when the mapper is saved and skipped at sign-in.
+ * admin console access. Mappers never grant that: an admin role, a role
+ * that contains one (a composite role, at any depth), or a group that
+ * carries either (directly or through a parent group), is refused when the
+ * mapper is saved and skipped at sign-in.
  */
 export async function resolveMapperTarget(
   db: Db,
@@ -69,10 +82,18 @@ export async function resolveMapperTarget(
             : `realm role '${mapper.target}' not found`,
         };
       }
-      if (master && !clientUuid && isAdminRoleName(role.name)) {
+      const adminRole = master
+        ? await containedAdminRole(db, [
+            { ...role, clientId: clientUuid, client: null },
+          ])
+        : null;
+      if (adminRole) {
         return {
           ok: false,
-          error: `role '${role.name}' gives admin console access; identity provider mappers never grant it`,
+          error:
+            adminRole === role.name && !clientUuid
+              ? `role '${role.name}' gives admin console access; identity provider mappers never grant it`
+              : `role '${role.name}' contains '${adminRole}', which gives admin console access; identity provider mappers never grant it`,
         };
       }
       return {
@@ -127,35 +148,49 @@ export async function resolveMapperTarget(
   }
 }
 
-/** Whether the group, or one of its parents, carries an admin role. */
+/**
+ * The master realm admin role among `roles` and the roles they contain
+ * (composite roles, expanded as tokens expand them), or null. A composite
+ * role contains roles of its own realm only, so in the master realm a realm
+ * role named like an admin role is the admin role.
+ */
+async function containedAdminRole(
+  db: Db,
+  roles: EffectiveRole[],
+): Promise<string | null> {
+  if (roles.length === 0) return null;
+  const all = await expandCompositeRoles(db, roles);
+  return (
+    all.find((r) => r.clientId === null && isAdminRoleName(r.name))?.name ??
+    null
+  );
+}
+
+/**
+ * Whether the group, or one of its parents, carries an admin role, or a
+ * role that contains one.
+ */
 async function groupGrantsAdminRole(db: Db, groupId: string): Promise<boolean> {
+  const roles: EffectiveRole[] = [];
   const seen = new Set<string>();
   let current: string | null = groupId;
   while (current && !seen.has(current)) {
     seen.add(current);
     const group: {
       parentId: string | null;
-      groupRoles: { role: { name: string; clientId: string | null } }[];
+      groupRoles: { role: EffectiveRole }[];
     } | null = await db.group.findUnique({
       where: { id: current },
       select: {
         parentId: true,
-        groupRoles: {
-          select: { role: { select: { name: true, clientId: true } } },
-        },
+        groupRoles: { select: { role: { select: ROLE_SELECT } } },
       },
     });
-    if (!group) return false;
-    if (
-      group.groupRoles.some(
-        (gr) => gr.role.clientId === null && isAdminRoleName(gr.role.name),
-      )
-    ) {
-      return true;
-    }
+    if (!group) break;
+    for (const gr of group.groupRoles) roles.push(gr.role);
     current = group.parentId;
   }
-  return false;
+  return (await containedAdminRole(db, roles)) !== null;
 }
 
 /** The id a grant row records for a target. */

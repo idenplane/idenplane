@@ -60,7 +60,7 @@ Roles and groups change at sign-in only: a user removed from a group at the prov
 
 ### Admin console access
 
-Mappers never give access to the admin console. In the `master` realm, a mapper cannot target the `super-admin`, `realm-admin` or `view-only` role, or a group that carries one (directly or through a parent group): the admin API refuses it, and a sign-in skips it. Admin roles are assigned by admins only.
+Mappers never give access to the admin console. In the `master` realm, a mapper cannot target the `super-admin`, `realm-admin` or `view-only` role, a role that contains one (a composite role, at any depth), or a group that carries either (directly or through a parent group): the admin API refuses it, and a sign-in skips it. Admin roles are assigned by admins only.
 
 ### Set up mappers
 

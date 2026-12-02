@@ -251,6 +251,70 @@ describe('Composite roles and role search (e2e)', () => {
     );
   });
 
+  it('identity provider mappers never grant a master realm admin role through a composite role or a group (400)', async () => {
+    const master = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { name: 'master' },
+    });
+    const suffix = Date.now().toString(36);
+    const lead = await ctx.prisma.role.create({
+      data: { realmId: master.id, name: `e2e-lead-${suffix}` },
+    });
+    const group = await ctx.prisma.group.create({
+      data: { realmId: master.id, name: `e2e-leads-${suffix}` },
+    });
+    const idp = await ctx.prisma.identityProvider.create({
+      data: {
+        realmId: master.id,
+        alias: `e2e-idp-${suffix}`,
+        clientId: 'c',
+        clientSecret: 's',
+        authorizationUrl: 'https://idp.example/authorize',
+        tokenUrl: 'https://idp.example/token',
+      },
+    });
+    try {
+      // The role contains super-admin; the group carries the role.
+      await asAdmin(
+        http()
+          .post(`/admin/realms/master/roles/${lead.name}/composites`)
+          .send({ realmRoles: ['super-admin'] }),
+      ).expect(200);
+      await ctx.prisma.groupRole.create({
+        data: { groupId: group.id, roleId: lead.id },
+      });
+      const mappers = `/admin/realms/master/identity-providers/${idp.alias}/mappers`;
+      const byRole = await asAdmin(
+        http()
+          .post(mappers)
+          .send({ name: 'lead', mapperType: 'role', target: lead.name }),
+      ).expect(400);
+      expect(JSON.stringify(byRole.body)).toContain(
+        "contains 'super-admin', which gives admin console access",
+      );
+      const byGroup = await asAdmin(
+        http()
+          .post(mappers)
+          .send({ name: 'leads', mapperType: 'group', target: group.name }),
+      ).expect(400);
+      expect(JSON.stringify(byGroup.body)).toContain(
+        'gives admin console access',
+      );
+      expect(
+        await ctx.prisma.identityProviderMapper.count({
+          where: { identityProviderId: idp.id },
+        }),
+      ).toBe(0);
+    } finally {
+      await ctx.prisma.identityProvider
+        .delete({ where: { id: idp.id } })
+        .catch(() => {});
+      await ctx.prisma.group
+        .delete({ where: { id: group.id } })
+        .catch(() => {});
+      await ctx.prisma.role.delete({ where: { id: lead.id } }).catch(() => {});
+    }
+  });
+
   it('exports and re-imports composite roles', async () => {
     const exported = await asAdmin(
       http().get(`/admin/realms/${REALM}/export`),

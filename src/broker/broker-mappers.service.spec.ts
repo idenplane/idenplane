@@ -14,11 +14,17 @@ function world(realmName = 'acme') {
     { id: 'r-ops', name: 'operator', clientId: null as string | null },
     { id: 'r-app', name: 'editor', clientId: 'c-app' },
     { id: 'r-super', name: 'super-admin', clientId: null as string | null },
+    { id: 'r-lead', name: 'lead', clientId: null as string | null },
   ];
+  // A composite role: lead contains operator and super-admin.
+  const composites: Record<string, string[]> = {
+    'r-lead': ['r-ops', 'r-super'],
+  };
   const clients = [{ id: 'c-app', clientId: 'my-app' }];
   const groups = [
     { id: 'g-eng', name: 'engineering', parentId: null, roles: [] as string[] },
     { id: 'g-adm', name: 'admins', parentId: null, roles: ['super-admin'] },
+    { id: 'g-leads', name: 'leads', parentId: null, roles: ['lead'] },
   ];
   const customAttributes = [{ id: 'a-dept', name: 'department' }];
   let mappers: Record<string, unknown>[] = [];
@@ -71,11 +77,23 @@ function world(realmName = 'acme') {
           ? {
               parentId: g.parentId,
               groupRoles: g.roles.map((name) => ({
-                role: { name, clientId: null },
+                role: { ...roles.find((r) => r.name === name)!, client: null },
               })),
             }
           : null;
       }),
+    },
+    roleComposite: {
+      findMany: jest.fn(async ({ where }: any) =>
+        (where.parentRoleId.in as string[]).flatMap((id) =>
+          (composites[id] ?? []).map((childId) => ({
+            childRole: {
+              ...roles.find((r) => r.id === childId)!,
+              client: null,
+            },
+          })),
+        ),
+      ),
     },
     customAttribute: {
       findFirst: jest.fn(async ({ where }: any) => {
@@ -405,6 +423,29 @@ describe('BrokerMappersService', () => {
       w.setMappers([{ name: 'adm', mapperType: 'group', target: 'admins' }]);
       await w.signIn({});
       expect(w.state.userGroups.size).toBe(0);
+    });
+
+    it('never grants, in the master realm, a role or a group whose composite roles contain an admin role', async () => {
+      const w = world('master');
+      w.setMappers([
+        { name: 'lead', mapperType: 'role', target: 'lead' },
+        { name: 'leads', mapperType: 'group', target: 'leads' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.size).toBe(0);
+      expect(w.state.userGroups.size).toBe(0);
+      expect(w.rolesService.assignRealmRoles).not.toHaveBeenCalled();
+    });
+
+    it('grants such a composite role and group outside the master realm', async () => {
+      const w = world('acme');
+      w.setMappers([
+        { name: 'lead', mapperType: 'role', target: 'lead' },
+        { name: 'leads', mapperType: 'group', target: 'leads' },
+      ]);
+      await w.signIn({});
+      expect(w.state.userRoles.has('r-lead')).toBe(true);
+      expect(w.state.userGroups.has('g-leads')).toBe(true);
     });
 
     it('a realm role named like an admin role is an ordinary role elsewhere', async () => {
