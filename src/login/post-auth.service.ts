@@ -1,6 +1,9 @@
 import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
-import { SAML_REQUEST_COOKIE } from '../authn-core/cookies.js';
+import {
+  DEVICE_REQUEST_COOKIE,
+  SAML_REQUEST_COOKIE,
+} from '../authn-core/cookies.js';
 import type { Client, Realm, User } from '@prisma/client';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -31,7 +34,7 @@ export function authorizationError(
 
 /**
  * What a completed sign-in leads to once its session exists: the account
- * page, an error for a client whose required ACR was not met, the consent
+ * page (or a pending SAML request or device verification), an error for a client whose required ACR was not met, the consent
  * screen, or the authorization code.
  */
 @Injectable()
@@ -57,13 +60,18 @@ export class PostAuthService {
     req?: Request,
   ): Promise<string> {
     if (!client) {
+      const cookies = req?.cookies as
+        Record<string, string | undefined> | undefined;
       // A SAML service provider's request waits for this sign-in: answer it.
-      const samlPending = (
-        req?.cookies as Record<string, string | undefined> | undefined
-      )?.[SAML_REQUEST_COOKIE];
-      return samlPending
-        ? `/realms/${realm.name}/protocol/saml/resume`
-        : `/realms/${realm.name}/account`;
+      if (cookies?.[SAML_REQUEST_COOKIE]) {
+        return `/realms/${realm.name}/protocol/saml/resume`;
+      }
+      // A device verification (RFC 8628) waits for it: back to its
+      // confirmation screen.
+      if (cookies?.[DEVICE_REQUEST_COOKIE]) {
+        return `/realms/${realm.name}/device/continue`;
+      }
+      return `/realms/${realm.name}/account`;
     }
 
     // Fix auth_time now, when the user has just authenticated, so a consent

@@ -22,6 +22,7 @@ import {
 } from './realm-secrets.util.js';
 import { MASTER_REALM } from './realm.constants.js';
 import { NEW_REALM_SECURITY_DEFAULTS as SECURE } from './realm-security-defaults.js';
+import { assertRotationSettings } from './signing-key-schedule.js';
 import {
   captchaConfigProblem,
   captchaProviderProblem,
@@ -101,6 +102,14 @@ export class RealmsService {
       captchaOnResetPassword: dto.captchaOnResetPassword ?? false,
     });
 
+    const signingKeyRotation = {
+      signingKeyRotationDays:
+        dto.signingKeyRotationDays ?? SECURE.signingKeyRotationDays,
+      signingKeyPrePublishHours: dto.signingKeyPrePublishHours ?? 24,
+      signingKeyRetainDays: dto.signingKeyRetainDays ?? 0,
+    };
+    assertRotationSettings(signingKeyRotation);
+
     const keyPair = await this.jwkService.generateRsaKeyPair();
 
     const realm = await this.prisma.realm.create({
@@ -158,6 +167,7 @@ export class RealmsService {
         eventsEnabled: dto.eventsEnabled ?? SECURE.eventsEnabled,
         eventsExpiration: dto.eventsExpiration,
         adminEventsEnabled: dto.adminEventsEnabled ?? SECURE.adminEventsEnabled,
+        ...signingKeyRotation,
         // Rate limiting
         rateLimitEnabled: dto.rateLimitEnabled,
         clientRateLimitPerMinute: dto.clientRateLimitPerMinute,
@@ -335,6 +345,20 @@ export class RealmsService {
       });
     }
 
+    if (
+      dto.signingKeyRotationDays !== undefined ||
+      dto.signingKeyPrePublishHours !== undefined
+    ) {
+      assertRotationSettings({
+        signingKeyRotationDays:
+          dto.signingKeyRotationDays ?? existing.signingKeyRotationDays,
+        signingKeyPrePublishHours:
+          dto.signingKeyPrePublishHours ?? existing.signingKeyPrePublishHours,
+        signingKeyRetainDays:
+          dto.signingKeyRetainDays ?? existing.signingKeyRetainDays,
+      });
+    }
+
     // Validate theme names against available themes
     const themeFields = [
       dto.loginTheme,
@@ -474,6 +498,10 @@ export class RealmsService {
       // Event retention
       loginEventRetentionDays: dto.loginEventRetentionDays,
       adminEventRetentionDays: dto.adminEventRetentionDays,
+      // Scheduled signing key rotation
+      signingKeyRotationDays: dto.signingKeyRotationDays,
+      signingKeyPrePublishHours: dto.signingKeyPrePublishHours,
+      signingKeyRetainDays: dto.signingKeyRetainDays,
       // User lifecycle
       deletionGracePeriodDays: dto.deletionGracePeriodDays,
       // RFC 8705 certificate client authentication

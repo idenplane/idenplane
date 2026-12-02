@@ -127,9 +127,14 @@ describe('CachedLookupsService', () => {
       expect(await lookups.verificationKeys('r1')).toEqual(published);
       expect(await lookups.verificationKeys('r1')).toEqual(published);
       expect(prisma.realmSigningKey.findMany).toHaveBeenCalledTimes(1);
+      // The active keys first, then the one the rotation schedule published
+      // ahead of time (a process that activated it may sign with it already).
       expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
-        where: { realmId: 'r1', active: true },
-        orderBy: { createdAt: 'desc' },
+        where: {
+          realmId: 'r1',
+          OR: [{ active: true }, { activatesAt: { not: null } }],
+        },
+        orderBy: [{ active: 'desc' }, { createdAt: 'desc' }],
         select: {
           kid: true,
           algorithm: true,

@@ -5,6 +5,9 @@ import {
   IsArray,
   IsObject,
   IsUrl,
+  IsIn,
+  Matches,
+  MaxLength,
   MinLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -33,6 +36,66 @@ export class CreateSamlSpDto {
   @IsOptional()
   @IsUrl({ require_tld: false })
   sloUrl?: string;
+
+  @ApiPropertyOptional({
+    enum: ['redirect', 'post'],
+    default: 'redirect',
+    description:
+      'The binding of sloUrl: how LogoutRequests and LogoutResponses reach it (HTTP-Redirect or HTTP-POST)',
+  })
+  @IsOptional()
+  @IsIn(['redirect', 'post'])
+  sloBinding?: 'redirect' | 'post';
+
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'Take part in Single Logout (through the browser) when sloUrl is set: logging out at another service provider, or at Idenplane, logs this one out too',
+  })
+  @IsOptional()
+  @IsBoolean()
+  frontchannelLogout?: boolean;
+
+  @ApiPropertyOptional({
+    enum: ['rsa-sha256', 'rsa-sha512'],
+    default: 'rsa-sha256',
+    description:
+      'The signature algorithm of the responses, assertions and logout messages Idenplane signs for this service provider',
+  })
+  @IsOptional()
+  @IsIn(['rsa-sha256', 'rsa-sha512'])
+  signatureAlgorithm?: 'rsa-sha256' | 'rsa-sha512';
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Allow IdP-initiated SSO: /realms/{realm}/protocol/saml/clients/{idpInitiatedSsoUrlName} signs the user in and posts an unsolicited Response to acsUrl. Off by default: an unsolicited Response cannot be tied to a request the service provider made.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  idpInitiatedSsoEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    example: 'my-app',
+    description:
+      'The {name} of the IdP-initiated SSO link (Keycloak: IDP-Initiated SSO URL name). Letters, digits, ".", "_", "~" and "-".',
+  })
+  @IsOptional()
+  @IsString()
+  @Matches(/^[A-Za-z0-9._~-]{1,200}$/, {
+    message:
+      'idpInitiatedSsoUrlName may hold only letters, digits, ".", "_", "~" and "-" (at most 200)',
+  })
+  idpInitiatedSsoUrlName?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'The RelayState of an IdP-initiated Response when the link has no RelayState parameter',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(1024)
+  idpInitiatedSsoRelayState?: string | null;
 
   @ApiPropertyOptional({
     description: 'SP X.509 certificate for request verification',

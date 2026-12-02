@@ -5,6 +5,7 @@ import { getSigningKeys, retireSigningKey, rotateSigningKey, type SigningKey } f
 import ConfirmDialog from '../ConfirmDialog';
 import { SuperAdminOnly } from '../PermissionGate';
 import { Alert, Badge, Button } from '../ui';
+import SigningKeyRotationSettings from './SigningKeyRotationSettings';
 
 type Props = { realm: Realm };
 
@@ -14,10 +15,29 @@ function errorMessage(err: unknown): string {
   return Array.isArray(m) ? m.join(', ') : m;
 }
 
+function keyStatus(k: SigningKey) {
+  if (k.status === 'next') {
+    return (
+      <Badge variant="info">
+        Next, signs from {k.activatesAt ? new Date(k.activatesAt).toLocaleString() : 'soon'}
+      </Badge>
+    );
+  }
+  if (k.current) return <Badge variant="success">Current</Badge>;
+  return (
+    <Badge variant="neutral">
+      {k.retiresAt
+        ? `Previous, accepted until ${new Date(k.retiresAt).toLocaleString()}`
+        : 'Previous, still accepted'}
+    </Badge>
+  );
+}
+
 /**
  * The realm's signing keys: the one that signs new tokens and SAML
- * responses, and the previous ones a rotation left published (they keep
- * verifying what they signed until retired). Super-admins rotate and retire.
+ * responses, the previous ones a rotation left published (they keep
+ * verifying what they signed until retired), and the next one the rotation
+ * schedule published ahead of time. Super-admins rotate and retire.
  */
 export default function SigningKeysPanel({ realm }: Props) {
   const queryClient = useQueryClient();
@@ -92,9 +112,7 @@ export default function SigningKeysPanel({ realm }: Props) {
                 <td className="py-2 font-mono text-xs text-fg">{k.kid}</td>
                 <td className="py-2 text-muted">{k.algorithm}</td>
                 <td className="py-2 text-muted">{new Date(k.createdAt).toLocaleString()}</td>
-                <td className="py-2">
-                  {k.current ? <Badge variant="success">Current</Badge> : <Badge variant="neutral">Previous, still accepted</Badge>}
-                </td>
+                <td className="py-2">{keyStatus(k)}</td>
                 <td className="py-2 text-right">
                   {!k.current && (
                     <SuperAdminOnly>
@@ -109,6 +127,8 @@ export default function SigningKeysPanel({ realm }: Props) {
           </tbody>
         </table>
       )}
+
+      <SigningKeyRotationSettings realm={realm} />
 
       <ConfirmDialog
         isOpen={confirmRotate}

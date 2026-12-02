@@ -22,6 +22,34 @@ describe('SigningKeysPanel', () => {
     expect(within(rows[2]!).getByRole('button', { name: 'Retire' })).toBeInTheDocument();
   });
 
+  it('shows the key the schedule published ahead of time, and when a previous key is retired', async () => {
+    const next = {
+      kid: 'kid-next',
+      algorithm: 'RS256',
+      createdAt: '2026-12-01T10:00:00.000Z',
+      current: false,
+      status: 'next',
+      activatesAt: '2026-12-02T10:00:00.000Z',
+      retiresAt: null,
+    };
+    server.use(
+      http.get('/admin/realms/:name/keys', () =>
+        HttpResponse.json([
+          { ...current, status: 'current', activatesAt: null, retiresAt: null },
+          { ...previous, status: 'previous', activatesAt: null, retiresAt: '2026-12-29T10:00:00.000Z' },
+          next,
+        ]),
+      ),
+    );
+    render(<SigningKeysPanel realm={makeRealm({ name: 'acme' })} />);
+    expect(await screen.findByText(`Next, signs from ${new Date(next.activatesAt).toLocaleString()}`)).toBeInTheDocument();
+    expect(
+      screen.getByText(`Previous, accepted until ${new Date('2026-12-29T10:00:00.000Z').toLocaleString()}`),
+    ).toBeInTheDocument();
+    // The rotation schedule is on the same tab.
+    expect(screen.getByRole('button', { name: 'Save rotation settings' })).toBeInTheDocument();
+  });
+
   it('rotates after confirming, and sends retirePrevious only when ticked', async () => {
     const bodies: unknown[] = [];
     server.use(

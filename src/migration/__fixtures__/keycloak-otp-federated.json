@@ -1,0 +1,76 @@
+{
+  "realm": "kc-otp-federated",
+  "enabled": true,
+  "users": [
+    {
+      "username": "otp-user",
+      "email": "otp-user@example.com",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "userLabel": "My password",
+          "secretData": "{\"value\":\"REPLACED-BY-THE-TEST\",\"salt\":\"c2FsdHNhbHRzYWx0c2FsdA==\",\"additionalParameters\":{}}",
+          "credentialData": "{\"hashIterations\":27500,\"algorithm\":\"pbkdf2-sha256\",\"additionalParameters\":{}}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "Phone",
+          "priority": 20,
+          "secretData": "{\"value\":\"Kx7rPqLm2Nw9TzVb4Y\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"counter\":0,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        },
+        {
+          "type": "otp",
+          "userLabel": "Hardware token",
+          "priority": 30,
+          "secretData": "{\"value\":\"Pq2Lm9Nw7TzVb4YcKx\"}",
+          "credentialData": "{\"subType\":\"hotp\",\"digits\":6,\"counter\":12,\"period\":30,\"algorithm\":\"HmacSHA1\"}"
+        },
+        {
+          "type": "webauthn",
+          "userLabel": "Security key",
+          "credentialData": "{\"aaguid\":\"00000000-0000-0000-0000-000000000000\",\"credentialId\":\"AQID\",\"counter\":3}"
+        }
+      ],
+      "federatedIdentities": [
+        { "identityProvider": "corp-oidc", "userId": "corp-sub-1001", "userName": "otp.user@corp.example" },
+        { "identityProvider": "not-imported", "userId": "x-1" }
+      ]
+    },
+    {
+      "username": "sha256-otp-user",
+      "email": "sha256-otp-user@example.com",
+      "enabled": true,
+      "credentials": [
+        {
+          "type": "otp",
+          "secretData": "{\"value\":\"JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP\"}",
+          "credentialData": "{\"subType\":\"totp\",\"digits\":8,\"period\":60,\"algorithm\":\"HmacSHA256\",\"secretEncoding\":\"BASE32\"}"
+        }
+      ],
+      "federatedIdentities": [
+        { "identityProvider": "corp-oidc", "userId": "corp-sub-1001" }
+      ]
+    }
+  ],
+  "identityProviders": [
+    {
+      "alias": "corp-oidc",
+      "providerId": "oidc",
+      "enabled": true,
+      "displayName": "Corporate SSO",
+      "config": {
+        "clientId": "corp-client",
+        "clientSecret": "corp-secret",
+        "authorizationUrl": "https://sso.corp.example/auth",
+        "tokenUrl": "https://sso.corp.example/token",
+        "userInfoUrl": "https://sso.corp.example/userinfo",
+        "jwksUrl": "https://sso.corp.example/certs",
+        "issuer": "https://sso.corp.example",
+        "defaultScope": "openid email"
+      }
+    }
+  ]
+}

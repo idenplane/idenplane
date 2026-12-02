@@ -4,15 +4,15 @@ build-backend = "hatchling.build"
 
 [project]
 name = "idenplane"
-version = "0.4.0"
-description = "Server-side Python SDK for the Idenplane admin API (OIDC discovery + user management)"
+version = "0.5.0"
+description = "Server-side Python SDK for Idenplane: access-token verification for APIs (FastAPI, Flask) and the admin API"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [
     { name = "Idenplane Maintainers", email = "maintainers@idenplane.com" },
 ]
-keywords = ["idenplane", "iam", "oidc", "oauth2", "sso", "identity", "auth", "sdk"]
+keywords = ["idenplane", "iam", "oidc", "oauth2", "sso", "identity", "auth", "sdk", "jwt", "fastapi", "flask"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
@@ -30,10 +30,13 @@ classifiers = [
 ]
 dependencies = [
     "requests>=2.31",
+    "PyJWT[crypto]>=2.10.1",
     "typing-extensions>=4.7; python_version < '3.11'",
 ]
 
 [project.optional-dependencies]
+fastapi = ["fastapi>=0.110"]
+flask = ["flask>=3.0"]
 dev = [
     "pytest>=8.0",
     "pytest-cov>=5.0",
@@ -41,6 +44,9 @@ dev = [
     "mypy>=1.8",
     "ruff>=0.5",
     "types-requests>=2.31",
+    "fastapi>=0.110",
+    "httpx>=0.27",
+    "flask>=3.0",
 ]
 
 [project.urls]

@@ -162,6 +162,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/saml-applications',
+          label: 'SAML Applications',
+        },
+        {
+          type: 'doc',
           id: 'guides/identity-provider-mappers',
           label: 'Identity Provider Mappers',
         },
@@ -234,6 +239,16 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/webhooks',
           label: 'Webhooks',
+        },
+        {
+          type: 'doc',
+          id: 'guides/key-rotation',
+          label: 'Signing Key Rotation',
+        },
+        {
+          type: 'doc',
+          id: 'guides/audit-trail',
+          label: 'Tamper-Evident Audit Trail',
         },
         {
           type: 'doc',

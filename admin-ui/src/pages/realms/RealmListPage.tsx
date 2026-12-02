@@ -1,10 +1,19 @@
 import { useState, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
-import { getAllRealms, importRealm } from '../../api/realms';
+import { getAllRealms, hasEncryptedCredentials, importRealm } from '../../api/realms';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons } from '../../components/ui';
 import { SuperAdminOnly } from '../../components/PermissionGate';
+import ImportPassphraseDialog from '../../components/realms/ImportPassphraseDialog';
+
+/** The server's code for a wrong credentials passphrase (or a modified file). */
+const PASSPHRASE_INVALID = 'credentials_passphrase_invalid';
+
+function errorCode(err: unknown): string | undefined {
+  const data = (err as { response?: { data?: { code?: unknown } } })?.response?.data;
+  return typeof data?.code === 'string' ? data.code : undefined;
+}
 
 export default function RealmListPage() {
   const navigate = useNavigate();
@@ -22,13 +31,15 @@ export default function RealmListPage() {
     staleTime: 60_000,
   });
 
-  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  // A file with encrypted credentials waits here for its passphrase.
+  const [pendingImport, setPendingImport] = useState<Record<string, unknown> | null>(null);
+  const [passphraseError, setPassphraseError] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
+
+  const runImport = async (payload: Record<string, unknown>, passphrase?: string) => {
+    setImporting(true);
     try {
-      const text = await file.text();
-      const payload = JSON.parse(text);
-      const result = await importRealm(payload);
+      const result = await importRealm(payload, { passphrase });
       // Things to follow up, e.g. secrets that were not in the file.
       const warnings = Array.isArray(result.warnings) ? result.warnings.map(String) : [];
       const name = String(result.realmName ?? '');
@@ -41,7 +52,33 @@ export default function RealmListPage() {
             }
           : { type: 'success', message: `Realm "${name}" imported successfully.` },
       );
+      setPendingImport(null);
       queryClient.invalidateQueries({ queryKey: ['realms'] });
+    } catch (err: unknown) {
+      if (passphrase && errorCode(err) === PASSPHRASE_INVALID) {
+        // Let the admin try the passphrase again.
+        setPassphraseError(getErrorMessage(err, 'Wrong passphrase.'));
+      } else {
+        setPendingImport(null);
+        setImportStatus({ type: 'error', message: getErrorMessage(err, 'Import failed.') });
+      }
+    } finally {
+      setImporting(false);
+    }
+  };
+
+  const handleImportFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const payload = JSON.parse(text);
+      if (hasEncryptedCredentials(payload)) {
+        setPassphraseError(null);
+        setPendingImport(payload);
+      } else {
+        await runImport(payload);
+      }
     } catch (err: unknown) {
       setImportStatus({ type: 'error', message: getErrorMessage(err, 'Import failed.') });
     }
@@ -87,6 +124,16 @@ export default function RealmListPage() {
           </div>
         }
       />
+
+      {pendingImport && (
+        <ImportPassphraseDialog
+          open
+          error={passphraseError}
+          busy={importing}
+          onSubmit={(passphrase) => runImport(pendingImport, passphrase)}
+          onCancel={() => setPendingImport(null)}
+        />
+      )}
 
       {importStatus && (
         <Alert

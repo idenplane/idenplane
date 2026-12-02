@@ -35,4 +35,6 @@ export const SENSITIVE_BODY_FIELDS = [
   'privateKeyPem',
   // A private_key_jwt client assertion: a bearer credential until it expires.
   'client_assertion',
+  // The passphrase a realm export's credentials are encrypted with.
+  'passphrase',
 ] as const;

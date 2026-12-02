@@ -250,6 +250,32 @@ describe('AccountController', () => {
       );
     });
 
+    it('ends a session with SAML Single Logout participants through SAML logout', async () => {
+      prisma.loginSession.delete = jest.fn();
+      prisma.samlSessionParticipant.count = jest.fn().mockResolvedValue(2);
+
+      await controller.logout(realm, mockReqWithSession, mockRes as never);
+
+      expect(prisma.samlSessionParticipant.count).toHaveBeenCalledWith({
+        where: {
+          loginSession: {
+            tokenHash: 'hashed-session-token',
+            realmId: realm.id,
+          },
+          sp: {
+            enabled: true,
+            frontchannelLogout: true,
+            sloUrl: { not: null },
+          },
+        },
+      });
+      // SAML logout ends the session (it must still be there to read).
+      expect(prisma.loginSession.delete).not.toHaveBeenCalled();
+      expect(mockRes.redirect).toHaveBeenCalledWith(
+        '/realms/test-realm/protocol/saml/logout',
+      );
+    });
+
     it('still clears the cookie + redirects when no session cookie is present', async () => {
       prisma.loginSession.delete = jest.fn();
 

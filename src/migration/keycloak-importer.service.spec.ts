@@ -95,6 +95,10 @@ describe('KeycloakImporterService', () => {
       group: { findFirst: jest.fn(), create: jest.fn() },
       clientScope: { findFirst: jest.fn(), create: jest.fn() },
       client: { findFirst: jest.fn(), create: jest.fn() },
+      samlServiceProvider: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn(),
+      },
       user: { findFirst: jest.fn(), create: jest.fn() },
       userRole: { create: jest.fn() },
       identityProvider: { findFirst: jest.fn(), create: jest.fn() },
@@ -313,6 +317,101 @@ describe('KeycloakImporterService', () => {
         dryRun: false,
       });
       expect(report.summary.clients.created).toBe(1);
+    });
+
+    it('imports a SAML client as a SAML service provider, not as an OAuth client', async () => {
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'https://sp.example.test/metadata',
+              protocol: 'saml',
+              frontchannelLogout: true,
+              attributes: {
+                saml_assertion_consumer_url_post: 'https://sp.example.test/acs',
+                saml_single_logout_service_url_post:
+                  'https://sp.example.test/slo',
+                saml_idp_initiated_sso_url_name: 'example',
+              },
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.client.create).not.toHaveBeenCalled();
+      expect(prisma.samlServiceProvider.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          realmId: 'realm-1',
+          entityId: 'https://sp.example.test/metadata',
+          acsUrl: 'https://sp.example.test/acs',
+          sloUrl: 'https://sp.example.test/slo',
+          sloBinding: 'post',
+          frontchannelLogout: true,
+          idpInitiatedSsoEnabled: true,
+          idpInitiatedSsoUrlName: 'example',
+        }),
+      });
+      expect(report.summary.clients.created).toBe(1);
+    });
+
+    it.each([true, false])(
+      'says that the roles of a SAML client are not imported (dry run: %s)',
+      async (dryRun) => {
+        const report = await service.importRealm(
+          {
+            ...mockKeycloakExport,
+            roles: {
+              ...mockKeycloakExport.roles,
+              client: {
+                'https://sp.example.test/metadata': [{ name: 'viewer' }],
+              },
+            },
+            clients: [
+              {
+                clientId: 'https://sp.example.test/metadata',
+                protocol: 'saml',
+                attributes: {
+                  saml_assertion_consumer_url_post:
+                    'https://sp.example.test/acs',
+                },
+              },
+            ],
+          },
+          { dryRun },
+        );
+        expect(report.warnings).toContainEqual({
+          entity: 'role',
+          message:
+            "Roles of SAML client 'https://sp.example.test/metadata' were not imported: a SAML application has no client roles",
+        });
+        expect(prisma.role.create).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({ name: 'viewer' }),
+          }),
+        );
+      },
+    );
+
+    it('skips a SAML client whose service provider exists', async () => {
+      prisma.samlServiceProvider.findUnique.mockResolvedValue({ id: 'sp-1' });
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'https://sp.example.test/metadata',
+              protocol: 'saml',
+              attributes: {
+                saml_assertion_consumer_url_post: 'https://sp.example.test/acs',
+              },
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.samlServiceProvider.create).not.toHaveBeenCalled();
+      expect(report.summary.clients.skipped).toBe(1);
     });
 
     it('imports exact redirect URIs with exact matching', async () => {

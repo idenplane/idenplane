@@ -24,6 +24,7 @@ import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { SamlIdpService } from './saml-idp.service.js';
 import { CreateSamlSpDto } from './dto/create-saml-sp.dto.js';
 import { UpdateSamlSpDto } from './dto/update-saml-sp.dto.js';
+import { ReadSamlMetadataDto } from '../identity-providers/dto/read-saml-metadata.dto.js';
 import {
   RateLimitGuard,
   RateLimitByIp,
@@ -53,6 +54,26 @@ export class SamlSpAdminController {
   })
   create(@CurrentRealm() realm: Realm, @Body() dto: CreateSamlSpDto) {
     return this.samlIdpService.createSp(realm, dto);
+  }
+
+  @Post('metadata')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary:
+      'Read SAML service provider metadata (pasted or from a URL) into service provider fields; stores nothing',
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'The fields the metadata fills (entityId, acsUrl, validRedirectUris, sloUrl, sloBinding, certificate, nameIdFormat, signAssertions) and warnings',
+  })
+  @ApiResponse({ status: 400, description: 'Unusable metadata or URL' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized — missing or invalid admin API key',
+  })
+  readMetadata(@Body() dto: ReadSamlMetadataDto) {
+    return this.samlIdpService.readSpMetadata(dto);
   }
 
   @Get()

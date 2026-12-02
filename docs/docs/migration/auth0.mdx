@@ -49,10 +49,35 @@ curl -s -H "Authorization: Bearer ${AUTH0_TOKEN}" \
   "https://${AUTH0_DOMAIN}/api/v2/roles?fields=name,description,permissions" \
   -o roles.json
 
-# Export connections
+# Export connections (with their ids, which organizations refer to)
 curl -s -H "Authorization: Bearer ${AUTH0_TOKEN}" \
-  "https://${AUTH0_DOMAIN}/api/v2/connections?fields=name,strategy,enabled_clients,options" \
+  "https://${AUTH0_DOMAIN}/api/v2/connections?fields=id,name,strategy,enabled_clients,options" \
   -o connections.json
+
+# Export organizations, each with its members (and their organization
+# roles) and its enabled connections
+curl -s -H "Authorization: Bearer ${AUTH0_TOKEN}" \
+  "https://${AUTH0_DOMAIN}/api/v2/organizations" -o organizations.json
+for org in $(jq -r '.[].id' organizations.json); do
+  curl -s -H "Authorization: Bearer ${AUTH0_TOKEN}" \
+    "https://${AUTH0_DOMAIN}/api/v2/organizations/${org}/members?fields=user_id,email,roles" \
+    -o "members-${org}.json"
+  curl -s -H "Authorization: Bearer ${AUTH0_TOKEN}" \
+    "https://${AUTH0_DOMAIN}/api/v2/organizations/${org}/enabled_connections" \
+    -o "connections-${org}.json"
+done
+```
+
+Then put each organization's members and enabled connections into it:
+
+```bash
+for org in $(jq -r '.[].id' organizations.json); do
+  jq --arg id "$org" \
+     --slurpfile m "members-${org}.json" \
+     --slurpfile c "connections-${org}.json" \
+     'map(if .id == $id then . + {members: $m[0], enabled_connections: $c[0]} else . end)' \
+     organizations.json > organizations.tmp && mv organizations.tmp organizations.json
+done
 ```
 
 ### Step 2: Combine Export Files
@@ -64,7 +89,8 @@ Create a combined export file:
   "users": [ /* contents of users.json */ ],
   "clients": [ /* contents of clients.json */ ],
   "roles": [ /* contents of roles.json */ ],
-  "connections": [ /* contents of connections.json */ ]
+  "connections": [ /* contents of connections.json */ ],
+  "organizations": [ /* contents of organizations.json */ ]
 }
 ```
 
@@ -78,6 +104,7 @@ The exported JSON contains:
 | `clients` | OAuth 2.0 client applications |
 | `roles` | Roles with permissions |
 | `connections` | Identity provider connections (social/enterprise) |
+| `organizations` | Organizations with `members` and `enabled_connections` (optional) |
 
 :::warning Sensitive Data
 Exported password hashes depend on Auth0's password hash configuration. See [Password Migration](#password-migration) for details.
@@ -154,13 +181,16 @@ The migration returns a detailed report:
     "roles": { "created": 25, "skipped": 5, "failed": 0 },
     "groups": { "created": 0, "skipped": 0, "failed": 0 },
     "scopes": { "created": 0, "skipped": 0, "failed": 0 },
-    "identityProviders": { "created": 5, "skipped": 1, "failed": 0 }
+    "identityProviders": { "created": 5, "skipped": 1, "failed": 0 },
+    "otpCredentials": { "created": 0, "skipped": 0, "failed": 0 },
+    "federatedIdentities": { "created": 0, "skipped": 0, "failed": 0 },
+    "organizations": { "created": 3, "skipped": 0, "failed": 0 }
   },
   "errors": [
     { "entity": "user", "name": "unknown", "error": "No username, email, or user_id" }
   ],
   "warnings": [
-    { "entity": "organizations", "message": "3 Auth0 organizations found. Use Idenplane's Organization module to recreate them." },
+    { "entity": "organization", "message": "Organization 'acme': its metadata (tier) was not imported: organizations have no metadata here" },
     { "entity": "connection", "message": "Database connection 'Username-Password-Connection' skipped — Auth0 DB connections don't map to identity providers" }
   ]
 }
@@ -386,17 +416,30 @@ Auth0 database connections (Username-Password-Authentication) are **not** migrat
 
 ## Organizations
 
-Auth0 Organizations are **not** automatically migrated:
+Each Auth0 organization in `organizations` becomes an [organization](/guides/organizations) of the target realm, after the users and connections are imported:
 
-```json
-{
-  "warnings": [
-    { "entity": "organizations", "message": "3 Auth0 organizations found. Use Idenplane's Organization module to recreate them." }
-  ]
-}
-```
+| Auth0 | Idenplane |
+|---|---|
+| `name` | `slug` (`_` becomes `-`) and `name` |
+| `display_name` | `displayName` |
+| `branding.logo_url` | `logoUrl` (an `http(s)` URL) |
+| `branding.colors.primary` | `primaryColor` (a hex colour) |
+| `members[].user_id` | a member: the user imported from that Auth0 user |
+| `members[].roles` named `owner` or `admin` | member role `owner` or `admin`; everyone else is `member` |
+| `enabled_connections[]` that were imported as identity providers | an [SSO connection](/guides/organization-sso) through that provider (SAML for `samlp`, OIDC otherwise) |
+| `assign_membership_on_login` on such a connection | `autoAssignMembers` on |
 
-Recreate organizations manually in Idenplane. See [Multi-Tenancy Documentation](/guides/authorization) for organization setup.
+Database connections need nothing: members sign in with their password as before. What does not map is named in `warnings` (`entity: "organization"`) and the rest of the organization is imported:
+
+- `metadata`: organizations have no metadata here;
+- branding colours other than the primary one (`page_background`): use a [realm theme](/guides/custom-themes);
+- organization roles other than `owner` and `admin`: those members are plain members; give them realm roles if your applications need them;
+- an enabled connection that was not imported as an identity provider (passwordless, `adfs`, `waad`, …): the organization has no SSO connection for it;
+- members whose user is not in the export (or was not imported).
+
+An organization whose `name` cannot be a slug (2 to 64 lower-case letters, digits and hyphens) is not imported and is listed in `errors`. An organization that already exists (same slug, for example from an earlier batch of the same export) is left as it is and counted as skipped, but the members of this batch are added to it, so importing users in batches works.
+
+Auth0 has no verified domains on an organization, so **home-realm discovery** (sending a sign-in to the organization's IdP by e-mail domain) stays off: verify the organization's domains and turn on `ssoRedirectByEmailDomain` if you want it (see [Organization SSO](/guides/organization-sso)). `autoAssignMembers` also adds users with a verified address in a verified domain once you add one.
 
 ---
 
@@ -508,13 +551,9 @@ Update applications to use Idenplane endpoints:
 
 Social identity links are not imported, and there is no self-service "link account" page. A user is linked to a provider when they sign in through it: Idenplane matches an existing account by e-mail only when the provider has `trustEmail` on. The importer turns it off, so a migrated user's first social sign-in would create a second account. Turn `trustEmail` on for providers whose verified e-mail you trust before users sign in through them.
 
-### 6. Recreate Organizations
+### 6. Check Organizations
 
-Auth0 Organizations need to be manually recreated:
-
-1. Create organizations in Idenplane
-2. Assign users to organizations
-3. Configure organization-specific settings
+Organizations are imported with their members and SSO connections (see [Organizations](#organizations)). Review the `organization` warnings, verify each organization's e-mail domains, and turn on home-realm discovery where you used Auth0's identifier-first organization login.
 
 ### 7. Notify Users
 

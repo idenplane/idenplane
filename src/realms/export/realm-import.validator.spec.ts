@@ -221,6 +221,27 @@ describe('validateV2Import', () => {
     );
   });
 
+  it('checks the signing key rotation settings', () => {
+    const p = base();
+    p['realm'].signingKeyRotationDays = 30;
+    p['realm'].signingKeyPrePublishHours = 48;
+    p['realm'].signingKeyRetainDays = 60;
+    expect(validateV2Import(p).problems).toEqual([]);
+
+    p['realm'].signingKeyRotationDays = 1;
+    p['realm'].signingKeyPrePublishHours = 24;
+    p['realm'].signingKeyRetainDays = 5000;
+    const byPath = new Map(
+      validateV2Import(p).problems.map((x) => [x.path, x.message]),
+    );
+    expect(byPath.get('realm.signingKeyPrePublishHours')).toContain(
+      'shorter than the rotation period',
+    );
+    expect(byPath.get('realm.signingKeyRetainDays')).toContain(
+      'between 0 and 3650',
+    );
+  });
+
   it('requires the fields without a default', () => {
     const p = base();
     delete p['clients'][0].clientId;

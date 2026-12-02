@@ -1,5 +1,9 @@
 import apiClient from './client';
-import type { SamlAttributeStatements, SamlServiceProvider } from '../types';
+import type {
+  SamlAttributeStatements,
+  SamlServiceProvider,
+  SamlSpMetadataImport,
+} from '../types';
 
 export async function getSamlSps(
   realmName: string,
@@ -25,13 +29,38 @@ export interface CreateSamlSpPayload {
   name: string;
   acsUrl: string;
   enabled?: boolean;
-  sloUrl?: string;
-  certificate?: string;
+  /** null clears it on update. */
+  sloUrl?: string | null;
+  sloBinding?: 'redirect' | 'post';
+  frontchannelLogout?: boolean;
+  /** null clears it on update. */
+  certificate?: string | null;
   nameIdFormat?: string;
   signAssertions?: boolean;
   signResponses?: boolean;
+  signatureAlgorithm?: 'rsa-sha256' | 'rsa-sha512';
+  /** The server refuses true without an `idpInitiatedSsoUrlName` (400). */
+  idpInitiatedSsoEnabled?: boolean;
+  /** Unique in the realm (409 otherwise). */
+  idpInitiatedSsoUrlName?: string | null;
+  idpInitiatedSsoRelayState?: string | null;
   attributeStatements?: SamlAttributeStatements;
   validRedirectUris?: string[];
+}
+
+/**
+ * Reads SP metadata (pasted XML or an https URL) into service provider
+ * fields, with warnings to check by hand; stores nothing (400 when unusable).
+ */
+export async function readSamlSpMetadata(
+  realmName: string,
+  source: { xml: string } | { url: string },
+): Promise<SamlSpMetadataImport> {
+  const { data } = await apiClient.post<SamlSpMetadataImport>(
+    `/realms/${realmName}/saml-service-providers/metadata`,
+    source,
+  );
+  return data;
 }
 
 export async function createSamlSp(

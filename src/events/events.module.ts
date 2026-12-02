@@ -4,6 +4,7 @@ import { EventsController } from './events.controller.js';
 import { EventsCleanupService } from './events-cleanup.service.js';
 import { AuditExportService } from './audit-export.service.js';
 import { AuditStreamsService } from './audit-streams.service.js';
+import { AdminEventChainService } from './admin-event-chain.service.js';
 import { WebhooksModule } from '../webhooks/webhooks.module.js';
 
 @Global()
@@ -15,6 +16,7 @@ import { WebhooksModule } from '../webhooks/webhooks.module.js';
     EventsCleanupService,
     AuditExportService,
     AuditStreamsService,
+    AdminEventChainService,
   ],
   exports: [EventsService, AuditStreamsService],
 })

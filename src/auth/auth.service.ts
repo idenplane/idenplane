@@ -52,7 +52,7 @@ import { loadUserGrants } from './user-grants.js';
 import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
 import { UserFederationService } from '../user-federation/user-federation.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
-import { ACR_PASSWORD, ACR_MFA } from '../authn-core/acr.js';
+import { ACR_PASSWORD, ACR_MFA, satisfiesAcr } from '../authn-core/acr.js';
 import type { PluginManagerService } from '../plugins/plugin-manager.service.js';
 import type { Client, Prisma, ProtocolMapper, Realm } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -1569,31 +1569,47 @@ export class AuthService {
       );
     }
 
-    // Check MFA — device code flow does not support interactive MFA
-    const mfaEnabled = await this.mfaService.isMfaEnabled(user.id);
-    if (mfaEnabled) {
+    // The approval was made on the verification page, through the hosted
+    // login (second factor included), and recorded the level it reached.
+    // A user who has or needs a second factor gets tokens only from an
+    // approval made at that level or above: a code approved before 0.23.0
+    // (no level recorded) or from a session older than the user's MFA is
+    // refused, as it always was.
+    const acr = deviceCode.satisfiedAcr ?? ACR_PASSWORD;
+    if (
+      !satisfiesAcr(acr, ACR_MFA) &&
+      (await this.mfaService.isMfaRequired(realm, user.id))
+    ) {
       throw new OAuthTokenError(
         'invalid_grant',
-        'MFA verification required. Device code grant does not support MFA. Use authorization_code grant instead.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const mfaRequired = await this.mfaService.isMfaRequired(realm, user.id);
-    if (mfaRequired) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'MFA setup required. Use authorization_code grant to complete MFA setup.',
+        'The approval did not include the second factor this account requires. Approve the device again.',
         HttpStatus.BAD_REQUEST,
       );
     }
 
-    // Clean up the device code
-    await this.prisma.deviceCode.delete({ where: { id: deviceCode.id } });
+    // Single use: of concurrent polls, only the one that removes the code
+    // gets tokens.
+    const { count } = await this.prisma.deviceCode.deleteMany({
+      where: { id: deviceCode.id, approved: true },
+    });
+    if (count !== 1) {
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'The device code has already been used',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
 
+    // The session carries how the user signed in to approve, as one from
+    // the authorization code flow does (so refresh keeps acr/amr).
+    const authTime = deviceCode.authTime ?? new Date();
     const session = this.newSession(realm, {
       userId: user.id,
       ipAddress: ip,
       userAgent,
+      satisfiedAcr: acr,
+      amr: deviceCode.amr,
+      authTime,
     });
 
     void this.eventsService.recordLoginEvent({
@@ -1616,9 +1632,9 @@ export class AuthService {
       session,
       deviceCode.scope ?? undefined,
       undefined,
-      new Date(),
-      undefined,
-      undefined,
+      authTime,
+      acr,
+      deviceCode.amr,
       undefined,
       await this.clientAllowsOfflineAccess(client.id),
       { binding, resources },
