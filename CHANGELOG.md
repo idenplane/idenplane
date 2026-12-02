@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Java SDK publishes to Maven Central again.** The `java-v1.2.0` publish failed at signing with `gpg: signing failed: No pinentry`. `actions/setup-java` v6 defaults its new `gpg-passphrase-env-var` to `GPG_PASSPHRASE` and tells `maven-gpg-plugin` to read the passphrase from that variable, but `publish-java.yml` passes it in `MAVEN_GPG_PASSPHRASE`, so the plugin got no passphrase. The workflow now names `MAVEN_GPG_PASSPHRASE` in `gpg-passphrase-env-var`, and uses the non-deprecated `server-username-env-var` and `server-password-env-var` inputs. The Android publish signs with Gradle and was not affected.
+
 ## [0.21.0] - 2026-12-02
 
 Features that were stored but did nothing now work. LDAP providers sync on a schedule, update and disable users, page their searches, map attributes and groups, and report failures instead of "Synced 0"; an LDAP password no longer signs in a local user of the same username. Applications can ask for authorization decisions about a user, and a client can require a policy before tokens are issued. Users can sign in with an emailed link or code from the login page, and manage their sessions, applications, email address and linked accounts in the account console. Every SDK can open the login page in the app's language and send `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` (reported by a user). Database migrations run at startup: read _Before you upgrade_.
