@@ -157,6 +157,12 @@ export const EXPORT_MODELS = {
       signingKeyRotationDays: 'Int @default',
       signingKeyPrePublishHours: 'Int @default',
       signingKeyRetainDays: 'Int @default',
+      clientRegistrationEnabled: 'Boolean @default',
+      clientRegistrationOpen: 'Boolean @default',
+      clientRegistrationGrantTypes: 'String[] @default',
+      clientRegistrationRedirectHosts: 'String[] @default',
+      clientRegistrationScopes: 'String[] @default',
+      clientRegistrationAuthMethods: 'String[] @default',
       rateLimitEnabled: 'Boolean @default',
       clientRateLimitPerMinute: 'Int @default',
       clientRateLimitPerHour: 'Int @default',
@@ -276,6 +282,9 @@ export const EXPORT_MODELS = {
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
       policyEnforcementMode: 'PolicyEnforcementMode @default',
+      tokenExchangeAudiences: 'String[] @default',
+      dynamicallyRegistered: 'Boolean @default',
+      registrationMetadata: 'Json?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },
@@ -290,6 +299,8 @@ export const EXPORT_MODELS = {
       realmId: REALM_ID,
       nhiIdentityId:
         'clients of NHI identities are not exported (listed under "omitted"); the identity and its credentials are not exported either',
+      registrationAccessTokenHash:
+        'the credential of the client configuration endpoint (RFC 7592); an imported registered client registers again or is managed in the admin API',
       createdAt: CREATED,
       updatedAt: UPDATED,
     },
@@ -971,6 +982,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   RecoveryCode: 'MFA recovery codes; ' + SECRET,
   WebAuthnCredential: 'passkeys; ' + SECRET,
   ApiKey: 'service account API keys (hashes); ' + SECRET,
+  ClientInitialAccessToken:
+    'initial access tokens for dynamic client registration (hashes); ' + SECRET,
   ScimProvisioningToken: 'SCIM bearer tokens (hashes); ' + SECRET,
   NhiCredential: 'NHI keys and certificates; ' + SECRET,
   PasswordHistory: 'old password hashes; ' + SECRET,

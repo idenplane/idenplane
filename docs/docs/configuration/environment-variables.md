@@ -327,6 +327,12 @@ The admin API has its own per-IP limits:
 | `ADMIN_IP_RL_PER_MINUTE`      | `5`     | No       | Admin console sign-in attempts per client IP per minute                 |
 | `ADMIN_IP_RL_PER_HOUR`        | `50`    | No       | The same, per hour                                                      |
 
+The [dynamic client registration](../guides/dynamic-client-registration.mdx) endpoints have a tighter one, counted like the global throttle (in Redis when it is set):
+
+| Variable                         | Default | Required | Description                                                       |
+| -------------------------------- | ------- | -------- | ----------------------------------------------------------------- |
+| `CLIENT_REGISTRATION_RATE_LIMIT` | `20`    | No       | Requests per client IP per minute to each registration endpoint |
+
 ---
 
 ## Performance Tuning

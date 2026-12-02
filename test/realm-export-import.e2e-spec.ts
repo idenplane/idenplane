@@ -198,6 +198,11 @@ describe('Realm export/import, format 2 (e2e)', () => {
         captchaProvider: 'hcaptcha',
         defaultLocale: 'de',
         supportedLocales: ['en', 'de'],
+        // A registration policy the import accepts (not the defaults).
+        clientRegistrationGrantTypes: ['authorization_code', 'client_credentials'],
+        clientRegistrationRedirectHosts: ['app.example.com', '*.example.org'],
+        clientRegistrationScopes: ['rx-scope'],
+        clientRegistrationAuthMethods: ['private_key_jwt', 'client_secret_post'],
         smtpPassword: enc('smtp-pass'),
         recaptchaSecretKey: enc('recaptcha-secret'),
         hcaptchaSecretKey: enc('hcaptcha-secret'),
@@ -329,6 +334,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
       // Keys only for the private_key_jwt clients (a Json column takes no
       // plain null).
       delete g['jwks'];
+      // Token exchange audiences must be clients in the file.
+      g['tokenExchangeAudiences'] = ['svc', 'signer-uri'];
       const row = await p.client.create({
         data: {
           ...g,

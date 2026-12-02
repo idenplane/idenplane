@@ -227,6 +227,16 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/token-exchange',
+          label: 'Token Exchange',
+        },
+        {
+          type: 'doc',
+          id: 'guides/dynamic-client-registration',
+          label: 'Dynamic Client Registration',
+        },
+        {
+          type: 'doc',
           id: 'guides/registration-captcha',
           label: 'Self-Registration and CAPTCHA',
         },

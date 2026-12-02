@@ -25,6 +25,10 @@ import {
   isValidClientScopeName,
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
+import {
+  keycloakRegistrationPolicy,
+  keycloakTokenExchange,
+} from './keycloak-client-registration.js';
 import { keycloakSamlServiceProvider } from './keycloak-saml-clients.js';
 import { normalizeLocaleTag } from '../theme/i18n.service.js';
 import { wouldCreateCycle } from '../roles/effective-roles.js';
@@ -320,9 +324,17 @@ export class KeycloakImporterService {
           message: `Locales not available in Idenplane were left out: ${locales.dropped.join(', ')}`,
         });
       }
+      const registration = keycloakRegistrationPolicy(data);
+      if (registration.warning) {
+        report.warnings.push({
+          entity: 'realm',
+          message: registration.warning,
+        });
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
+          ...registration.settings,
           displayName: data.displayName,
           enabled: data.enabled ?? true,
           registrationAllowed: data.registrationAllowed ?? false,
@@ -808,8 +820,15 @@ export class KeycloakImporterService {
         if (auth.warning) {
           report.warnings.push({ entity: 'client', message: auth.warning });
         }
+        const exchange = keycloakTokenExchange(client);
+        if (exchange.warning) {
+          report.warnings.push({ entity: 'client', message: exchange.warning });
+        }
         if (!dryRun) {
-          const grantTypes = this.mapKeycloakGrantTypes(client);
+          const grantTypes = [
+            ...this.mapKeycloakGrantTypes(client),
+            ...(exchange.grantType ? [exchange.grantType] : []),
+          ];
           const secretHash =
             client.secret && auth.keepSecret
               ? await this.crypto.hashSecret(client.secret)

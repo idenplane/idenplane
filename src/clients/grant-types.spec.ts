@@ -22,13 +22,14 @@ async function grantTypeErrors(
 }
 
 describe('client grantTypes', () => {
-  it('lists every grant type discovery publishes, the API key grant and device code among them', () => {
+  it('lists every grant type discovery publishes, the API key grant, device code and token exchange among them', () => {
     expect(SUPPORTED_GRANT_TYPES).toEqual([
       'authorization_code',
       'client_credentials',
       'password',
       'refresh_token',
       'urn:ietf:params:oauth:grant-type:device_code',
+      'urn:ietf:params:oauth:grant-type:token-exchange',
       'urn:idenplane:params:oauth:grant-type:api-key',
     ]);
   });

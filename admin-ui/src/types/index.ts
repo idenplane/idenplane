@@ -100,6 +100,18 @@ export interface Realm {
   signingKeyPrePublishHours?: number;
   /** A replaced key stays published this many days (0 = automatic). */
   signingKeyRetainDays?: number;
+  /** Dynamic client registration (RFC 7591/7592); off by default. */
+  clientRegistrationEnabled?: boolean;
+  /** Registration without an initial access token. */
+  clientRegistrationOpen?: boolean;
+  /** Registration policy: grant types a registered client may use. */
+  clientRegistrationGrantTypes?: string[];
+  /** Registration policy: redirect URI hosts (`*.example.com` for subdomains); empty = none. */
+  clientRegistrationRedirectHosts?: string[];
+  /** Registration policy: realm client scopes a registered client may ask for. */
+  clientRegistrationScopes?: string[];
+  /** Registration policy: token endpoint auth methods a registered client may use. */
+  clientRegistrationAuthMethods?: string[];
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
@@ -215,6 +227,10 @@ export interface Client {
   jwksUri?: string | null;
   /** Set for the OAuth client of an NHI identity (managed there). */
   nhiIdentityId?: string | null;
+  /** Token exchange (RFC 8693): client_ids this client may exchange tokens for. */
+  tokenExchangeAudiences?: string[];
+  /** Registered through dynamic client registration (RFC 7591). */
+  dynamicallyRegistered?: boolean;
   createdAt: string;
   updatedAt: string;
 }

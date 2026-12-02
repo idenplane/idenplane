@@ -5,6 +5,7 @@ import type { Realm, User, Client, Role, NhiIdentity, ConsentCategory,
 import type { LoginEvent, AdminEvent } from '../../api/events';
 import type { RealmStats, FailedLoginHeatmap } from '../../api/stats';
 import type { LockedUser } from '../../api/bruteForce';
+import type { InitialAccessToken } from '../../api/initialAccessTokens';
 import type { AuthFlow, FlowBindings } from '../../api/authFlows';
 import type { UpgradeAuditEntry, PreUpgradeValidationResult, UpgradeHealthResult, RollbackCapability } from '../../api/upgrade';
 import type { NhiIdentityType, NhiLifecycleStatus } from '../../api/nhi';
@@ -111,6 +112,23 @@ export function makeClient(overrides: Partial<Client> = {}): Client {
     serviceAccountUserId: null,
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function makeInitialAccessToken(
+  overrides: Partial<InitialAccessToken> = {},
+): InitialAccessToken {
+  return {
+    id: 'iat-1',
+    timestamp: 1704067200,
+    expiration: 86400,
+    count: 5,
+    remainingCount: 3,
+    expiresAt: '2099-01-02T00:00:00.000Z',
+    createdAt: '2024-01-01T00:00:00.000Z',
+    createdBy: 'admin-1',
+    expired: false,
     ...overrides,
   };
 }

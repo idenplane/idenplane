@@ -9,6 +9,7 @@ import { BackchannelLogoutModule } from '../tokens/backchannel-logout.module.js'
 import { SessionRiskEnrollmentModule } from '../continuous-verification/session-risk-enrollment.module.js';
 import { ServiceAccountsModule } from '../service-accounts/service-accounts.module.js';
 import { AuthorizationCoreModule } from '../authorization/authorization-core.module.js';
+import { TokenExchangeModule } from '../token-exchange/token-exchange.module.js';
 
 @Module({
   imports: [
@@ -22,6 +23,8 @@ import { AuthorizationCoreModule } from '../authorization/authorization-core.mod
     ServiceAccountsModule,
     // A client's authorization policy is checked before tokens are issued.
     AuthorizationCoreModule,
+    // RFC 8693 token exchange.
+    TokenExchangeModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],
