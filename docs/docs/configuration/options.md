@@ -448,7 +448,7 @@ DELETE /admin/realms/{realm}/clients/{clientId}/default-client-scopes/{scopeId}
 
 ## Role Configuration
 
-Idenplane creates no default roles in a realm. A role has a `name` and a `description`; there are no composite roles.
+Idenplane creates no default roles in a realm. A role has a `name` and a `description`. A realm or client role can be **composite**: it contains other realm and client roles, which whoever holds it holds too, transitively (in tokens, userinfo, introspection and authorization policies). A change that would make a role contain itself is refused with `400`.
 
 ```bash
 # Create realm role
@@ -465,7 +465,19 @@ curl -X POST http://localhost:3000/admin/realms/{realm}/users/{userId}/role-mapp
   -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"roleNames": ["admin"]}'
+
+# Make it composite: admin now also grants viewer and a client role
+curl -X POST http://localhost:3000/admin/realms/{realm}/roles/admin/composites \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"realmRoles": ["viewer"], "clientRoles": [{"clientId": "billing-api", "roles": ["invoice:read"]}]}'
+
+# Every role a user holds (direct, through groups, through composites)
+curl http://localhost:3000/admin/realms/{realm}/users/{userId}/role-mappings/effective \
+  -H "Authorization: Bearer $TOKEN"
 ```
+
+Client roles have the same `composites` endpoints under `/admin/realms/{realm}/clients/{clientId}/roles/{role}/composites`. Groups take client roles with `/admin/realms/{realm}/groups/{groupId}/role-mappings/clients/{clientId}`.
 
 ---
 

@@ -104,3 +104,65 @@ export async function removeUserClientRoles(
     { data: { roleNames } },
   );
 }
+
+// ─── Composite Roles ─────────────────────────────────────
+
+/** A role a composite role contains; `client` is set for a client role. */
+export type ContainedRole = Role & { client: { clientId: string } | null };
+
+/** Roles to add to or remove from a composite role. */
+export interface CompositeRolesBody {
+  realmRoles?: string[];
+  clientRoles?: Array<{ clientId: string; roles: string[] }>;
+}
+
+export async function getRealmRoleComposites(
+  realmName: string,
+  roleName: string,
+): Promise<ContainedRole[]> {
+  const { data } = await apiClient.get<ContainedRole[]>(
+    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
+  );
+  return data;
+}
+
+export async function addRealmRoleComposites(
+  realmName: string,
+  roleName: string,
+  body: CompositeRolesBody,
+): Promise<ContainedRole[]> {
+  const { data } = await apiClient.post<ContainedRole[]>(
+    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
+    body,
+  );
+  return data;
+}
+
+export async function removeRealmRoleComposites(
+  realmName: string,
+  roleName: string,
+  body: CompositeRolesBody,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
+    { data: body },
+  );
+}
+
+// ─── Effective Roles ─────────────────────────────────────
+
+/** Every role a user holds: direct, through groups and through composites. */
+export interface EffectiveRoles {
+  realmRoles: string[];
+  clientRoles: Record<string, string[]>;
+}
+
+export async function getUserEffectiveRoles(
+  realmName: string,
+  userId: string,
+): Promise<EffectiveRoles> {
+  const { data } = await apiClient.get<EffectiveRoles>(
+    `/realms/${realmName}/users/${userId}/role-mappings/effective`,
+  );
+  return data;
+}

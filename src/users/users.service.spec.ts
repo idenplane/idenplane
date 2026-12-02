@@ -187,6 +187,148 @@ describe('UsersService', () => {
 
       expect(result).toEqual({ users: [], total: 0 });
     });
+
+    describe('filters', () => {
+      beforeEach(() => {
+        prisma.user.findMany.mockResolvedValue([]);
+        prisma.user.count.mockResolvedValue(0);
+      });
+      const where = () => prisma.user.findMany.mock.calls[0][0].where;
+
+      it('keeps the default search a case-insensitive substring', async () => {
+        await service.findAll(mockRealm, 0, 10, { search: 'ali' });
+        expect(where()).toEqual({
+          realmId: 'realm-1',
+          OR: [
+            { username: { contains: 'ali', mode: 'insensitive' } },
+            { email: { contains: 'ali', mode: 'insensitive' } },
+            { firstName: { contains: 'ali', mode: 'insensitive' } },
+            { lastName: { contains: 'ali', mode: 'insensitive' } },
+          ],
+        });
+      });
+
+      it('matches whole values with exact', async () => {
+        await service.findAll(mockRealm, 0, 10, {
+          username: 'alice',
+          exact: true,
+        });
+        expect(where().AND).toEqual([
+          { username: { equals: 'alice', mode: 'insensitive' } },
+        ]);
+      });
+
+      it('filters on custom attributes of the realm (q)', async () => {
+        await service.findAll(mockRealm, 0, 10, {
+          q: 'department:sales team:"Platform Ops"',
+        });
+        expect(where().AND).toEqual([
+          {
+            attributes: {
+              some: {
+                attribute: { realmId: 'realm-1', name: 'department' },
+                value: { contains: 'sales', mode: 'insensitive' },
+              },
+            },
+          },
+          {
+            attributes: {
+              some: {
+                attribute: { realmId: 'realm-1', name: 'team' },
+                value: { contains: 'Platform Ops', mode: 'insensitive' },
+              },
+            },
+          },
+        ]);
+      });
+
+      it('filters on direct group membership, by id or name', async () => {
+        prisma.group.findFirst.mockResolvedValue({ id: 'g-1' });
+        await service.findAll(mockRealm, 0, 10, { group: 'staff' });
+        expect(prisma.group.findFirst).toHaveBeenCalledWith({
+          where: {
+            realmId: 'realm-1',
+            OR: [{ id: 'staff' }, { name: 'staff' }],
+          },
+          select: { id: true },
+        });
+        expect(where().AND).toEqual([
+          { userGroups: { some: { groupId: 'g-1' } } },
+        ]);
+      });
+
+      it('matches no one for an unknown group or role, without a query', async () => {
+        prisma.group.findFirst.mockResolvedValue(null);
+        expect(
+          await service.findAll(mockRealm, 0, 10, { group: 'nope' }),
+        ).toEqual({ users: [], total: 0 });
+        prisma.role.findFirst.mockResolvedValue(null);
+        expect(
+          await service.findAll(mockRealm, 0, 10, { role: 'nope' }),
+        ).toEqual({ users: [], total: 0 });
+        expect(prisma.user.findMany).not.toHaveBeenCalled();
+      });
+
+      it('finds role holders through composites, groups and subgroups', async () => {
+        prisma.role.findFirst.mockResolvedValue({ id: 'viewer' });
+        // manager contains viewer.
+        prisma.roleComposite.findMany.mockImplementation(({ where: w }: any) =>
+          Promise.resolve(
+            w.childRoleId.in.includes('viewer')
+              ? [{ parentRoleId: 'manager' }]
+              : [],
+          ),
+        );
+        prisma.groupRole.findMany.mockResolvedValue([{ groupId: 'g-top' }]);
+        prisma.group.findMany
+          .mockResolvedValueOnce([{ id: 'g-sub' }])
+          .mockResolvedValueOnce([]);
+
+        await service.findAll(mockRealm, 0, 10, { role: 'viewer' });
+
+        expect(prisma.role.findFirst).toHaveBeenCalledWith({
+          where: { realmId: 'realm-1', clientId: null, name: 'viewer' },
+          select: { id: true },
+        });
+        expect(where().AND).toEqual([
+          {
+            OR: [
+              {
+                userRoles: { some: { roleId: { in: ['viewer', 'manager'] } } },
+              },
+              {
+                userGroups: {
+                  some: { groupId: { in: ['g-top', 'g-sub'] } },
+                },
+              },
+            ],
+          },
+        ]);
+      });
+
+      it('finds holders of a client role', async () => {
+        prisma.client.findFirst.mockResolvedValueOnce({ id: 'client-db-1' });
+        prisma.role.findFirst.mockResolvedValue({ id: 'read' });
+        prisma.groupRole.findMany.mockResolvedValue([]);
+
+        await service.findAll(mockRealm, 0, 10, {
+          role: 'invoice:read',
+          roleClient: 'billing',
+        });
+
+        expect(prisma.role.findFirst).toHaveBeenCalledWith({
+          where: {
+            realmId: 'realm-1',
+            clientId: 'client-db-1',
+            name: 'invoice:read',
+          },
+          select: { id: true },
+        });
+        expect(where().AND).toEqual([
+          { OR: [{ userRoles: { some: { roleId: { in: ['read'] } } } }] },
+        ]);
+      });
+    });
   });
 
   describe('findById', () => {

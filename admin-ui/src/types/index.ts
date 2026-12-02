@@ -274,6 +274,8 @@ export interface Role {
   clientId: string | null;
   name: string;
   description: string | null;
+  /** Set by role lists: whether the role contains other roles. */
+  composite?: boolean;
   createdAt: string;
   updatedAt: string;
 }

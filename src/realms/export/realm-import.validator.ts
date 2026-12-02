@@ -574,7 +574,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const roles = list(payload, 'roles', 'roles');
   roles.forEach((r, i) => {
     const path = `roles[${i}]`;
-    row('Role', r, path, ['clientId']);
+    row('Role', r, path, ['clientId', 'composites']);
     const clientId = r['clientId'] ?? null;
     if (clientId !== null && typeof clientId !== 'string') {
       fail(`${path}.clientId`, 'must be a clientId or null');
@@ -602,6 +602,45 @@ export function validateV2Import(payload: Item): ValidatedImport {
       }),
     ),
   );
+  // Composite roles: each contained role must exist, and no role may end up
+  // containing itself.
+  const containedBy = new Map<string, string[]>();
+  roles.forEach((r, i) => {
+    const path = `roles[${i}].composites`;
+    const refs = roleRefs(r, 'composites', path);
+    refs.forEach((ref, j) =>
+      pendingRoleRefs.push({ path: `${path}[${j}]`, ref }),
+    );
+    if (typeof r['name'] === 'string') {
+      const key = roleKey({
+        name: r['name'],
+        clientId: (r['clientId'] as string) ?? null,
+      });
+      containedBy.set(key, refs.map(roleKey));
+    }
+  });
+  roles.forEach((r, i) => {
+    if (typeof r['name'] !== 'string') return;
+    const start = roleKey({
+      name: r['name'],
+      clientId: (r['clientId'] as string) ?? null,
+    });
+    const seen = new Set<string>();
+    const stack = [...(containedBy.get(start) ?? [])];
+    while (stack.length > 0) {
+      const key = stack.pop()!;
+      if (key === start) {
+        fail(
+          `roles[${i}].composites`,
+          `'${r['name']}' contains itself (directly or through other roles)`,
+        );
+        return;
+      }
+      if (seen.has(key)) continue;
+      seen.add(key);
+      stack.push(...(containedBy.get(key) ?? []));
+    }
+  });
 
   const groups = list(payload, 'groups', 'groups');
   const parentOf = new Map<string, string | null>();

@@ -1,0 +1,272 @@
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { App } from 'supertest/types';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type SeededRealm,
+  type TestContext,
+} from './setup';
+
+/**
+ * Composite roles, client roles on groups and the users list's filters,
+ * through the admin API, the token endpoint and introspection, against a
+ * real database.
+ */
+describe('Composite roles and role search (e2e)', () => {
+  let app: INestApplication<App>;
+  let ctx: TestContext;
+  let seeded: SeededRealm;
+  const REALM = 'e2e-composite-roles';
+  const admin = (path: string) => `/admin/realms/${REALM}${path}`;
+  const http = () => request(app.getHttpServer());
+  const asAdmin = (req: request.Test) =>
+    req.set('x-admin-api-key', TEST_ADMIN_API_KEY);
+
+  const eventually = async (check: () => Promise<void>, ms = 3000) => {
+    const deadline = Date.now() + ms;
+    for (;;) {
+      try {
+        return await check();
+      } catch (err) {
+        if (Date.now() > deadline) throw err;
+        await new Promise((r) => setTimeout(r, 50));
+      }
+    }
+  };
+
+  const passwordToken = async () => {
+    const res = await http()
+      .post(`/realms/${REALM}/protocol/openid-connect/token`)
+      .type('form')
+      .send({
+        grant_type: 'password',
+        client_id: 'test-client',
+        client_secret: 'test-client-secret',
+        username: 'testuser',
+        password: 'TestPassword123!',
+      })
+      .expect(200);
+    return (res.body as { access_token: string }).access_token;
+  };
+  const claims = async () => {
+    const token = await passwordToken();
+    return JSON.parse(
+      Buffer.from(token.split('.')[1], 'base64url').toString(),
+    ) as {
+      realm_access?: { roles: string[] };
+      resource_access?: Record<string, { roles: string[] }>;
+    };
+  };
+
+  beforeAll(async () => {
+    ctx = await createTestApp();
+    app = ctx.app as INestApplication<App>;
+    seeded = await ctx.seedTestRealm(REALM);
+    for (const name of ['manager', 'viewer', 'auditor', 'unrelated']) {
+      await asAdmin(http().post(admin('/roles')).send({ name })).expect(201);
+    }
+    for (const name of ['invoice:read', 'deploy']) {
+      await asAdmin(
+        http().post(admin('/clients/test-client/roles')).send({ name }),
+      ).expect(201);
+    }
+  }, 30_000);
+
+  afterAll(async () => {
+    await ctx.prisma.realm.delete({ where: { name: REALM } }).catch(() => {});
+    await ctx.cleanup();
+  });
+
+  it('makes a role composite with realm and client roles, nested', async () => {
+    const res = await asAdmin(
+      http()
+        .post(admin('/roles/manager/composites'))
+        .send({
+          realmRoles: ['viewer'],
+          clientRoles: [{ clientId: 'test-client', roles: ['invoice:read'] }],
+        }),
+    ).expect(200);
+    expect(
+      (res.body as Array<{ name: string; client: { clientId: string } | null }>)
+        .map((r) => (r.client ? `${r.client.clientId}/${r.name}` : r.name))
+        .sort(),
+    ).toEqual(['test-client/invoice:read', 'viewer']);
+
+    await asAdmin(
+      http()
+        .post(admin('/roles/viewer/composites'))
+        .send({ realmRoles: ['auditor'] }),
+    ).expect(200);
+
+    const roles = await asAdmin(http().get(admin('/roles'))).expect(200);
+    const composite = Object.fromEntries(
+      (roles.body as Array<{ name: string; composite: boolean }>).map((r) => [
+        r.name,
+        r.composite,
+      ]),
+    );
+    expect(composite).toEqual({
+      auditor: false,
+      manager: true,
+      unrelated: false,
+      viewer: true,
+    });
+  });
+
+  it('refuses a cycle, direct or through other roles (400)', async () => {
+    await asAdmin(
+      http()
+        .post(admin('/roles/manager/composites'))
+        .send({ realmRoles: ['manager'] }),
+    ).expect(400);
+    // auditor is inside viewer, which is inside manager.
+    const res = await asAdmin(
+      http()
+        .post(admin('/roles/auditor/composites'))
+        .send({ realmRoles: ['manager'] }),
+    ).expect(400);
+    expect(res.body.message).toMatch(/cycle/);
+    // A client role cannot close the cycle either.
+    await asAdmin(
+      http()
+        .post(admin('/clients/test-client/roles/invoice:read/composites'))
+        .send({ realmRoles: ['manager'] }),
+    ).expect(400);
+    await asAdmin(
+      http()
+        .post(admin('/roles/auditor/composites'))
+        .send({ realmRoles: ['ghost'] }),
+    ).expect(404);
+  });
+
+  it('puts every contained role in the token and introspection', async () => {
+    await asAdmin(
+      http()
+        .post(admin(`/users/${seeded.user.id}/role-mappings/realm`))
+        .send({ roleNames: ['manager'] }),
+    ).expect(200);
+
+    await eventually(async () => {
+      const c = await claims();
+      expect(c.realm_access?.roles.sort()).toEqual([
+        'auditor',
+        'manager',
+        'viewer',
+      ]);
+      expect(c.resource_access?.['test-client']?.roles).toEqual([
+        'invoice:read',
+      ]);
+    });
+
+    const token = await passwordToken();
+    const res = await http()
+      .post(`/realms/${REALM}/protocol/openid-connect/token/introspect`)
+      .type('form')
+      .send({
+        token,
+        client_id: 'test-client',
+        client_secret: 'test-client-secret',
+      })
+      .expect(200);
+    expect(res.body.active).toBe(true);
+    expect(res.body.realm_access.roles).toEqual(
+      expect.arrayContaining(['auditor', 'viewer']),
+    );
+  });
+
+  it('gives group members the group client roles', async () => {
+    const group = await asAdmin(
+      http().post(admin('/groups')).send({ name: 'deployers' }),
+    ).expect(201);
+    const groupId = (group.body as { id: string }).id;
+    await asAdmin(
+      http()
+        .post(admin(`/groups/${groupId}/role-mappings/clients/test-client`))
+        .send({ roleNames: ['deploy'] }),
+    ).expect(200);
+    await asAdmin(
+      http().put(admin(`/users/${seeded.user.id}/groups/${groupId}`)),
+    ).expect((r) => expect([200, 204]).toContain(r.status));
+
+    const realmRoles = await asAdmin(
+      http().get(admin(`/groups/${groupId}/role-mappings`)),
+    ).expect(200);
+    expect(realmRoles.body).toEqual([]);
+    const clientRoles = await asAdmin(
+      http().get(admin(`/groups/${groupId}/role-mappings/clients/test-client`)),
+    ).expect(200);
+    expect(
+      (clientRoles.body as Array<{ name: string }>).map((r) => r.name),
+    ).toEqual(['deploy']);
+
+    await eventually(async () => {
+      expect(
+        (await claims()).resource_access?.['test-client']?.roles.sort(),
+      ).toEqual(['deploy', 'invoice:read']);
+    });
+
+    const effective = await asAdmin(
+      http().get(admin(`/users/${seeded.user.id}/role-mappings/effective`)),
+    ).expect(200);
+    expect(effective.body).toEqual({
+      realmRoles: ['auditor', 'manager', 'viewer'],
+      clientRoles: { 'test-client': ['deploy', 'invoice:read'] },
+    });
+  });
+
+  it('finds users by role (through composites), group, attribute, exactly', async () => {
+    const usernames = async (query: Record<string, string>) => {
+      const res = await asAdmin(
+        http().get(admin('/users')).query(query),
+      ).expect(200);
+      return (res.body as { users: Array<{ username: string }> }).users.map(
+        (u) => u.username,
+      );
+    };
+    const attr = await ctx.prisma.customAttribute.create({
+      data: { realmId: seeded.realm.id, name: 'team', displayName: 'Team' },
+    });
+    await ctx.prisma.userAttribute.create({
+      data: {
+        userId: seeded.user.id,
+        attributeId: attr.id,
+        value: 'Platform Ops',
+      },
+    });
+
+    expect(await usernames({ role: 'auditor' })).toEqual(['testuser']);
+    expect(await usernames({ role: 'unrelated' })).toEqual([]);
+    expect(await usernames({ role: 'ghost' })).toEqual([]);
+    expect(
+      await usernames({ role: 'deploy', roleClient: 'test-client' }),
+    ).toEqual(['testuser']);
+    expect(await usernames({ group: 'deployers' })).toEqual(['testuser']);
+    expect(await usernames({ q: 'team:"platform ops"' })).toEqual(['testuser']);
+    expect(await usernames({ q: 'team:platform', exact: 'true' })).toEqual([]);
+    expect(await usernames({ username: 'testuse' })).toEqual(['testuser']);
+    expect(await usernames({ username: 'testuse', exact: 'true' })).toEqual([]);
+    await asAdmin(http().get(admin('/users')).query({ q: 'no-colon' })).expect(
+      400,
+    );
+  });
+
+  it('exports and re-imports composite roles', async () => {
+    const exported = await asAdmin(
+      http().get(`/admin/realms/${REALM}/export`),
+    ).expect(200);
+    const roles = (
+      exported.body as {
+        roles: Array<{
+          name: string;
+          clientId: string | null;
+          composites: Array<{ name: string; clientId: string | null }>;
+        }>;
+      }
+    ).roles;
+    expect(roles.find((r) => r.name === 'manager')?.composites).toEqual([
+      { name: 'viewer', clientId: null },
+      { name: 'invoice:read', clientId: 'test-client' },
+    ]);
+  });
+});

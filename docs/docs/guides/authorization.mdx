@@ -56,7 +56,7 @@ Idenplane defaults to DENY when no policy matches. This ensures secure access co
 
 ## Roles and Permissions
 
-Roles are the foundation of RBAC in Idenplane. Users can be assigned multiple roles, directly or through groups. Roles do not inherit from each other: there are no composite roles.
+Roles are the foundation of RBAC in Idenplane. Users can be assigned multiple roles, directly or through groups (realm roles and client roles). A composite role contains other roles: whoever holds it holds them too, transitively, and policies see them in `subject.roles` and `subject.clientRoles`.
 
 ### Assigning Roles to Users
 

@@ -16,9 +16,9 @@ function fakePrisma(rows: Record<string, unknown[]>, realm: unknown) {
         if (!m) {
           m = {
             findMany: jest.fn().mockResolvedValue(rows[model] ?? []),
-            findUnique: jest.fn().mockResolvedValue(
-              model === 'realm' ? realm : null,
-            ),
+            findUnique: jest
+              .fn()
+              .mockResolvedValue(model === 'realm' ? realm : null),
           };
           models.set(model, m);
         }
@@ -96,6 +96,11 @@ describe('RealmExportService', () => {
       { groupId: 'g2', roleId: 'role-2' },
       { groupId: 'g2', roleId: 'role-3' },
     ],
+    // admin contains client-admin, and a role of an NHI client (left out).
+    roleComposite: [
+      { parentRoleId: 'role-1', childRoleId: 'role-2' },
+      { parentRoleId: 'role-1', childRoleId: 'role-3' },
+    ],
     clientDefaultScope: [{ clientId: 'client-db-1', clientScopeId: 'scope-1' }],
     identityProvider: [
       { alias: 'google', clientId: 'g', clientSecret: 'google-secret' },
@@ -153,8 +158,18 @@ describe('RealmExportService', () => {
     expect(c).not.toHaveProperty('serviceAccountUserId');
 
     expect(out.roles).toEqual([
-      { name: 'admin', description: undefined, clientId: null },
-      { name: 'client-admin', description: undefined, clientId: 'my-app' },
+      {
+        name: 'admin',
+        description: undefined,
+        clientId: null,
+        composites: [{ name: 'client-admin', clientId: 'my-app' }],
+      },
+      {
+        name: 'client-admin',
+        description: undefined,
+        clientId: 'my-app',
+        composites: [],
+      },
     ]);
     // Sorted by name, so two exports of one realm compare equal.
     expect(out.groups.map((g: any) => g.name)).toEqual(['child', 'parent']);

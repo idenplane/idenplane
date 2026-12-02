@@ -113,7 +113,14 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
       }),
     ),
     roles: array(
-      model('Role', { clientId: { type: 'string', nullable: true } }),
+      model('Role', {
+        clientId: { type: 'string', nullable: true },
+        composites: {
+          ...roleRefs,
+          description:
+            'The roles this composite role contains (empty: not composite)',
+        },
+      }),
     ),
     groups: array(
       model('Group', {
