@@ -1,0 +1,122 @@
+---
+id: saml-applications
+title: SAML applications (Idenplane as SAML IdP)
+description: Sign users in to SAML 2.0 applications with Idenplane as their identity provider — register a service provider from its metadata, IdP-initiated SSO, Single Logout and signature algorithms.
+---
+
+# SAML applications
+
+Idenplane is a SAML 2.0 **identity provider** (IdP) for the applications of a realm. Each application is a **SAML service provider** (SP): **SAML Providers** in the admin console, `/admin/realms/{realm}/saml-service-providers` in the admin API.
+
+This page is about Idenplane **being** the IdP. To sign users in to Idenplane **through** an external SAML IdP, see [Sign in with a SAML identity provider](/guides/saml-identity-providers).
+
+## Endpoints
+
+| Endpoint | What it is |
+|---|---|
+| `GET /realms/{realm}/protocol/saml/descriptor` | The IdP metadata to give the application: entity ID, signing keys, SSO and logout endpoints. |
+| `GET`/`POST /realms/{realm}/protocol/saml` | Single sign-on (AuthnRequest, HTTP-Redirect and HTTP-POST bindings) and Single Logout (LogoutRequest and LogoutResponse, both bindings). |
+| `GET /realms/{realm}/protocol/saml/clients/{name}` | IdP-initiated SSO, for a service provider that has it on. |
+| `GET /realms/{realm}/protocol/saml/logout` | Logs the browser out of Idenplane and of every SAML application it signed in to. `POST` takes logout messages too. |
+
+The IdP entity ID is `{BASE_URL}/realms/{realm}`, as in Keycloak, so an application that trusted a Keycloak realm of the same name and URL keeps the same entity ID.
+
+## Register an application
+
+### From its metadata
+
+Most applications publish SAML SP metadata (an `EntityDescriptor` with an `SPSSODescriptor`). In the admin console, **SAML Providers → Create → Import metadata**: paste the XML or give its URL, check the fields it fills, and save. On an existing provider, **Update from metadata** fills the form the same way; nothing is saved until you save.
+
+The admin API does the same in two steps; the first stores nothing:
+
+```bash
+curl -X POST https://auth.example.com/admin/realms/acme/saml-service-providers/metadata \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"url": "https://app.example.com/saml/metadata"}'     # or {"xml": "<md:EntityDescriptor …"}
+```
+
+```json
+{
+  "fields": {
+    "entityId": "https://app.example.com/saml/metadata",
+    "acsUrl": "https://app.example.com/saml/acs",
+    "validRedirectUris": [],
+    "sloUrl": "https://app.example.com/saml/slo",
+    "sloBinding": "redirect",
+    "certificate": "-----BEGIN CERTIFICATE-----\n…",
+    "nameIdFormat": "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+    "signAssertions": true
+  },
+  "warnings": []
+}
+```
+
+Then `POST /admin/realms/{realm}/saml-service-providers` with these fields and a `name`.
+
+| Metadata | Field |
+|---|---|
+| `entityID` | `entityId` |
+| `AssertionConsumerService` with the HTTP-POST binding: the default one (`isDefault`, else the lowest `index`) | `acsUrl`; the others go to `validRedirectUris` (other ACS URLs a request may name) |
+| `SingleLogoutService`, HTTP-Redirect preferred, then HTTP-POST | `sloUrl`, `sloBinding` |
+| The first `KeyDescriptor` for signing (or without `use`) | `certificate`: the SP's requests must then be signed with it |
+| `NameIDFormat`: persistent, emailAddress, transient or unspecified, in that order | `nameIdFormat` |
+| `WantAssertionsSigned="true"` | `signAssertions` |
+
+`warnings` lists what Idenplane does not use: ACS endpoints with another binding than HTTP-POST (Idenplane answers over HTTP-POST only), more than one signing certificate, an encryption certificate (Idenplane does not encrypt assertions for service providers), a service provider that says it signs its requests but has no certificate.
+
+The document must be well-formed and is refused if it has a DTD or an entity (no XXE). A URL must be `https` and is fetched over the same SSRF-safe client as webhooks: a private or internal address is refused unless the deployment allows it with `WEBHOOK_ALLOW_PRIVATE_TARGETS`; paste the XML for an application on the internal network. The metadata's own signature is not checked: the admin vouches for what they import.
+
+### Settings
+
+| Field | Default | |
+|---|---|---|
+| `entityId`, `name`, `acsUrl` | | Required. |
+| `enabled` | `true` | A disabled provider gets no response and no logout. |
+| `validRedirectUris` | `[]` | Other ACS URLs an AuthnRequest may name, matched exactly. |
+| `certificate` | none | The SP's signing certificate (PEM or base64). With one, AuthnRequests and logout messages must be signed with it; without one, they are accepted unsigned. |
+| `nameIdFormat` | emailAddress | `emailAddress` (the email), `persistent` (the user ID), `transient` (new each time), `unspecified` (the username). |
+| `signAssertions`, `signResponses` | `true`, `true` | What Idenplane signs. |
+| `signatureAlgorithm` | `rsa-sha256` | `rsa-sha256` or `rsa-sha512`, for everything Idenplane signs for this SP (responses, assertions, logout messages; SHA-256 or SHA-512 digests to match). |
+| `sloUrl`, `sloBinding` | none, `redirect` | Where LogoutRequests and LogoutResponses go, over HTTP-Redirect or HTTP-POST. |
+| `frontchannelLogout` | `true` | Whether the SP takes part in Single Logout when it has an `sloUrl`. |
+| `idpInitiatedSsoEnabled`, `idpInitiatedSsoUrlName`, `idpInitiatedSsoRelayState` | off | [IdP-initiated SSO](#idp-initiated-sso). |
+| `attributeStatements` | the five default attributes | See [roles and groups to SAML applications](/guides/identity-provider-mappers#roles-and-groups-to-saml-applications). |
+
+The signature of what Idenplane signs is placed right after the element's `Issuer`, where the SAML schema puts it.
+
+## IdP-initiated SSO
+
+Some applications are started from a portal rather than from their own sign-in page: the IdP signs the user in and posts an **unsolicited** response (one with no `InResponseTo`) to the application. Turn it on per service provider with `idpInitiatedSsoEnabled: true` and a link name `idpInitiatedSsoUrlName` (letters, digits, `.`, `_`, `~`, `-`; unique in the realm). The link is
+
+```
+https://auth.example.com/realms/{realm}/protocol/saml/clients/{idpInitiatedSsoUrlName}
+```
+
+as in Keycloak (its **IDP-Initiated SSO URL name**). It signs the user in if needed (the realm's sign-in, MFA and custom flow as for any SAML sign-in), then posts a signed response to the provider's `acsUrl`. A `RelayState` query parameter (up to 1024 characters) is passed to the application; without one, `idpInitiatedSsoRelayState` is.
+
+It is **off by default** on every service provider. An unsolicited response answers no request the application made, so the application cannot tie it to a sign-in its user started: whoever sends a signed-in user the link signs them in to the application, and the application must protect itself against replay with the assertion's ID and time window. Turn it on only for applications that expect it.
+
+## Single Logout
+
+Each SAML sign-in records the service provider in the browser's SSO session, with the NameID and `SessionIndex` its assertion carried (one `SessionIndex` per session and service provider). When the user logs out, Idenplane logs them out of every service provider of the session that has an `sloUrl` and `frontchannelLogout` on, through the browser (front channel), one after the other:
+
+1. The logout starts at an application (its `LogoutRequest` to `/protocol/saml`, HTTP-Redirect or HTTP-POST), or at Idenplane: the account console's **Sign out**, or a link to `/realms/{realm}/protocol/saml/logout`.
+2. Idenplane ends the browser's session at once.
+3. The browser visits each other application with a signed `LogoutRequest` (in the application's `sloBinding`), and comes back with its `LogoutResponse`.
+4. Last, the application that asked gets a signed `LogoutResponse` (`Success`, with the second-level status `PartialLogout` when another application did not confirm), with its `RelayState`; a logout started at Idenplane ends on the signed-out page.
+
+What Idenplane checks on a `LogoutRequest`, as on an AuthnRequest: strict XML (no DTD, comment or CDATA), the service provider exists and is enabled, its signature when it has a certificate (query-string signature for HTTP-Redirect, enveloped for HTTP-POST; the fields are read from what the signature covers), `IssueInstant` within `SAML_REQUEST_MAX_AGE_SECONDS` and `SAML_CLOCK_SKEW_SECONDS`, `NotOnOrAfter`, `Destination` (this realm's `/protocol/saml` or `/protocol/saml/logout`), and that its ID was not used before. The session ends only if the request names the NameID (and `SessionIndex`, when it gives one) that the session sent that application; otherwise the session is kept and the application gets `Requester` / `UnknownPrincipal`.
+
+A `LogoutResponse` must come from the application the last `LogoutRequest` went to, answer that request (`InResponseTo`), and carry the application's signature when it has a certificate; each is taken once. A logout runs in the browser it started in (an `HttpOnly` cookie binds it) and must finish within 10 minutes.
+
+The IdP metadata publishes the logout endpoints (`SingleLogoutService`, HTTP-Redirect and HTTP-POST).
+
+:::note
+Logout through OpenID Connect (`/protocol/openid-connect/logout`) and the admin's session revocation end the session without visiting the SAML applications; use the account console's sign-out or `/protocol/saml/logout` for a full SAML logout.
+:::
+
+## Export, import and migration
+
+The settings above are exported and imported with the realm (`samlServiceProviders[]`). The sessions' participants are runtime state and are not exported.
+
+The [Keycloak importer](/migration/keycloak#saml-clients) imports Keycloak SAML clients as service providers, with their ACS and logout URLs, `frontchannelLogout`, signing certificate, NameID format, signature algorithm and IdP-initiated SSO URL name.

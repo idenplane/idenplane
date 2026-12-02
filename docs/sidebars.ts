@@ -162,6 +162,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/saml-applications',
+          label: 'SAML Applications',
+        },
+        {
+          type: 'doc',
           id: 'guides/identity-provider-mappers',
           label: 'Identity Provider Mappers',
         },

@@ -458,6 +458,12 @@ export const EXPORT_MODELS = {
       signResponses: 'Boolean @default',
       attributeStatements: 'Json @default',
       validRedirectUris: 'String[]',
+      sloBinding: 'String @default',
+      frontchannelLogout: 'Boolean @default',
+      signatureAlgorithm: 'String @default',
+      idpInitiatedSsoEnabled: 'Boolean @default',
+      idpInitiatedSsoUrlName: 'String?',
+      idpInitiatedSsoRelayState: 'String?',
     },
     excluded: {
       id: ID,
@@ -976,6 +982,9 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   MagicLinkRequest: RUNTIME,
   UsedTotpCode: RUNTIME,
   SamlRequestId: 'SAML replay check; ' + RUNTIME,
+  SamlSessionParticipant:
+    'service providers a browser SSO session signed in to over SAML; ' +
+    RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
   ClientAssertionJti:

@@ -814,6 +814,8 @@ model LoginSession {
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
+  samlParticipants SamlSessionParticipant[]
+
   @@map("login_sessions")
 }
 
@@ -1278,15 +1280,56 @@ model SamlServiceProvider {
   signResponses       Boolean  @default(true) @map("sign_responses")
   attributeStatements Json     @default("{}") @map("attribute_statements")
   validRedirectUris   String[] @map("valid_redirect_uris")
+  /// How LogoutRequests and LogoutResponses reach `sloUrl`: `redirect`
+  /// (HTTP-Redirect) or `post` (HTTP-POST).
+  sloBinding          String   @default("redirect") @map("slo_binding")
+  /// Whether the SP takes part in Single Logout (front-channel, through the
+  /// browser) when it has an `sloUrl`.
+  frontchannelLogout  Boolean  @default(true) @map("frontchannel_logout")
+  /// The XML signature algorithm of what the IdP signs for this SP:
+  /// `rsa-sha256` or `rsa-sha512`.
+  signatureAlgorithm  String   @default("rsa-sha256") @map("signature_algorithm")
+
+  /// IdP-initiated SSO (an unsolicited Response) is off unless set.
+  idpInitiatedSsoEnabled    Boolean @default(false) @map("idp_initiated_sso_enabled")
+  /// The `{name}` of `/realms/{realm}/protocol/saml/clients/{name}`, the link
+  /// that starts IdP-initiated SSO (Keycloak's idpInitiatedSsoUrlName).
+  idpInitiatedSsoUrlName    String? @map("idp_initiated_sso_url_name")
+  /// The RelayState of an IdP-initiated Response when the link names none.
+  idpInitiatedSsoRelayState String? @map("idp_initiated_sso_relay_state")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  realm      Realm           @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  requestIds SamlRequestId[]
+  realm               Realm                    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  requestIds          SamlRequestId[]
+  sessionParticipants SamlSessionParticipant[]
 
   @@unique([realmId, entityId])
+  @@unique([realmId, idpInitiatedSsoUrlName])
   @@map("saml_service_providers")
+}
+
+/// A service provider a browser SSO session signed in to over SAML, with the
+/// NameID and SessionIndex its assertion carried: what a LogoutRequest from
+/// or to that SP names. Deleted with the login session.
+model SamlSessionParticipant {
+  id             String @id @default(uuid())
+  loginSessionId String @map("login_session_id")
+  spId           String @map("sp_id")
+  nameId         String @map("name_id")
+  nameIdFormat   String @map("name_id_format")
+  sessionIndex   String @map("session_index")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  loginSession LoginSession        @relation(fields: [loginSessionId], references: [id], onDelete: Cascade)
+  sp           SamlServiceProvider @relation(fields: [spId], references: [id], onDelete: Cascade)
+
+  @@unique([loginSessionId, spId])
+  @@index([spId])
+  @@map("saml_session_participants")
 }
 
 /// The ID of every AuthnRequest a service provider sent and the IdP accepted,

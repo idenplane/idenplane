@@ -45,6 +45,10 @@ export interface KeycloakClient {
   serviceAccountsEnabled?: boolean;
   consentRequired?: boolean;
   protocol?: string;
+  /** A SAML client's "Master SAML Processing URL". */
+  adminUrl?: string;
+  /** A SAML client's front-channel (browser) logout; Keycloak's default is true. */
+  frontchannelLogout?: boolean;
   /** `client-secret` (default), `client-jwt`, `client-secret-jwt`, `client-x509`. */
   clientAuthenticatorType?: string;
   /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`. */

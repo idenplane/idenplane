@@ -25,6 +25,7 @@ import {
   isValidClientScopeName,
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
+import { keycloakSamlServiceProvider } from './keycloak-saml-clients.js';
 import { normalizeLocaleTag } from '../theme/i18n.service.js';
 import { wouldCreateCycle } from '../roles/effective-roles.js';
 import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
@@ -743,6 +744,10 @@ export class KeycloakImporterService {
     const db = tx ?? this.prisma;
     for (const client of data.clients ?? []) {
       if (this.isKeycloakBuiltinClient(client.clientId)) continue;
+      if (client.protocol === 'saml') {
+        await this.importSamlClient(client, realmId, report, dryRun, db);
+        continue;
+      }
       try {
         const existing = await db.client.findFirst({
           where: { realmId, clientId: client.clientId },
@@ -816,6 +821,52 @@ export class KeycloakImporterService {
           error: (error as Error).message,
         });
       }
+    }
+  }
+
+  /** A Keycloak SAML client, as a SAML service provider (see keycloakSamlServiceProvider). */
+  private async importSamlClient(
+    client: KeycloakClient,
+    realmId: string,
+    report: MigrationReport,
+    dryRun: boolean,
+    db: PrismaService | PrismaTx,
+  ): Promise<void> {
+    try {
+      const existing = await db.samlServiceProvider.findUnique({
+        where: { realmId_entityId: { realmId, entityId: client.clientId } },
+      });
+      if (existing) {
+        report.summary.clients.skipped++;
+        return;
+      }
+      const planned = keycloakSamlServiceProvider(client);
+      for (const message of planned.warnings) {
+        report.warnings.push({ entity: 'client', message });
+      }
+      if (!planned.data) {
+        report.summary.clients.skipped++;
+        report.warnings.push({
+          entity: 'client',
+          message:
+            planned.skipReason ??
+            `SAML client '${client.clientId}' not imported`,
+        });
+        return;
+      }
+      if (!dryRun) {
+        await db.samlServiceProvider.create({
+          data: { ...planned.data, realmId },
+        });
+      }
+      report.summary.clients.created++;
+    } catch (error: unknown) {
+      report.summary.clients.failed++;
+      report.errors.push({
+        entity: 'client',
+        name: client.clientId,
+        error: (error as Error).message,
+      });
     }
   }
 

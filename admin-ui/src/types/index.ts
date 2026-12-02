@@ -387,8 +387,38 @@ export interface SamlServiceProvider {
   signResponses: boolean;
   attributeStatements: SamlAttributeStatements;
   validRedirectUris: string[];
+  /** The binding of `sloUrl` (default `redirect`). */
+  sloBinding: 'redirect' | 'post';
+  /** Takes part in Single Logout when `sloUrl` is set (default true). */
+  frontchannelLogout: boolean;
+  /** How Idenplane signs for this SP (default `rsa-sha256`). */
+  signatureAlgorithm: 'rsa-sha256' | 'rsa-sha512';
+  /** IdP-initiated SSO (an unsolicited Response); off by default. */
+  idpInitiatedSsoEnabled: boolean;
+  /** The `{name}` of `/realms/{realm}/protocol/saml/clients/{name}`. */
+  idpInitiatedSsoUrlName: string | null;
+  /** The RelayState of an IdP-initiated Response when the link names none. */
+  idpInitiatedSsoRelayState: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** The service provider fields SP metadata fills (nothing is stored). */
+export interface SamlSpMetadataFields {
+  entityId: string;
+  acsUrl: string;
+  validRedirectUris: string[];
+  sloUrl: string | null;
+  sloBinding: 'redirect' | 'post';
+  certificate: string | null;
+  nameIdFormat: string;
+  signAssertions?: boolean;
+}
+
+/** What reading SP metadata returns: the fields, and what to check by hand. */
+export interface SamlSpMetadataImport {
+  fields: SamlSpMetadataFields;
+  warnings: string[];
 }
 
 /** What a SAML service provider's assertions carry besides the NameID. */

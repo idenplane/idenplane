@@ -8,6 +8,8 @@ import {
   UseGuards,
   Logger,
   BadRequestException,
+  NotFoundException,
+  Param,
 } from '@nestjs/common';
 import { ApiExcludeController, ApiResponse } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -29,16 +31,27 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
+import {
+  SamlLogoutService,
+  type SamlInboundLogout,
+} from './saml-logout.service.js';
 
 /** `PendingAction.type` of an AuthnRequest waiting for a sign-in. */
 export const SAML_REQUEST_TYPE = 'saml_request';
 /** How long an AuthnRequest waits for the user to sign in. */
 const SAML_REQUEST_TTL_MS = 10 * 60 * 1000;
 
+/** The browser's SSO session, when it may serve a SAML sign-in. */
+interface BrowserSession {
+  user: User;
+  loginSessionId: string;
+}
+
 /** What a pending AuthnRequest needs to be answered after the sign-in. */
 interface PendingSamlRequest {
   realmId: string;
   spId: string;
+  /** Empty for IdP-initiated SSO: the response is unsolicited. */
   requestId: string;
   acsUrl: string;
   relayState: string;
@@ -60,6 +73,7 @@ export class SamlIdpController {
     private readonly flowRuntime: FlowRuntimeService,
     private readonly stepUpService: StepUpService,
     private readonly usage: UsageActivityRecorder,
+    private readonly logout: SamlLogoutService,
   ) {}
 
   // ─── SSO ENDPOINT (HTTP-Redirect binding) ──────────────
@@ -93,6 +107,22 @@ export class SamlIdpController {
           : 'Invalid SAMLRequest',
       );
     }
+    // The SSO endpoint is the logout endpoint too (as published in the
+    // metadata, and as in Keycloak): a LogoutRequest or LogoutResponse
+    // goes to Single Logout.
+    if (
+      query.samlResponse !== undefined ||
+      (query.samlRequest !== undefined &&
+        (await this.samlIdpService.messageName(query.samlRequest)) ===
+          'LogoutRequest')
+    ) {
+      return this.handleLogoutMessage(
+        realm,
+        { binding: 'redirect', query },
+        req,
+        res,
+      );
+    }
     return this.handleSsoRequest(
       realm,
       { binding: 'redirect', query },
@@ -117,14 +147,29 @@ export class SamlIdpController {
     @CurrentRealm() realm: Realm,
     @Body('SAMLRequest') samlRequest: unknown,
     @Body('RelayState') relayState: unknown,
+    @Body('SAMLResponse') samlResponse: unknown,
     @Req() req: Request,
     @Res() res: Response,
   ) {
     if (
       (samlRequest !== undefined && typeof samlRequest !== 'string') ||
-      (relayState !== undefined && typeof relayState !== 'string')
+      (relayState !== undefined && typeof relayState !== 'string') ||
+      (samlResponse !== undefined && typeof samlResponse !== 'string')
     ) {
       throw new BadRequestException('Invalid SAMLRequest');
+    }
+    if (
+      samlResponse !== undefined ||
+      (samlRequest !== undefined &&
+        (await this.samlIdpService.messageName(samlRequest)) ===
+          'LogoutRequest')
+    ) {
+      return this.handleLogoutMessage(
+        realm,
+        { binding: 'post', samlRequest, samlResponse, relayState },
+        req,
+        res,
+      );
     }
     return this.handleSsoRequest(
       realm,
@@ -165,8 +210,8 @@ export class SamlIdpController {
       return res.redirect(302, `/realms/${realm.name}/account`);
     }
 
-    const user = await this.sessionUser(realm, req);
-    if (!user) {
+    const session = await this.browserSession(realm, req);
+    if (!session) {
       // Not signed in (or not strongly enough): sign in first, then back here.
       return res.redirect(302, `/realms/${realm.name}/login?saml=1`);
     }
@@ -191,10 +236,167 @@ export class SamlIdpController {
     return this.completeSamlLogin(
       realm,
       sp,
-      user,
+      session,
       pending.data.requestId,
       pending.data.acsUrl,
       pending.data.relayState,
+      res,
+    );
+  }
+
+  // ─── IDP-INITIATED SSO ─────────────────────────────────
+
+  /**
+   * IdP-initiated SSO (Keycloak's `/protocol/saml/clients/{name}`): signs
+   * the user in, then posts an unsolicited Response (no InResponseTo) to
+   * the service provider's default ACS URL, with the `RelayState` of the
+   * link or the provider's default. Only for a provider an admin turned it
+   * on for: such a Response answers no request the provider made.
+   */
+  @Get('clients/:urlName')
+  @ApiResponse({
+    status: 200,
+    description: 'Auto-POST of an unsolicited SAMLResponse',
+  })
+  @ApiResponse({
+    status: 302,
+    description: 'To the login page first, when not signed in',
+  })
+  @ApiResponse({
+    status: 404,
+    description: 'No service provider with IdP-initiated SSO by that name',
+  })
+  async idpInitiatedSso(
+    @CurrentRealm() realm: Realm,
+    @Param('urlName') urlName: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const sp = await this.samlIdpService.findSpByUrlName(realm, urlName);
+    if (!sp || !sp.enabled || !sp.idpInitiatedSsoEnabled) {
+      throw new NotFoundException(
+        'No SAML service provider with IdP-initiated SSO by that name',
+      );
+    }
+    const requested = (req.query as Record<string, unknown> | undefined)?.[
+      'RelayState'
+    ];
+    if (
+      requested !== undefined &&
+      (typeof requested !== 'string' || requested.length > 1024)
+    ) {
+      throw new BadRequestException('Invalid RelayState');
+    }
+    const relayState = requested ?? sp.idpInitiatedSsoRelayState ?? '';
+
+    const session = await this.browserSession(realm, req);
+    if (session) {
+      return this.completeSamlLogin(
+        realm,
+        sp,
+        session,
+        '',
+        sp.acsUrl,
+        relayState,
+        res,
+      );
+    }
+    return this.waitForSignIn(
+      realm,
+      {
+        realmId: realm.id,
+        spId: sp.id,
+        requestId: '',
+        acsUrl: sp.acsUrl,
+        relayState,
+      },
+      res,
+    );
+  }
+
+  // ─── SINGLE LOGOUT ────────────────────────────────────
+
+  /**
+   * Single Logout: a LogoutRequest or LogoutResponse (HTTP-Redirect), the
+   * next step of a logout in progress (`?state=`), or, with neither, a
+   * logout started here: the browser's session ends and every service
+   * provider it signed in to is logged out.
+   */
+  @Get('logout')
+  @ApiResponse({
+    status: 302,
+    description:
+      'To the next service provider, back to the one that asked, or to the signed-out page',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  async logoutRedirect(
+    @CurrentRealm() realm: Realm,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const url = req.originalUrl ?? req.url;
+    const i = url.indexOf('?');
+    let query: RedirectQuery;
+    try {
+      query = parseRedirectQuery(i < 0 ? '' : url.slice(i + 1));
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof SamlRequestError
+          ? err.publicMessage
+          : 'Invalid SAML message',
+      );
+    }
+    if (query.samlRequest !== undefined || query.samlResponse !== undefined) {
+      return this.handleLogoutMessage(
+        realm,
+        { binding: 'redirect', query },
+        req,
+        res,
+      );
+    }
+    const cookies = req.cookies as Record<string, string | undefined>;
+    const state = (req.query as Record<string, unknown> | undefined)?.['state'];
+    if (state !== undefined) {
+      return this.logout.advance(realm, state, cookies, res);
+    }
+    const run = await this.logout.startIdpInitiated(
+      realm,
+      cookies?.[SESSION_COOKIE],
+      res,
+    );
+    if (!run) {
+      return res.redirect(302, `/realms/${realm.name}/login?signedOut=1`);
+    }
+    return this.logout.advance(realm, run.token, cookies, res, run.binding);
+  }
+
+  /** Single Logout, HTTP-POST binding. */
+  @Post('logout')
+  @ApiResponse({
+    status: 303,
+    description: 'On to the logout in this browser',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  async logoutPost(
+    @CurrentRealm() realm: Realm,
+    @Body('SAMLRequest') samlRequest: unknown,
+    @Body('SAMLResponse') samlResponse: unknown,
+    @Body('RelayState') relayState: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    if (
+      (samlRequest !== undefined && typeof samlRequest !== 'string') ||
+      (samlResponse !== undefined && typeof samlResponse !== 'string') ||
+      (relayState !== undefined && typeof relayState !== 'string') ||
+      (samlRequest === undefined) === (samlResponse === undefined)
+    ) {
+      throw new BadRequestException('Invalid SAML message');
+    }
+    return this.handleLogoutMessage(
+      realm,
+      { binding: 'post', samlRequest, samlResponse, relayState },
+      req,
       res,
     );
   }
@@ -249,13 +451,13 @@ export class SamlIdpController {
     const acsUrl = parsed.acsUrl ?? sp.acsUrl;
 
     // An existing session that may serve this realm answers at once.
-    const user = await this.sessionUser(realm, req);
-    if (user) {
+    const session = await this.browserSession(realm, req);
+    if (session) {
       this.clearSamlCookie(realm, res);
       return this.completeSamlLogin(
         realm,
         sp,
-        user,
+        session,
         parsed.id,
         acsUrl,
         relayState,
@@ -263,16 +465,64 @@ export class SamlIdpController {
       );
     }
 
-    // Otherwise the request waits server-side (the browser holds only an
-    // opaque token) and the sign-in comes back to /resume.
+    return this.waitForSignIn(
+      realm,
+      {
+        realmId: realm.id,
+        spId: sp.id,
+        requestId: parsed.id,
+        acsUrl,
+        relayState,
+      },
+      res,
+    );
+  }
+
+  /**
+   * A LogoutRequest or LogoutResponse, either binding. A Redirect-binding
+   * message arrives in a top-level GET that carries the browser's cookies,
+   * so the logout moves on at once; a POST from another site does not carry
+   * them (Lax), so the browser is sent on with a GET first.
+   */
+  private async handleLogoutMessage(
+    realm: Realm,
+    inbound: SamlInboundLogout,
+    req: Request,
+    res: Response,
+  ) {
+    const isResponse =
+      inbound.binding === 'redirect'
+        ? inbound.query.samlResponse !== undefined
+        : inbound.samlResponse !== undefined;
+    const run = isResponse
+      ? await this.logout.receiveLogoutResponse(realm, inbound)
+      : await this.logout.receiveLogoutRequest(realm, inbound, res);
+    if (inbound.binding === 'post') {
+      return res.redirect(
+        303,
+        `/realms/${realm.name}/protocol/saml/logout?state=${run.token}`,
+      );
+    }
+    return this.logout.advance(
+      realm,
+      run.token,
+      req.cookies as Record<string, string | undefined>,
+      res,
+      run.binding,
+    );
+  }
+
+  /**
+   * Keeps a SAML sign-in waiting server-side (the browser holds only an
+   * opaque token) and sends the browser to sign in; it comes back to
+   * /resume.
+   */
+  private async waitForSignIn(
+    realm: Realm,
+    data: PendingSamlRequest,
+    res: Response,
+  ) {
     const token = this.crypto.generateSecret(32);
-    const data: PendingSamlRequest = {
-      realmId: realm.id,
-      spId: sp.id,
-      requestId: parsed.id,
-      acsUrl,
-      relayState,
-    };
     await this.prisma.pendingAction.create({
       data: {
         tokenHash: this.crypto.sha256(token),
@@ -296,12 +546,15 @@ export class SamlIdpController {
   }
 
   /**
-   * The user of the browser's SSO session, if it may serve a SAML request
+   * The browser's SSO session and its user, if it may serve a SAML request
    * of this realm. Where the realm is bound to a custom flow, the session
    * must be as strong as that flow requires of its user (as for an OAuth
    * client), and a misconfigured binding serves no one.
    */
-  private async sessionUser(realm: Realm, req: Request): Promise<User | null> {
+  private async browserSession(
+    realm: Realm,
+    req: Request,
+  ): Promise<BrowserSession | null> {
     const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (!sessionToken) return null;
     const user = await this.loginService.validateLoginSession(
@@ -309,11 +562,12 @@ export class SamlIdpController {
       sessionToken,
     );
     if (!user) return null;
-    const binding = await this.flowRuntime.resolveBinding(realm, null);
-    if (binding.kind === 'legacy') return user;
-    if (binding.kind === 'misconfigured') return null;
     const loginSession = await this.loginService.findLoginSession(sessionToken);
     if (!loginSession) return null;
+    const binding = await this.flowRuntime.resolveBinding(realm, null);
+    if (binding.kind === 'legacy')
+      return { user, loginSessionId: loginSession.id };
+    if (binding.kind === 'misconfigured') return null;
     const sessionAcr =
       await this.stepUpService.getLoginSessionAcr(loginSession);
     const required = await this.flowRuntime.ssoRequiredAcr(
@@ -322,7 +576,9 @@ export class SamlIdpController {
       user,
       '',
     );
-    return this.stepUpService.satisfiesAcr(sessionAcr, required) ? user : null;
+    return this.stepUpService.satisfiesAcr(sessionAcr, required)
+      ? { user, loginSessionId: loginSession.id }
+      : null;
   }
 
   private async findPending(
@@ -364,19 +620,28 @@ export class SamlIdpController {
   private async completeSamlLogin(
     realm: Realm,
     sp: SamlServiceProvider,
-    user: User,
+    session: BrowserSession,
+    /** Empty for an unsolicited (IdP-initiated) Response. */
     inResponseTo: string,
     acsUrl: string,
     relayState: string,
     res: Response,
   ) {
-    const samlResponse = await this.samlIdpService.createSamlResponse(
+    const { user, loginSessionId } = session;
+    // One SessionIndex per session and service provider: what a
+    // LogoutRequest from or to the provider names.
+    const issued = await this.samlIdpService.issueSamlResponse(
       realm,
       sp,
       user,
-      inResponseTo,
-      acsUrl,
+      {
+        inResponseTo: inResponseTo || null,
+        acsUrl,
+        sessionIndex: await this.logout.sessionIndexFor(loginSessionId, sp.id),
+      },
     );
+    await this.logout.recordParticipant(loginSessionId, sp, issued);
+    const samlResponse = issued.samlResponse;
 
     // A SAML assertion for the user, also when it is served from an SSO
     // session established in an earlier month: the user is active this

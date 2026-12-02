@@ -722,12 +722,13 @@ export function validateV2Import(payload: Item): ValidatedImport {
     unique(mappers, `${path}.mappers`, (m) => m['name'], 'mapper name');
   });
   unique(idps, 'identityProviders', (i) => i['alias'], 'alias');
-  simple(
+  const samlSps = simple(
     'samlServiceProviders',
     'SamlServiceProvider',
     (s) => s['entityId'],
     'entityId',
-  ).forEach((sp, i) => {
+  );
+  samlSps.forEach((sp, i) => {
     // The IdP's own check: an unusable setting would be ignored at sign-in.
     const checked = checkAttributeStatements(sp['attributeStatements']);
     if (!checked.ok) {
@@ -736,6 +737,12 @@ export function validateV2Import(payload: Item): ValidatedImport {
       }
     }
   });
+  unique(
+    samlSps,
+    'samlServiceProviders',
+    (s) => s['idpInitiatedSsoUrlName'],
+    'idpInitiatedSsoUrlName',
+  );
   const customAttributes = simple(
     'customAttributes',
     'CustomAttribute',

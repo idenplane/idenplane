@@ -316,6 +316,11 @@ export function createMockPrismaService(): MockPrismaService {
       update: jest.fn(),
       delete: jest.fn(),
     },
+    samlSessionParticipant: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
+    },
     samlRequestId: {
       create: jest.fn(),
       updateMany: jest.fn(),
