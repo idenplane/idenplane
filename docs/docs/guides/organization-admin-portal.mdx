@@ -1,0 +1,117 @@
+---
+id: organization-admin-portal
+title: Organization admin portal
+description: Let the owners and admins of an organization manage it themselves in the account console — members and roles, invitations, verified domains, the organization's own OIDC or SAML connection, and its MFA requirement.
+---
+
+# Organization admin portal
+
+A customer's IT team usually wants to manage its own organization: invite colleagues, remove people who left, verify the company's domain and connect the company's identity provider. With the **organization admin portal** they do that themselves, in the realm's account console, without an admin API key or access to the Idenplane admin console.
+
+The portal is at `/realms/{realm}/account/organizations`. It is open to the signed-in users who are an **owner** or an **admin** of an enabled organization; the account console shows them a **Manage organizations** link. A user who administers one organization goes straight to it; a user who administers several picks one.
+
+## Turning it on
+
+The portal is a realm setting, `orgAdminPortalEnabled`:
+
+- **on** for realms created from 0.24.0 on;
+- **off** for realms that existed before the upgrade, so nobody gets new powers without an admin's decision.
+
+Turn it on in the admin console (**Organizations**, the **Organization admin portal** panel, **Turn on portal**) or with the admin API:
+
+```bash
+curl -X PUT https://idp.example.com/admin/realms/acme \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"orgAdminPortalEnabled": true}'
+```
+
+With the setting off, every portal URL answers `404` and the account console shows no link. The setting is carried by realm export and import.
+
+## What owners and admins can do
+
+| Section | What it does |
+|---|---|
+| **Settings** | Change the display name, description, logo URL (`https`) and brand colour (`#rrggbb`) |
+| **Security** | Require MFA for the organization's members, or stop requiring it (see [Requiring MFA](./organizations.mdx#requiring-mfa-for-an-organizations-members)) |
+| **Members** | List members with their role and join date, change a member's role, remove a member |
+| **Invitations** | Invite someone by email with a role, list pending invitations, revoke one |
+| **Domains** | Add a domain, see the DNS TXT record to publish, verify it, remove a verified domain |
+| **SSO connection** | Connect the organization's own OIDC or SAML identity provider, test it, turn it on or off, delete it, and turn home-realm discovery on or off |
+
+### Roles
+
+| | Owner | Admin |
+|---|---|---|
+| Change settings, MFA, domains, SSO connection | yes | yes |
+| Invite as `member` or `admin` | yes | yes |
+| Invite as `owner`, promote to `owner` | yes | no |
+| Change the role of, or remove, an owner | yes | no |
+| Remove themselves | yes, unless they are the last owner | yes |
+
+An organization always keeps **at least one owner**: the last owner cannot be demoted or removed, by themselves or anyone else. The check runs under a lock on the organization, so two owners demoting each other at the same moment cannot leave it without one. Members with the `member` role cannot open the portal.
+
+### Invitations
+
+An invitation is sent by email, as from the admin API (see [Invitations](./organizations.mdx#invitations)); a realm without a working email provider cannot invite from the portal, and an invitation whose email could not be sent is revoked rather than left pending. An organization has at most 50 pending invitations. Inviting someone who is already a member is refused.
+
+### Domains
+
+Adding a domain shows the record to publish:
+
+```
+_idenplane-challenge.corp.example.  TXT  "idenplane-domain-verification=…"
+```
+
+**Verify** looks the record up in DNS. A domain another organization of the realm has already verified cannot be verified again. An organization has at most 20 verified domains. Verified domains are what [home-realm discovery and automatic membership](./organization-sso.mdx) use.
+
+## The organization's SSO connection
+
+The **SSO connection** page sets up one connection per organization:
+
+- **OIDC**: the issuer URL (or its `/.well-known/openid-configuration` URL), a client ID and a client secret. Idenplane reads the discovery document, checks that its `issuer` is the URL given, and fills in the endpoints. The secret is stored encrypted and never shown again; leave it empty to keep it when you change something else.
+- **SAML**: the identity provider's metadata, from an `https` URL or pasted. Idenplane reads the entity ID, the sign-in URL and the signing certificate.
+
+The page shows what to register at the identity provider: the redirect URI for OIDC, and the SP entity ID, ACS URL and SP metadata URL for SAML.
+
+**Test connection** fetches the discovery document or metadata again and reports whether it still matches what was saved, whether the OIDC provider publishes signing keys, and whether the SAML signing certificate has expired.
+
+Every URL is fetched with Idenplane's SSRF-safe HTTP client: it must be `https`, and a host that resolves to a private, loopback or link-local address is refused, whatever `WEBHOOK_ALLOW_PRIVATE_TARGETS` says. Responses are limited in size and time.
+
+### How the connection is protected
+
+The portal creates one realm identity provider for the organization, with the alias `org-{slug}`, and links the organization's SSO connection to it. Because an organization admin is not a realm admin, that provider is limited:
+
+- **Email addresses are trusted only in the organization's verified domains.** The provider has `trustEmail` off. A sign-in through it whose email address is in one of the organization's verified domains is treated as verified, can be linked to an existing account with that address, and can add the user to the organization. An address in any other domain is never trusted, so an organization cannot take over accounts outside its own domains by configuring its identity provider to assert them.
+- **Profiles are not synchronised** from the provider on each sign-in.
+- **It has no button on the sign-in page.** Users reach it through home-realm discovery (when the organization turns on **Send sign-ins with an address in our verified domains to this connection**) or an application's `kc_idp_hint`.
+- **The portal never touches any other identity provider.** If a provider named `org-{slug}` already exists and is not the organization's, saving is refused.
+- Deleting the connection, or the organization, deletes the provider. A realm admin who links the connection to another provider in the admin API takes it out of the portal's hands.
+
+## Security
+
+- **Session, not keys.** The portal uses the user's account console session; there is no API key. A user who is signed out is sent to the sign-in page.
+- **Per-organization authorization.** Every request looks up the user's role in the organization named in the URL. A user who administers organization A gets the same answer for organization B as for an organization that does not exist; nothing of B is read or changed.
+- **CSRF.** Every form carries the account console's CSRF token (double-submit cookie); a post without it is refused with `403`.
+- **Rate limits.** Every form post is rate-limited per IP address.
+- **Audit.** Every change is an admin event, recorded even when the realm's admin events are off, with `resourceType` `ORGANIZATION`, a `resourcePath` such as `organizations/acme/members/{userId}`, and the acting user's id as `adminUserId`. The representation names the user and their role in the organization and has `"via": "organization_admin_portal"`:
+
+  ```json
+  {
+    "role": "admin",
+    "previousRole": "member",
+    "via": "organization_admin_portal",
+    "actingUser": { "id": "…", "username": "alice" },
+    "organizationRole": "owner"
+  }
+  ```
+
+  Client secrets and pasted metadata are not recorded.
+
+## What is not in the portal
+
+- **SCIM provisioning tokens.** SCIM is configured per realm in Idenplane, not per organization, so its tokens stay with realm admins (see [SCIM](./scim.mdx)).
+- **A JSON API for organization admins.** The portal is a set of hosted pages; automation still uses the admin API (`/admin/realms/{realm}/organizations`).
+
+## Theming and languages
+
+The pages use the realm's account theme (`organizations.hbs`, `organization-admin.hbs` and `organization-sso.hbs` in `themes/{theme}/account/templates`) and are translated into the ten bundled languages, right to left in Arabic. A custom account theme needs these templates for the portal to render (see [Custom Themes](./custom-themes.mdx)).

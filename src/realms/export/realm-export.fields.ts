@@ -102,6 +102,7 @@ export const EXPORT_MODELS = {
       magicLinkEmailSubject: 'String?',
       magicLinkEmailTemplate: 'String?',
       emailOtpLoginEnabled: 'Boolean @default',
+      orgAdminPortalEnabled: 'Boolean @default',
       passwordMinLength: 'Int @default',
       passwordRequireUppercase: 'Boolean @default',
       passwordRequireLowercase: 'Boolean @default',
@@ -675,6 +676,7 @@ export const EXPORT_MODELS = {
       name: 'String',
       enabled: 'Boolean @default',
       identityProviderAlias: 'String?',
+      managedIdentityProvider: 'Boolean @default',
     },
     // Provider configuration of free shape, which holds client secrets; the
     // secret-named keys are encrypted at rest.

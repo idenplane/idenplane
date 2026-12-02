@@ -110,6 +110,7 @@ Creates a new realm. Requires `super-admin` role.
 | `ipLockoutMaxFailures` | integer | No | Failed sign-ins from one IP within `ipLockoutWindow` that block it (default `50`) |
 | `ipLockoutWindow` | integer | No | Window in seconds in which an IP's failures are counted (default `900`, at most `43200`) |
 | `ipLockoutDuration` | integer | No | How long in seconds sign-in from the IP stays blocked (default `900`, at most `43200`) |
+| `orgAdminPortalEnabled` | boolean | No | Let the owners and admins of an organization manage it themselves at `/realms/{realm}/account/organizations`. Defaults to `true` for a new realm; realms created before 0.24.0 have it off. See [Organization admin portal](/guides/organization-admin-portal) |
 | `smtpHost`, `smtpPort`, `smtpUser`, `smtpPassword`, `smtpFrom`, `smtpSecure` | | No | SMTP settings (`smtpPort` default `587`) |
 | `emailProvider`, `emailProviderConfig` | | No | `smtp`, `resend`, `sendgrid`, `mailgun` or `postmark`, and its settings |
 | `themeName`, `loginTheme`, `accountTheme`, `emailTheme`, `theme` | | No | Theme selection and color overrides |
@@ -775,6 +776,7 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "ipLockoutMaxFailures": "integer",
   "ipLockoutWindow": "integer (seconds)",
   "ipLockoutDuration": "integer (seconds)",
+  "orgAdminPortalEnabled": "boolean",
   "smtpHost": "string",
   "smtpPort": "integer",
   "smtpFrom": "string",

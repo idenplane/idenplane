@@ -118,6 +118,55 @@ export class OrganizationHomeRealmService {
   }
 
   /**
+   * The aliases of the identity providers that organizations made in the
+   * organization admin portal. The sign-in page does not offer them as
+   * buttons: they are reached by home-realm discovery, for the
+   * organization's own users.
+   */
+  async managedIdentityProviderAliases(realmId: string): Promise<string[]> {
+    const rows = await this.prisma.organizationSsoConnection.findMany({
+      where: {
+        managedIdentityProvider: true,
+        identityProviderAlias: { not: null },
+        organization: { realmId },
+      },
+      select: { identityProviderAlias: true },
+    });
+    return rows.map((r) => r.identityProviderAlias!);
+  }
+
+  /**
+   * Whether the identity provider `alias` is the one an enabled
+   * organization made in its admin portal, and `email` is in one of that
+   * organization's verified domains. Such a provider is not trusted for
+   * email across the realm (its `trustEmail` stays off): the organization
+   * controls it, and has proved only that it controls those domains.
+   */
+  async managedProviderVouchesFor(
+    realmId: string,
+    alias: string,
+    email: string | null | undefined,
+  ): Promise<boolean> {
+    if (typeof email !== 'string' || email.length > MAX_IDENTIFIER_LENGTH) {
+      return false;
+    }
+    const domain = emailDomain(email);
+    if (!domain) return false;
+    const org = await this.prisma.organization.findFirst({
+      where: {
+        realmId,
+        enabled: true,
+        verifiedDomains: { has: domain },
+        ssoConnections: {
+          some: { managedIdentityProvider: true, identityProviderAlias: alias },
+        },
+      },
+      select: { id: true },
+    });
+    return org !== null;
+  }
+
+  /**
    * Adds `user` to the organizations of the realm that have
    * `autoAssignMembers` on and either verified the domain of the user's
    * address, or (with `viaIdentityProviderAlias`) have an enabled SSO

@@ -177,6 +177,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/organization-admin-portal',
+          label: 'Organization Admin Portal',
+        },
+        {
+          type: 'doc',
           id: 'guides/passwordless',
           label: 'Passwordless Sign-in',
         },

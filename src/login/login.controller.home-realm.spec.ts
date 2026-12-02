@@ -14,6 +14,7 @@ describe('LoginController home-realm discovery', () => {
   let loginService: { validateCredentials: jest.Mock };
   let themeRender: { render: jest.Mock };
   let homeRealm: {
+    managedIdentityProviderAliases: jest.Mock;
     isActive: jest.Mock;
     identityProviderFor: jest.Mock;
     identityProviderByHint: jest.Mock;
@@ -65,6 +66,7 @@ describe('LoginController home-realm discovery', () => {
     loginService = { validateCredentials: jest.fn() };
     themeRender = { render: jest.fn() };
     homeRealm = {
+      managedIdentityProviderAliases: jest.fn().mockResolvedValue([]),
       isActive: jest.fn().mockResolvedValue(true),
       identityProviderFor: jest.fn().mockResolvedValue(null),
       identityProviderByHint: jest.fn().mockResolvedValue(null),

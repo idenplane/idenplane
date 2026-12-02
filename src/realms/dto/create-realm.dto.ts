@@ -321,6 +321,15 @@ export class CreateRealmDto {
   @IsBoolean()
   emailOtpLoginEnabled?: boolean;
 
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      'The organization admin portal in the account console: owners and admins of an organization manage its members, invitations, domains, SSO connection and MFA requirement themselves, signed in as themselves (no admin API key). On for new realms; realms created before 0.24.0 have it off.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  orgAdminPortalEnabled?: boolean;
+
   // MFA
   @ApiPropertyOptional({ default: false })
   @IsOptional()

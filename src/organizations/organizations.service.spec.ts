@@ -226,6 +226,12 @@ describe('OrganizationsService', () => {
   // ─── remove ──────────────────────────────────────────────
 
   describe('remove', () => {
+    beforeEach(() => {
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+      prisma.identityProvider.deleteMany = jest.fn();
+      prisma.organizationSsoConnection.findMany.mockResolvedValue([]);
+    });
+
     it('should delete an organization', async () => {
       prisma.organization.findUnique.mockResolvedValue(mockOrg);
       prisma.organization.delete.mockResolvedValue(mockOrg);
@@ -234,6 +240,28 @@ describe('OrganizationsService', () => {
 
       expect(prisma.organization.delete).toHaveBeenCalledWith({
         where: { realmId_slug: { realmId: 'realm-1', slug: 'acme-corp' } },
+      });
+      expect(prisma.identityProvider.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('deletes the identity providers the organization made in its admin portal', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationSsoConnection.findMany.mockResolvedValue([
+        { identityProviderAlias: 'org-acme-corp' },
+      ]);
+
+      await service.remove(mockRealm, 'acme-corp');
+
+      expect(prisma.organizationSsoConnection.findMany).toHaveBeenCalledWith({
+        where: {
+          organizationId: mockOrg.id,
+          managedIdentityProvider: true,
+          identityProviderAlias: { not: null },
+        },
+        select: { identityProviderAlias: true },
+      });
+      expect(prisma.identityProvider.deleteMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', alias: { in: ['org-acme-corp'] } },
       });
     });
 
@@ -1135,6 +1163,29 @@ describe('OrganizationsService', () => {
   });
 
   describe('deleteSsoConnection', () => {
+    beforeEach(() => {
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+      prisma.identityProvider.deleteMany = jest.fn();
+    });
+
+    it('deletes a portal-made connection with its identity provider', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationSsoConnection.findFirst.mockResolvedValue({
+        ...mockSsoConnection,
+        managedIdentityProvider: true,
+        identityProviderAlias: 'org-acme-corp',
+      });
+
+      await service.deleteSsoConnection(mockRealm, 'acme-corp', 'sso-1');
+
+      expect(prisma.identityProvider.deleteMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', alias: { in: ['org-acme-corp'] } },
+      });
+      expect(prisma.organizationSsoConnection.delete).toHaveBeenCalledWith({
+        where: { id: 'sso-1' },
+      });
+    });
+
     it('should delete an SSO connection', async () => {
       prisma.organization.findUnique.mockResolvedValue(mockOrg);
       prisma.organizationSsoConnection.findFirst.mockResolvedValue(

@@ -123,6 +123,11 @@ model Realm {
   /// Offer "Email me a code" on the hosted sign-in page (passwordless).
   emailOtpLoginEnabled            Boolean @default(false) @map("email_otp_login_enabled")
 
+  /// The organization admin portal (account console): owners and admins of
+  /// an organization manage it themselves, without the admin API. On for new
+  /// realms; realms that existed before 0.24.0 have it off.
+  orgAdminPortalEnabled Boolean @default(true) @map("org_admin_portal_enabled")
+
   // Password policies
   passwordMinLength           Int     @default(8) @map("password_min_length")
   passwordRequireUppercase    Boolean @default(false) @map("password_require_uppercase")
@@ -2334,6 +2339,11 @@ model OrganizationSsoConnection {
   /// The realm identity provider (its alias) the connection signs users in
   /// through, with the broker. Null: the connection routes no sign-in.
   identityProviderAlias String? @map("identity_provider_alias")
+  /// The identity provider was made by the organization admin portal and
+  /// belongs to the organization: it is not offered on the sign-in page, it
+  /// is trusted for email addresses in the organization's verified domains
+  /// only, and it is deleted with the connection.
+  managedIdentityProvider Boolean @default(false) @map("managed_identity_provider")
   createdAt      DateTime     @default(now()) @map("created_at")
   updatedAt      DateTime     @updatedAt @map("updated_at")
 

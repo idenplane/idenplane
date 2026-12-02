@@ -133,6 +133,7 @@ export interface Realm {
   magicLinkEmailSubject: string | null;
   magicLinkEmailTemplate: string | null;
   emailOtpLoginEnabled?: boolean;
+  orgAdminPortalEnabled?: boolean;
   scimEnabled?: boolean;
   createdAt: string;
   updatedAt: string;

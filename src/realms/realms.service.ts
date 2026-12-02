@@ -223,6 +223,7 @@ export class RealmsService {
         magicLinkEmailSubject: dto.magicLinkEmailSubject,
         magicLinkEmailTemplate: dto.magicLinkEmailTemplate,
         emailOtpLoginEnabled: dto.emailOtpLoginEnabled,
+        orgAdminPortalEnabled: dto.orgAdminPortalEnabled,
         // Localisation
         defaultLocale: dto.defaultLocale,
         supportedLocales: dto.supportedLocales,
@@ -472,6 +473,7 @@ export class RealmsService {
       magicLinkEmailSubject: dto.magicLinkEmailSubject,
       magicLinkEmailTemplate: dto.magicLinkEmailTemplate,
       emailOtpLoginEnabled: dto.emailOtpLoginEnabled,
+      orgAdminPortalEnabled: dto.orgAdminPortalEnabled,
       // Localisation
       defaultLocale: dto.defaultLocale,
       supportedLocales: dto.supportedLocales,

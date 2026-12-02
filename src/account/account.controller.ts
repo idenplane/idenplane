@@ -233,6 +233,17 @@ export class AccountController {
     const smsPhone = await this.smsOtp.getEnrolledPhone(user.id);
     const smsAvailable = SmsOtpService.canEnroll(realm);
 
+    // Owners and admins of an organization manage it from here too.
+    const orgAdminPortal =
+      realm.orgAdminPortalEnabled === true &&
+      (await this.prisma.organizationMember.count({
+        where: {
+          userId: user.id,
+          role: { in: ['owner', 'admin'] },
+          organization: { realmId: realm.id, enabled: true },
+        },
+      })) > 0;
+
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
@@ -240,6 +251,7 @@ export class AccountController {
       'account',
       'account',
       {
+        orgAdminPortal,
         smsSection: smsAvailable || !!smsPhone,
         smsAvailable,
         smsEnabled: !!smsPhone,

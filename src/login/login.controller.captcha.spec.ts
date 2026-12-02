@@ -129,6 +129,7 @@ describe('LoginController CAPTCHA', () => {
       loginCaptcha as any,
       // No organization routes sign-ins by domain.
       {
+        managedIdentityProviderAliases: jest.fn().mockResolvedValue([]),
         isActive: jest.fn().mockResolvedValue(false),
         identityProviderFor: jest.fn().mockResolvedValue(null),
         identityProviderByHint: jest.fn().mockResolvedValue(null),
