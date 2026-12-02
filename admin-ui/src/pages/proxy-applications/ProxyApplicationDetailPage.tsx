@@ -9,6 +9,7 @@ import {
 } from '../../api/proxyApplications';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import AccessRulesCard from './AccessRulesCard';
 
 export default function ProxyApplicationDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -194,6 +195,22 @@ export default function ProxyApplicationDetailPage() {
           </div>
         </dl>
       </div>
+
+      {/* Keyed on updatedAt: the form starts again from what was saved. */}
+      <AccessRulesCard
+        key={application.updatedAt}
+        realmName={name!}
+        application={application}
+        canWrite={canWrite}
+        onSaved={() => {
+          setError(null);
+          setMessage('Access rules saved. They apply from the next request.');
+          invalidate();
+        }}
+        onError={(e) =>
+          setError(getErrorMessage(e, 'Failed to save the access rules.'))
+        }
+      />
 
       <div className={card}>
         <h2 className="mb-1 text-lg font-semibold text-fg">

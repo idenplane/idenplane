@@ -2,10 +2,17 @@ import { createHash } from 'node:crypto';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Request } from 'express';
 import type { ProxyApplication, User } from '@prisma/client';
-import { ProxyAuthService } from './proxy-auth.service.js';
+import {
+  ProxyAuthService,
+  matchesAllowedGroups,
+  matchesAllowedRoles,
+} from './proxy-auth.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
+import { CachedLookupsService } from '../cache/cached-lookups.service.js';
+import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
+import type { UserGrants } from '../auth/user-grants.js';
 
 /**
  * A minimal in-memory stand-in for the two crypto primitives this service uses.
@@ -57,6 +64,8 @@ const app = (overrides: Partial<ProxyApplication> = {}): ProxyApplication =>
     emailHeader: 'X-Forwarded-Email',
     nameHeader: 'X-Forwarded-Preferred-Username',
     groupsHeader: 'X-Forwarded-Groups',
+    allowedRoles: [],
+    allowedGroups: [],
     createdAt: new Date(),
     updatedAt: new Date(),
     ...overrides,
@@ -75,8 +84,10 @@ describe('ProxyAuthService', () => {
       deleteMany: jest.Mock;
     };
     userGroup: { findMany: jest.Mock };
+    group: { findUnique: jest.Mock };
     proxyApplication: { findUnique: jest.Mock };
   };
+  let lookups: { userGrants: jest.Mock };
 
   let usage: { record: jest.Mock };
 
@@ -90,7 +101,15 @@ describe('ProxyAuthService', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       userGroup: { findMany: jest.fn().mockResolvedValue([]) },
+      group: { findUnique: jest.fn().mockResolvedValue(null) },
       proxyApplication: { findUnique: jest.fn() },
+    };
+    lookups = {
+      userGrants: jest.fn().mockResolvedValue({
+        attributeClaims: {},
+        realmRoles: [],
+        resourceAccess: {},
+      }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -99,6 +118,8 @@ describe('ProxyAuthService', () => {
         { provide: PrismaService, useValue: prisma },
         { provide: CryptoService, useValue: new FakeCrypto() },
         { provide: UsageActivityRecorder, useValue: usage },
+        { provide: CachedLookupsService, useValue: lookups },
+        { provide: CustomAttributesService, useValue: {} },
       ],
     }).compile();
 
@@ -412,6 +433,149 @@ describe('ProxyAuthService', () => {
   });
 
   // ─── signOutDestination ───────────────────────────────────
+
+  // ─── access rules ─────────────────────────────────────────
+
+  describe('matchesAllowedRoles', () => {
+    const grants: Pick<UserGrants, 'realmRoles' | 'resourceAccess'> = {
+      realmRoles: ['user', 'admin'],
+      resourceAccess: {
+        grafana: { roles: ['viewer'] },
+        'urn:app': { roles: ['ops:write'] },
+      },
+    };
+
+    it.each([
+      [['admin'], true],
+      [['auditor', 'user'], true],
+      [['auditor'], false],
+      [['grafana:viewer'], true],
+      [['grafana:editor'], false],
+      // A client role is not a realm role of the same name, and back.
+      [['viewer'], false],
+      [['other:admin'], false],
+      [['grafana:'], false],
+      // Colons in the client id or the role name are fine.
+      [['urn:app:ops:write'], true],
+      [[], false],
+    ])('%j -> %s', (allowed, expected) => {
+      expect(matchesAllowedRoles(allowed, grants)).toBe(expected);
+    });
+  });
+
+  describe('matchesAllowedGroups', () => {
+    // Directly in /engineering/backend and in the top-level group a/b.
+    const chains = [['engineering', 'backend'], ['a/b']];
+
+    it.each([
+      [['backend'], true],
+      // A member of a subgroup is a member of its parents.
+      [['engineering'], true],
+      [['/engineering'], true],
+      [['/engineering/backend'], true],
+      [['/backend'], false],
+      [['/engineering/frontend'], false],
+      [['/engineering/backend/api'], false],
+      [['/eng'], false],
+      [['frontend', '/a/b'], true],
+      [['/a'], false],
+      [[], false],
+    ])('%j -> %s', (allowed, expected) => {
+      expect(matchesAllowedGroups(allowed, chains)).toBe(expected);
+    });
+
+    it('lets no one in on group rules when the user is in no group', () => {
+      expect(matchesAllowedGroups(['engineering', '/engineering'], [])).toBe(
+        false,
+      );
+    });
+  });
+
+  describe('hasAccess', () => {
+    const user = { id: 'user-1', realmId: 'realm-1' } as User;
+    const grants = (realmRoles: string[]) =>
+      lookups.userGrants.mockResolvedValue({
+        attributeClaims: {},
+        realmRoles,
+        resourceAccess: {},
+      });
+
+    it('lets any user in when the application has no rules, without reading roles or groups', async () => {
+      await expect(service.hasAccess(app(), user)).resolves.toBe(true);
+      expect(lookups.userGrants).not.toHaveBeenCalled();
+      expect(prisma.userGroup.findMany).not.toHaveBeenCalled();
+    });
+
+    it('reads roles through the shared effective-role lookup, keyed by the user', async () => {
+      grants(['admin']);
+      await expect(
+        service.hasAccess(app({ allowedRoles: ['admin'] }), user),
+      ).resolves.toBe(true);
+      expect(lookups.userGrants).toHaveBeenCalledWith(
+        'user-1',
+        expect.any(Function),
+      );
+      // Allowed on a role: groups are not read.
+      expect(prisma.userGroup.findMany).not.toHaveBeenCalled();
+    });
+
+    it('refuses a user with none of the roles and no groups', async () => {
+      grants(['user']);
+      await expect(
+        service.hasAccess(
+          app({ allowedRoles: ['admin'], allowedGroups: ['ops'] }),
+          user,
+        ),
+      ).resolves.toBe(false);
+    });
+
+    it('lets in a member of an allowed group without one of the roles', async () => {
+      grants(['user']);
+      prisma.userGroup.findMany.mockResolvedValue([
+        { group: { name: 'oncall', parentId: 'g-ops' } },
+      ]);
+      prisma.group.findUnique.mockResolvedValue({
+        name: 'ops',
+        parentId: null,
+      });
+
+      await expect(
+        service.hasAccess(
+          app({ allowedRoles: ['admin'], allowedGroups: ['/ops'] }),
+          user,
+        ),
+      ).resolves.toBe(true);
+      // Only the user's groups in the application's realm.
+      expect(prisma.userGroup.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { userId: 'user-1', group: { realmId: 'realm-1' } },
+        }),
+      );
+    });
+
+    it('does not read roles for a group-only rule', async () => {
+      await expect(
+        service.hasAccess(app({ allowedGroups: ['ops'] }), user),
+      ).resolves.toBe(false);
+      expect(lookups.userGrants).not.toHaveBeenCalled();
+    });
+
+    it('stops following parents at a cycle written to the database', async () => {
+      prisma.userGroup.findMany.mockResolvedValue([
+        { group: { name: 'loop', parentId: 'g-loop' } },
+      ]);
+      prisma.group.findUnique.mockResolvedValue({
+        name: 'loop',
+        parentId: 'g-loop',
+      });
+
+      await expect(
+        service.hasAccess(app({ allowedGroups: ['ops'] }), user),
+      ).resolves.toBe(false);
+      // Read once, then answered from the walk's own map.
+      expect(prisma.group.findUnique).toHaveBeenCalledTimes(1);
+    });
+  });
 
   describe('signOutDestination', () => {
     const realm = { name: 'master' } as never;

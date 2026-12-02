@@ -45,6 +45,8 @@ import {
   validateSamlConfig,
 } from '../identity-providers/saml-config.js';
 import { federationSecrets } from '../user-federation/federation-secrets.js';
+import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
+import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { DEFAULT_MAPPERS } from '../user-federation/ldap-mappers.js';
 import { STREAM_HEADERS_SHAPE } from '../events/audit-stream-secrets.js';
 import { SSO_CONFIG_SHAPE } from '../organizations/sso-connection-secrets.js';
@@ -427,6 +429,52 @@ export class RealmImportService {
     };
   }
 
+  /**
+   * The mappers of the imported identity providers, once their roles,
+   * groups and custom attributes exist. A mapper whose target the realm
+   * does not have (or that would give admin console access) is skipped
+   * with a warning, as the admin API refuses it.
+   */
+  private async importIdpMappers(
+    tx: Tx,
+    realm: { id: string; name: string },
+    idps: Item[],
+    warnings: string[],
+  ): Promise<void> {
+    const withMappers = idps.filter((i) => items(i, 'mappers').length > 0);
+    if (withMappers.length === 0) return;
+    const rows = await tx.identityProvider.findMany({
+      where: {
+        realmId: realm.id,
+        alias: { in: withMappers.map((i) => i['alias'] as string) },
+      },
+      select: { id: true, alias: true },
+    });
+    const idOf = new Map(rows.map((r) => [r.alias, r.id]));
+    const data: Prisma.IdentityProviderMapperCreateManyInput[] = [];
+    for (const idp of withMappers) {
+      const identityProviderId = idOf.get(idp['alias'] as string);
+      if (!identityProviderId) continue;
+      for (const m of items(idp, 'mappers')) {
+        const checked = checkIdpMapper(
+          createData(spec['IdentityProviderMapper'], m),
+        );
+        // The validator refused a malformed mapper already; this is its
+        // target, which only the realm being written can answer.
+        if (!checked.ok) continue;
+        const target = await resolveMapperTarget(tx, realm, checked.mapper);
+        if (!target.ok) {
+          warnings.push(
+            `identity provider '${idp['alias'] as string}': mapper '${checked.mapper.name}' not imported, ${target.error}`,
+          );
+          continue;
+        }
+        data.push({ ...checked.mapper, identityProviderId });
+      }
+    }
+    if (data.length) await tx.identityProviderMapper.createMany({ data });
+  }
+
   /** Encrypt a secret of kind `encrypted` for this instance. */
   private sealed(value: unknown): string | null {
     return typeof value === 'string' && value
@@ -663,6 +711,21 @@ export class RealmImportService {
           }),
         )!,
       );
+    const roleComposites = items(payload, 'roles').flatMap((r) => {
+      const parentRoleId = roleId.get(
+        roleKey({
+          name: r['name'] as string,
+          clientId: (r['clientId'] as string | null | undefined) ?? null,
+        }),
+      )!;
+      return roleIdOf(r['composites']).map((childRoleId) => ({
+        parentRoleId,
+        childRoleId,
+      }));
+    });
+    if (roleComposites.length) {
+      await tx.roleComposite.createMany({ data: roleComposites });
+    }
 
     const groups = items(payload, 'groups');
     const groupByName = new Map(groups.map((g) => [g['name'] as string, g]));
@@ -841,6 +904,7 @@ export class RealmImportService {
         items(payload, 'customAttributes'),
       ),
     });
+    await this.importIdpMappers(tx, realm, idps, warnings);
     await tx.registrationField.createMany({
       data: many<Prisma.RegistrationFieldCreateManyInput>(
         'RegistrationField',

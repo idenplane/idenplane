@@ -638,6 +638,169 @@ describe('RealmImportService', () => {
     });
   });
 
+  describe('composite roles', () => {
+    it('version 2: creates the roles each composite role contains', async () => {
+      const autoMock = (target: Record<string, any>) =>
+        new Proxy(target, {
+          get: (obj, method: string) =>
+            (obj[method] ??= jest
+              .fn()
+              .mockResolvedValue({ id: `${method}-id`, count: 0 })),
+        });
+      const tx = new Proxy(prisma as unknown as Record<string, any>, {
+        get: (obj, model: string) =>
+          typeof obj[model] === 'function'
+            ? obj[model]
+            : autoMock((obj[model] ??= {})),
+      });
+      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
+        fn(tx),
+      );
+      prisma.role.create.mockReset();
+      prisma.role.create.mockImplementation(({ data }: any) =>
+        Promise.resolve({ id: `db-${data.name}` }),
+      );
+
+      await service.importRealm({
+        version: 2,
+        realm: { name: 'imported-realm' },
+        clients: [{ clientId: 'web', redirectUris: [], webOrigins: [] }],
+        roles: [
+          {
+            name: 'admin',
+            clientId: null,
+            composites: [
+              { name: 'viewer', clientId: null },
+              { name: 'read', clientId: 'web' },
+            ],
+          },
+          { name: 'viewer', clientId: null, composites: [] },
+          { name: 'read', clientId: 'web' },
+        ],
+      });
+
+      expect(prisma.roleComposite.createMany).toHaveBeenCalledWith({
+        data: [
+          { parentRoleId: 'db-admin', childRoleId: 'db-viewer' },
+          { parentRoleId: 'db-admin', childRoleId: 'db-read' },
+        ],
+      });
+    });
+
+    it('version 2: refuses a file whose composite roles form a cycle', async () => {
+      await expect(
+        service.importRealm({
+          version: 2,
+          realm: { name: 'imported-realm' },
+          roles: [
+            {
+              name: 'a',
+              clientId: null,
+              composites: [{ name: 'b', clientId: null }],
+            },
+            {
+              name: 'b',
+              clientId: null,
+              composites: [{ name: 'a', clientId: null }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.roleComposite.createMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('identity provider mappers', () => {
+    it('version 2: imports the mappers whose target exists, and names the others', async () => {
+      const autoMock = (target: Record<string, any>) =>
+        new Proxy(target, {
+          get: (obj, method: string) =>
+            (obj[method] ??= jest
+              .fn()
+              .mockResolvedValue({ id: `${method}-id`, count: 0 })),
+        });
+      const tx = new Proxy(prisma as unknown as Record<string, any>, {
+        get: (obj, model: string) =>
+          typeof obj[model] === 'function'
+            ? obj[model]
+            : autoMock((obj[model] ??= {})),
+      });
+      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
+        fn(tx),
+      );
+      prisma.identityProvider.findMany.mockResolvedValue([
+        { id: 'idp-db-1', alias: 'entra' },
+      ]);
+      prisma.role.findFirst.mockImplementation(async ({ where }: any) =>
+        where.name === 'developer' ? { id: 'r-1', name: 'developer' } : null,
+      );
+      (tx['group'] as any).findFirst = jest.fn(async ({ where }: any) =>
+        where.name === 'devs' ? { id: 'g-1' } : null,
+      );
+
+      const result = (await service.importRealm({
+        version: 2,
+        realm: { name: 'imported-realm' },
+        roles: [{ name: 'developer', clientId: null }],
+        groups: [{ name: 'devs', parentName: null, roles: [] }],
+        identityProviders: [
+          {
+            alias: 'entra',
+            providerType: 'oidc',
+            clientId: 'c',
+            clientSecret: 's',
+            authorizationUrl: 'https://login.example/auth',
+            tokenUrl: 'https://login.example/token',
+            mappers: [
+              {
+                name: 'eng',
+                mapperType: 'role',
+                claim: 'groups',
+                claimValue: 'eng',
+                target: 'developer',
+              },
+              {
+                name: 'devs',
+                mapperType: 'group',
+                syncMode: 'IMPORT',
+                target: 'devs',
+              },
+              { name: 'gone', mapperType: 'role', target: 'missing' },
+            ],
+          },
+        ],
+      })) as { warnings: string[] };
+
+      expect(prisma.identityProviderMapper.createMany).toHaveBeenCalledWith({
+        data: [
+          {
+            name: 'eng',
+            mapperType: 'role',
+            syncMode: 'FORCE',
+            claim: 'groups',
+            claimValue: 'eng',
+            target: 'developer',
+            targetClientId: null,
+            identityProviderId: 'idp-db-1',
+          },
+          {
+            name: 'devs',
+            mapperType: 'group',
+            syncMode: 'IMPORT',
+            claim: null,
+            claimValue: null,
+            target: 'devs',
+            targetClientId: null,
+            identityProviderId: 'idp-db-1',
+          },
+        ],
+      });
+      expect(result.warnings).toContain(
+        "identity provider 'entra': mapper 'gone' not imported, realm role 'missing' not found",
+      );
+    });
+  });
+
   describe('client scope names', () => {
     it('version 1: skips a scope whose name the admin API would refuse, and its assignments, with a warning', async () => {
       prisma.clientScope.create.mockImplementation(

@@ -5,6 +5,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { matchesReturnUrl } from '../common/redirect-uri.utils.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
+import { CachedLookupsService } from '../cache/cached-lookups.service.js';
+import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
+import { loadUserGrants, type UserGrants } from '../auth/user-grants.js';
 
 /**
  * Cookie carrying the proxy session. Deliberately NOT `IDENPLANE_SESSION`:
@@ -65,6 +68,55 @@ export interface ProxyIdentityHeaders {
   [header: string]: string;
 }
 
+/** How deep a group's parents are followed, against a cycle written to the database. */
+const MAX_GROUP_DEPTH = 32;
+
+/**
+ * Whether the user's roles include one of `allowed`: a realm role by name, or
+ * a client role as `<clientId>:<role>`. `grants` are the user's effective
+ * roles, direct and through groups, as tokens carry them.
+ *
+ * A client role is matched by checking each of the user's clients as a
+ * prefix rather than splitting the entry at a colon, so a client id or role
+ * name that itself contains a colon (`urn:app:admin`) still matches.
+ */
+export function matchesAllowedRoles(
+  allowed: readonly string[],
+  grants: Pick<UserGrants, 'realmRoles' | 'resourceAccess'>,
+): boolean {
+  const realmRoles = new Set(grants.realmRoles);
+  const clients = Object.entries(grants.resourceAccess);
+  return allowed.some(
+    (entry) =>
+      realmRoles.has(entry) ||
+      clients.some(
+        ([clientId, { roles }]) =>
+          entry.startsWith(`${clientId}:`) &&
+          roles.includes(entry.slice(clientId.length + 1)),
+      ),
+  );
+}
+
+/**
+ * Whether the user is in one of the `allowed` groups. `chains` holds, for
+ * each group the user is directly in, the names from the top-level group down
+ * to it. An entry starting with `/` is a path (`/engineering/backend`), any
+ * other entry a group name; either way a member of a subgroup is a member of
+ * every group above it, as it inherits their roles.
+ */
+export function matchesAllowedGroups(
+  allowed: readonly string[],
+  chains: readonly string[][],
+): boolean {
+  return allowed.some((entry) =>
+    chains.some((chain) =>
+      entry.startsWith('/')
+        ? chain.some((_, i) => `/${chain.slice(0, i + 1).join('/')}` === entry)
+        : chain.includes(entry),
+    ),
+  );
+}
+
 @Injectable()
 export class ProxyAuthService {
   private readonly logger = new Logger(ProxyAuthService.name);
@@ -73,6 +125,8 @@ export class ProxyAuthService {
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
     private readonly usage: UsageActivityRecorder,
+    private readonly lookups: CachedLookupsService,
+    private readonly customAttributes: CustomAttributesService,
   ) {}
 
   async findBySlug(
@@ -343,6 +397,79 @@ export class ProxyAuthService {
       where: { expiresAt: { lt: new Date() } },
     });
     return count;
+  }
+
+  // ─── Access rules ─────────────────────────────────────────
+
+  /**
+   * Whether `user` may use `app`: always, when the application names no
+   * roles and no groups; otherwise when the user has one of its roles or is
+   * in one of its groups.
+   *
+   * Roles come from the same cached effective-role lookup tokens and
+   * userinfo use (`loadUserGrants`), so group-inherited roles count and a
+   * change to a user's roles or groups applies on the next request, not
+   * only at the next sign-in.
+   */
+  async hasAccess(app: ProxyApplication, user: User): Promise<boolean> {
+    const { allowedRoles, allowedGroups } = app;
+    if (allowedRoles.length === 0 && allowedGroups.length === 0) return true;
+
+    if (allowedRoles.length > 0) {
+      const grants = await this.lookups.userGrants(user.id, () =>
+        loadUserGrants(this.prisma, this.customAttributes, user.id),
+      );
+      if (matchesAllowedRoles(allowedRoles, grants)) return true;
+    }
+
+    if (allowedGroups.length > 0) {
+      const chains = await this.groupChains(user);
+      if (matchesAllowedGroups(allowedGroups, chains)) return true;
+    }
+
+    return false;
+  }
+
+  /** For each group the user is directly in, its names from the top down. */
+  private async groupChains(user: User): Promise<string[][]> {
+    const memberships = await this.prisma.userGroup.findMany({
+      where: { userId: user.id, group: { realmId: user.realmId } },
+      select: { group: { select: { name: true, parentId: true } } },
+    });
+
+    const parents = new Map<
+      string,
+      { name: string; parentId: string | null } | null
+    >();
+    const chains: string[][] = [];
+    for (const { group } of memberships) {
+      const chain = [group.name];
+      let next = group.parentId;
+      for (let depth = 0; next && depth < MAX_GROUP_DEPTH; depth++) {
+        let parent = parents.get(next);
+        if (parent === undefined) {
+          parent = await this.prisma.group.findUnique({
+            where: { id: next },
+            select: { name: true, parentId: true },
+          });
+          parents.set(next, parent);
+        }
+        if (!parent) break;
+        chain.unshift(parent.name);
+        next = parent.parentId;
+      }
+      chains.push(chain);
+    }
+    return chains;
+  }
+
+  /**
+   * Where `verify` sends a signed-in browser that the application's access
+   * rules refuse: a page on Idenplane's own origin, so it is styled and in
+   * the user's language whatever host the proxy serves it on.
+   */
+  forbiddenUrl(realmName: string, slug: string): string {
+    return `${this.baseUrl()}/realms/${realmName}/proxy/${slug}/forbidden`;
   }
 
   // ─── Identity headers ─────────────────────────────────────

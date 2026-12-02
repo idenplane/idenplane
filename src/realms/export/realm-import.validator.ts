@@ -49,6 +49,8 @@ const SECRET_JSON_SHAPES: Record<SecretJsonKind, SecretJsonShape> = {
 import { providerConfigSecrets } from '../realm-secrets.util.js';
 import { EXPORT_MODELS, type ModelExportSpec } from './realm-export.fields.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
+import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
 import {
   checkFields,
   checkUnknownKeys,
@@ -574,7 +576,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const roles = list(payload, 'roles', 'roles');
   roles.forEach((r, i) => {
     const path = `roles[${i}]`;
-    row('Role', r, path, ['clientId']);
+    row('Role', r, path, ['clientId', 'composites']);
     const clientId = r['clientId'] ?? null;
     if (clientId !== null && typeof clientId !== 'string') {
       fail(`${path}.clientId`, 'must be a clientId or null');
@@ -602,6 +604,45 @@ export function validateV2Import(payload: Item): ValidatedImport {
       }),
     ),
   );
+  // Composite roles: each contained role must exist, and no role may end up
+  // containing itself.
+  const containedBy = new Map<string, string[]>();
+  roles.forEach((r, i) => {
+    const path = `roles[${i}].composites`;
+    const refs = roleRefs(r, 'composites', path);
+    refs.forEach((ref, j) =>
+      pendingRoleRefs.push({ path: `${path}[${j}]`, ref }),
+    );
+    if (typeof r['name'] === 'string') {
+      const key = roleKey({
+        name: r['name'],
+        clientId: (r['clientId'] as string) ?? null,
+      });
+      containedBy.set(key, refs.map(roleKey));
+    }
+  });
+  roles.forEach((r, i) => {
+    if (typeof r['name'] !== 'string') return;
+    const start = roleKey({
+      name: r['name'],
+      clientId: (r['clientId'] as string) ?? null,
+    });
+    const seen = new Set<string>();
+    const stack = [...(containedBy.get(start) ?? [])];
+    while (stack.length > 0) {
+      const key = stack.pop()!;
+      if (key === start) {
+        fail(
+          `roles[${i}].composites`,
+          `'${r['name']}' contains itself (directly or through other roles)`,
+        );
+        return;
+      }
+      if (seen.has(key)) continue;
+      seen.add(key);
+      stack.push(...(containedBy.get(key) ?? []));
+    }
+  });
 
   const groups = list(payload, 'groups', 'groups');
   const parentOf = new Map<string, string | null>();
@@ -663,13 +704,38 @@ export function validateV2Import(payload: Item): ValidatedImport {
     return items;
   };
 
-  simple('identityProviders', 'IdentityProvider', (i) => i['alias'], 'alias');
+  const idps = list(payload, 'identityProviders', 'identityProviders');
+  idps.forEach((idp, i) => {
+    const path = `identityProviders[${i}]`;
+    row('IdentityProvider', idp, path, ['mappers']);
+    checkSecrets('IdentityProvider', idp, path);
+    const mappers = list(idp, 'mappers', `${path}.mappers`);
+    mappers.forEach((m, j) => {
+      row('IdentityProviderMapper', m, `${path}.mappers[${j}]`, []);
+      const checked = checkIdpMapper(m);
+      if (!checked.ok) {
+        for (const problem of checked.errors) {
+          fail(`${path}.mappers[${j}]`, problem);
+        }
+      }
+    });
+    unique(mappers, `${path}.mappers`, (m) => m['name'], 'mapper name');
+  });
+  unique(idps, 'identityProviders', (i) => i['alias'], 'alias');
   simple(
     'samlServiceProviders',
     'SamlServiceProvider',
     (s) => s['entityId'],
     'entityId',
-  );
+  ).forEach((sp, i) => {
+    // The IdP's own check: an unusable setting would be ignored at sign-in.
+    const checked = checkAttributeStatements(sp['attributeStatements']);
+    if (!checked.ok) {
+      for (const problem of checked.errors) {
+        fail(`samlServiceProviders[${i}].attributeStatements`, problem);
+      }
+    }
+  });
   const customAttributes = simple(
     'customAttributes',
     'CustomAttribute',

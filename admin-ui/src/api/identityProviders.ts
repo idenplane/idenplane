@@ -1,6 +1,7 @@
 import apiClient from './client';
 import type {
   IdentityProvider,
+  IdentityProviderMapper,
   SamlIdpConfig,
   SamlMetadataFields,
 } from '../types';
@@ -87,4 +88,59 @@ export async function readSamlMetadata(
     source,
   );
   return data;
+}
+
+export interface IdpMapperPayload {
+  name: string;
+  mapperType: string;
+  syncMode?: string;
+  claim?: string | null;
+  claimValue?: string | null;
+  target: string;
+  targetClientId?: string | null;
+}
+
+export async function getIdpMappers(
+  realmName: string,
+  alias: string,
+): Promise<IdentityProviderMapper[]> {
+  const { data } = await apiClient.get<IdentityProviderMapper[]>(
+    `/realms/${realmName}/identity-providers/${alias}/mappers`,
+  );
+  return data;
+}
+
+export async function createIdpMapper(
+  realmName: string,
+  alias: string,
+  payload: IdpMapperPayload,
+): Promise<IdentityProviderMapper> {
+  const { data } = await apiClient.post<IdentityProviderMapper>(
+    `/realms/${realmName}/identity-providers/${alias}/mappers`,
+    payload,
+  );
+  return data;
+}
+
+export async function updateIdpMapper(
+  realmName: string,
+  alias: string,
+  mapperId: string,
+  payload: Partial<IdpMapperPayload>,
+): Promise<IdentityProviderMapper> {
+  const { data } = await apiClient.put<IdentityProviderMapper>(
+    `/realms/${realmName}/identity-providers/${alias}/mappers/${mapperId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function deleteIdpMapper(
+  realmName: string,
+  alias: string,
+  mapperId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/identity-providers/${alias}/mappers/${mapperId}`,
+  );
 }

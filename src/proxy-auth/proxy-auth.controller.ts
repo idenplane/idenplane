@@ -24,6 +24,8 @@ import { AuthService } from '../auth/auth.service.js';
 import { TokensService } from '../tokens/tokens.service.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ThemeRenderService } from '../theme/theme-render.service.js';
+import { serverText } from '../theme/server-messages.js';
 import {
   ProxyAuthService,
   PROXY_SESSION_COOKIE,
@@ -71,14 +73,19 @@ export class ProxyAuthController {
     private readonly authService: AuthService,
     private readonly tokensService: TokensService,
     private readonly prisma: PrismaService,
+    private readonly themeRender: ThemeRenderService,
   ) {}
 
   /**
    * The endpoint the proxy calls before every request.
    *
-   * 200 — session valid; identity is in the configured headers.
+   * 200 — session valid and the application's access rules (roles,
+   *       groups) let the user in; identity is in the configured headers.
    * 302 — browser navigation with no session (Traefik, Caddy): to the
-   *       absolute start URL, which the proxy passes to the browser.
+   *       absolute start URL, which the proxy passes to the browser. With a
+   *       session the access rules refuse: to the `forbidden` page.
+   * 403 — a session the access rules refuse, for everything that does not
+   *       get the 302 above (XHR, API clients, nginx `auth_request`).
    * 401 — everything else with no session: XHR, fetch and API clients, so a
    *       background request gets a status its caller can act on instead of
    *       an HTML login page; and every request from nginx `auth_request`,
@@ -99,6 +106,19 @@ export class ProxyAuthController {
     const user = await this.proxyAuth.validateSession(app, token);
 
     if (user) {
+      if (!(await this.proxyAuth.hasAccess(app, user))) {
+        // Signed in, but not allowed: sending the browser back through login
+        // would only sign the same user in again. A browser gets a page that
+        // says so; anything else (and nginx, see isNginxAuthRequest) a 403.
+        // No identity headers: the upstream never sees this user.
+        if (!this.wantsHtml(req) || this.isNginxAuthRequest(req)) {
+          res.status(403).end();
+        } else {
+          res.redirect(302, this.proxyAuth.forbiddenUrl(realm.name, app.slug));
+        }
+        return;
+      }
+
       const headers = await this.proxyAuth.buildIdentityHeaders(app, user);
       for (const [name, value] of Object.entries(headers)) {
         res.setHeader(name, value);
@@ -120,6 +140,37 @@ export class ProxyAuthController {
     }
 
     res.redirect(302, loginUrl);
+  }
+
+  /**
+   * The page `verify` sends a signed-in browser to when the application's
+   * access rules refuse the user. Served from Idenplane's origin, like the
+   * login page, so the theme's styles load. It only explains: the decision
+   * was made by `verify`, and nothing here reads the session.
+   */
+  @Get('forbidden')
+  @Public()
+  @RateLimitByIp()
+  async forbidden(
+    @CurrentRealm() realm: Realm,
+    @Param('slug') slug: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ): Promise<void> {
+    await this.requireApp(realm, slug);
+    res.status(403);
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'error',
+      {
+        pageTitle: serverText('pageTitleAccessDenied'),
+        errorTitle: serverText('errorTitleNoAppAccess'),
+        errorMessage: serverText('msgNoAppAccess'),
+      },
+      req,
+    );
   }
 
   /**
