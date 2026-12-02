@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-02
+
+Features that were stored but did nothing now work. LDAP providers sync on a schedule, update and disable users, page their searches, map attributes and groups, and report failures instead of "Synced 0"; an LDAP password no longer signs in a local user of the same username. Applications can ask for authorization decisions about a user, and a client can require a policy before tokens are issued. Users can sign in with an emailed link or code from the login page, and manage their sessions, applications, email address and linked accounts in the account console. Every SDK can open the login page in the app's language and send `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` (reported by a user). Database migrations run at startup: read _Before you upgrade_.
+
 ### Added
 
 - **The SDKs can open the hosted login page in the app's language, and send the other authorization request parameters.** The server reads `ui_locales` (since 0.20.0), `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` on the authorization request, but no SDK could send them: each built the URL from seven fixed parameters. This was reported by a user. Every SDK that builds an authorization URL now takes `uiLocales` (`ui_locales`, one language or a list, sent space-separated), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` for any other parameter. `extraParams` cannot set the parameters the SDK sets itself (`client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `scope`): the SDK throws before it stores anything or opens the browser. The named options win over an `extraParams` entry of the same name. A language can also be set once on the client, and the per-login option wins. Nothing changes for apps that do not use the new options.
@@ -1460,7 +1464,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/idenplane/idenplane/releases/tag/v0.21.0
 [0.20.0]: https://github.com/idenplane/idenplane/releases/tag/v0.20.0
 [0.19.0]: https://github.com/idenplane/idenplane/releases/tag/v0.19.0
 [0.18.0]: https://github.com/idenplane/idenplane/releases/tag/v0.18.0
