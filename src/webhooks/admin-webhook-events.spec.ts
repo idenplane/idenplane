@@ -39,6 +39,18 @@ describe('adminWebhookEvent', () => {
     [DELETE, `${R}/groups/g1/role-mappings`, 'role.removed', { groupId: 'g1' }],
     [
       CREATE,
+      `${R}/groups/g1/role-mappings/clients/c1`,
+      'role.assigned',
+      { groupId: 'g1', clientId: 'c1' },
+    ],
+    [
+      DELETE,
+      `${R}/groups/g1/role-mappings/clients/c1`,
+      'role.removed',
+      { groupId: 'g1', clientId: 'c1' },
+    ],
+    [
+      CREATE,
       `${R}/users/u1/groups/g1`,
       'group.member_added',
       { userId: 'u1', groupId: 'g1' },

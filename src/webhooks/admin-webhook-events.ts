@@ -92,7 +92,9 @@ export function adminWebhookEvent(
   }
 
   if (word[0] === 'groups' && word[2] === 'role-mappings') {
-    return roleEvent(op, { groupId: rest[1] });
+    const ids: Record<string, string> = { groupId: rest[1] };
+    if (word[3] === 'clients' && rest[4]) ids['clientId'] = rest[4];
+    return roleEvent(op, ids);
   }
 
   if (word[0] === 'clients') {
