@@ -197,8 +197,8 @@ Idenplane provides official SDKs for these platforms:
 | [**idenplane-android**](packages/idenplane-android/) | `com.idenplane:idenplane-android` (Maven Central) | Android SDK — Chrome Custom Tabs, encrypted storage, biometrics |
 | [**idenplane-ios**](packages/idenplane-ios/) | Local Swift package (no SPM release yet) | iOS SDK — ASWebAuthenticationSession, Keychain, Face ID / Touch ID |
 | [**idenplane-cli**](packages/idenplane-cli/) | `npm i -g idenplane-cli` | CLI tool — manage realms, users, and configurations from terminal |
-| [**idenplane-python**](packages/idenplane-python/) | `pip install idenplane` | Python SDK — server-side admin API client for Python 3.9+ |
-| [**idenplane-go**](packages/idenplane-go/) | `go get github.com/idenplane/idenplane/packages/idenplane-go` | Go SDK — admin API client with context support (Go 1.24+) |
+| [**idenplane-python**](packages/idenplane-python/) | `pip install idenplane` | Python SDK — access-token verification for APIs (FastAPI, Flask) and admin API client for Python 3.10+ |
+| [**idenplane-go**](packages/idenplane-go/) | `go get github.com/idenplane/idenplane/packages/idenplane-go` | Go SDK — access-token verification with `net/http` middleware, and admin API client with context support (Go 1.24+) |
 | [**idenplane-java**](packages/idenplane-java/) | `com.idenplane:idenplane-java-core` (Maven Central) | Java SDK — Java 17+ token validation and OIDC client. The Spring Boot, Jakarta and Reactor modules are in the repo but not published yet |
 
 ### Quick Example (5 Lines to Authenticate)
