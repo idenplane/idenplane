@@ -821,6 +821,8 @@ export const EXPORT_MODELS = {
       emailHeader: 'String @default',
       nameHeader: 'String @default',
       groupsHeader: 'String @default',
+      allowedRoles: 'String[] @default',
+      allowedGroups: 'String[] @default',
     },
     refs: { clientId: 'client: the OAuth client_id' },
     excluded: {

@@ -2814,6 +2814,15 @@ model ProxyApplication {
   nameHeader   String @default("X-Forwarded-Preferred-Username") @map("name_header")
   groupsHeader String @default("X-Forwarded-Groups") @map("groups_header")
 
+  /// Who may use the application once signed in. A user passes `verify` when
+  /// they have one of `allowedRoles` (realm role names, or `<clientId>:<role>`
+  /// for a client role; direct or through a group) or are a member of one of
+  /// `allowedGroups` (group names, or paths such as `/engineering/backend`; a
+  /// member of a subgroup counts as a member of its parents). Both empty: any
+  /// enabled user of the realm, as before 0.22.0.
+  allowedRoles  String[] @default([]) @map("allowed_roles")
+  allowedGroups String[] @default([]) @map("allowed_groups")
+
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 

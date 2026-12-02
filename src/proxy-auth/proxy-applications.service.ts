@@ -63,6 +63,7 @@ export class ProxyApplicationsService {
           ...(dto.cookieTtl !== undefined ? { cookieTtl: dto.cookieTtl } : {}),
           ...(dto.enabled !== undefined ? { enabled: dto.enabled } : {}),
           ...this.headerOverrides(dto),
+          ...this.accessRules(dto),
         },
       });
 
@@ -161,6 +162,7 @@ export class ProxyApplicationsService {
         cookieDomain,
         allowedRedirectUris,
         ...this.headerOverrides(dto),
+        ...this.accessRules(dto),
       },
     });
 
@@ -251,6 +253,34 @@ export class ProxyApplicationsService {
       ...(dto.nameHeader !== undefined ? { nameHeader: dto.nameHeader } : {}),
       ...(dto.groupsHeader !== undefined
         ? { groupsHeader: dto.groupsHeader }
+        : {}),
+    };
+  }
+
+  /**
+   * The access rules, trimmed and without repeats; a path loses a trailing
+   * slash, so `/engineering/` matches like `/engineering`. Left out when not
+   * supplied, so an update that does not mention them keeps them.
+   */
+  private accessRules(
+    dto: CreateProxyApplicationDto | UpdateProxyApplicationDto,
+  ) {
+    const clean = (entries: string[]) => [
+      ...new Set(entries.map((e) => e.trim()).filter((e) => e.length > 0)),
+    ];
+    const path = (entry: string) => {
+      let e = entry.trim();
+      while (e.length > 1 && e.startsWith('/') && e.endsWith('/')) {
+        e = e.slice(0, -1);
+      }
+      return e;
+    };
+    return {
+      ...(dto.allowedRoles !== undefined
+        ? { allowedRoles: clean(dto.allowedRoles) }
+        : {}),
+      ...(dto.allowedGroups !== undefined
+        ? { allowedGroups: clean(dto.allowedGroups.map(path)) }
         : {}),
     };
   }

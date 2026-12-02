@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Forward auth: per-application access rules.** A proxy application can now say who may use it: `allowedRoles` (realm role names, or `<clientId>:<role>` for a client role) and `allowedGroups` (group names, or paths such as `/engineering/sre`). A user needs one of the roles or one of the groups; roles inherited through a group count, and a member of a subgroup counts as a member of the groups above it. Until now `verify` let in every enabled user of the realm with a session, so there was no way to keep an admin tool to admins without a separate realm. `verify` checks the rules on every request against the user's current roles and groups; a user they refuse gets `403` (nginx `auth_request`, XHR and API clients) or, for a browser navigation through Traefik or Caddy, a redirect to the new `/realms/<realm>/proxy/<slug>/forbidden` page, which says in the user's language that their account has no access. Both lists are empty for every existing and new application, which keeps the current behaviour. In the admin API, the admin console (**Access** on the application's page, and the create form), and realm export and import. See [Reverse Proxy / Forward Auth](https://docs.idenplane.com/guides/forward-auth#who-may-use-the-application).
+
 ## [0.21.0] - 2026-12-02
 
 Features that were stored but did nothing now work. LDAP providers sync on a schedule, update and disable users, page their searches, map attributes and groups, and report failures instead of "Synced 0"; an LDAP password no longer signs in a local user of the same username. Applications can ask for authorization decisions about a user, and a client can require a policy before tokens are issued. Users can sign in with an emailed link or code from the login page, and manage their sessions, applications, email address and linked accounts in the account console. Every SDK can open the login page in the app's language and send `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` (reported by a user). Database migrations run at startup: read _Before you upgrade_.

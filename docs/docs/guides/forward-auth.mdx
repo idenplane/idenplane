@@ -175,6 +175,14 @@ server {
     location @idenplane_login {
         return 302 $idenplane_login;
     }
+
+    # Only with access rules (see "Who may use the application"): a signed-in
+    # user the rules refuse gets 403. Send them to Idenplane's page that
+    # explains it, instead of nginx's bare 403 page.
+    error_page 403 = @idenplane_forbidden;
+    location @idenplane_forbidden {
+        return 302 https://auth.example.com/realms/master/proxy/grafana/forbidden;
+    }
 }
 ```
 
@@ -198,6 +206,39 @@ grafana.example.com {
 Caddy sets `X-Forwarded-Method`, `X-Forwarded-Uri`, `X-Forwarded-Proto` and `X-Forwarded-Host` for you.
 
 </details>
+
+## Who may use the application
+
+By default, any enabled user of the realm who can sign in may use the application. To narrow that, give the application **allowed roles**, **allowed groups**, or both (the **Access** card on the application's page in the console, or the admin API):
+
+```bash
+curl -X PUT https://auth.example.com/admin/realms/master/proxy-applications/grafana \
+  -H "x-admin-api-key: $ADMIN_API_KEY" \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "allowedRoles": ["admin", "grafana-proxy:editor"],
+    "allowedGroups": ["/engineering/sre", "oncall"]
+  }'
+```
+
+- **`allowedRoles`**: realm role names, or `<clientId>:<role>` for a client role. Roles a user has through a group count, exactly as they do in tokens.
+- **`allowedGroups`**: group names, or paths from the top starting with `/` (`/engineering/sre`). A member of a subgroup counts as a member of every group above it, the same way they inherit its roles: with `/engineering`, members of `/engineering/sre` get in too.
+
+A user needs **one** of the roles **or** one of the groups. With both lists empty (the default, and every application created before 0.22.0) nothing changes: any signed-in user gets in. Names that match no role or group simply match no one; rename a role or group and update the application with it.
+
+The rules are checked by `verify` on every request, against the user's current roles and groups, so granting or removing a role takes effect on the next request, not only at the next sign-in. A user the rules refuse is still signed in; `verify` answers:
+
+| request | answer |
+|---|---|
+| browser navigation through Traefik or Caddy | `302` to `/realms/<realm>/proxy/<slug>/forbidden`, a page on Idenplane in the user's language that says they have no access |
+| nginx `auth_request` | `403`; the nginx config above turns it into the same page |
+| XHR, `fetch`, API clients | `403` |
+
+No identity headers are sent with a refusal, so the upstream never sees the user. Sending them back to sign-in would only sign the same user in again, which is why they get a page and not a login loop.
+
+:::tip Refusing at sign-in instead
+The client the application signs in through is an ordinary OAuth client, so its `policyEnforcementMode` and the realm's [authorization policies](./authorization-decisions.mdx) also apply when the user signs in. Use those for rules based on attributes, organizations or time; the role and group lists here are the quick way, and are checked on every request rather than once.
+:::
 
 ## Identity headers
 
@@ -267,5 +308,6 @@ curl -X POST https://auth.example.com/admin/realms/master/proxy-applications/gra
 | `GET /realms/<realm>/proxy/<slug>/start` | the browser, when there is no session |
 | `GET /realms/<realm>/proxy/<slug>/callback` | the browser, after login |
 | `GET /realms/<realm>/proxy/<slug>/sign-out` | the browser, on sign-out |
+| `GET /realms/<realm>/proxy/<slug>/forbidden` | the browser, when the access rules refuse the user |
 
 Admin endpoints live under `/admin/realms/<realm>/proxy-applications`.
