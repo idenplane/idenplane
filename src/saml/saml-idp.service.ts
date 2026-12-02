@@ -2,6 +2,7 @@ import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import {
   Injectable,
   BadRequestException,
+  ConflictException,
   Logger,
   Optional,
 } from '@nestjs/common';
@@ -9,7 +10,6 @@ import { Interval } from '@nestjs/schedule';
 import { randomUUID } from 'crypto';
 import { inflate, inflateRaw } from 'zlib';
 import { promisify } from 'util';
-import { SignedXml } from 'xml-crypto';
 import type { Prisma, Realm, SamlServiceProvider, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -29,11 +29,25 @@ import {
   type NameFormat,
   type SamlAttributeStatements,
 } from './saml-attribute-statements.js';
+import { signEnveloped, type SigningAlgorithm } from './saml-messages.js';
+import {
+  MAX_SP_METADATA_SIZE,
+  SpMetadataError,
+  parseSpMetadata,
+  type SpMetadataImport,
+} from './saml-sp-metadata.js';
+import { isSamlEndpointUrl } from '../identity-providers/saml-config.js';
+import {
+  ResponseTooLargeError,
+  SsrfBlockedError,
+  safeGet,
+} from '../common/security/safe-http-client.js';
 import {
   SamlRequestError,
   assertNoXmlSignature,
   q,
   parseAuthnRequest,
+  parseStrictXml,
   spVerificationKey,
   verifyEnvelopedSignature,
   verifyRedirectSignature,
@@ -43,9 +57,16 @@ import {
 } from './saml-request-verifier.js';
 
 const inflateAsync = promisify(inflate);
+
+/** A stored algorithm name, `rsa-sha256` for anything unknown. */
+export function signingAlgorithmName(
+  name: string | null | undefined,
+): SigningAlgorithm {
+  return name === 'rsa-sha512' ? 'rsa-sha512' : 'rsa-sha256';
+}
 const inflateRawAsync = promisify(inflateRaw);
 
-const MAX_XML_SIZE = 256 * 1024; // 256 KB max to prevent XML bomb
+export const MAX_XML_SIZE = 256 * 1024; // 256 KB max to prevent XML bomb
 
 /**
  * Decodes a SAMLRequest: inflated when it is compressed, as is otherwise.
@@ -54,7 +75,7 @@ const MAX_XML_SIZE = 256 * 1024; // 256 KB max to prevent XML bomb
  * at MAX_XML_SIZE, so a small compressed request cannot expand into a huge
  * buffer before the size check (a decompression bomb, ASVS 5.0 V5.2.3).
  */
-async function decodeSamlRequest(samlRequest: string): Promise<string> {
+export async function decodeSamlRequest(samlRequest: string): Promise<string> {
   const decoded = Buffer.from(samlRequest, 'base64');
   for (const inflateFn of [inflateRawAsync, inflateAsync]) {
     try {
@@ -95,6 +116,18 @@ function secondsFromEnv(name: string, fallback: number, max: number): number {
 export type SamlInboundRequest =
   | { binding: 'redirect'; query: RedirectQuery }
   | { binding: 'post'; samlRequest?: string; relayState?: string };
+
+/** What the IdP-side time and replay checks read of a request. */
+export type TimedRequest = Pick<SamlAuthnRequest, 'id' | 'issueInstant'>;
+
+/** A SAML Response the IdP issued, and what Single Logout needs of it. */
+export interface IssuedSamlResponse {
+  /** Base64, as the HTTP-POST binding sends it. */
+  samlResponse: string;
+  nameId: string;
+  nameIdFormat: string;
+  sessionIndex: string;
+}
 
 /** An AuthnRequest that passed every check but the ACS URL and replay ones. */
 export interface AcceptedAuthnRequest {
@@ -138,6 +171,21 @@ export class SamlIdpService {
       return parseAuthnRequest(xml);
     } catch (err) {
       throw this.refusal(err);
+    }
+  }
+
+  /**
+   * The root element's local name of a SAMLRequest (`AuthnRequest`,
+   * `LogoutRequest`...), to route it; null when it does not parse (the
+   * route it then takes refuses it with the reason).
+   */
+  async messageName(samlRequest: string): Promise<string | null> {
+    try {
+      const xml = await decodeSamlRequest(samlRequest);
+      if (xml.length > MAX_XML_SIZE) return null;
+      return parseStrictXml(xml).documentElement.localName;
+    } catch {
+      return null;
     }
   }
 
@@ -241,7 +289,7 @@ export class SamlIdpService {
   }
 
   /** IssueInstant as a time, or a refusal. */
-  private issueInstantOf(request: SamlAuthnRequest): number {
+  private issueInstantOf(request: TimedRequest): number {
     const value = request.issueInstant;
     if (!value || !XS_DATE_TIME.test(value)) {
       throw new SamlRequestError(
@@ -260,7 +308,7 @@ export class SamlIdpService {
     return time;
   }
 
-  private checkIssueInstant(request: SamlAuthnRequest): void {
+  checkIssueInstant(request: TimedRequest, what = 'AuthnRequest'): void {
     const issued = this.issueInstantOf(request);
     const skew = this.clockSkewSeconds() * 1000;
     const maxAge = this.requestMaxAgeSeconds() * 1000;
@@ -268,9 +316,14 @@ export class SamlIdpService {
     if (issued > now + skew || issued < now - maxAge - skew) {
       throw new SamlRequestError(
         `IssueInstant ${q(request.issueInstant)} is outside the accepted window`,
-        'AuthnRequest has expired or is not yet valid',
+        `${what} has expired or is not yet valid`,
       );
     }
+  }
+
+  /** The realm's IdP entity ID: the Issuer of everything the IdP sends. */
+  issuer(realm: Realm): string {
+    return `${process.env['BASE_URL'] ?? 'http://localhost:3000'}/realms/${realm.name}`;
   }
 
   /** The SSO endpoint of a realm, exactly as its metadata publishes it. */
@@ -303,7 +356,8 @@ export class SamlIdpService {
    */
   async claimRequestId(
     sp: SamlServiceProvider,
-    request: SamlAuthnRequest,
+    request: TimedRequest,
+    what = 'AuthnRequest',
   ): Promise<void> {
     const issued = this.issueInstantOf(request);
     const now = new Date();
@@ -327,7 +381,7 @@ export class SamlIdpService {
       this.logger.warn(
         `SAMLRequest refused: request ID ${q(request.id)} from ${q(sp.entityId)} was already used`,
       );
-      throw new BadRequestException('AuthnRequest has already been used');
+      throw new BadRequestException(`${what} has already been used`);
     }
   }
 
@@ -358,14 +412,35 @@ export class SamlIdpService {
      */
     acsUrl: string = sp.acsUrl,
   ): Promise<string> {
+    return (
+      await this.issueSamlResponse(realm, sp, user, { inResponseTo, acsUrl })
+    ).samlResponse;
+  }
+
+  /**
+   * A signed SAML Response for `user` at `sp`. Without `inResponseTo` it is
+   * unsolicited (IdP-initiated SSO). `sessionIndex` is the SessionIndex the
+   * SP will name in a LogoutRequest; a new one when not given.
+   */
+  async issueSamlResponse(
+    realm: Realm,
+    sp: SamlServiceProvider,
+    user: User,
+    options: {
+      inResponseTo?: string | null;
+      acsUrl?: string;
+      sessionIndex?: string;
+    } = {},
+  ): Promise<IssuedSamlResponse> {
+    const inResponseTo = options.inResponseTo || undefined;
+    const acsUrl = options.acsUrl ?? sp.acsUrl;
     const signingKey = await this.lookups.activeSigningKey(realm.id);
 
     if (!signingKey) {
       throw new BadRequestException('Realm has no active signing key');
     }
 
-    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
-    const issuer = `${baseUrl}/realms/${realm.name}`;
+    const issuer = this.issuer(realm);
     const now = new Date();
     const notBefore = new Date(now.getTime() - 60_000); // 1 min clock skew
     const notOnOrAfter = new Date(now.getTime() + 5 * 60_000); // 5 min validity
@@ -374,6 +449,8 @@ export class SamlIdpService {
     const assertionId = `_${randomUUID()}`;
 
     const nameId = this.resolveNameId(sp, user);
+    const sessionIndex = options.sessionIndex ?? `_${randomUUID()}`;
+    const algorithm = signingAlgorithmName(sp.signatureAlgorithm);
 
     const attributeStatement = await this.buildAttributeStatement(sp, user);
 
@@ -390,7 +467,7 @@ export class SamlIdpService {
       <saml:Audience>${this.escapeXml(sp.entityId)}</saml:Audience>
     </saml:AudienceRestriction>
   </saml:Conditions>
-  <saml:AuthnStatement AuthnInstant="${now.toISOString()}" SessionIndex="${assertionId}" SessionNotOnOrAfter="${sessionNotOnOrAfter.toISOString()}">
+  <saml:AuthnStatement AuthnInstant="${now.toISOString()}" SessionIndex="${this.escapeXml(sessionIndex)}" SessionNotOnOrAfter="${sessionNotOnOrAfter.toISOString()}">
     <saml:AuthnContext>
       <saml:AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport</saml:AuthnContextClassRef>
     </saml:AuthnContext>
@@ -401,10 +478,11 @@ export class SamlIdpService {
     // Sign the assertion if configured
     let signedAssertion = assertion;
     if (sp.signAssertions) {
-      signedAssertion = this.signXml(
+      signedAssertion = signEnveloped(
         assertion,
-        signingKey.privateKey,
         assertionId,
+        signingKey.privateKey,
+        algorithm,
       );
     }
 
@@ -419,10 +497,20 @@ export class SamlIdpService {
     // Optionally sign the entire response
     let finalResponse = response;
     if (sp.signResponses) {
-      finalResponse = this.signXml(response, signingKey.privateKey, responseId);
+      finalResponse = signEnveloped(
+        response,
+        responseId,
+        signingKey.privateKey,
+        algorithm,
+      );
     }
 
-    return Buffer.from(finalResponse, 'utf-8').toString('base64');
+    return {
+      samlResponse: Buffer.from(finalResponse, 'utf-8').toString('base64'),
+      nameId,
+      nameIdFormat: sp.nameIdFormat,
+      sessionIndex,
+    };
   }
 
   // ─── FIND SP ───────────────────────────────────────────
@@ -443,22 +531,76 @@ export class SamlIdpService {
       realm,
       data.attributeStatements,
     );
-    return this.prisma.samlServiceProvider.create({
-      data: {
-        realmId: realm.id,
-        entityId: data.entityId,
-        name: data.name,
-        acsUrl: data.acsUrl,
-        sloUrl: data.sloUrl ?? null,
-        certificate: data.certificate ?? null,
-        nameIdFormat:
-          data.nameIdFormat ??
-          'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-        signAssertions: data.signAssertions ?? true,
-        signResponses: data.signResponses ?? true,
-        ...(attributeStatements ? { attributeStatements } : {}),
-        validRedirectUris: data.validRedirectUris ?? [],
-      },
+    this.checkIdpInitiated(
+      data.idpInitiatedSsoEnabled ?? false,
+      data.idpInitiatedSsoUrlName ?? null,
+    );
+    return this.uniqueUrlName(() =>
+      this.prisma.samlServiceProvider.create({
+        data: {
+          realmId: realm.id,
+          entityId: data.entityId,
+          name: data.name,
+          enabled: data.enabled ?? true,
+          acsUrl: data.acsUrl,
+          sloUrl: data.sloUrl ?? null,
+          sloBinding: data.sloBinding ?? 'redirect',
+          frontchannelLogout: data.frontchannelLogout ?? true,
+          signatureAlgorithm: data.signatureAlgorithm ?? 'rsa-sha256',
+          idpInitiatedSsoEnabled: data.idpInitiatedSsoEnabled ?? false,
+          idpInitiatedSsoUrlName: data.idpInitiatedSsoUrlName ?? null,
+          idpInitiatedSsoRelayState: data.idpInitiatedSsoRelayState ?? null,
+          certificate: data.certificate ?? null,
+          nameIdFormat:
+            data.nameIdFormat ??
+            'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
+          signAssertions: data.signAssertions ?? true,
+          signResponses: data.signResponses ?? true,
+          ...(attributeStatements ? { attributeStatements } : {}),
+          validRedirectUris: data.validRedirectUris ?? [],
+        },
+      }),
+    );
+  }
+
+  /**
+   * IdP-initiated SSO needs the name its link is reached by. The link
+   * starts an unsolicited Response, so it is off unless an admin turns it
+   * on for the service provider.
+   */
+  private checkIdpInitiated(enabled: boolean, urlName: string | null): void {
+    if (enabled && !urlName) {
+      throw new BadRequestException(
+        'idpInitiatedSsoUrlName is required when idpInitiatedSsoEnabled is true',
+      );
+    }
+  }
+
+  /** A write, with a clash on the IdP-initiated SSO name reported as 409. */
+  private async uniqueUrlName<T>(write: () => Promise<T>): Promise<T> {
+    try {
+      return await write();
+    } catch (err) {
+      const e = err as { code?: string; meta?: { target?: unknown } };
+      if (
+        e.code === 'P2002' &&
+        JSON.stringify(e.meta?.target ?? '').includes('idp_initiated')
+      ) {
+        throw new ConflictException(
+          'Another SAML service provider of this realm uses this idpInitiatedSsoUrlName',
+        );
+      }
+      throw err;
+    }
+  }
+
+  /** An SP-initiated or IdP-initiated SSO link name's service provider. */
+  async findSpByUrlName(
+    realm: Realm,
+    urlName: string,
+  ): Promise<SamlServiceProvider | null> {
+    return this.prisma.samlServiceProvider.findFirst({
+      where: { realmId: realm.id, idpInitiatedSsoUrlName: urlName },
     });
   }
 
@@ -512,9 +654,27 @@ export class SamlIdpService {
       throw new BadRequestException('SAML service provider not found');
     }
 
+    this.checkIdpInitiated(
+      data.idpInitiatedSsoEnabled ?? existing.idpInitiatedSsoEnabled,
+      data.idpInitiatedSsoUrlName !== undefined
+        ? data.idpInitiatedSsoUrlName
+        : existing.idpInitiatedSsoUrlName,
+    );
+
     const updateData: Record<string, unknown> = {};
     if (data.entityId !== undefined) updateData['entityId'] = data.entityId;
     if (data.name !== undefined) updateData['name'] = data.name;
+    if (data.enabled !== undefined) updateData['enabled'] = data.enabled;
+    for (const key of [
+      'sloBinding',
+      'frontchannelLogout',
+      'signatureAlgorithm',
+      'idpInitiatedSsoEnabled',
+      'idpInitiatedSsoUrlName',
+      'idpInitiatedSsoRelayState',
+    ] as const) {
+      if (data[key] !== undefined) updateData[key] = data[key];
+    }
     if (data.acsUrl !== undefined) updateData['acsUrl'] = data.acsUrl;
     if (data.sloUrl !== undefined) updateData['sloUrl'] = data.sloUrl;
     if (data.certificate !== undefined)
@@ -534,10 +694,68 @@ export class SamlIdpService {
       );
     }
 
-    return this.prisma.samlServiceProvider.update({
-      where: { id },
-      data: updateData,
-    });
+    return this.uniqueUrlName(() =>
+      this.prisma.samlServiceProvider.update({
+        where: { id },
+        data: updateData,
+      }),
+    );
+  }
+
+  /**
+   * The service provider settings in SAML metadata, pasted (`xml`) or
+   * fetched from `url` over the SSRF-safe client (no private addresses
+   * unless the deployment allows them; paste the XML for an SP on the
+   * internal network). Nothing is stored: the admin reviews the fields and
+   * saves the service provider.
+   */
+  async readSpMetadata(input: {
+    xml?: string;
+    url?: string;
+  }): Promise<SpMetadataImport> {
+    let xml = input.xml;
+    if (!xml && input.url) {
+      if (!isSamlEndpointUrl(input.url)) {
+        throw new BadRequestException('The metadata URL must be an https URL');
+      }
+      let result;
+      try {
+        result = await safeGet(
+          input.url,
+          {
+            Accept: 'application/samlmetadata+xml, application/xml, text/xml',
+          },
+          { timeoutMs: 10_000, maxBytes: MAX_SP_METADATA_SIZE },
+        );
+      } catch (err) {
+        if (err instanceof SsrfBlockedError) {
+          throw new BadRequestException(
+            'The metadata URL is not allowed (it is not a public address). Paste the metadata XML instead.',
+          );
+        }
+        if (err instanceof ResponseTooLargeError) {
+          throw new BadRequestException('The metadata is too large.');
+        }
+        throw new BadRequestException('The metadata URL could not be fetched.');
+      }
+      if (result.statusCode !== 200) {
+        throw new BadRequestException(
+          `The metadata URL answered with HTTP ${result.statusCode}.`,
+        );
+      }
+      xml = result.body;
+    }
+    if (!xml) {
+      throw new BadRequestException('Send the metadata XML or its URL.');
+    }
+    try {
+      return parseSpMetadata(xml);
+    } catch (err) {
+      if (err instanceof SpMetadataError) {
+        throw new BadRequestException(err.message);
+      }
+      throw err;
+    }
   }
 
   async deleteSp(realm: Realm, id: string) {
@@ -694,26 +912,6 @@ ${attrXml}
       select: { value: true, attribute: { select: { name: true } } },
     });
     return new Map(values.map((v) => [v.attribute.name, v.value]));
-  }
-
-  private signXml(xml: string, privateKeyPem: string, refId: string): string {
-    const sig = new SignedXml({
-      privateKey: privateKeyPem,
-      signatureAlgorithm: 'http://www.w3.org/2001/04/xmldsig-more#rsa-sha256',
-      canonicalizationAlgorithm: 'http://www.w3.org/2001/10/xml-exc-c14n#',
-    });
-    sig.addReference({
-      xpath: `//*[@ID='${refId}']`,
-      digestAlgorithm: 'http://www.w3.org/2001/04/xmlenc#sha256',
-      transforms: [
-        'http://www.w3.org/2000/09/xmldsig#enveloped-signature',
-        'http://www.w3.org/2001/10/xml-exc-c14n#',
-      ],
-    });
-    sig.computeSignature(xml, {
-      location: { reference: `//*[@ID='${refId}']`, action: 'append' },
-    });
-    return sig.getSignedXml();
   }
 
   private escapeXml(str: string): string {

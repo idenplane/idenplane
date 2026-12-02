@@ -26,6 +26,11 @@ import { SmsProviderType } from '../../sms/dto/sms-config.dto.js';
 import { RealmSmsProviderConfigDto } from './sms-config.dto.js';
 import { CAPTCHA_PROVIDERS } from '../../captcha/captcha-config.js';
 import {
+  MAX_PRE_PUBLISH_HOURS,
+  MAX_RETAIN_DAYS,
+  MAX_ROTATION_DAYS,
+} from '../signing-key-schedule.js';
+import {
   PLACEHOLDER_TYPED_OVER,
   SECRET_PLACEHOLDER,
 } from '../secret-placeholder.js';
@@ -827,6 +832,46 @@ export class CreateRealmDto {
   @IsInt()
   @Min(1)
   adminEventRetentionDays?: number;
+
+  // Scheduled signing key rotation (realms/signing-key-schedule.ts)
+  @ApiPropertyOptional({
+    default: 90,
+    minimum: 0,
+    maximum: MAX_ROTATION_DAYS,
+    description:
+      'Rotate the realm signing key every this many days: the next key is published in the JWKS and SAML metadata signingKeyPrePublishHours before it starts signing, and a replaced key is retired after signingKeyRetainDays. 0 turns scheduled rotation off (keys are rotated and retired by hand only). 90 for a new realm; realms created before 0.23.0 keep 0.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_ROTATION_DAYS)
+  signingKeyRotationDays?: number;
+
+  @ApiPropertyOptional({
+    default: 24,
+    minimum: 0,
+    maximum: MAX_PRE_PUBLISH_HOURS,
+    description:
+      'How many hours before it starts signing the next scheduled key is published, so clients and service providers that cache the JWKS or SAML metadata have it in time. Must be shorter than the rotation period.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_PRE_PUBLISH_HOURS)
+  signingKeyPrePublishHours?: number;
+
+  @ApiPropertyOptional({
+    default: 0,
+    minimum: 0,
+    maximum: MAX_RETAIN_DAYS,
+    description:
+      'How many days a replaced key stays published (and verifies what it signed) before the schedule retires it. 0 = automatic: one day more than the longest of accessTokenLifespan, refreshTokenLifespan, ssoSessionMaxLifespanRememberMe and impersonationMaxDuration. A value under that minimum is raised to it. Only applies while scheduled rotation is on.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_RETAIN_DAYS)
+  signingKeyRetainDays?: number;
 
   // User lifecycle
   @ApiPropertyOptional({

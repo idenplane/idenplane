@@ -101,13 +101,7 @@ import {
   themeMessage,
   type ThemeMessage,
 } from '../theme/server-messages.js';
-
-const SCOPE_DESCRIPTIONS: Record<string, string> = {
-  openid: serverText('scopeOpenid'),
-  profile: serverText('scopeProfile'),
-  email: serverText('scopeEmail'),
-  roles: serverText('scopeRoles'),
-};
+import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
 @ApiExcludeController()
 @Controller('realms/:realmName')

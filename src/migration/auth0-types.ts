@@ -30,6 +30,7 @@ export interface Auth0Client {
 }
 
 export interface Auth0Connection {
+  id?: string;
   name: string;
   strategy: string;
   enabled_clients?: string[];
@@ -45,11 +46,31 @@ export interface Auth0Role {
   }>;
 }
 
+/** An organization member (`GET /api/v2/organizations/{id}/members`). */
+export interface Auth0OrganizationMember {
+  user_id: string;
+  email?: string;
+  /** The member's organization roles, by name (or as `{ id, name }`). */
+  roles?: Array<string | { id?: string; name?: string }>;
+}
+
+/** `GET /api/v2/organizations/{id}/enabled_connections` */
+export interface Auth0OrganizationConnection {
+  connection_id?: string;
+  assign_membership_on_login?: boolean;
+  show_as_button?: boolean;
+  is_signup_enabled?: boolean;
+  connection?: { name?: string; strategy?: string };
+}
+
 export interface Auth0Organization {
+  id?: string;
   name: string;
   display_name?: string;
   branding?: { logo_url?: string; colors?: Record<string, string> };
-  members?: Array<{ user_id: string; roles?: string[] }>;
+  metadata?: Record<string, unknown>;
+  members?: Auth0OrganizationMember[];
+  enabled_connections?: Auth0OrganizationConnection[];
 }
 
 export interface Auth0Export {

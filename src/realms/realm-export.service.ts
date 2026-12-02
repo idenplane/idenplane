@@ -1,4 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import {
@@ -15,10 +19,33 @@ import {
 } from '../crypto/stored-secrets.js';
 import { STREAM_HEADERS_SHAPE } from '../events/audit-stream-secrets.js';
 import { SSO_CONFIG_SHAPE } from '../organizations/sso-connection-secrets.js';
+import { totpSecret } from '../mfa/totp-secret.js';
+import { normalizeBase32 } from '../mfa/base32.js';
+import {
+  passphraseProblem,
+  sealCredentials,
+} from './export/credentials-envelope.js';
+import type {
+  ExportedTotp,
+  ExportedUserCredentials,
+} from './export/realm-credentials.js';
 
 export interface RealmExportOptions {
   includeUsers?: boolean;
   includeSecrets?: boolean;
+  /**
+   * Add the users' password hashes and authenticator seeds, encrypted with
+   * this passphrase (the `credentials` section). Implies includeUsers.
+   */
+  credentialsPassphrase?: string;
+}
+
+/** An export, with what the caller records in the admin event trail. */
+export interface RealmExportResult {
+  realmId: string;
+  data: Record<string, unknown>;
+  /** Users whose credentials are in the `credentials` section. */
+  credentialUsers: number;
 }
 
 /** The current export format. Imports also accept version 1. */
@@ -118,8 +145,21 @@ export class RealmExportService {
   }
 
   async exportRealm(realmName: string, options: RealmExportOptions = {}) {
+    return (await this.exportRealmWithResult(realmName, options)).data;
+  }
+
+  async exportRealmWithResult(
+    realmName: string,
+    options: RealmExportOptions = {},
+  ): Promise<RealmExportResult> {
+    const passphrase = options.credentialsPassphrase;
+    const includeCredentials = passphrase !== undefined;
+    if (includeCredentials) {
+      const problem = passphraseProblem(passphrase);
+      if (problem) throw new BadRequestException(`passphrase: ${problem}`);
+    }
     const includeSecrets = options.includeSecrets === true;
-    const includeUsers = options.includeUsers === true;
+    const includeUsers = options.includeUsers === true || includeCredentials;
 
     const realm = await this.prisma.realm.findUnique({
       where: { name: realmName },
@@ -129,6 +169,7 @@ export class RealmExportService {
     }
     const realmId = realm.id;
     const where = { realmId };
+    let credentialUsers = 0;
 
     const [
       flows,
@@ -525,9 +566,90 @@ export class RealmExportService {
           };
         })
         .sort(byKey((u) => u['username'] as string));
+
+      if (includeCredentials) {
+        const credentials = await this.userCredentials(
+          users.map((u) => u.id),
+          omitted,
+        );
+        credentialUsers = credentials.length;
+        out['credentials'] = await sealCredentials(
+          { users: credentials },
+          passphrase,
+        );
+      }
     }
 
     out['omitted'] = omitted.sort(byKey((o) => `${o.type}\u0000${o.key}`));
-    return out;
+    return { realmId, data: out, credentialUsers };
+  }
+
+  /**
+   * The password hashes and verified authenticator seeds of these users, by
+   * username (see realm-credentials.ts). An authenticator whose seed this
+   * instance cannot decrypt is left out and listed under "omitted".
+   */
+  private async userCredentials(
+    userIds: string[],
+    omitted: Array<{ type: string; key: string; reason: string }>,
+  ): Promise<ExportedUserCredentials[]> {
+    if (!userIds.length) return [];
+    const rows = await this.prisma.user.findMany({
+      where: { id: { in: userIds } },
+      select: {
+        username: true,
+        passwordHash: true,
+        passwordAlgorithm: true,
+        passwordChangedAt: true,
+        userCredentials: {
+          where: { type: 'totp', verified: true },
+          select: {
+            secretKey: true,
+            algorithm: true,
+            digits: true,
+            period: true,
+          },
+        },
+      },
+    });
+    const out: ExportedUserCredentials[] = [];
+    for (const row of rows) {
+      const entry: ExportedUserCredentials = { username: row.username };
+      if (row.passwordHash) {
+        entry.password = {
+          hash: row.passwordHash,
+          algorithm: row.passwordAlgorithm,
+          ...(row.passwordChangedAt
+            ? { changedAt: row.passwordChangedAt.toISOString() }
+            : {}),
+        };
+      }
+      const totp = row.userCredentials[0];
+      if (totp) {
+        let secret: string | null;
+        try {
+          secret = normalizeBase32(totpSecret.base32(this.crypto, totp));
+        } catch {
+          secret = null;
+        }
+        if (secret) {
+          entry.totp = {
+            secret,
+            algorithm: totp.algorithm as ExportedTotp['algorithm'],
+            digits: totp.digits,
+            period: totp.period,
+          };
+        } else {
+          omitted.push({
+            type: 'credential',
+            key: row.username,
+            reason:
+              'authenticator seed that cannot be read (encrypted with a key this instance no longer has, or not base32); the user enrols again',
+          });
+        }
+      }
+      if (entry.password || entry.totp) out.push(entry);
+    }
+    return out.sort(byKey((u) => u.username));
   }
 }

@@ -112,8 +112,11 @@ describe('RealmsService', () => {
           enabled: undefined,
           accessTokenLifespan: undefined,
           refreshTokenLifespan: undefined,
-          // Brute-force protection and audit events on by default.
+          // Brute-force protection, audit events and scheduled key
+          // rotation on by default.
           ...NEW_REALM_SECURITY_DEFAULTS,
+          signingKeyPrePublishHours: 24,
+          signingKeyRetainDays: 0,
           // No CAPTCHA provider, so no CAPTCHA on sign-in.
           captchaOnLogin: false,
           signingKeys: {
@@ -135,6 +138,31 @@ describe('RealmsService', () => {
       expect(new CryptoService().decrypt(stored)).toBe(
         mockKeyPair.privateKeyPem,
       );
+    });
+
+    it('a new realm rotates its signing key every 90 days unless told otherwise', async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);
+      prisma.realm.create.mockResolvedValue(mockRealm);
+      await service.create({ name: 'a' });
+      expect(prisma.realm.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({
+          signingKeyRotationDays: 90,
+          signingKeyPrePublishHours: 24,
+          signingKeyRetainDays: 0,
+        }),
+      });
+      await service.create({ name: 'b', signingKeyRotationDays: 0 });
+      expect(prisma.realm.create).toHaveBeenLastCalledWith({
+        data: expect.objectContaining({ signingKeyRotationDays: 0 }),
+      });
+      await expect(
+        service.create({
+          name: 'c',
+          signingKeyRotationDays: 1,
+          signingKeyPrePublishHours: 24,
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     it('creates a new realm with brute-force protection on and temporary lockout only', async () => {
@@ -664,6 +692,37 @@ describe('RealmsService', () => {
       await expect(
         service.update('nonexistent', { displayName: 'X' }),
       ).rejects.toThrow(NotFoundException);
+    });
+
+    it('saves the signing key rotation settings, and refuses a pre-publish time as long as the period', async () => {
+      prisma.realm.findUnique.mockResolvedValue({
+        ...mockRealm,
+        signingKeyRotationDays: 0,
+        signingKeyPrePublishHours: 24,
+        signingKeyRetainDays: 0,
+      });
+      prisma.realm.update.mockResolvedValue(mockRealm);
+      await service.update('test-realm', {
+        signingKeyRotationDays: 30,
+        signingKeyRetainDays: 45,
+      });
+      expect(prisma.realm.update).toHaveBeenCalledWith({
+        where: { name: 'test-realm' },
+        data: expect.objectContaining({
+          signingKeyRotationDays: 30,
+          signingKeyRetainDays: 45,
+        }),
+      });
+      // 1 day = 24 hours: the key would have to be published before it is due.
+      await expect(
+        service.update('test-realm', { signingKeyRotationDays: 1 }),
+      ).rejects.toThrow(BadRequestException);
+      await expect(
+        service.update('test-realm', {
+          signingKeyRotationDays: 2,
+          signingKeyPrePublishHours: 48,
+        }),
+      ).rejects.toThrow(BadRequestException);
     });
 
     // idenplane#1558: the flag was accepted nowhere, so it could never be saved.

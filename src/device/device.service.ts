@@ -1,9 +1,4 @@
-import {
-  Injectable,
-  BadRequestException,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, BadRequestException, Logger } from '@nestjs/common';
 import { randomBytes, randomInt } from 'crypto';
 import { Interval } from '@nestjs/schedule';
 import type { Client, Realm } from '@prisma/client';
@@ -58,37 +53,6 @@ export class DeviceService {
       expires_in: 600,
       interval: 5,
     };
-  }
-
-  async approveDevice(realm: Realm, userCode: string, userId: string) {
-    const device = await this.prisma.deviceCode.findUnique({
-      where: { userCode },
-    });
-    if (!device || device.realmId !== realm.id) {
-      throw new NotFoundException('Invalid user code');
-    }
-    if (device.expiresAt < new Date()) {
-      throw new BadRequestException('Device code has expired');
-    }
-
-    await this.prisma.deviceCode.update({
-      where: { id: device.id },
-      data: { approved: true, userId },
-    });
-  }
-
-  async denyDevice(realm: Realm, userCode: string) {
-    const device = await this.prisma.deviceCode.findUnique({
-      where: { userCode },
-    });
-    if (!device || device.realmId !== realm.id) {
-      throw new NotFoundException('Invalid user code');
-    }
-
-    await this.prisma.deviceCode.update({
-      where: { id: device.id },
-      data: { denied: true },
-    });
   }
 
   @Interval(600_000) // every 10 minutes — matches the device-code TTL

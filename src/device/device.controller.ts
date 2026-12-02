@@ -11,15 +11,23 @@ import {
   HttpStatus,
   ForbiddenException,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiTags,
+  ApiOperation,
+  ApiResponse,
+  ApiExcludeEndpoint,
+} from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
 import { DeviceService } from './device.service.js';
+import {
+  DeviceVerificationService,
+  type DeviceCodeProblem,
+  type LoadedVerification,
+} from './device-verification.service.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
-import { PrismaService } from '../prisma/prisma.service.js';
-import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
@@ -31,8 +39,24 @@ import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
-import { findUserByLoginName } from '../login/login-identifier.js';
-import { serverText } from '../theme/server-messages.js';
+import {
+  DEVICE_REQUEST_COOKIE,
+  SAML_REQUEST_COOKIE,
+  SESSION_COOKIE,
+} from '../authn-core/cookies.js';
+import { describeScopes } from '../consent/scope-descriptions.js';
+import { serverText, type ServerMessageKey } from '../theme/server-messages.js';
+
+/** The message the code entry page shows for each unusable code. */
+const PROBLEM_MESSAGES: Record<
+  DeviceCodeProblem | 'missing',
+  ServerMessageKey
+> = {
+  invalid: 'msgDeviceCodeInvalid',
+  expired: 'msgDeviceCodeExpired',
+  used: 'msgDeviceCodeUsed',
+  missing: 'msgDeviceRequestExpired',
+};
 
 @ApiTags(serverText('pageTitleDeviceAuthorization'))
 @Controller('realms/:realmName')
@@ -41,13 +65,12 @@ import { serverText } from '../theme/server-messages.js';
 export class DeviceController {
   constructor(
     private readonly deviceService: DeviceService,
-    private readonly prisma: PrismaService,
+    private readonly verification: DeviceVerificationService,
     private readonly bruteForce: BruteForceService,
     private readonly themeRender: ThemeRenderService,
     private readonly csrfService: CsrfService,
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
-    private readonly passwords: PasswordVerificationService,
   ) {}
 
   // ─── CSRF HELPERS ──────────────────────────────────────
@@ -67,10 +90,10 @@ export class DeviceController {
   /** Throw ForbiddenException when the double-submit CSRF token is invalid. */
   private validateCsrf(
     realm: Realm,
-    body: Record<string, string | undefined>,
+    body: Record<string, string | undefined> | undefined,
     req: Request,
   ): void {
-    const bodyToken = body['_csrf'];
+    const bodyToken = body?.['_csrf'];
     const cookieToken = req.cookies?.[
       this.csrfService.cookieName(realm.name)
     ] as string | undefined;
@@ -78,6 +101,83 @@ export class DeviceController {
       throw new ForbiddenException('Invalid or missing CSRF token');
     }
   }
+
+  private cookie(req: Request, name: string): string | undefined {
+    const value = (req.cookies as Record<string, unknown> | undefined)?.[name];
+    return typeof value === 'string' ? value : undefined;
+  }
+
+  private clearRequestCookie(realm: Realm, res: Response): void {
+    res.clearCookie(DEVICE_REQUEST_COOKIE, { path: `/realms/${realm.name}` });
+  }
+
+  /** The code entry page, with an error or the code prefilled. */
+  private renderEntry(
+    realm: Realm,
+    req: Request,
+    res: Response,
+    options: { userCode?: string; error?: string; status?: number } = {},
+  ): void {
+    const csrfToken = this.setCsrfCookie(realm, res);
+    if (options.status) res.status(options.status);
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'device',
+      {
+        pageTitle: serverText('pageTitleDeviceAuthorization'),
+        userCode: options.userCode ?? '',
+        error: options.error ?? '',
+        csrfToken,
+      },
+      req,
+    );
+  }
+
+  private renderResult(
+    realm: Realm,
+    req: Request,
+    res: Response,
+    message: string,
+  ): void {
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'device-success',
+      {
+        pageTitle: serverText('pageTitleDeviceAuthorization'),
+        message,
+      },
+      req,
+    );
+  }
+
+  private renderError(
+    realm: Realm,
+    req: Request,
+    res: Response,
+    status: number,
+    errorMessage: string,
+  ): void {
+    res.status(status);
+    this.themeRender.render(
+      res,
+      realm,
+      'login',
+      'error',
+      {
+        pageTitle: serverText('pageTitleDeviceAuthorization'),
+        errorTitle: serverText('errorTitleCannotComplete'),
+        errorMessage,
+        backUrl: `/realms/${realm.name}/device`,
+      },
+      req,
+    );
+  }
+
+  // ─── DEVICE AUTHORIZATION ENDPOINT ─────────────────────
 
   @Post('protocol/openid-connect/auth/device')
   @HttpCode(HttpStatus.OK)
@@ -135,176 +235,274 @@ export class DeviceController {
     }
   }
 
+  // ─── VERIFICATION PAGES (RFC 8628 §3.3) ────────────────
+
   @Get('device')
   @ApiOperation({ summary: 'Device verification page' })
   @ApiResponse({
     status: 200,
-    description: 'HTML page for user to enter/confirm device code',
+    description: 'HTML page where the user enters the code shown on the device',
   })
   @ApiResponse({ status: 400, description: 'Realm not found' })
   devicePage(
     @CurrentRealm() realm: Realm,
-    @Query('user_code') userCode: string,
+    @Query('user_code') userCode: unknown,
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    // verification_uri_complete carries the code in the URL: keep it out of
+    // the Referer of anything the page loads.
+    res.set('Referrer-Policy', 'no-referrer');
+    this.renderEntry(realm, req, res, {
+      userCode:
+        DeviceVerificationService.normalizeUserCode(userCode) ?? undefined,
+    });
+  }
+
+  @Post('device')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  @ApiOperation({ summary: 'Submit the code shown on the device' })
+  @ApiResponse({
+    status: 303,
+    description:
+      'Code accepted: on to sign-in (if needed) and the confirmation screen',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Code invalid, expired or already used: the page again',
+  })
+  @ApiResponse({ status: 403, description: 'Invalid or missing CSRF token' })
+  @ApiResponse({ status: 429, description: 'Too many requests' })
+  async submitCode(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string | undefined>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const ip = resolveClientIp(req);
+    // Guessing codes counts as failed sign-ins of this IP: after the realm's
+    // limit it is locked out like after wrong passwords.
+    if ((await this.bruteForce.checkIpLocked(realm, ip)).locked) {
+      return this.renderEntry(realm, req, res, {
+        error: serverText('msgTooManyFailedAttemptsLater'),
+        status: HttpStatus.TOO_MANY_REQUESTS,
+      });
+    }
+    const started = await this.verification.start(realm, body?.['user_code']);
+    if (started.kind !== 'ok') {
+      if (started.kind === 'invalid') {
+        await this.bruteForce.recordIpFailure(realm, ip);
+      }
+      return this.renderEntry(realm, req, res, {
+        error: serverText(PROBLEM_MESSAGES[started.kind]),
+      });
+    }
+    res.cookie(DEVICE_REQUEST_COOKIE, started.handle, {
+      httpOnly: true,
+      secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
+      // Lax: an external identity provider sends the browser back here.
+      sameSite: 'lax',
+      maxAge: Math.max(0, started.expiresAt.getTime() - Date.now()),
+      path: `/realms/${realm.name}`,
+    });
+    // The sign-in that follows is for this device: a SAML request this
+    // browser left waiting must not take it over (PostAuthService answers a
+    // waiting SAML request first). The newest request wins, as when a SAML
+    // request is started after this one (SamlIdpController.waitForSignIn).
+    res.clearCookie(SAML_REQUEST_COOKIE, { path: `/realms/${realm.name}` });
+    return res.redirect(
+      HttpStatus.SEE_OTHER,
+      `/realms/${realm.name}/device/continue`,
+    );
+  }
+
+  /**
+   * Loads the verification of this browser, or answers the request itself
+   * (the code entry page with the reason) and returns null.
+   */
+  private async loadOrExplain(
+    realm: Realm,
+    req: Request,
+    res: Response,
+  ): Promise<LoadedVerification | null> {
+    const loaded = await this.verification.load(
+      realm,
+      this.cookie(req, DEVICE_REQUEST_COOKIE),
+    );
+    if ('kind' in loaded) {
+      this.clearRequestCookie(realm, res);
+      this.renderEntry(realm, req, res, {
+        error: serverText(PROBLEM_MESSAGES[loaded.kind]),
+      });
+      return null;
+    }
+    return loaded;
+  }
+
+  @Get('device/continue')
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
+  async continueVerification(
+    @CurrentRealm() realm: Realm,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    res.set('Cache-Control', 'no-store');
+    const verification = await this.loadOrExplain(realm, req, res);
+    if (!verification) return;
+
+    const decision = await this.verification.evaluateSession(
+      realm,
+      verification,
+      this.cookie(req, SESSION_COOKIE),
+    );
+    switch (decision.kind) {
+      case 'misconfigured':
+        return this.renderError(
+          realm,
+          req,
+          res,
+          HttpStatus.SERVICE_UNAVAILABLE,
+          serverText('msgFlowMisconfigured'),
+        );
+      case 'login':
+        // The regular hosted login (password, passkey, second factor,
+        // external providers, passwordless, CAPTCHA, custom flows and
+        // required actions); it comes back here (PostAuthService).
+        await this.verification.remember(verification, {
+          loginRequestedAt: new Date().toISOString(),
+        });
+        return res.redirect(302, `/realms/${realm.name}/login`);
+      case 'insufficient':
+        // As the code flow answers access_denied: the device is told so.
+        await this.verification.refuse(realm, verification);
+        this.clearRequestCookie(realm, res);
+        return this.renderError(
+          realm,
+          req,
+          res,
+          HttpStatus.FORBIDDEN,
+          serverText('msgStrongerSignInRequired'),
+        );
+    }
+
+    // Bind the decision to the user this screen is shown to.
+    await this.verification.remember(verification, {
+      confirmUserId: decision.user.id,
+    });
+    const { client, device } = verification;
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
       realm,
       'login',
-      'device',
+      'device-consent',
       {
         pageTitle: serverText('pageTitleDeviceAuthorization'),
-        userCode: userCode ?? '',
+        clientName: client.name ?? client.clientId,
+        clientDescription: client.description ?? '',
+        userCode: device.userCode,
+        scopes: describeScopes(DeviceVerificationService.scopesOf(device)),
+        accountName: decision.user.email ?? decision.user.username,
         csrfToken,
       },
       req,
     );
   }
 
-  @Post('device')
+  @Post('device/continue')
+  @HttpCode(HttpStatus.OK)
   @UseGuards(RateLimitGuard)
   @RateLimitByIp()
-  @ApiOperation({ summary: 'Approve or deny device authorization' })
-  @ApiResponse({
-    status: 200,
-    description: 'Device approved or denied; returns confirmation HTML page',
-  })
-  @ApiResponse({
-    status: 400,
-    description:
-      'Bad request — missing user_code, credentials, or invalid code',
-  })
-  @ApiResponse({
-    status: 401,
-    description: 'Invalid credentials or account locked',
-  })
-  async handleDevice(
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
+  async decide(
     @CurrentRealm() realm: Realm,
-    @Body()
-    body: {
-      user_code: string;
-      action: 'approve' | 'deny';
-      username?: string;
-      password?: string;
-      _csrf?: string;
-    },
+    @Body() body: Record<string, string | undefined>,
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    // Validate CSRF token before processing any state-changing action
     this.validateCsrf(realm, body, req);
-    // Authenticate user if approving
-    if (body.action === 'approve') {
-      if (!body.username || !body.password) {
-        return this.themeRender.render(
-          res,
-          realm,
-          'login',
-          'device',
-          {
-            pageTitle: serverText('pageTitleDeviceAuthorization'),
-            userCode: body.user_code,
-            error: serverText('msgUsernamePasswordRequired'),
-          },
-          req,
-        );
-      }
-
-      const ip = resolveClientIp(req);
-      // Per-IP lockout: the answer any failed sign-in gets, before the
-      // account is looked up.
-      const ipLocked = (await this.bruteForce.checkIpLocked(realm, ip)).locked;
-      const user = ipLocked
-        ? null
-        : await findUserByLoginName(this.prisma, realm.id, body.username);
-
-      // A disabled user gets the same answer as an unknown one.
-      if (!user || !user.enabled || !user.passwordHash) {
-        if (!ipLocked) await this.bruteForce.recordIpFailure(realm, ip);
-        return this.themeRender.render(
-          res,
-          realm,
-          'login',
-          'device',
-          {
-            pageTitle: serverText('pageTitleDeviceAuthorization'),
-            userCode: body.user_code,
-            error: serverText('msgInvalidCredentials'),
-          },
-          req,
-        );
-      }
-
-      // Check brute-force lockout before attempting password verification
-      const lockStatus = this.bruteForce.checkLocked(realm, user);
-      if (lockStatus.locked) {
-        return this.themeRender.render(
-          res,
-          realm,
-          'login',
-          'device',
-          {
-            pageTitle: serverText('pageTitleDeviceAuthorization'),
-            userCode: body.user_code,
-            error: serverText('msgDeviceAccountLocked'),
-          },
-          req,
-        );
-      }
-
-      // Same check as the login page: migrated hashes work, and are moved
-      // to Argon2id on success.
-      const valid = await this.passwords.verifyUserPassword(
-        user,
-        body.password,
-      );
-      if (!valid) {
-        await this.bruteForce.recordFailure(realm, user.id, ip);
-        return this.themeRender.render(
-          res,
-          realm,
-          'login',
-          'device',
-          {
-            pageTitle: serverText('pageTitleDeviceAuthorization'),
-            userCode: body.user_code,
-            error: serverText('msgInvalidCredentials'),
-          },
-          req,
-        );
-      }
-
-      // Successful authentication — reset failure counter
-      await this.bruteForce.resetFailures(realm.id, user.id);
-
-      await this.deviceService.approveDevice(realm, body.user_code, user.id);
-      return this.themeRender.render(
-        res,
+    const action = body?.['action'];
+    if (action !== 'approve' && action !== 'deny') {
+      return this.renderError(
         realm,
-        'login',
-        'device-success',
-        {
-          pageTitle: serverText('pageTitleDeviceAuthorization'),
-          message: serverText('msgDeviceAuthorized'),
-        },
         req,
+        res,
+        HttpStatus.BAD_REQUEST,
+        serverText('msgRequestNotProcessed'),
+      );
+    }
+    const verification = await this.loadOrExplain(realm, req, res);
+    if (!verification) return;
+
+    // Approving and denying both need the signed-in user the confirmation
+    // screen was shown to: nobody else can decide for a code they saw.
+    const decision = await this.verification.evaluateSession(
+      realm,
+      verification,
+      this.cookie(req, SESSION_COOKIE),
+    );
+    if (
+      decision.kind !== 'ok' ||
+      decision.user.id !== verification.data.confirmUserId
+    ) {
+      return this.renderError(
+        realm,
+        req,
+        res,
+        HttpStatus.FORBIDDEN,
+        serverText('msgPleaseSignInAgain'),
       );
     }
 
-    // Deny
-    await this.deviceService.denyDevice(realm, body.user_code);
-    this.themeRender.render(
-      res,
+    const approve = action === 'approve';
+    const decided = await this.verification.decide(
       realm,
-      'login',
-      'device-success',
-      {
-        pageTitle: serverText('pageTitleDeviceAuthorization'),
-        message: serverText('msgDeviceDenied'),
-      },
-      req,
+      verification,
+      decision.user,
+      approve,
+      decision.context,
     );
+    this.clearRequestCookie(realm, res);
+    if (!decided) {
+      return this.renderEntry(realm, req, res, {
+        error: serverText('msgDeviceCodeUsed'),
+      });
+    }
+    return this.renderResult(
+      realm,
+      req,
+      res,
+      serverText(approve ? 'msgDeviceAuthorized' : 'msgDeviceDenied'),
+    );
+  }
+
+  @Post('device/switch-account')
+  // A hosted HTML page, like the login pages (LoginController): not part
+  // of the API description.
+  @ApiExcludeEndpoint()
+  async switchAccount(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string | undefined>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const verification = await this.loadOrExplain(realm, req, res);
+    if (!verification) return;
+    // Signing in again replaces the browser's session (SessionIssuer); until
+    // then, the old one no longer counts for this device.
+    await this.verification.remember(verification, {
+      switchAccount: true,
+      loginRequestedAt: new Date().toISOString(),
+      confirmUserId: undefined,
+    });
+    return res.redirect(HttpStatus.SEE_OTHER, `/realms/${realm.name}/login`);
   }
 }

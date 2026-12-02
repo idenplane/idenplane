@@ -154,6 +154,9 @@ export const EXPORT_MODELS = {
       adminEventsEnabled: 'Boolean @default',
       loginEventRetentionDays: 'Int @default',
       adminEventRetentionDays: 'Int @default',
+      signingKeyRotationDays: 'Int @default',
+      signingKeyPrePublishHours: 'Int @default',
+      signingKeyRetainDays: 'Int @default',
       rateLimitEnabled: 'Boolean @default',
       clientRateLimitPerMinute: 'Int @default',
       clientRateLimitPerHour: 'Int @default',
@@ -458,6 +461,12 @@ export const EXPORT_MODELS = {
       signResponses: 'Boolean @default',
       attributeStatements: 'Json @default',
       validRedirectUris: 'String[]',
+      sloBinding: 'String @default',
+      frontchannelLogout: 'Boolean @default',
+      signatureAlgorithm: 'String @default',
+      idpInitiatedSsoEnabled: 'Boolean @default',
+      idpInitiatedSsoUrlName: 'String?',
+      idpInitiatedSsoRelayState: 'String?',
     },
     excluded: {
       id: ID,
@@ -878,12 +887,13 @@ export const EXPORT_MODELS = {
     excluded: {
       id: ID,
       realmId: REALM_ID,
-      passwordHash: 'credential; users set a password again',
+      passwordHash:
+        'credential; only in the encrypted credentials section (includeCredentials), else users set a password again',
       passwordAlgorithm: 'goes with passwordHash',
       federationLink:
         'id of an LDAP entry link; re-established by the next federation sync',
       phoneNumber: 'enrolled SMS factor (encrypted); users enrol again',
-      passwordChangedAt: 'credential state',
+      passwordChangedAt: 'credential state; goes with passwordHash',
       lockedUntil: 'brute-force runtime state',
       scimExternalId:
         "SCIM provisioning state: the IdP's id for the user, written again by its next sync",
@@ -956,7 +966,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   // Keys and credentials.
   RealmSigningKey:
     'private signing keys (encrypted at rest) never leave the instance; the target realm gets a new key pair',
-  UserCredential: 'TOTP/SMS factors (encrypted at rest); ' + SECRET,
+  UserCredential:
+    'TOTP/SMS factors (encrypted at rest); verified TOTP factors only in the encrypted credentials section (includeCredentials), SMS factors never',
   RecoveryCode: 'MFA recovery codes; ' + SECRET,
   WebAuthnCredential: 'passkeys; ' + SECRET,
   ApiKey: 'service account API keys (hashes); ' + SECRET,
@@ -976,6 +987,9 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   MagicLinkRequest: RUNTIME,
   UsedTotpCode: RUNTIME,
   SamlRequestId: 'SAML replay check; ' + RUNTIME,
+  SamlSessionParticipant:
+    'service providers a browser SSO session signed in to over SAML; ' +
+    RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
   ClientAssertionJti:
@@ -1002,6 +1016,9 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   NhiUsageStats: RUNTIME,
   LoginEvent: LOG,
   AdminEvent: LOG,
+  AdminEventChain:
+    'the head of the admin event hash chain, which belongs with the events (not exported); ' +
+    LOG,
   NhiAuditLog: LOG,
   SmsDeliveryLog: LOG,
   WebhookDelivery: LOG,

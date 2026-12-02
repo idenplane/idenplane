@@ -104,6 +104,18 @@ To find the realms that still have it off, call `GET /admin/upgrade/health` (sup
 
 Without events there is no record of failed sign-ins or of who changed what. Retention is bounded: `loginEventRetentionDays` (30) and `adminEventRetentionDays` (90). Existing realms keep their setting; turn it on in the realm settings or with `PATCH /admin/realms/{realm}` and `{"eventsEnabled": true, "adminEventsEnabled": true}`.
 
+Since 0.23.0 admin events are hash-chained per realm, in every realm: a changed, deleted or reordered event shows in `GET /admin/realms/{realm}/admin-events/verify`. See [Audit trail](../guides/audit-trail.mdx).
+
+## Signing key rotation
+
+| Setting | Default for new realms | Before 0.23.0 |
+|---|---|---|
+| `signingKeyRotationDays` | `90` | no scheduled rotation (existing realms get `0`) |
+| `signingKeyPrePublishHours` | `24` | — |
+| `signingKeyRetainDays` | `0` (automatic: one day more than the realm's longest token and session lifetime) | — |
+
+A key that signs for a bounded time limits what a leaked key can do. The next key is published a day before it signs, and the replaced key stays published until everything it signed has expired, so clients that select the key by its `kid` (as OpenID Connect requires) and SAML service providers that read the metadata see no change. Existing realms keep rotating by hand: a client that pinned the key would break. Turn it on with `PATCH /admin/realms/{realm}` and `{"signingKeyRotationDays": 90}` once no client pins the key. See the [key rotation guide](../guides/key-rotation.mdx).
+
 ## Redirect URIs
 
 Since 0.11.0 redirect URIs and post-logout redirect URIs match **exactly** (RFC 9700, OAuth 2.1, ASVS 5.0 V10.4.1). The only exception is the port of a loopback IP redirect URI (`http://127.0.0.1/...`, `http://[::1]/...`), which may be any port for native apps (RFC 8252 §7.3). Fragments are refused.

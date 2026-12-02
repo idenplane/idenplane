@@ -316,6 +316,30 @@ export const handlers = [
     ]);
   }),
 
+  http.get(`${BASE}/realms/:name/admin-events/verify`, () => {
+    return HttpResponse.json({
+      ok: true,
+      checked: 1,
+      pending: 0,
+      anchor: { seq: 0, hash: '0'.repeat(64) },
+      head: { seq: 1, hash: 'a'.repeat(64) },
+      firstBreak: null,
+      verifiedAt: '2026-12-01T10:00:00.000Z',
+    });
+  }),
+
+  http.get(`${BASE}/realms/:name/keys/rotation`, () => {
+    return HttpResponse.json({
+      rotationDays: 90,
+      prePublishHours: 24,
+      retainDays: 0,
+      effectiveRetainDays: 31,
+      nextPublishAt: '2027-02-25T10:00:00.000Z',
+      nextActivationAt: '2027-02-26T10:00:00.000Z',
+      retiresAt: {},
+    });
+  }),
+
   http.get(`${BASE}/realms/:name/admin-events`, () => {
     return HttpResponse.json([
       makeAdminEvent({ id: 'adm-1', operationType: 'CREATE', resourceType: 'USER', resourcePath: '/users/user-1' }),

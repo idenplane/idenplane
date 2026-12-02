@@ -3,7 +3,7 @@
 <p class="consent-description">{{msg "deviceInstruction"}}</p>
 
 {{#if error}}
-<div class="auth-error">{{error}}</div>
+<div class="auth-error" role="alert">{{error}}</div>
 {{/if}}
 
 <form method="POST" action="/realms/{{realmName}}/device" class="auth-form">
@@ -11,22 +11,18 @@
   <div class="form-group">
     <label for="user_code">{{msg "deviceCode"}}</label>
     <input type="text" id="user_code" name="user_code" value="{{userCode}}" required
-      placeholder="{{msg "deviceCodePlaceholder"}}" autocomplete="off" autofocus
-      style="text-transform: uppercase; letter-spacing: 0.15em; text-align: center; font-size: 1.2rem;">
+      placeholder="{{msg "deviceCodePlaceholder"}}" autocomplete="off" autocapitalize="characters"
+      spellcheck="false" maxlength="16" dir="ltr" autofocus class="device-code-input">
   </div>
 
-  <div class="form-group">
-    <label for="username">{{msg "deviceUsername"}}</label>
-    <input type="text" id="username" name="username" required autocomplete="username">
-  </div>
-
-  <div class="form-group">
-    <label for="password">{{msg "devicePassword"}}</label>
-    <input type="password" id="password" name="password" required autocomplete="current-password">
-  </div>
-
-  <div class="consent-buttons">
-    <button type="submit" name="action" value="approve" class="btn-primary">{{msg "deviceAuthorize"}}</button>
-    <button type="submit" name="action" value="deny" class="btn-secondary">{{msg "deviceDeny"}}</button>
-  </div>
+  <button type="submit" class="btn-primary">{{msg "deviceContinue"}}</button>
 </form>
+
+<style nonce="{{scriptNonce}}">
+.device-code-input {
+  text-transform: uppercase;
+  letter-spacing: 0.15em;
+  text-align: center;
+  font-size: 1.2rem;
+}
+</style>

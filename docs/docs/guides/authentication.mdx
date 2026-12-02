@@ -444,8 +444,22 @@ function sleep(ms: number): Promise<void> {
 }
 ```
 
-:::note Device Code Limitations
-The device authorization grant does not support MFA or step-up authentication. For applications requiring higher assurance, use the Authorization Code flow.
+### What the user sees
+
+The verification page (`/realms/<realm>/device`) only asks for the code. `verification_uri_complete` opens it with the code filled in; the user still presses **Continue**, and compares the code on the next screen.
+
+1. **Code.** A code that is mistyped, expired or already used gets a clear message in the user's language. Wrong codes count as failed sign-ins of the IP: after the realm's brute-force limit, the IP is locked out as after wrong passwords, and the page is rate-limited per IP.
+2. **Sign-in.** A browser that is already signed in to the realm reuses its session. Otherwise the user goes through the realm's regular login page: password, passkey, second factor (TOTP, SMS, recovery code), external identity providers, magic link and email code, CAPTCHA, a custom authentication flow and required actions (password change, MFA enrolment). Afterwards the browser comes back to the device page. While the user signs in, the browser holds only an opaque cookie (`IDENPLANE_DEVICE_REQUEST`, HttpOnly, Secure) that points to the verification on the server, never the code itself, so the code does not reach the login pages, an identity provider or the logs.
+3. **Session rules.** An existing session is used only if it is as strong as the authorization endpoint would require for the same client: the client's **Required ACR**, a step-up requested by risk-based authentication, the client's custom flow, and the user's own second factor (a user with TOTP approves with it, even if their session was created before they enrolled it). A weaker session signs in again; if the fresh sign-in is still too weak (for example a client that requires a passkey, and the user signs in with a password), the device gets `access_denied`, as a code flow client would.
+4. **Confirmation.** The confirmation screen shows the application's name (and description), the code to compare with the device, what the device will be able to access (its scopes), and who is signed in, with **Not you? Use another account**. It is always shown, even for a client without **Require consent**: [RFC 8628 §5.4](https://www.rfc-editor.org/rfc/rfc8628#section-5.4) asks the user to confirm, so that a code sent by someone else cannot be approved without looking. For a client with **Require consent**, approving records the consent, as the code flow's consent screen does.
+5. **Approve or deny.** Both need the signed-in user the confirmation screen was shown to, and a CSRF token: nobody can deny someone else's device by knowing its code. A code is decided once; entering it again says it has been used.
+
+### What the device gets
+
+The token endpoint answers as [RFC 8628 §3.5](https://www.rfc-editor.org/rfc/rfc8628#section-3.5) describes: `authorization_pending` until the user decides, `slow_down` when the device polls faster than `interval`, `access_denied` when the user denies, and `expired_token` after `expires_in`. After approval the device gets the same tokens as after an authorization code flow sign-in: `acr` and `amr` say how the user signed in (`urn:idenplane:acr:mfa` and `["pwd","otp"]` after a password and TOTP), `auth_time` is when they signed in, and `sid` names the new session, which keeps `acr` and `amr` across refreshes. The device code is redeemed once.
+
+:::note Upgrading from 0.22.0 or earlier
+The verification page no longer has username and password fields: it sends the user through the login page instead. A device code approved before the upgrade still works for a user without a second factor; for a user with one it is refused (`invalid_grant`), as before, and the user approves the device again.
 :::
 
 ---
@@ -621,7 +635,7 @@ function getAcrStrength(acr: string): number {
 
 ## Username or e-mail address
 
-The login page, the password grant (`username`), the device verification page and the admin console accept the account's username or its e-mail address:
+The login page (also for the device verification page), the password grant (`username`) and the admin console accept the account's username or its e-mail address:
 
 1. The account whose username is exactly what was typed is used first.
 2. Otherwise, an identifier containing `@` is matched against e-mail addresses, ignoring case, and is used only when exactly one account of the realm has that address. Two accounts whose addresses differ only in case can then sign in with their usernames only.

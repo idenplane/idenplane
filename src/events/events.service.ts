@@ -17,6 +17,12 @@ import { WebhooksService } from '../webhooks/webhooks.service.js';
 import { adminWebhookEvent } from '../webhooks/admin-webhook-events.js';
 import { PluginManagerService } from '../plugins/plugin-manager.service.js';
 import { AuditStreamsService } from './audit-streams.service.js';
+import {
+  AdminEventChainStore,
+  adminEventJson,
+  type AppendedEvent,
+  type ChainVerification,
+} from './admin-event-chain.js';
 
 export interface RecordLoginEventParams {
   realmId: string;
@@ -82,11 +88,15 @@ export class EventsService implements OnApplicationBootstrap {
   private webhooksService?: WebhooksService;
   private pluginManager?: PluginManagerService;
   private auditStreams?: AuditStreamsService;
+  /** Admin events are hash-chained per realm (admin-event-chain.ts). */
+  private readonly chain: AdminEventChainStore;
 
   constructor(
     private readonly prisma: PrismaService,
     @Optional() private readonly moduleRef?: ModuleRef,
-  ) {}
+  ) {
+    this.chain = new AdminEventChainStore(prisma);
+  }
 
   onApplicationBootstrap(): void {
     this.webhooksService = this.resolve(WebhooksService);
@@ -195,17 +205,17 @@ export class EventsService implements OnApplicationBootstrap {
           ) as Prisma.InputJsonValue)
         : undefined;
 
+    // Appended to the realm's hash chain, in one transaction with its link.
+    let recorded: AppendedEvent | null = null;
     try {
-      await this.prisma.adminEvent.create({
-        data: {
-          realmId: params.realmId,
-          adminUserId: params.adminUserId,
-          operationType: params.operationType,
-          resourceType: params.resourceType,
-          resourcePath: params.resourcePath,
-          representation,
-          ipAddress: params.ipAddress,
-        },
+      recorded = await this.chain.append({
+        realmId: params.realmId,
+        adminUserId: params.adminUserId,
+        operationType: params.operationType,
+        resourceType: params.resourceType,
+        resourcePath: params.resourcePath,
+        representation,
+        ipAddress: params.ipAddress,
       });
     } catch (err) {
       this.logger.warn(
@@ -244,6 +254,9 @@ export class EventsService implements OnApplicationBootstrap {
         resourcePath: params.resourcePath,
         representation,
         ipAddress: params.ipAddress,
+        // Its place in the realm's hash chain: a copy kept by the stream's
+        // receiver is what shows a rewritten chain (admin-event-chain.ts).
+        ...(recorded ? { seq: recorded.seq, hash: recorded.hash } : {}),
       },
     );
   }
@@ -279,19 +292,26 @@ export class EventsService implements OnApplicationBootstrap {
       where['createdAt'] = createdAt;
     }
 
-    return this.prisma.adminEvent.findMany({
+    const events = await this.prisma.adminEvent.findMany({
       where: where,
       orderBy: { createdAt: 'desc' },
       skip: params.first ?? 0,
       take: params.max ?? 100,
     });
+    return events.map(adminEventJson);
   }
 
   async clearLoginEvents(realmId: string): Promise<void> {
     await this.prisma.loginEvent.deleteMany({ where: { realmId } });
   }
 
+  /** Deletes the realm's admin events; their hash chain goes on from its head. */
   async clearAdminEvents(realmId: string): Promise<void> {
-    await this.prisma.adminEvent.deleteMany({ where: { realmId } });
+    await this.chain.clear(realmId);
+  }
+
+  /** Walks the realm's admin event hash chain and reports the first break. */
+  async verifyAdminEvents(realmId: string): Promise<ChainVerification> {
+    return this.chain.verify(realmId);
   }
 }

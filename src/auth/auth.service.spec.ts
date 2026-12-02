@@ -2867,6 +2867,89 @@ describe('AuthService', () => {
       });
     });
 
+    it('carries the acr, amr and auth_time of the approving sign-in into the session and tokens', async () => {
+      setupForTokenIssuance(deviceClient);
+      const authTime = new Date(Date.now() - 60_000);
+      prisma.deviceCode.findUnique.mockResolvedValue(
+        makeDeviceCode({
+          satisfiedAcr: ACR_MFA,
+          amr: ['pwd', 'otp'],
+          authTime,
+        }) as any,
+      );
+      prisma.deviceCode.update.mockResolvedValue({} as any);
+      prisma.user.findUnique.mockResolvedValue(dbUser as any);
+      // A user with a second factor: an MFA-level approval is enough.
+      (service as any).mfaService.isMfaRequired.mockResolvedValue(true);
+
+      const result = await service.handleTokenRequest(realm, {
+        grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+        device_code: 'test-device-code',
+        client_id: deviceClientId,
+        client_secret: deviceClientSecret,
+      });
+
+      expect(result.access_token).toBeDefined();
+      expect(prisma.session.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          satisfiedAcr: ACR_MFA,
+          amr: ['pwd', 'otp'],
+          authTime,
+        }),
+      });
+      expect(jwkService.signJwt.mock.calls[0][0]).toMatchObject({
+        acr: ACR_MFA,
+        amr: ['pwd', 'otp'],
+      });
+      // Redeemed once, conditionally.
+      expect(prisma.deviceCode.deleteMany).toHaveBeenCalledWith({
+        where: { id: 'dc-1', approved: true },
+      });
+    });
+
+    it('refuses an approval without the second factor the user needs', async () => {
+      setupForTokenIssuance(deviceClient);
+      prisma.deviceCode.findUnique.mockResolvedValue(
+        makeDeviceCode({ satisfiedAcr: null, amr: [] }) as any,
+      );
+      prisma.deviceCode.update.mockResolvedValue({} as any);
+      prisma.user.findUnique.mockResolvedValue(dbUser as any);
+      (service as any).mfaService.isMfaRequired.mockResolvedValue(true);
+
+      await expectOAuthError(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: 'test-device-code',
+          client_id: deviceClientId,
+          client_secret: deviceClientSecret,
+        }),
+        'invalid_grant',
+        400,
+      );
+      expect(prisma.deviceCode.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
+    it('issues tokens for an approved code once: a concurrent redemption is refused', async () => {
+      setupForTokenIssuance(deviceClient);
+      prisma.deviceCode.findUnique.mockResolvedValue(makeDeviceCode() as any);
+      prisma.deviceCode.update.mockResolvedValue({} as any);
+      prisma.user.findUnique.mockResolvedValue(dbUser as any);
+      prisma.deviceCode.deleteMany.mockResolvedValue({ count: 0 });
+
+      await expectOAuthError(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:device_code',
+          device_code: 'test-device-code',
+          client_id: deviceClientId,
+          client_secret: deviceClientSecret,
+        }),
+        'invalid_grant',
+        400,
+      );
+      expect(prisma.session.create).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['disabled', { enabled: false }],
       ['locked', {}],

@@ -383,7 +383,11 @@ describe('Secrets at rest (e2e)', () => {
       const events = await ctx.prisma.adminEvent.findMany({
         where: { realmId: seeded.realm.id },
       });
-      expect(JSON.stringify(events)).not.toMatch(
+      expect(
+        JSON.stringify(events, (_k, v: unknown) =>
+          typeof v === 'bigint' ? String(v) : v,
+        ),
+      ).not.toMatch(
         /acme-sso-secret|ldap-bind-password|siem-token|idp-client-secret/,
       );
     });

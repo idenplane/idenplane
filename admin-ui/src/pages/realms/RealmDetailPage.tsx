@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getRealmByName, deleteRealm, exportRealm } from '../../api/realms';
+import { getRealmByName, deleteRealm } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { SuperAdminOnly } from '../../components/PermissionGate';
 import MagicLinkSettingsForm from '../../components/magic-link/MagicLinkSettingsForm';
@@ -14,12 +14,14 @@ import EventSettingsForm from '../../components/realms/EventSettingsForm';
 import ThemeSettingsForm from '../../components/realms/ThemeSettingsForm';
 import LocaleSettingsForm from '../../components/realms/LocaleSettingsForm';
 import SigningKeysPanel from '../../components/realms/SigningKeysPanel';
+import RealmExportDialog from '../../components/realms/RealmExportDialog';
 
 export default function RealmDetailPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
+  const [showExport, setShowExport] = useState(false);
   const [activeTab, setActiveTab] = useState<'general' | 'tokens' | 'email' | 'sms' | 'security' | 'events' | 'theme' | 'magic-link' | 'locale' | 'keys'>('general');
 
   const { data: realm, isLoading } = useQuery({
@@ -78,16 +80,7 @@ export default function RealmDetailPage() {
         <SuperAdminOnly>
           <div className="flex items-center gap-3">
             <button
-              onClick={async () => {
-                const data = await exportRealm(name!, { includeUsers: true });
-                const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = `${name}-realm-export.json`;
-                a.click();
-                URL.revokeObjectURL(url);
-              }}
+              onClick={() => setShowExport(true)}
               className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
               Export Realm
@@ -138,6 +131,12 @@ export default function RealmDetailPage() {
         message={`Are you sure you want to delete the realm "${realm.name}"? This action is irreversible and will delete all associated users, clients, and roles.`}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
+      />
+
+      <RealmExportDialog
+        realmName={realm.name}
+        open={showExport}
+        onClose={() => setShowExport(false)}
       />
     </div>
   );

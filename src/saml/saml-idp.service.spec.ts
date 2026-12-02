@@ -1,5 +1,5 @@
 import { lookupsBackedBy } from '../cache/cached-lookups.mock.js';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { generateKeyPairSync } from 'crypto';
 import { deflateRawSync, deflateSync } from 'zlib';
 import type { Realm, SamlServiceProvider, User } from '@prisma/client';
@@ -75,6 +75,12 @@ describe('SamlIdpService', () => {
     signResponses: false,
     attributeStatements: {},
     validRedirectUris: [],
+    sloBinding: 'redirect',
+    frontchannelLogout: true,
+    signatureAlgorithm: 'rsa-sha256',
+    idpInitiatedSsoEnabled: false,
+    idpInitiatedSsoUrlName: null,
+    idpInitiatedSsoRelayState: null,
     createdAt: new Date(),
     updatedAt: new Date(),
   };
@@ -417,6 +423,93 @@ describe('SamlIdpService', () => {
 
   // ─── findSpByEntityId ──────────────────────────────────
 
+  describe('issueSamlResponse', () => {
+    const withKey = () =>
+      prisma.realmSigningKey.findFirst.mockResolvedValue({
+        ...mockSigningKey,
+        publicKey,
+        privateKey,
+      });
+    const decode = (b64: string) =>
+      Buffer.from(b64, 'base64').toString('utf-8');
+
+    it('carries the SessionIndex it is given, and reports the NameID it sent', async () => {
+      withKey();
+      const issued = await service.issueSamlResponse(
+        mockRealm,
+        mockSp,
+        mockUser,
+        {
+          sessionIndex: '_session-1',
+        },
+      );
+      expect(issued.sessionIndex).toBe('_session-1');
+      expect(issued.nameId).toBe(mockUser.email);
+      expect(issued.nameIdFormat).toBe(mockSp.nameIdFormat);
+      expect(decode(issued.samlResponse)).toContain(
+        'SessionIndex="_session-1"',
+      );
+    });
+
+    it('is unsolicited without a request: no InResponseTo anywhere', async () => {
+      withKey();
+      const issued = await service.issueSamlResponse(
+        mockRealm,
+        mockSp,
+        mockUser,
+        {
+          inResponseTo: null,
+        },
+      );
+      expect(decode(issued.samlResponse)).not.toContain('InResponseTo');
+      expect(issued.sessionIndex).toMatch(/^_/);
+    });
+
+    it('signs with RSA-SHA512 when the service provider asks for it, the signature after the Issuer', async () => {
+      withKey();
+      const sp = {
+        ...mockSp,
+        signAssertions: true,
+        signResponses: true,
+        signatureAlgorithm: 'rsa-sha512',
+      };
+      const xml = decode(
+        (await service.issueSamlResponse(mockRealm, sp, mockUser)).samlResponse,
+      );
+      expect(xml).toContain(
+        'Algorithm="http://www.w3.org/2001/04/xmldsig-more#rsa-sha512"',
+      );
+      expect(xml).toContain(
+        'Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"',
+      );
+      // The schema puts ds:Signature right after saml:Issuer.
+      expect(xml).toMatch(/<\/saml:Issuer><Signature /);
+      expect(xml).not.toMatch(/<\/Signature><\/saml:Assertion>/);
+    });
+  });
+
+  describe('readSpMetadata', () => {
+    it('reads pasted metadata', async () => {
+      const result = await service.readSpMetadata({
+        xml: `<md:EntityDescriptor xmlns:md="urn:oasis:names:tc:SAML:2.0:metadata" entityID="https://sp.example.com"><md:SPSSODescriptor protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol"><md:AssertionConsumerService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://sp.example.com/acs" index="0"/></md:SPSSODescriptor></md:EntityDescriptor>`,
+      });
+      expect(result.fields.entityId).toBe('https://sp.example.com');
+      expect(result.fields.acsUrl).toBe('https://sp.example.com/acs');
+    });
+
+    it('refuses metadata it cannot use with a 400', async () => {
+      await expect(
+        service.readSpMetadata({ xml: '<x/>' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(service.readSpMetadata({})).rejects.toThrow(
+        'Send the metadata XML or its URL.',
+      );
+      await expect(
+        service.readSpMetadata({ url: 'http://sp.example.com/metadata' }),
+      ).rejects.toThrow('The metadata URL must be an https URL');
+    });
+  });
+
   describe('findSpByEntityId', () => {
     it('should return the SP when found', async () => {
       prisma.samlServiceProvider.findUnique.mockResolvedValue(mockSp);
@@ -475,8 +568,15 @@ describe('SamlIdpService', () => {
           realmId: mockRealm.id,
           entityId: data.entityId,
           name: data.name,
+          enabled: true,
           acsUrl: data.acsUrl,
           sloUrl: data.sloUrl,
+          sloBinding: 'redirect',
+          frontchannelLogout: true,
+          signatureAlgorithm: 'rsa-sha256',
+          idpInitiatedSsoEnabled: false,
+          idpInitiatedSsoUrlName: null,
+          idpInitiatedSsoRelayState: null,
           certificate: data.certificate,
           nameIdFormat: data.nameIdFormat,
           signAssertions: data.signAssertions,
@@ -544,6 +644,63 @@ describe('SamlIdpService', () => {
         where: { id: 'sp-1' },
         data: { name: 'Updated SP' },
       });
+    });
+
+    it('updates the Single Logout and IdP-initiated SSO settings', async () => {
+      prisma.samlServiceProvider.findFirst.mockResolvedValue(mockSp);
+      prisma.samlServiceProvider.update.mockResolvedValue(mockSp);
+
+      await service.updateSp(mockRealm, 'sp-1', {
+        enabled: false,
+        sloBinding: 'post',
+        frontchannelLogout: false,
+        signatureAlgorithm: 'rsa-sha512',
+        idpInitiatedSsoEnabled: true,
+        idpInitiatedSsoUrlName: 'my-app',
+        idpInitiatedSsoRelayState: '/start',
+      });
+      expect(prisma.samlServiceProvider.update).toHaveBeenCalledWith({
+        where: { id: 'sp-1' },
+        data: {
+          enabled: false,
+          sloBinding: 'post',
+          frontchannelLogout: false,
+          signatureAlgorithm: 'rsa-sha512',
+          idpInitiatedSsoEnabled: true,
+          idpInitiatedSsoUrlName: 'my-app',
+          idpInitiatedSsoRelayState: '/start',
+        },
+      });
+    });
+
+    it('refuses IdP-initiated SSO without a link name', async () => {
+      prisma.samlServiceProvider.findFirst.mockResolvedValue(mockSp);
+      await expect(
+        service.updateSp(mockRealm, 'sp-1', { idpInitiatedSsoEnabled: true }),
+      ).rejects.toThrow('idpInitiatedSsoUrlName is required');
+      // Clearing the name of a provider that has it on is refused too.
+      prisma.samlServiceProvider.findFirst.mockResolvedValue({
+        ...mockSp,
+        idpInitiatedSsoEnabled: true,
+        idpInitiatedSsoUrlName: 'x',
+      });
+      await expect(
+        service.updateSp(mockRealm, 'sp-1', { idpInitiatedSsoUrlName: null }),
+      ).rejects.toThrow('idpInitiatedSsoUrlName is required');
+      expect(prisma.samlServiceProvider.update).not.toHaveBeenCalled();
+    });
+
+    it('reports a link name another provider uses as a conflict', async () => {
+      prisma.samlServiceProvider.findFirst.mockResolvedValue(mockSp);
+      prisma.samlServiceProvider.update.mockRejectedValue({
+        code: 'P2002',
+        meta: { target: ['realm_id', 'idp_initiated_sso_url_name'] },
+      });
+      await expect(
+        service.updateSp(mockRealm, 'sp-1', {
+          idpInitiatedSsoUrlName: 'taken',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
     });
 
     it('should throw BadRequestException when SP is not found', async () => {

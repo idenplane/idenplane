@@ -51,10 +51,28 @@ import { DEFAULT_MAPPERS } from '../user-federation/ldap-mappers.js';
 import { STREAM_HEADERS_SHAPE } from '../events/audit-stream-secrets.js';
 import { SSO_CONFIG_SHAPE } from '../organizations/sso-connection-secrets.js';
 import { sealSecretJson } from '../crypto/stored-secrets.js';
+import {
+  CredentialsEnvelopeError,
+  openCredentials,
+} from './export/credentials-envelope.js';
+import {
+  readCredentialsPayload,
+  type ExportedUserCredentials,
+} from './export/realm-credentials.js';
+import { totpSecret } from '../mfa/totp-secret.js';
 
 export interface ImportOptions {
   overwrite?: boolean;
+  /** Decrypts the file's `credentials` section; required when it has one. */
+  credentialsPassphrase?: string;
 }
+
+/** Error codes of a 400 about the `credentials` section, for clients. */
+export const CREDENTIALS_PASSPHRASE_REQUIRED =
+  'credentials_passphrase_required';
+export const CREDENTIALS_PASSPHRASE_INVALID = 'credentials_passphrase_invalid';
+/** The header an import takes the credentials passphrase in (never a URL). */
+export const CREDENTIALS_PASSPHRASE_HEADER = 'x-credentials-passphrase';
 
 /** What a version-2 import reports. */
 export interface RealmImportSummary {
@@ -67,6 +85,8 @@ export interface RealmImportSummary {
   idpsImported: number;
   usersImported: number;
   flowsImported: number;
+  /** Users whose password or authenticator came from the `credentials` section. */
+  credentialsImported: number;
   warnings: string[];
 }
 
@@ -356,8 +376,56 @@ export class RealmImportService {
     realmName: string,
     options: ImportOptions,
   ) {
-    const prepared = await this.prepareV2(payload, realmName);
+    const prepared = await this.prepareV2(
+      payload,
+      realmName,
+      options.credentialsPassphrase,
+    );
     return this.inTransaction(realmName, options, prepared.write);
+  }
+
+  /**
+   * The decrypted, checked `credentials` section (empty without one). The
+   * passphrase is required when the file has the section.
+   */
+  private async openCredentialsSection(
+    payload: Item,
+    passphrase: string | undefined,
+  ): Promise<ExportedUserCredentials[]> {
+    const envelope = payload['credentials'];
+    if (envelope === undefined) return [];
+    if (!passphrase) {
+      throw new BadRequestException({
+        message:
+          'This export holds encrypted credentials (password hashes and authenticator seeds): send the passphrase it was exported with in the X-Credentials-Passphrase header',
+        error: 'Bad Request',
+        code: CREDENTIALS_PASSPHRASE_REQUIRED,
+      });
+    }
+    let decrypted: unknown;
+    try {
+      decrypted = await openCredentials(envelope, passphrase);
+    } catch (err) {
+      if (err instanceof CredentialsEnvelopeError) {
+        if (err.reason === 'format') {
+          throw invalid([{ path: 'credentials', message: err.message }]);
+        }
+        throw new BadRequestException({
+          message: `Invalid realm import: ${err.message}`,
+          error: 'Bad Request',
+          code: CREDENTIALS_PASSPHRASE_INVALID,
+        });
+      }
+      throw err;
+    }
+    const usernames = new Set(
+      items(payload, 'users')
+        .map((u) => u['username'])
+        .filter((u): u is string => typeof u === 'string'),
+    );
+    const { users, problems } = readCredentialsPayload(decrypted, usernames);
+    if (problems.length) throw invalid(problems);
+    return users;
   }
 
   /**
@@ -401,9 +469,15 @@ export class RealmImportService {
   private async prepareV2(
     payload: Item,
     realmName: string,
+    credentialsPassphrase?: string,
   ): Promise<PreparedRealmImport> {
     const checked = validateV2Import(payload);
     if (checked.problems.length) throw invalid(checked.problems);
+    // Slow (scrypt), so before the transaction opens.
+    const credentials = await this.openCredentialsSection(
+      payload,
+      credentialsPassphrase,
+    );
 
     const keyPair = await this.jwkService.generateRsaKeyPair();
     const clientSecrets = new Map<string, string | null>();
@@ -423,6 +497,7 @@ export class RealmImportService {
           checked,
           keyPair,
           clientSecrets,
+          credentials,
         );
         return { realmName, version: 2, ...summary };
       },
@@ -488,6 +563,7 @@ export class RealmImportService {
     checked: ValidatedImport,
     keyPair: { kid: string; publicKeyPem: string; privateKeyPem: string },
     clientSecrets: Map<string, string | null>,
+    credentials: ExportedUserCredentials[] = [],
   ) {
     const warnings = [...checked.warnings];
     const secretsIncluded = payload['secretsIncluded'] === true;
@@ -1019,9 +1095,26 @@ export class RealmImportService {
     // ── Users ──
     const users = items(payload, 'users');
     const userId = new Map<string, string>();
+    // Password hashes from the decrypted `credentials` section.
+    const passwordOf = new Map(
+      credentials
+        .filter((c) => c.password)
+        .map((c) => [c.username, c.password!]),
+    );
     if (users.length) {
       await tx.user.createMany({
-        data: many<Prisma.UserCreateManyInput>('User', users),
+        data: many<Prisma.UserCreateManyInput>('User', users, (u) => {
+          const password = passwordOf.get(u['username'] as string);
+          return password
+            ? {
+                passwordHash: password.hash,
+                passwordAlgorithm: password.algorithm,
+                passwordChangedAt: password.changedAt
+                  ? new Date(password.changedAt)
+                  : null,
+              }
+            : {};
+        }),
       });
       const rows = await tx.user.findMany({
         where: {
@@ -1071,6 +1164,19 @@ export class RealmImportService {
       if (userAttributes.length) {
         await tx.userAttribute.createMany({ data: userAttributes });
       }
+      // Authenticators, their seeds encrypted with this instance's key.
+      const totps = credentials
+        .filter((c) => c.totp)
+        .map((c) => ({
+          userId: userId.get(c.username)!,
+          type: 'totp',
+          secretKey: totpSecret.forCreate(this.crypto, c.totp!.secret),
+          algorithm: c.totp!.algorithm,
+          digits: c.totp!.digits,
+          period: c.totp!.period,
+          verified: true,
+        }));
+      if (totps.length) await tx.userCredential.createMany({ data: totps });
     }
 
     // ── Organizations (members are users) ──
@@ -1122,6 +1228,7 @@ export class RealmImportService {
       idpsImported: idps.length,
       usersImported: users.length,
       flowsImported: count('authenticationFlows'),
+      credentialsImported: credentials.length,
       warnings,
     };
   }

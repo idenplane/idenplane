@@ -282,6 +282,22 @@ export class AccountController {
     const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
     if (sessionToken) {
       const tokenHash = this.crypto.sha256(sessionToken);
+      // A session that signed in to SAML service providers with Single
+      // Logout is ended by SAML Single Logout, which logs them out too and
+      // lands on the same signed-out page.
+      const samlParticipants = await this.prisma.samlSessionParticipant.count({
+        where: {
+          loginSession: { tokenHash, realmId: realm.id },
+          sp: {
+            enabled: true,
+            frontchannelLogout: true,
+            sloUrl: { not: null },
+          },
+        },
+      });
+      if (samlParticipants > 0) {
+        return res.redirect(`/realms/${realm.name}/protocol/saml/logout`);
+      }
       await this.prisma.loginSession
         .delete({ where: { tokenHash } })
         .catch(() => undefined);

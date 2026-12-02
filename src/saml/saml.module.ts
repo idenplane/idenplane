@@ -7,6 +7,7 @@ import { SamlIdpController } from './saml-idp.controller.js';
 import { SamlSpAdminController } from './saml-sp-admin.controller.js';
 import { SamlIdpService } from './saml-idp.service.js';
 import { SamlMetadataService } from './saml-metadata.service.js';
+import { SamlLogoutService } from './saml-logout.service.js';
 
 @Module({
   imports: [
@@ -16,7 +17,7 @@ import { SamlMetadataService } from './saml-metadata.service.js';
     CustomAttributesModule,
   ],
   controllers: [SamlIdpController, SamlSpAdminController],
-  providers: [SamlIdpService, SamlMetadataService],
-  exports: [SamlIdpService],
+  providers: [SamlIdpService, SamlMetadataService, SamlLogoutService],
+  exports: [SamlIdpService, SamlLogoutService],
 })
 export class SamlModule {}

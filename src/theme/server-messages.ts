@@ -125,6 +125,14 @@ export const SERVER_MESSAGES = {
   msgDeviceAuthorized:
     'Device authorized successfully. You can close this page.',
   msgDeviceDenied: 'Device authorization denied.',
+  msgDeviceCodeInvalid:
+    'This code is not valid. Check the code shown on your device and try again.',
+  msgDeviceCodeExpired:
+    'This code has expired. Start again on your device to get a new code.',
+  msgDeviceCodeUsed:
+    'This code has already been used. Start again on your device if you need a new code.',
+  msgDeviceRequestExpired:
+    'Your device sign-in has expired. Please enter the code again.',
   msgSignInNotCompleted: 'Sign-in could not be completed. Please try again.',
   msgBrokerOtherBrowser:
     'This sign-in can only be finished in the browser where it started. Please sign in again.',
