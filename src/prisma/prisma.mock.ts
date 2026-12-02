@@ -175,6 +175,20 @@ export function createMockPrismaService(): MockPrismaService {
       update: jest.fn(),
       delete: jest.fn(),
     },
+    identityProviderMapper: {
+      findFirst: jest.fn(),
+      findMany: jest.fn().mockResolvedValue([]),
+      create: jest.fn(),
+      createMany: jest.fn(),
+      update: jest.fn(),
+      delete: jest.fn(),
+    },
+    identityProviderMapperGrant: {
+      findFirst: jest.fn().mockResolvedValue(null),
+      findUnique: jest.fn().mockResolvedValue(null),
+      upsert: jest.fn(),
+      delete: jest.fn(),
+    },
     verificationToken: {
       findUnique: jest.fn(),
       create: jest.fn(),
@@ -207,6 +221,11 @@ export function createMockPrismaService(): MockPrismaService {
     },
     groupRole: {
       findMany: jest.fn(),
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
+    roleComposite: {
+      findMany: jest.fn().mockResolvedValue([]),
       createMany: jest.fn(),
       deleteMany: jest.fn(),
     },

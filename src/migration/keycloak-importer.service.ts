@@ -6,6 +6,7 @@ import type {
   KeycloakIdentityProviderMapper,
   KeycloakClient,
   KeycloakGroup,
+  KeycloakRole,
 } from './keycloak-types.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { keycloakPassword } from './password-import.js';
@@ -25,8 +26,34 @@ import {
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
 import { normalizeLocaleTag } from '../theme/i18n.service.js';
+import { wouldCreateCycle } from '../roles/effective-roles.js';
+import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
+import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
+import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 
 type PrismaTx = Prisma.TransactionClient;
+
+/** A role named in a Keycloak export: a realm role, or a client's. */
+interface KeycloakRoleRef {
+  clientId: string | null;
+  name: string;
+}
+
+const roleLabel = (r: KeycloakRoleRef) =>
+  r.clientId ? `${r.clientId}/${r.name}` : r.name;
+
+/** Realm roles and client roles of a Keycloak `realmRoles`/`clientRoles` pair. */
+function keycloakRoleRefs(
+  realmRoles: string[] | undefined,
+  clientRoles: Record<string, string[]> | undefined,
+): KeycloakRoleRef[] {
+  return [
+    ...(realmRoles ?? []).map((name) => ({ clientId: null, name })),
+    ...Object.entries(clientRoles ?? {}).flatMap(([clientId, names]) =>
+      (names ?? []).map((name) => ({ clientId, name })),
+    ),
+  ];
+}
 
 export interface KeycloakImportOptions {
   dryRun: boolean;
@@ -153,8 +180,14 @@ export class KeycloakImporterService {
       await this.importGroups(data.groups ?? [], realmId, null, report, true);
       await this.importClientScopes(data, realmId, report, true);
       await this.importClients(data, realmId, report, true);
+      await this.importClientRoles(data, realmId, report, true);
       await this.importUsers(data, realmId, report, true);
-      await this.importIdentityProviders(data, realmId, report, true);
+      await this.importIdentityProviders(
+        data,
+        { id: realmId, name: realmName },
+        report,
+        true,
+      );
     } else {
       // Real import: wrap every write in a single transaction so that any
       // failure causes a full rollback, preventing partial/corrupt data.
@@ -175,6 +208,7 @@ export class KeycloakImporterService {
           }
 
           await this.importRoles(data, realmId, report, false, tx);
+          const groupIds = new Map<string, string>();
           await this.importGroups(
             data.groups ?? [],
             realmId,
@@ -182,11 +216,32 @@ export class KeycloakImporterService {
             report,
             false,
             tx,
+            groupIds,
           );
           await this.importClientScopes(data, realmId, report, false, tx);
           await this.importClients(data, realmId, report, false, tx);
-          await this.importUsers(data, realmId, report, false, tx);
-          await this.importIdentityProviders(data, realmId, report, false, tx);
+          await this.importClientRoles(data, realmId, report, false, tx);
+          const findRole = this.roleFinder(tx, realmId);
+          await this.importCompositeRoles(data, findRole, report, tx);
+          await this.importGroupRoles(
+            data.groups ?? [],
+            '',
+            groupIds,
+            findRole,
+            report,
+            tx,
+          );
+          await this.importUsers(data, realmId, report, false, tx, {
+            groupIds,
+            findRole,
+          });
+          await this.importIdentityProviders(
+            data,
+            { id: realmId, name: realmName },
+            report,
+            false,
+            tx,
+          );
         });
       } catch (error: unknown) {
         const err = error as Error;
@@ -340,6 +395,10 @@ export class KeycloakImporterService {
     }
   }
 
+  /**
+   * Keycloak groups, recursively. `groupIds` collects each group's id by its
+   * Keycloak path (`/parent/child`), for the role mappings and memberships.
+   */
   private async importGroups(
     groups: KeycloakGroup[],
     realmId: string,
@@ -347,15 +406,19 @@ export class KeycloakImporterService {
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
+    groupIds?: Map<string, string>,
+    parentPath = '',
   ): Promise<void> {
     const db = tx ?? this.prisma;
     for (const group of groups) {
+      const path = `${parentPath}/${group.name}`;
       try {
         const existing = await db.group.findFirst({
           where: { realmId, name: group.name, parentId },
         });
         if (existing) {
           report.summary.groups.skipped++;
+          groupIds?.set(path, existing.id);
           if (group.subGroups?.length) {
             await this.importGroups(
               group.subGroups,
@@ -364,6 +427,8 @@ export class KeycloakImporterService {
               report,
               dryRun,
               tx,
+              groupIds,
+              path,
             );
           }
           continue;
@@ -374,6 +439,7 @@ export class KeycloakImporterService {
             data: { realmId, name: group.name, parentId },
           });
           groupId = created.id;
+          groupIds?.set(path, groupId);
         }
         report.summary.groups.created++;
         if (group.subGroups?.length) {
@@ -384,6 +450,8 @@ export class KeycloakImporterService {
             report,
             dryRun,
             tx,
+            groupIds,
+            path,
           );
         }
       } catch (error: unknown) {
@@ -393,6 +461,224 @@ export class KeycloakImporterService {
           name: group.name,
           error: (error as Error).message,
         });
+      }
+    }
+  }
+
+  /**
+   * Keycloak's client roles (`roles.client`), for each client that was
+   * imported or already exists. Roles of Keycloak's own clients are skipped
+   * like the clients themselves.
+   */
+  private async importClientRoles(
+    data: KeycloakRealmExport,
+    realmId: string,
+    report: MigrationReport,
+    dryRun: boolean,
+    tx?: PrismaTx,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    for (const [clientId, roles] of Object.entries(data.roles?.client ?? {})) {
+      if (this.isKeycloakBuiltinClient(clientId) || !roles?.length) continue;
+      const client = dryRun
+        ? (data.clients ?? []).some((c) => c.clientId === clientId)
+          ? { id: 'dry-run-client-id' }
+          : null
+        : await db.client.findFirst({
+            where: { realmId, clientId },
+            select: { id: true },
+          });
+      if (!client) {
+        report.warnings.push({
+          entity: 'role',
+          message: `Roles of client '${clientId}' were not imported: the client is not in the export`,
+        });
+        continue;
+      }
+      for (const role of roles) {
+        try {
+          if (!dryRun) {
+            const existing = await db.role.findFirst({
+              where: { realmId, clientId: client.id, name: role.name },
+            });
+            if (existing) {
+              report.summary.roles.skipped++;
+              continue;
+            }
+            await db.role.create({
+              data: {
+                realmId,
+                clientId: client.id,
+                name: role.name,
+                description: role.description,
+              },
+            });
+          }
+          report.summary.roles.created++;
+        } catch (error: unknown) {
+          report.summary.roles.failed++;
+          report.errors.push({
+            entity: 'role',
+            name: `${clientId}/${role.name}`,
+            error: (error as Error).message,
+          });
+        }
+      }
+    }
+  }
+
+  /** Looks a Keycloak role reference up in the realm being imported. */
+  private roleFinder(
+    tx: PrismaTx | undefined,
+    realmId: string,
+  ): (ref: KeycloakRoleRef) => Promise<string | null> {
+    const db = tx ?? this.prisma;
+    const ids = new Map<string, string | null>();
+    return async (ref) => {
+      const key = `${ref.clientId ?? ''}\u0000${ref.name}`;
+      if (ids.has(key)) return ids.get(key)!;
+      let clientDbId: string | null = null;
+      if (ref.clientId) {
+        const client = await db.client.findFirst({
+          where: { realmId, clientId: ref.clientId },
+          select: { id: true },
+        });
+        if (!client) {
+          ids.set(key, null);
+          return null;
+        }
+        clientDbId = client.id;
+      }
+      const role = await db.role.findFirst({
+        where: { realmId, clientId: clientDbId, name: ref.name },
+        select: { id: true },
+      });
+      ids.set(key, role?.id ?? null);
+      return role?.id ?? null;
+    };
+  }
+
+  /** Keycloak's own roles, which an import leaves out. */
+  private isKeycloakBuiltinRole(
+    data: KeycloakRealmExport,
+    ref: KeycloakRoleRef,
+  ): boolean {
+    if (ref.clientId) return this.isKeycloakBuiltinClient(ref.clientId);
+    return [
+      'offline_access',
+      'uma_authorization',
+      `default-roles-${this.sourceRealmName(data)}`,
+    ].includes(ref.name);
+  }
+
+  private sourceRealmName(data: KeycloakRealmExport): string {
+    return typeof data.realm === 'string'
+      ? data.realm
+      : (((data.realm as unknown as Record<string, unknown>)['realm'] as
+          string | undefined) ?? String(data.realm));
+  }
+
+  /**
+   * Keycloak composite roles (`composite: true` with `composites`): each
+   * imported role gets the roles it contains. A contained role that was not
+   * imported, or a link that would close a cycle, is left out with a
+   * warning; Keycloak's own roles are left out silently.
+   */
+  private async importCompositeRoles(
+    data: KeycloakRealmExport,
+    findRole: (ref: KeycloakRoleRef) => Promise<string | null>,
+    report: MigrationReport,
+    tx?: PrismaTx,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    const roles: Array<{ ref: KeycloakRoleRef; role: KeycloakRole }> = [
+      ...(data.roles?.realm ?? []).map((role) => ({
+        ref: { clientId: null, name: role.name },
+        role,
+      })),
+      ...Object.entries(data.roles?.client ?? {}).flatMap(([clientId, list]) =>
+        (list ?? []).map((role) => ({
+          ref: { clientId, name: role.name },
+          role,
+        })),
+      ),
+    ];
+    for (const { ref, role } of roles) {
+      if (!role.composites) continue;
+      if (this.isKeycloakBuiltinRole(data, ref)) continue;
+      const parentId = await findRole(ref);
+      if (!parentId) continue;
+      const children = keycloakRoleRefs(
+        role.composites.realm,
+        role.composites.client,
+      );
+      for (const child of children) {
+        if (this.isKeycloakBuiltinRole(data, child)) continue;
+        const childId = await findRole(child);
+        if (!childId) {
+          report.warnings.push({
+            entity: 'role',
+            message: `Composite role '${roleLabel(ref)}': contained role '${roleLabel(child)}' was not imported and is left out`,
+          });
+          continue;
+        }
+        if (await wouldCreateCycle(db, parentId, [childId])) {
+          report.warnings.push({
+            entity: 'role',
+            message: `Composite role '${roleLabel(ref)}': '${roleLabel(child)}' is left out, it contains '${roleLabel(ref)}' (a cycle)`,
+          });
+          continue;
+        }
+        await db.roleComposite.createMany({
+          data: [{ parentRoleId: parentId, childRoleId: childId }],
+          skipDuplicates: true,
+        });
+      }
+    }
+  }
+
+  /** Keycloak group role mappings: realm roles and client roles. */
+  private async importGroupRoles(
+    groups: KeycloakGroup[],
+    parentPath: string,
+    groupIds: Map<string, string>,
+    findRole: (ref: KeycloakRoleRef) => Promise<string | null>,
+    report: MigrationReport,
+    tx?: PrismaTx,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    for (const group of groups) {
+      const path = `${parentPath}/${group.name}`;
+      const groupId = groupIds.get(path);
+      const refs = keycloakRoleRefs(group.realmRoles, group.clientRoles);
+      if (groupId && refs.length > 0) {
+        const roleIds: string[] = [];
+        for (const ref of refs) {
+          const roleId = await findRole(ref);
+          if (roleId) roleIds.push(roleId);
+          else {
+            report.warnings.push({
+              entity: 'group',
+              message: `Group '${path}': role '${roleLabel(ref)}' was not imported, mapping left out`,
+            });
+          }
+        }
+        if (roleIds.length > 0) {
+          await db.groupRole.createMany({
+            data: roleIds.map((roleId) => ({ groupId, roleId })),
+            skipDuplicates: true,
+          });
+        }
+      }
+      if (group.subGroups?.length) {
+        await this.importGroupRoles(
+          group.subGroups,
+          path,
+          groupIds,
+          findRole,
+          report,
+          tx,
+        );
       }
     }
   }
@@ -539,6 +825,10 @@ export class KeycloakImporterService {
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
+    mappings?: {
+      groupIds: Map<string, string>;
+      findRole: (ref: KeycloakRoleRef) => Promise<string | null>;
+    },
   ): Promise<void> {
     const db = tx ?? this.prisma;
     for (const user of data.users ?? []) {
@@ -598,6 +888,34 @@ export class KeycloakImporterService {
               }
             }
           }
+
+          // Client roles and group memberships (groups by Keycloak path).
+          if (mappings) {
+            const clientRoles = keycloakRoleRefs([], user.clientRoles);
+            for (const ref of clientRoles) {
+              const roleId = await mappings.findRole(ref);
+              if (roleId) {
+                await db.userRole.create({
+                  data: { userId: created.id, roleId },
+                });
+              }
+            }
+            for (const path of user.groups ?? []) {
+              const groupId = mappings.groupIds.get(
+                path.startsWith('/') ? path : `/${path}`,
+              );
+              if (groupId) {
+                await db.userGroup.create({
+                  data: { userId: created.id, groupId },
+                });
+              } else {
+                report.warnings.push({
+                  entity: 'user',
+                  message: `User '${user.username}': group '${path}' was not imported, membership left out`,
+                });
+              }
+            }
+          }
         }
         report.summary.users.created++;
       } catch (error: unknown) {
@@ -614,23 +932,23 @@ export class KeycloakImporterService {
 
   private async importIdentityProviders(
     data: KeycloakRealmExport,
-    realmId: string,
+    realm: { id: string; name: string },
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
   ): Promise<void> {
     const db = tx ?? this.prisma;
+    const realmId = realm.id;
+    const clientIds = new Set((data.clients ?? []).map((c) => c.clientId));
     for (const idp of data.identityProviders ?? []) {
       const config = idp.config ?? {};
       const mapped = this.mapKeycloakProviderType(idp.providerId);
+      const idpMappers = (data.identityProviderMappers ?? []).filter(
+        (m) => m.identityProviderAlias === idp.alias,
+      );
       const kcSaml =
         mapped?.providerType === 'saml'
-          ? keycloakSamlConfig(
-              config,
-              (data.identityProviderMappers ?? []).filter(
-                (m) => m.identityProviderAlias === idp.alias,
-              ),
-            )
+          ? keycloakSamlConfig(config, idpMappers)
           : undefined;
       const plan: IdpImportPlan = kcSaml?.unsupported
         ? { skip: true, reason: kcSaml.unsupported }
@@ -675,8 +993,14 @@ export class KeycloakImporterService {
           report.summary.identityProviders.skipped++;
           continue;
         }
+        const converted = keycloakIdpMappers(idpMappers, {
+          providerSyncMode: config['syncMode'],
+          saml: plan.providerType === 'saml',
+          clientIds,
+        });
+        let created: { id: string } | null = null;
         if (!dryRun) {
-          await db.identityProvider.create({
+          created = await db.identityProvider.create({
             data: {
               realmId,
               alias: idp.alias,
@@ -686,9 +1010,48 @@ export class KeycloakImporterService {
                 idpSecrets.forCreate(this.crypto, secret),
               ),
             },
+            select: { id: true },
           });
         }
         report.summary.identityProviders.created++;
+        const notes = [...converted.notes];
+        const names = new Set<string>();
+        for (const fields of converted.mappers) {
+          const checked = checkIdpMapper({ ...fields });
+          if (!checked.ok) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: ${checked.errors.join('; ')}`,
+            );
+            continue;
+          }
+          // Mapper names are unique per provider: a second one would fail
+          // the whole import's transaction.
+          if (names.has(checked.mapper.name)) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: another mapper has that name`,
+            );
+            continue;
+          }
+          names.add(checked.mapper.name);
+          // A dry run has written no roles or groups to look the target up in.
+          if (!created) continue;
+          const target = await resolveMapperTarget(db, realm, checked.mapper);
+          if (!target.ok) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: ${target.error}`,
+            );
+            continue;
+          }
+          await db.identityProviderMapper.create({
+            data: { ...checked.mapper, identityProviderId: created.id },
+          });
+        }
+        for (const note of notes) {
+          report.warnings.push({
+            entity: 'identity_provider',
+            message: `Identity provider '${idp.alias}': ${note}`,
+          });
+        }
       } catch (error: unknown) {
         report.summary.identityProviders.failed++;
         report.errors.push({

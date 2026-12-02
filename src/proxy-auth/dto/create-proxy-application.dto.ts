@@ -1,5 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsInt,
@@ -7,6 +8,7 @@ import {
   IsOptional,
   IsString,
   Matches,
+  MaxLength,
   Min,
   Max,
 } from 'class-validator';
@@ -14,6 +16,9 @@ import {
 /** One day. Longer than this and a revoked account keeps its proxy access for
  * an uncomfortably long time, since the proxy only re-checks on cookie expiry. */
 const MAX_COOKIE_TTL_SECONDS = 86_400;
+
+/** More entries than this is a sign the rule belongs in a group. */
+const MAX_ACCESS_ENTRIES = 100;
 
 export class CreateProxyApplicationDto {
   @ApiProperty({
@@ -114,4 +119,34 @@ export class CreateProxyApplicationDto {
     message: 'header names may only contain letters, digits and hyphens',
   })
   groupsHeader?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'Roles that may use the application: realm role names, or <clientId>:<role> for a client role. Roles a user has through a group or a composite role count. A user needs one of these roles or one of allowedGroups; with both empty (the default) any enabled user of the realm may use it.',
+    example: ['admin', 'grafana-proxy:viewer'],
+    type: [String],
+    default: [],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_ACCESS_ENTRIES)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(255, { each: true })
+  allowedRoles?: string[];
+
+  @ApiPropertyOptional({
+    description:
+      'Groups whose members may use the application: group names, or paths starting with / (e.g. /engineering/backend). A member of a subgroup counts as a member of the groups above it. A user needs one of these groups or one of allowedRoles; with both empty (the default) any enabled user of the realm may use it.',
+    example: ['/engineering'],
+    type: [String],
+    default: [],
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_ACCESS_ENTRIES)
+  @IsString({ each: true })
+  @IsNotEmpty({ each: true })
+  @MaxLength(255, { each: true })
+  allowedGroups?: string[];
 }

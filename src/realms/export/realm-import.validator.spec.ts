@@ -38,6 +38,68 @@ describe('validateV2Import', () => {
     expect(validateV2Import(base()).problems).toEqual([]);
   });
 
+  it('checks composite roles: known roles, no cycles', () => {
+    const ok = base();
+    ok['roles'] = [
+      {
+        name: 'admin',
+        clientId: null,
+        composites: [{ name: 'viewer', clientId: null }],
+      },
+      {
+        name: 'viewer',
+        clientId: null,
+        composites: [{ name: 'read', clientId: 'web' }],
+      },
+      { name: 'read', clientId: 'web', composites: [] },
+    ];
+    expect(validateV2Import(ok).problems).toEqual([]);
+
+    const unknown = base();
+    unknown['roles'] = [
+      {
+        name: 'admin',
+        clientId: null,
+        composites: [{ name: 'ghost', clientId: null }],
+      },
+    ];
+    expect(paths(unknown)).toEqual(['roles[0].composites[0]']);
+
+    const cycle = base();
+    cycle['roles'] = [
+      {
+        name: 'admin',
+        clientId: null,
+        composites: [{ name: 'viewer', clientId: null }],
+      },
+      {
+        name: 'viewer',
+        clientId: null,
+        composites: [{ name: 'read', clientId: 'web' }],
+      },
+      {
+        name: 'read',
+        clientId: 'web',
+        composites: [{ name: 'admin', clientId: null }],
+      },
+    ];
+    expect(paths(cycle)).toEqual([
+      'roles[0].composites',
+      'roles[1].composites',
+      'roles[2].composites',
+    ]);
+
+    const self = base();
+    self['roles'] = [
+      {
+        name: 'admin',
+        clientId: null,
+        composites: [{ name: 'admin', clientId: null }],
+      },
+    ];
+    expect(paths(self)).toEqual(['roles[0].composites']);
+  });
+
   it('checks policy conditions as the policies API does (since 0.11.0)', () => {
     const ok = base();
     ok['policies'] = [
@@ -173,6 +235,61 @@ describe('validateV2Import', () => {
     );
     // A missing secret is fine: exports leave them out by default.
     expect(paths(p)).not.toContain('identityProviders[0].clientSecret');
+  });
+
+  it('checks identity provider mappers and SAML attribute statements', () => {
+    const p = base();
+    p['identityProviders'] = [
+      {
+        alias: 'entra',
+        clientId: 'c',
+        authorizationUrl: 'https://login.example/auth',
+        tokenUrl: 'https://login.example/token',
+        mappers: [
+          {
+            name: 'eng',
+            mapperType: 'role',
+            claim: 'groups',
+            claimValue: 'eng',
+            target: 'admin',
+          },
+        ],
+      },
+    ];
+    p['samlServiceProviders'] = [
+      {
+        entityId: 'https://sp.example',
+        name: 'SP',
+        acsUrl: 'https://sp.example/acs',
+        validRedirectUris: [],
+        attributeStatements: { roles: { name: 'Role' } },
+      },
+    ];
+    expect(validateV2Import(p).problems).toEqual([]);
+
+    p['identityProviders'][0].mappers.push(
+      { name: 'eng', mapperType: 'script', target: 'x', extra: 1 },
+      { name: 'attr', mapperType: 'attribute', target: 'department' },
+    );
+    p['samlServiceProviders'][0].attributeStatements = { roles: 'Role' };
+    const problems = validateV2Import(p).problems.map(
+      (x) => `${x.path}: ${x.message}`,
+    );
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^identityProviders\[0\]\.mappers\[1\]\.extra/),
+        expect.stringContaining(
+          'identityProviders[0].mappers[1]: mapperType must be one of role, group, attribute',
+        ),
+        expect.stringContaining(
+          'identityProviders[0].mappers[2]: an attribute mapper needs a claim',
+        ),
+        expect.stringMatching(
+          /^identityProviders\[0\]\.mappers\[1\]: .*mapper name/,
+        ),
+        'samlServiceProviders[0].attributeStatements: attributeStatements.roles must be an object',
+      ]),
+    );
   });
 
   it('refuses the hidden-value placeholder as a secret', () => {

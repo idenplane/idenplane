@@ -296,6 +296,18 @@ updates:
         update-types:
           - minor
           - patch
+    ignore:
+      # The Maven wrapper (.mvn/wrapper/maven-wrapper.properties) stays on 3.9.x.
+      # Under Maven 3.10 (resolver 2) central-publishing-maven-plugin 1.3.1 stages
+      # the artifacts with the build's own installer, which also writes
+      # maven-metadata-local.xml next to the version directory and
+      # _remote.repositories files into it. Both end up in the bundle, and the
+      # Central Portal rejects it: "Bundle has content that does NOT have a .pom
+      # file: com/idenplane/idenplane-java-core" (java-v1.2.0, run 46834368384).
+      # Remove once a central-publishing-maven-plugin release builds a clean
+      # bundle under Maven 3.10, and check the bundle before moving.
+      - dependency-name: "org.apache.maven:apache-maven"
+        versions: [">=3.10.0"]
 
   # Directories with no version-update entry still get Dependabot security
   # updates (those need no config), one PR per advisory per directory. The SDK

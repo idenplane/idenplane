@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
@@ -123,5 +124,43 @@ describe('UserListPage', () => {
     await screen.findByText('alice');
     // mock returns total: 2
     expect(screen.getByText(/\(2 total\)/)).toBeInTheDocument();
+  });
+});
+
+describe('UserListPage search filters', () => {
+  it('sends the search, attribute, group and exact filters', async () => {
+    const seen: URLSearchParams[] = [];
+    server.use(
+      http.get('/admin/realms/:name/users', ({ request }) => {
+        seen.push(new URL(request.url).searchParams);
+        return HttpResponse.json({ users: [], total: 0 });
+      }),
+      http.get('/admin/realms/:name/roles', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/clients', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/groups', () =>
+        HttpResponse.json([{ id: 'g-1', name: 'staff', parentId: null }]),
+      ),
+    );
+    const user = userEvent.setup();
+    renderUserList();
+    await screen.findByText(/no users found in this realm/i);
+
+    await user.type(screen.getByLabelText('Search'), 'alice');
+    await user.click(screen.getByRole('button', { name: 'Filters' }));
+    await user.type(screen.getByLabelText('Attributes'), 'department:sales');
+    await screen.findByRole('option', { name: 'staff' });
+    await user.selectOptions(screen.getByLabelText('Group'), 'g-1');
+    await user.click(screen.getByLabelText(/exact match/i));
+    await user.click(screen.getByRole('button', { name: 'Search' }));
+
+    expect(
+      await screen.findByText(/no users match these filters/i),
+    ).toBeInTheDocument();
+    const last = seen[seen.length - 1];
+    expect(last.get('search')).toBe('alice');
+    expect(last.get('q')).toBe('department:sales');
+    expect(last.get('group')).toBe('g-1');
+    expect(last.get('exact')).toBe('true');
+    expect(last.get('role')).toBeNull();
   });
 });

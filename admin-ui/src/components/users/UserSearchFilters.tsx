@@ -1,0 +1,188 @@
+import { useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { getRealmRoles, getClientRoles } from '../../api/roles';
+import { getGroups } from '../../api/groups';
+import { getClients } from '../../api/clients';
+import type { UserListFilters } from '../../api/users';
+import { Button, Icons, Input } from '../ui';
+
+type UserSearchFiltersProps = {
+  realmName: string;
+  onApply: (filters: UserListFilters) => void;
+};
+
+const selectClass =
+  'h-[38px] w-full rounded-lg border border-line-strong bg-surface px-3 text-[13.5px] text-fg focus:border-accent focus:outline-none';
+
+/**
+ * The users list's search: free text, and (under "Filters") custom
+ * attributes, a role, a group and exact matching.
+ */
+export default function UserSearchFilters({
+  realmName,
+  onApply,
+}: UserSearchFiltersProps) {
+  const [open, setOpen] = useState(false);
+  const [form, setForm] = useState<UserListFilters>({});
+
+  const { data: roles } = useQuery({
+    queryKey: ['roles', realmName],
+    queryFn: () => getRealmRoles(realmName),
+    enabled: open && !form.roleClient,
+  });
+  const { data: clients } = useQuery({
+    queryKey: ['clients', realmName],
+    queryFn: () => getClients(realmName),
+    enabled: open,
+  });
+  const { data: clientRoles } = useQuery({
+    queryKey: ['clientRoles', realmName, form.roleClient],
+    queryFn: () => getClientRoles(realmName, form.roleClient!),
+    enabled: open && !!form.roleClient,
+  });
+  const { data: groups } = useQuery({
+    queryKey: ['groups', realmName],
+    queryFn: () => getGroups(realmName),
+    enabled: open,
+  });
+  const roleOptions = form.roleClient ? clientRoles : roles;
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    onApply(form);
+  }
+
+  function clear() {
+    setForm({});
+    onApply({});
+  }
+
+  return (
+    <form
+      onSubmit={submit}
+      className="mb-4 space-y-3"
+      aria-label="Search users"
+    >
+      <div className="flex items-end gap-2">
+        <div className="flex-1">
+          <Input
+            aria-label="Search"
+            placeholder="Username, email or name"
+            prefix={<Icons.Search className="h-4 w-4" />}
+            value={form.search ?? ''}
+            onChange={(e) => setForm({ ...form, search: e.target.value })}
+          />
+        </div>
+        <Button
+          type="button"
+          variant="secondary"
+          icon={Icons.Filter}
+          onClick={() => setOpen((o) => !o)}
+          aria-expanded={open}
+        >
+          Filters
+        </Button>
+        <Button type="submit">Search</Button>
+        <Button type="button" variant="ghost" onClick={clear}>
+          Clear
+        </Button>
+      </div>
+
+      {open && (
+        <div className="grid grid-cols-1 gap-3 rounded-lg border border-line bg-surface p-4 md:grid-cols-2">
+          <Input
+            label="Attributes"
+            placeholder='department:sales team:"Platform Ops"'
+            hint="Custom attributes as key:value pairs; all must match."
+            value={form.q ?? ''}
+            onChange={(e) => setForm({ ...form, q: e.target.value })}
+          />
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="user-filter-group"
+              className="text-[12.5px] font-medium text-fg"
+            >
+              Group
+            </label>
+            <select
+              id="user-filter-group"
+              className={selectClass}
+              value={form.group ?? ''}
+              onChange={(e) =>
+                setForm({ ...form, group: e.target.value || undefined })
+              }
+            >
+              <option value="">Any group</option>
+              {groups?.map((g) => (
+                <option key={g.id} value={g.id}>
+                  {g.name}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="user-filter-role-client"
+              className="text-[12.5px] font-medium text-fg"
+            >
+              Role of
+            </label>
+            <select
+              id="user-filter-role-client"
+              className={selectClass}
+              value={form.roleClient ?? ''}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  roleClient: e.target.value || undefined,
+                  role: undefined,
+                })
+              }
+            >
+              <option value="">The realm</option>
+              {clients?.map((c) => (
+                <option key={c.id} value={c.clientId}>
+                  Client {c.clientId}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <label
+              htmlFor="user-filter-role"
+              className="text-[12.5px] font-medium text-fg"
+            >
+              Role
+            </label>
+            <select
+              id="user-filter-role"
+              className={selectClass}
+              value={form.role ?? ''}
+              onChange={(e) =>
+                setForm({ ...form, role: e.target.value || undefined })
+              }
+            >
+              <option value="">Any role</option>
+              {roleOptions?.map((r) => (
+                <option key={r.id} value={r.name}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <span className="text-xs text-subtle">
+              Counts roles held through groups and composite roles too.
+            </span>
+          </div>
+          <label className="flex items-center gap-2 text-sm text-muted md:col-span-2">
+            <input
+              type="checkbox"
+              checked={!!form.exact}
+              onChange={(e) => setForm({ ...form, exact: e.target.checked })}
+            />
+            Exact match (whole values, ignoring case)
+          </label>
+        </div>
+      )}
+    </form>
+  );
+}

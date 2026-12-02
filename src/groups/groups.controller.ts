@@ -198,4 +198,64 @@ export class GroupsController {
       dto.effectiveNames,
     );
   }
+
+  // ─── Group Client Role Mappings ──────────────
+
+  @Get('groups/:groupId/role-mappings/clients/:clientId')
+  @ApiOperation({ summary: "List a group's roles of one client" })
+  @ApiResponse({ status: 200, description: 'Client roles of the group' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Group or client not found' })
+  getGroupClientRoles(
+    @CurrentRealm() realm: Realm,
+    @Param('groupId') groupId: string,
+    @Param('clientId') clientId: string,
+  ) {
+    return this.groupsService.getGroupClientRoles(realm, groupId, clientId);
+  }
+
+  @Post('groups/:groupId/role-mappings/clients/:clientId')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Assign client roles to a group',
+    description:
+      "Every member of the group (and of its sub-groups) gets these roles in the client's `resource_access` entry.",
+  })
+  @ApiResponse({ status: 200, description: 'Client roles assigned' })
+  @ApiResponse({ status: 400, description: 'Invalid request body' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Group, client or role not found' })
+  assignClientRoles(
+    @CurrentRealm() realm: Realm,
+    @Param('groupId') groupId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: AssignRolesDto,
+  ) {
+    return this.groupsService.assignClientRolesToGroup(
+      realm,
+      groupId,
+      clientId,
+      dto.effectiveNames,
+    );
+  }
+
+  @Delete('groups/:groupId/role-mappings/clients/:clientId')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({ summary: 'Remove client roles from a group' })
+  @ApiResponse({ status: 204, description: 'Client roles removed' })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({ status: 404, description: 'Group or client not found' })
+  removeClientRoles(
+    @CurrentRealm() realm: Realm,
+    @Param('groupId') groupId: string,
+    @Param('clientId') clientId: string,
+    @Body() dto: AssignRolesDto,
+  ) {
+    return this.groupsService.removeClientRolesFromGroup(
+      realm,
+      groupId,
+      clientId,
+      dto.effectiveNames,
+    );
+  }
 }

@@ -9,6 +9,7 @@ import {
 import type { Request, Response } from 'express';
 import type { AuthenticationFlow, Client, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { loadEffectiveRoles } from '../roles/effective-roles.js';
 import { LoginService } from '../login/login.service.js';
 import { SessionIssuer } from '../login/session-issuer.service.js';
 import {
@@ -2109,10 +2110,8 @@ export class FlowRuntimeService {
         where: { userId: user.id },
         select: { group: { select: { name: true } } },
       }),
-      this.prisma.userRole.findMany({
-        where: { userId: user.id },
-        select: { role: { select: { name: true } } },
-      }),
+      // Every role the user holds: direct, through groups and composites.
+      loadEffectiveRoles(this.prisma, user.id),
       this.mfaService.getEnrolledFactors(user.id),
       this.webAuthnService.hasCredentials(user.id, realm.id),
     ]);
@@ -2122,7 +2121,7 @@ export class FlowRuntimeService {
         email: user.email,
         emailVerified: user.emailVerified,
         groups: groups.map((g) => g.group.name),
-        roles: roles.map((r) => r.role.name),
+        roles: [...new Set(roles.map((r) => r.name))],
         totpEnrolled: factors.includes('totp'),
         webauthnEnrolled,
       },

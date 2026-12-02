@@ -3,6 +3,7 @@ import {
   IsOptional,
   IsBoolean,
   IsArray,
+  IsObject,
   IsUrl,
   MinLength,
 } from 'class-validator';
@@ -63,4 +64,21 @@ export class CreateSamlSpDto {
   @IsArray()
   @IsString({ each: true })
   validRedirectUris?: string[];
+
+  @ApiPropertyOptional({
+    example: {
+      includeDefaults: true,
+      roles: { name: 'Role' },
+      groups: { name: 'groups', fullPath: false },
+      attributes: [
+        { name: 'department', source: 'user-attribute', value: 'department' },
+        { name: 'tenant', source: 'static', value: 'acme' },
+      ],
+    },
+    description:
+      'What the assertion carries besides the NameID. includeDefaults (true): email, firstName, lastName, username and uid. roles: an attribute listing the realm roles of the user (and their roles of the client clientId). groups: an attribute listing the groups of the user (paths with fullPath). attributes: a static value, or a user field (email, firstName, lastName, username, id) or custom attribute (source user-attribute). Each may set nameFormat: basic (default), uri or unspecified.',
+  })
+  @IsOptional()
+  @IsObject()
+  attributeStatements?: Record<string, unknown>;
 }

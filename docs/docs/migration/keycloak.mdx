@@ -292,7 +292,7 @@ curl -X POST "http://localhost:3000/admin/realms/my-realm/clients/${CLIENT_ID}/r
 |---------------|-------------------|
 | Realm roles | Realm roles |
 | Client roles | Client-scoped roles |
-| Composite roles | Role compositions |
+| Composite roles | Composite roles |
 
 ### Default Roles
 
@@ -306,13 +306,13 @@ Keycloak's built-in realm roles are left out:
 
 ### Composite Roles
 
-Idenplane has no composite roles. A Keycloak composite role is imported as a plain role, without the roles it contains; assign those roles directly, or through a group.
+A Keycloak composite role is imported as a composite role with the realm and client roles it contains (`composites.realm` and `composites.client`). Keycloak's built-in roles are left out of it. A contained role that was not imported, or one that would make the role contain itself, is left out and named in the report's warnings.
 
 ---
 
 ## Group Migration
 
-Groups are imported by name, with their sub-groups. A group's `realmRoles` and `clientRoles` are **not** imported; assign roles to the groups again after the import.
+Groups are imported by name, with their sub-groups and their `realmRoles` and `clientRoles`. Users keep their group memberships (`groups`, by path) and their client roles (`clientRoles`). A role that was not imported (for example one of a Keycloak built-in client such as `realm-management`) is left out of a group with a warning.
 
 ### Group Hierarchy
 
@@ -445,11 +445,12 @@ The importer creates an identity provider for each entry in `identityProviders` 
   | `principalType: ATTRIBUTE` + `principalAttribute` | `subjectAttribute` |
   | `identityProviderMappers` of type `saml-user-attribute-idp-mapper` (`attribute.name` → `user.attribute` `email`, `firstName`, `lastName`) | `attributes` |
 
-  Idenplane matches SAML attributes by `Name`. A provider with `principalType: FRIENDLY_ATTRIBUTE` (users identified by an attribute's FriendlyName), or `ATTRIBUTE` without `principalAttribute`, is **skipped** with a warning rather than imported with the NameID, which would link users to different identities; add it in the console with that attribute's Name as the subject attribute. A mapper that only has `attribute.friendly.name` is not carried over (warning): the usual attribute names are tried for that field. Mappers to other user attributes are not imported.
+  Idenplane matches SAML attributes by `Name`. A provider with `principalType: FRIENDLY_ATTRIBUTE` (users identified by an attribute's FriendlyName), or `ATTRIBUTE` without `principalAttribute`, is **skipped** with a warning rather than imported with the NameID, which would link users to different identities; add it in the console with that attribute's Name as the subject attribute. A mapper that only has `attribute.friendly.name` is not carried over (warning): the usual attribute names are tried for that field. Mappers to other user attributes become attribute mappers (see below).
 
   Idenplane always verifies signatures, whatever `validateSignature` says, so a provider without a usable signing certificate (or without `idpEntityId` or an SSO URL) is **skipped**, with every missing or unusable setting named in the warning; add it from the IdP's metadata in the admin console instead. An imported SAML provider gets a warning too: Idenplane has a **new SP entity ID and ACS URL**, so register its SP metadata (`/realms/{realm}/broker/{alias}/saml/metadata`) at the IdP before users sign in. Keycloak providers that expected encrypted assertions get a warning: Idenplane does not decrypt them. See [Sign in with a SAML identity provider](/guides/saml-identity-providers).
 - `oidc` and `keycloak-oidc` providers are imported as `oidc`. `google` and `microsoft` (as `oidc`) and `github` (as `oauth2`) get those services' endpoints filled in, since the export has none. Other social providers (`gitlab`, `facebook`, `linkedin-openid-connect`, …) are skipped; add them by hand as `oauth2` or `oidc` providers.
 - An `oidc` provider without a client ID or an `http(s)` authorization or token URL is skipped.
+- The provider's other **identity provider mappers** (Claim to Role, SAML Attribute to Role, Hardcoded Role and Group, Attribute Importer, and the advanced ones with a single claim) are imported as Idenplane [identity provider mappers](/guides/identity-provider-mappers#export-import-and-migration), when the role, group or custom attribute they name was imported; the others are named in `warnings`.
 - Keycloak exports secrets as `**********` unless told otherwise. A provider without a real secret is imported **disabled**, with a warning; set the secret and enable it.
 - Imports made before 0.12.0 stored SAML and other providers too. `GET /admin/upgrade/health` lists them in the `identity_provider_types` warning (see [Providers stored before 0.12.0](/guides/authentication#providers-stored-before-0120)).
 

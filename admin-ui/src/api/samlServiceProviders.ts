@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { SamlServiceProvider } from '../types';
+import type { SamlAttributeStatements, SamlServiceProvider } from '../types';
 
 export async function getSamlSps(
   realmName: string,
@@ -30,7 +30,7 @@ export interface CreateSamlSpPayload {
   nameIdFormat?: string;
   signAssertions?: boolean;
   signResponses?: boolean;
-  attributeStatements?: Record<string, unknown>;
+  attributeStatements?: SamlAttributeStatements;
   validRedirectUris?: string[];
 }
 

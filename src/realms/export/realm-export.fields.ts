@@ -363,6 +363,16 @@ export const EXPORT_MODELS = {
     },
   },
 
+  RoleComposite: {
+    section: 'roles[].composites[]',
+    fields: {},
+    refs: {
+      parentRoleId: 'implied by the role it is nested in',
+      childRoleId: 'the contained role, by name and clientId',
+    },
+    excluded: { id: ID, createdAt: CREATED },
+  },
+
   Group: {
     section: 'groups[]',
     fields: { name: 'String', description: 'String?' },
@@ -410,6 +420,25 @@ export const EXPORT_MODELS = {
     excluded: {
       id: ID,
       realmId: REALM_ID,
+      createdAt: CREATED,
+      updatedAt: UPDATED,
+    },
+  },
+
+  IdentityProviderMapper: {
+    section: 'identityProviders[].mappers[]',
+    fields: {
+      name: 'String',
+      mapperType: 'String',
+      syncMode: 'String @default',
+      claim: 'String?',
+      claimValue: 'String?',
+      target: 'String',
+      targetClientId: 'String?',
+    },
+    excluded: {
+      id: ID,
+      identityProviderId: 'implied by the identity provider it is nested in',
       createdAt: CREATED,
       updatedAt: UPDATED,
     },
@@ -821,6 +850,8 @@ export const EXPORT_MODELS = {
       emailHeader: 'String @default',
       nameHeader: 'String @default',
       groupsHeader: 'String @default',
+      allowedRoles: 'String[] @default',
+      allowedGroups: 'String[] @default',
     },
     refs: { clientId: 'client: the OAuth client_id' },
     excluded: {
@@ -977,6 +1008,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   WebhookEvent: 'webhook outbox queue; ' + RUNTIME,
   FederatedIdentity:
     'links of users to external accounts; re-created at their next federated sign-in',
+  IdentityProviderMapperGrant:
+    'which roles, groups and attributes a mapper gave which user (so a FORCE mapper takes back only those); per-user state, recorded again at the next sign-in',
   UserConsentHistory: LOG,
   ThemeVersion: 'theme version history; only the current theme is exported',
 };
