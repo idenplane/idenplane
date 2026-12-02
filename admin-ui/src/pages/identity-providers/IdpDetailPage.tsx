@@ -10,6 +10,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import PasswordInput from '../../components/PasswordInput';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import SamlIdpFields from './SamlIdpFields';
+import IdpMappers from './IdpMappers';
 import {
   emptySamlForm,
   previewSpEndpoints,
@@ -378,6 +379,13 @@ export default function IdpDetailPage() {
           </button>
         </div>
       </form>
+
+      <IdpMappers
+        realmName={name!}
+        alias={idp.alias}
+        saml={idp.providerType.toLowerCase() === 'saml'}
+        canWrite={canWrite}
+      />
 
       <ConfirmDialog
         isOpen={showDelete}

@@ -25,6 +25,9 @@ import {
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
 import { normalizeLocaleTag } from '../theme/i18n.service.js';
+import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
+import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
+import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -154,7 +157,12 @@ export class KeycloakImporterService {
       await this.importClientScopes(data, realmId, report, true);
       await this.importClients(data, realmId, report, true);
       await this.importUsers(data, realmId, report, true);
-      await this.importIdentityProviders(data, realmId, report, true);
+      await this.importIdentityProviders(
+        data,
+        { id: realmId, name: realmName },
+        report,
+        true,
+      );
     } else {
       // Real import: wrap every write in a single transaction so that any
       // failure causes a full rollback, preventing partial/corrupt data.
@@ -186,7 +194,13 @@ export class KeycloakImporterService {
           await this.importClientScopes(data, realmId, report, false, tx);
           await this.importClients(data, realmId, report, false, tx);
           await this.importUsers(data, realmId, report, false, tx);
-          await this.importIdentityProviders(data, realmId, report, false, tx);
+          await this.importIdentityProviders(
+            data,
+            { id: realmId, name: realmName },
+            report,
+            false,
+            tx,
+          );
         });
       } catch (error: unknown) {
         const err = error as Error;
@@ -614,23 +628,23 @@ export class KeycloakImporterService {
 
   private async importIdentityProviders(
     data: KeycloakRealmExport,
-    realmId: string,
+    realm: { id: string; name: string },
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
   ): Promise<void> {
     const db = tx ?? this.prisma;
+    const realmId = realm.id;
+    const clientIds = new Set((data.clients ?? []).map((c) => c.clientId));
     for (const idp of data.identityProviders ?? []) {
       const config = idp.config ?? {};
       const mapped = this.mapKeycloakProviderType(idp.providerId);
+      const idpMappers = (data.identityProviderMappers ?? []).filter(
+        (m) => m.identityProviderAlias === idp.alias,
+      );
       const kcSaml =
         mapped?.providerType === 'saml'
-          ? keycloakSamlConfig(
-              config,
-              (data.identityProviderMappers ?? []).filter(
-                (m) => m.identityProviderAlias === idp.alias,
-              ),
-            )
+          ? keycloakSamlConfig(config, idpMappers)
           : undefined;
       const plan: IdpImportPlan = kcSaml?.unsupported
         ? { skip: true, reason: kcSaml.unsupported }
@@ -675,8 +689,14 @@ export class KeycloakImporterService {
           report.summary.identityProviders.skipped++;
           continue;
         }
+        const converted = keycloakIdpMappers(idpMappers, {
+          providerSyncMode: config['syncMode'],
+          saml: plan.providerType === 'saml',
+          clientIds,
+        });
+        let created: { id: string } | null = null;
         if (!dryRun) {
-          await db.identityProvider.create({
+          created = await db.identityProvider.create({
             data: {
               realmId,
               alias: idp.alias,
@@ -686,9 +706,48 @@ export class KeycloakImporterService {
                 idpSecrets.forCreate(this.crypto, secret),
               ),
             },
+            select: { id: true },
           });
         }
         report.summary.identityProviders.created++;
+        const notes = [...converted.notes];
+        const names = new Set<string>();
+        for (const fields of converted.mappers) {
+          const checked = checkIdpMapper({ ...fields });
+          if (!checked.ok) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: ${checked.errors.join('; ')}`,
+            );
+            continue;
+          }
+          // Mapper names are unique per provider: a second one would fail
+          // the whole import's transaction.
+          if (names.has(checked.mapper.name)) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: another mapper has that name`,
+            );
+            continue;
+          }
+          names.add(checked.mapper.name);
+          // A dry run has written no roles or groups to look the target up in.
+          if (!created) continue;
+          const target = await resolveMapperTarget(db, realm, checked.mapper);
+          if (!target.ok) {
+            notes.push(
+              `its mapper '${fields.name}' was not imported: ${target.error}`,
+            );
+            continue;
+          }
+          await db.identityProviderMapper.create({
+            data: { ...checked.mapper, identityProviderId: created.id },
+          });
+        }
+        for (const note of notes) {
+          report.warnings.push({
+            entity: 'identity_provider',
+            message: `Identity provider '${idp.alias}': ${note}`,
+          });
+        }
       } catch (error: unknown) {
         report.summary.identityProviders.failed++;
         report.errors.push({

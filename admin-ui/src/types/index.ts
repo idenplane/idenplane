@@ -304,6 +304,26 @@ export interface IdentityProvider {
   updatedAt: string;
 }
 
+/**
+ * What a sign-in through an identity provider grants or copies: a role, a
+ * group membership, or an attribute, from a claim (OIDC) or attribute (SAML).
+ */
+export interface IdentityProviderMapper {
+  id: string;
+  identityProviderId: string;
+  name: string;
+  /** role | group | attribute */
+  mapperType: string;
+  /** FORCE (every sign-in) | IMPORT (first sign-in only) */
+  syncMode: string;
+  claim: string | null;
+  claimValue: string | null;
+  target: string;
+  targetClientId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 /** A SAML identity provider's settings (Idenplane as the SP). */
 export interface SamlIdpConfig {
   entityId: string;
@@ -357,10 +377,24 @@ export interface SamlServiceProvider {
   nameIdFormat: string;
   signAssertions: boolean;
   signResponses: boolean;
-  attributeStatements: Record<string, unknown>;
+  attributeStatements: SamlAttributeStatements;
   validRedirectUris: string[];
   createdAt: string;
   updatedAt: string;
+}
+
+/** What a SAML service provider's assertions carry besides the NameID. */
+export interface SamlAttributeStatements {
+  /** email, firstName, lastName, username, uid (default true). */
+  includeDefaults?: boolean;
+  roles?: { name: string; clientId?: string | null; nameFormat?: string } | null;
+  groups?: { name: string; fullPath?: boolean; nameFormat?: string } | null;
+  attributes?: {
+    name: string;
+    source: 'static' | 'user-attribute';
+    value: string;
+    nameFormat?: string;
+  }[];
 }
 
 export interface Group {

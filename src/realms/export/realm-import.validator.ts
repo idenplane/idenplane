@@ -49,6 +49,8 @@ const SECRET_JSON_SHAPES: Record<SecretJsonKind, SecretJsonShape> = {
 import { providerConfigSecrets } from '../realm-secrets.util.js';
 import { EXPORT_MODELS, type ModelExportSpec } from './realm-export.fields.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
+import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
 import {
   checkFields,
   checkUnknownKeys,
@@ -663,13 +665,38 @@ export function validateV2Import(payload: Item): ValidatedImport {
     return items;
   };
 
-  simple('identityProviders', 'IdentityProvider', (i) => i['alias'], 'alias');
+  const idps = list(payload, 'identityProviders', 'identityProviders');
+  idps.forEach((idp, i) => {
+    const path = `identityProviders[${i}]`;
+    row('IdentityProvider', idp, path, ['mappers']);
+    checkSecrets('IdentityProvider', idp, path);
+    const mappers = list(idp, 'mappers', `${path}.mappers`);
+    mappers.forEach((m, j) => {
+      row('IdentityProviderMapper', m, `${path}.mappers[${j}]`, []);
+      const checked = checkIdpMapper(m);
+      if (!checked.ok) {
+        for (const problem of checked.errors) {
+          fail(`${path}.mappers[${j}]`, problem);
+        }
+      }
+    });
+    unique(mappers, `${path}.mappers`, (m) => m['name'], 'mapper name');
+  });
+  unique(idps, 'identityProviders', (i) => i['alias'], 'alias');
   simple(
     'samlServiceProviders',
     'SamlServiceProvider',
     (s) => s['entityId'],
     'entityId',
-  );
+  ).forEach((sp, i) => {
+    // The IdP's own check: an unusable setting would be ignored at sign-in.
+    const checked = checkAttributeStatements(sp['attributeStatements']);
+    if (!checked.ok) {
+      for (const problem of checked.errors) {
+        fail(`samlServiceProviders[${i}].attributeStatements`, problem);
+      }
+    }
+  });
   const customAttributes = simple(
     'customAttributes',
     'CustomAttribute',

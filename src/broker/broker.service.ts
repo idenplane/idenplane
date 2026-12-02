@@ -24,6 +24,7 @@ import {
 } from './upstream-oidc.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
+import { BrokerMappersService } from './broker-mappers.service.js';
 import {
   ResponseTooLargeError,
   safeGet,
@@ -151,6 +152,12 @@ export interface ExternalUserInfo {
   givenName?: string;
   familyName?: string;
   preferredUsername?: string;
+  /**
+   * Everything the provider said about the user, for its mappers: the
+   * verified ID token's claims overlaid with the userinfo answer (OIDC), or
+   * the assertion's attributes by Name (SAML).
+   */
+  claims?: Record<string, unknown>;
 }
 
 @Injectable()
@@ -166,6 +173,7 @@ export class BrokerService {
     private readonly saml: SamlBrokerService,
     @Optional() private readonly events?: EventsService,
     @Optional() private readonly organizations?: OrganizationHomeRealmService,
+    @Optional() private readonly mappers?: BrokerMappersService,
   ) {}
 
   /** The SAML side of the broker, for a `saml` provider. */
@@ -384,11 +392,12 @@ export class BrokerService {
       callbackUrl,
       verifier,
     );
-    const idTokenSub = await this.checkIdToken(
+    const idTokenClaims = await this.checkIdToken(
       idp,
       tokenResponse.id_token,
       upstream?.n,
     );
+    const idTokenSub = idTokenClaims?.sub;
     const external = await this.fetchExternalUserInfo(
       idp,
       tokenResponse.access_token,
@@ -407,20 +416,25 @@ export class BrokerService {
         'The identity provider did not identify the user',
       );
     }
+    // The mappers read the ID token's claims (where groups and roles often
+    // are) and the userinfo answer's, which wins for a claim in both.
+    if (idTokenClaims) {
+      external.claims = { ...idTokenClaims, ...external.claims };
+    }
     return { idp, external };
   }
 
   /**
    * Verifies the provider's ID token when the provider is `oidc` and has a
    * `jwksUrl` and an `issuer`: the signature, issuer, audience, expiry and
-   * this sign-in's nonce. Returns its `sub`, or undefined when the provider
+   * this sign-in's nonce. Returns its claims, or undefined when the provider
    * is not set up for it (an `oauth2` provider, or one without keys).
    */
   private async checkIdToken(
     idp: IdentityProvider,
     idToken: string | undefined,
     nonce: string | undefined,
-  ): Promise<string | undefined> {
+  ): Promise<Record<string, unknown> | undefined> {
     if (idp.providerType !== 'oidc' || !idp.jwksUrl || !idp.issuer) {
       return undefined;
     }
@@ -436,8 +450,7 @@ export class BrokerService {
       return undefined;
     }
     try {
-      const claims = await verifyUpstreamIdToken(idToken, idp, nonce);
-      return claims.sub;
+      return await verifyUpstreamIdToken(idToken, idp, nonce);
     } catch (err) {
       this.logger.warn(
         `ID token from identity provider '${idp.alias}' refused: ${(err as Error).message}`,
@@ -463,6 +476,20 @@ export class BrokerService {
     );
     await this.assignOrganizations(realm, identity, user);
     return user;
+  }
+
+  /**
+   * The provider's mappers, for the user this sign-in resolved to (see
+   * BrokerMappersService). `firstLogin`: the account was created or linked
+   * by this sign-in.
+   */
+  private async applyMappers(
+    idp: IdentityProvider,
+    external: ExternalUserInfo,
+    user: User,
+    firstLogin: boolean,
+  ): Promise<void> {
+    await this.mappers?.apply(idp, external.claims, user.id, firstLogin);
   }
 
   /**
@@ -511,7 +538,9 @@ export class BrokerService {
       select: { userId: true },
     });
     if (existing) {
-      return existing.userId === user.id ? 'linked' : 'other_user';
+      if (existing.userId !== user.id) return 'other_user';
+      await this.applyMappers(idp, external, user, false);
+      return 'linked';
     }
     if (
       idp.trustEmail &&
@@ -521,6 +550,7 @@ export class BrokerService {
       external.email.toLowerCase() === user.email.toLowerCase()
     ) {
       await this.linkByEmail(idp, external, user);
+      await this.applyMappers(idp, external, user, true);
       return 'linked';
     }
     return 'not_linked';
@@ -748,6 +778,7 @@ export class BrokerService {
       givenName,
       familyName,
       preferredUsername,
+      claims: data,
     };
   }
 
@@ -808,11 +839,26 @@ export class BrokerService {
     }
   }
 
+  /** The account the external identity signs in as, after its mappers. */
   private async linkOrCreateUser(
     realm: Realm,
     idp: IdentityProvider,
     external: ExternalUserInfo,
-  ) {
+  ): Promise<User> {
+    const { user, firstLogin } = await this.findLinkOrCreateUser(
+      realm,
+      idp,
+      external,
+    );
+    await this.applyMappers(idp, external, user, firstLogin);
+    return user;
+  }
+
+  private async findLinkOrCreateUser(
+    realm: Realm,
+    idp: IdentityProvider,
+    external: ExternalUserInfo,
+  ): Promise<{ user: User; firstLogin: boolean }> {
     // Case A: Existing federated identity
     const existingLink = await this.prisma.federatedIdentity.findUnique({
       where: {
@@ -836,7 +882,7 @@ export class BrokerService {
           },
         });
       }
-      return existingLink.user;
+      return { user: existingLink.user, firstLogin: false };
     }
 
     // Case B: Match by email. Only an address the provider says it verified
@@ -849,7 +895,7 @@ export class BrokerService {
 
       if (existingUser) {
         await this.linkByEmail(idp, external, existingUser);
-        return existingUser;
+        return { user: existingUser, firstLogin: true };
       }
     }
 
@@ -887,7 +933,7 @@ export class BrokerService {
       },
     });
 
-    return user;
+    return { user, firstLogin: true };
   }
 
   /**

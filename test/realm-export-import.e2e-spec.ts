@@ -107,6 +107,8 @@ const ROWS_OF: Record<string, (e: Row) => Row[]> = {
   Role: (e) => e.roles,
   Group: (e) => e.groups,
   IdentityProvider: (e) => e.identityProviders,
+  IdentityProviderMapper: (e) =>
+    e.identityProviders.flatMap((i: Row) => i.mappers),
   SamlServiceProvider: (e) => e.samlServiceProviders,
   UserFederation: (e) => e.userFederations,
   UserFederationMapper: (e) => e.userFederations.flatMap((f: Row) => f.mappers),
@@ -392,10 +394,32 @@ describe('Realm export/import, format 2 (e2e)', () => {
         providerType: 'oauth2',
         clientSecret: 'idp-secret',
         realmId,
+        mappers: {
+          create: [
+            {
+              ...(generated('IdentityProviderMapper') as any),
+              // Checked on import: a known type and sync mode, and a role
+              // the realm has (the client role of 'svc').
+              mapperType: 'role',
+              syncMode: 'IMPORT',
+              target: 'Role.name.1',
+              targetClientId: 'svc',
+            },
+          ],
+        },
       },
     });
     await p.samlServiceProvider.create({
-      data: { ...(generated('SamlServiceProvider') as any), realmId },
+      data: {
+        ...(generated('SamlServiceProvider') as any),
+        // Checked on import like the admin API checks it.
+        attributeStatements: {
+          includeDefaults: false,
+          roles: { name: 'Role' },
+          groups: { name: 'groups', fullPath: true },
+        },
+        realmId,
+      },
     });
     await p.userFederation.create({
       data: {

@@ -16,9 +16,9 @@ function fakePrisma(rows: Record<string, unknown[]>, realm: unknown) {
         if (!m) {
           m = {
             findMany: jest.fn().mockResolvedValue(rows[model] ?? []),
-            findUnique: jest.fn().mockResolvedValue(
-              model === 'realm' ? realm : null,
-            ),
+            findUnique: jest
+              .fn()
+              .mockResolvedValue(model === 'realm' ? realm : null),
           };
           models.set(model, m);
         }
@@ -98,7 +98,39 @@ describe('RealmExportService', () => {
     ],
     clientDefaultScope: [{ clientId: 'client-db-1', clientScopeId: 'scope-1' }],
     identityProvider: [
-      { alias: 'google', clientId: 'g', clientSecret: 'google-secret' },
+      {
+        alias: 'google',
+        clientId: 'g',
+        clientSecret: 'google-secret',
+        mappers: [
+          {
+            id: 'm-2',
+            identityProviderId: 'idp-1',
+            name: 'z-everyone',
+            mapperType: 'role',
+            syncMode: 'IMPORT',
+            claim: null,
+            claimValue: null,
+            target: 'viewer',
+            targetClientId: 'my-app',
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+          {
+            id: 'm-1',
+            identityProviderId: 'idp-1',
+            name: 'eng',
+            mapperType: 'group',
+            syncMode: 'FORCE',
+            claim: 'groups',
+            claimValue: 'engineering',
+            target: 'engineering',
+            targetClientId: null,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+          },
+        ],
+      },
     ],
     webhook: [
       { url: 'https://hooks.example', secret: crypto.encrypt('hook-secret') },
@@ -162,6 +194,30 @@ describe('RealmExportService', () => {
     expect(out.groups[0].parentName).toBe('parent');
     expect(out.groups[0].roles).toEqual([
       { name: 'client-admin', clientId: 'my-app' },
+    ]);
+  });
+
+  it("exports each identity provider's mappers by name, without ids", async () => {
+    const out: any = await make().exportRealm('test-realm');
+    expect(out.identityProviders[0].mappers).toEqual([
+      {
+        name: 'eng',
+        mapperType: 'group',
+        syncMode: 'FORCE',
+        claim: 'groups',
+        claimValue: 'engineering',
+        target: 'engineering',
+        targetClientId: null,
+      },
+      {
+        name: 'z-everyone',
+        mapperType: 'role',
+        syncMode: 'IMPORT',
+        claim: null,
+        claimValue: null,
+        target: 'viewer',
+        targetClientId: 'my-app',
+      },
     ]);
   });
 

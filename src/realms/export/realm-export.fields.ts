@@ -415,6 +415,25 @@ export const EXPORT_MODELS = {
     },
   },
 
+  IdentityProviderMapper: {
+    section: 'identityProviders[].mappers[]',
+    fields: {
+      name: 'String',
+      mapperType: 'String',
+      syncMode: 'String @default',
+      claim: 'String?',
+      claimValue: 'String?',
+      target: 'String',
+      targetClientId: 'String?',
+    },
+    excluded: {
+      id: ID,
+      identityProviderId: 'implied by the identity provider it is nested in',
+      createdAt: CREATED,
+      updatedAt: UPDATED,
+    },
+  },
+
   SamlServiceProvider: {
     section: 'samlServiceProviders[]',
     fields: {
@@ -977,6 +996,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   WebhookEvent: 'webhook outbox queue; ' + RUNTIME,
   FederatedIdentity:
     'links of users to external accounts; re-created at their next federated sign-in',
+  IdentityProviderMapperGrant:
+    'which roles, groups and attributes a mapper gave which user (so a FORCE mapper takes back only those); per-user state, recorded again at the next sign-in',
   UserConsentHistory: LOG,
   ThemeVersion: 'theme version history; only the current theme is exported',
 };

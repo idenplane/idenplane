@@ -8,6 +8,12 @@ import {
 } from '../../api/samlServiceProviders';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { getErrorMessage } from '../../utils/getErrorMessage';
+import SamlSpAttributes from './SamlSpAttributes';
+import {
+  samlAttributesFormFrom,
+  samlAttributesFromForm,
+} from './samlAttributesForm';
 
 export default function SamlSpDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -33,6 +39,9 @@ export default function SamlSpDetailPage() {
     signResponses: false,
     nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
   });
+  const [attributesForm, setAttributesForm] = useState(() =>
+    samlAttributesFormFrom(undefined),
+  );
 
   // Seed the editable form from fetched data when the loaded SP changes.
   // Adjusting state during render (vs. an effect) avoids an extra render pass.
@@ -50,6 +59,7 @@ export default function SamlSpDetailPage() {
       signResponses: sp.signResponses,
       nameIdFormat: sp.nameIdFormat,
     });
+    setAttributesForm(samlAttributesFormFrom(sp.attributeStatements));
   }
 
   const updateMutation = useMutation({
@@ -64,6 +74,10 @@ export default function SamlSpDetailPage() {
         signAssertions: form.signAssertions,
         signResponses: form.signResponses,
         nameIdFormat: form.nameIdFormat,
+        attributeStatements: samlAttributesFromForm(
+          attributesForm,
+          sp?.attributeStatements,
+        ),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['saml-service-provider', name, id] });
@@ -239,14 +253,16 @@ export default function SamlSpDetailPage() {
           </div>
         </div>
 
+        <SamlSpAttributes form={attributesForm} onChange={setAttributesForm} />
+
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
             SAML service provider updated successfully.
           </div>
         )}
         {updateMutation.isError && (
-          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to update SAML service provider.
+          <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+            {getErrorMessage(updateMutation.error, 'Failed to update SAML service provider.')}
           </div>
         )}
 

@@ -52,6 +52,7 @@ function asEmail(value: string | undefined): string | undefined {
  *   `trustEmail` setting. An admin turns that on only for an IdP whose
  *   email values users cannot set themselves (see the SAML guide).
  * - `preferredUsername`: per `usernameSource`.
+ * - `claims`: every attribute by Name, for the provider's mappers.
  */
 export function externalUserFromAssertion(
   assertion: VerifiedSamlAssertion,
@@ -127,5 +128,6 @@ export function externalUserFromAssertion(
     givenName,
     familyName,
     preferredUsername,
+    claims: { ...attributes },
   };
 }

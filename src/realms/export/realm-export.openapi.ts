@@ -121,7 +121,11 @@ export const REALM_EXPORT_V2_SCHEMA: SchemaObject = {
         roles: roleRefs,
       }),
     ),
-    identityProviders: array(model('IdentityProvider')),
+    identityProviders: array(
+      model('IdentityProvider', {
+        mappers: array(model('IdentityProviderMapper')),
+      }),
+    ),
     samlServiceProviders: array(model('SamlServiceProvider')),
     userFederations: array(
       model('UserFederation', {
