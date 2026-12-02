@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { decodeProtectedHeader } from 'jose';
+import { createPublicKey } from 'node:crypto';
 import {
   createTestApp,
   TEST_ADMIN_API_KEY,
@@ -11,6 +12,11 @@ import {
 import { CacheBusService } from '../src/cache/cache-bus.service';
 import { SigningKeyRotationScheduler } from '../src/realms/signing-key-rotation.scheduler';
 import { SCHEDULE_REALM_SELECT } from '../src/realms/realm-signing-keys.service';
+import { SamlIdpService } from '../src/saml/saml-idp.service';
+import {
+  parseStrictXml,
+  verifySignedRoot,
+} from '../src/saml/saml-request-verifier';
 
 const DAY = 86_400_000;
 
@@ -73,6 +79,41 @@ describe('Scheduled signing key rotation (e2e)', () => {
         kid: string;
       }[]
     ).map((k) => k.kid);
+  /**
+   * The kids of the realm's keys that verify the signature of a SAML
+   * Response (IdP-initiated: unsolicited) issued now.
+   */
+  const samlSignedBy = async () => {
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { name: REALM },
+    });
+    const sp = await ctx.prisma.samlServiceProvider.findFirstOrThrow({
+      where: { realmId: realm.id },
+    });
+    const { samlResponse } = await app
+      .get(SamlIdpService)
+      .issueSamlResponse(realm, sp, seeded.user);
+    const xml = Buffer.from(samlResponse, 'base64').toString('utf-8');
+    const keys = await ctx.prisma.realmSigningKey.findMany({
+      where: { realmId: realm.id },
+      select: { kid: true, publicKey: true },
+    });
+    return keys
+      .filter((k) => {
+        try {
+          verifySignedRoot(
+            xml,
+            parseStrictXml(xml).documentElement,
+            createPublicKey(k.publicKey),
+            { unsigned: 'unsigned', failed: 'failed' },
+          );
+          return true;
+        } catch {
+          return false;
+        }
+      })
+      .map((k) => k.kid);
+  };
   const realmRow = () =>
     ctx.prisma.realm.findUniqueOrThrow({
       where: { name: REALM },
@@ -84,6 +125,17 @@ describe('Scheduled signing key rotation (e2e)', () => {
     app = ctx.app as INestApplication<App>;
     seeded = await ctx.seedTestRealm(REALM);
     scheduler = app.get(SigningKeyRotationScheduler);
+    await ctx.prisma.samlServiceProvider.create({
+      data: {
+        realmId: seeded.realm.id,
+        entityId: 'https://sp.example.test/metadata',
+        name: 'Test SP',
+        acsUrl: 'https://sp.example.test/acs',
+        validRedirectUris: [],
+        signAssertions: false,
+        signResponses: true,
+      },
+    });
     const bus = app.get(CacheBusService);
     await eventually(async () => expect(bus.isConnected()).toBe(true), 10_000);
   }, 30_000);
@@ -185,6 +237,8 @@ describe('Scheduled signing key rotation (e2e)', () => {
     const meanwhile = await signIn();
     expect(kidOf(meanwhile.access)).toBe(first);
     expect(kidOf(meanwhile.id)).toBe(first);
+    // SAML too: the metadata lists the next key, the current one signs.
+    expect(await samlSignedBy()).toEqual([first]);
 
     // The same run again changes nothing.
     expect(
@@ -205,6 +259,7 @@ describe('Scheduled signing key rotation (e2e)', () => {
     await eventually(async () =>
       expect(await jwksKids()).toEqual([next, first]),
     );
+    await eventually(async () => expect(await samlSignedBy()).toEqual([next]));
     // A token signed before still verifies, while the old key is retained.
     await userinfo(before.access).expect(200);
     await userinfo(after.access).expect(200);
