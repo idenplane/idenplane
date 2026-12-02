@@ -12,8 +12,10 @@ import {
   HttpStatus,
   UseGuards,
   Req,
+  Headers,
   BadRequestException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import { isEmail } from 'class-validator';
 import {
@@ -23,6 +25,7 @@ import {
   ApiResponse,
   ApiBody,
   ApiQuery,
+  ApiHeader,
 } from '@nestjs/swagger';
 import {
   REALM_EXPORT_V2_SCHEMA,
@@ -30,12 +33,18 @@ import {
 } from './export/realm-export.openapi.js';
 import { RealmsService } from './realms.service.js';
 import { RealmExportService } from './realm-export.service.js';
-import { RealmImportService } from './realm-import.service.js';
+import {
+  CREDENTIALS_PASSPHRASE_HEADER,
+  RealmImportService,
+} from './realm-import.service.js';
 import { EmailService } from '../email/email.service.js';
 import { ThemeService } from '../theme/theme.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { CreateRealmDto } from './dto/create-realm.dto.js';
 import { UpdateRealmDto } from './dto/update-realm.dto.js';
+import { ExportRealmDto } from './dto/export-realm.dto.js';
+import { EventsService } from '../events/events.service.js';
+import { OperationType, ResourceType } from '../events/event-types.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
@@ -47,6 +56,14 @@ import {
   canReadRealm,
   type AdminPrincipal,
 } from '../admin-rbac/admin-access-policy.js';
+
+/** Who made an admin request, for the admin event trail. */
+function adminUserIdOf(
+  req: (Request & { adminUser?: { userId?: string; id?: string } }) | undefined,
+): string {
+  const admin = req?.adminUser;
+  return admin?.userId ?? admin?.id ?? 'api-key';
+}
 
 @ApiTags('Realms')
 @Controller('admin/realms')
@@ -60,6 +77,7 @@ export class RealmsController {
     private readonly emailService: EmailService,
     private readonly themeService: ThemeService,
     private readonly themeEmail: ThemeEmailService,
+    private readonly eventsService: EventsService,
   ) {}
 
   @Post()
@@ -205,6 +223,66 @@ export class RealmsController {
     });
   }
 
+  @Post(':realmName/export')
+  @HttpCode(HttpStatus.OK)
+  @AdminScope('global')
+  @RequireAdminRoles(['super-admin'])
+  // Deriving the key costs 128 MiB and a fraction of a second of CPU.
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @ApiOperation({
+    summary: 'Export a realm to JSON, optionally with encrypted credentials',
+    description:
+      "Same export as GET, with its options in the body, so a passphrase never appears in a URL or an access log. With `includeCredentials: true` and a `passphrase`, the export also carries the users' password hashes and verified authenticator (TOTP) seeds, encrypted with a key derived from the passphrase (scrypt, AES-256-GCM) in its `credentials` section; users are then always included. Anyone with the file and the passphrase can attempt offline password guessing against the hashes and generate the users' one-time codes: keep both apart and delete the file after the import. Super-admin only; a credentials export is recorded in the admin event trail (even with admin events off).",
+  })
+  @ApiBody({ type: ExportRealmDto })
+  @ApiResponse({
+    status: 200,
+    description: 'Realm export data',
+    schema: REALM_EXPORT_V2_SCHEMA,
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'includeCredentials without a passphrase of 12 or more characters',
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  @ApiResponse({
+    status: 403,
+    description: 'Forbidden - requires super-admin role',
+  })
+  @ApiResponse({ status: 404, description: 'Realm not found' })
+  async exportRealmWithOptions(
+    @Param('realmName') realmName: string,
+    @Body() dto: ExportRealmDto,
+    @Req() req: Request,
+  ) {
+    const includeCredentials = dto.includeCredentials === true;
+    const result = await this.exportService.exportRealmWithResult(realmName, {
+      includeUsers: dto.includeUsers === true,
+      includeSecrets: dto.includeSecrets === true,
+      ...(includeCredentials
+        ? { credentialsPassphrase: dto.passphrase ?? '' }
+        : {}),
+    });
+    if (includeCredentials) {
+      await this.eventsService.recordAdminEvent({
+        realmId: result.realmId,
+        adminUserId: adminUserIdOf(req),
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.REALM,
+        resourcePath: `/admin/realms/${realmName}/export`,
+        representation: {
+          action: 'export-credentials',
+          includeSecrets: dto.includeSecrets === true,
+          usersWithCredentials: result.credentialUsers,
+        },
+        ipAddress: req.ip,
+        always: true,
+      });
+    }
+    return result.data;
+  }
+
   @Post('import')
   @AdminScope('global')
   @RequireAdminRoles(['super-admin'])
@@ -218,6 +296,12 @@ export class RealmsController {
     required: false,
     type: Boolean,
     description: 'Replace an existing realm of the same name',
+  })
+  @ApiHeader({
+    name: CREDENTIALS_PASSPHRASE_HEADER,
+    required: false,
+    description:
+      'The passphrase the export was made with, when it has an encrypted `credentials` section (includeCredentials). Without it such a file is refused with 400 and `code: "credentials_passphrase_required"`; a wrong one gives 400 and `code: "credentials_passphrase_invalid"`. A credentials import is recorded in the admin event trail.',
   })
   @ApiBody({ schema: REALM_EXPORT_V2_SCHEMA })
   @ApiResponse({
@@ -239,13 +323,38 @@ export class RealmsController {
     status: 403,
     description: 'Forbidden - requires super-admin role',
   })
-  importRealm(
+  async importRealm(
     @Body() body: Record<string, unknown>,
     @Query('overwrite') overwrite?: string,
+    @Headers(CREDENTIALS_PASSPHRASE_HEADER) passphrase?: string,
+    @Req() req?: Request,
   ) {
-    return this.importService.importRealm(body, {
+    const result = await this.importService.importRealm(body, {
       overwrite: overwrite === 'true',
+      credentialsPassphrase: passphrase || undefined,
     });
+    const credentials = (result as { credentialsImported?: unknown })
+      .credentialsImported;
+    if (typeof credentials === 'number' && credentials > 0) {
+      const realm = await this.realmsService.findByNameRaw(
+        (result as { realmName: string }).realmName,
+      );
+      await this.eventsService.recordAdminEvent({
+        realmId: realm.id,
+        adminUserId: adminUserIdOf(req),
+        operationType: OperationType.CREATE,
+        resourceType: ResourceType.REALM,
+        resourcePath: '/admin/realms/import',
+        representation: {
+          action: 'import-credentials',
+          overwrite: overwrite === 'true',
+          usersWithCredentials: credentials,
+        },
+        ipAddress: req?.ip,
+        always: true,
+      });
+    }
+    return result;
   }
 
   @Post(':realmName/smtp/test')

@@ -71,8 +71,22 @@ export const REALM_EVENT_DEFAULTS = {
   adminEventsEnabled: true,
 } as const;
 
+/**
+ * Scheduled signing key rotation (signing-key-schedule.ts). A new realm gets
+ * a new signing key every 90 days, published a day before it signs; the
+ * key it replaces stays published until every token it signed has expired
+ * (`signingKeyRetainDays` 0 = computed from the realm's lifetimes). A
+ * client that follows the JWKS by `kid`, as OpenID Connect requires, sees
+ * nothing of it; a leaked key stops being useful within one period. Realms
+ * that existed before keep rotating by hand (the migration adds 0).
+ */
+export const REALM_KEY_ROTATION_DEFAULTS = {
+  signingKeyRotationDays: 90,
+} as const;
+
 /** All security defaults a new realm is created with. */
 export const NEW_REALM_SECURITY_DEFAULTS = {
   ...REALM_BRUTE_FORCE_DEFAULTS,
   ...REALM_EVENT_DEFAULTS,
+  ...REALM_KEY_ROTATION_DEFAULTS,
 } as const;

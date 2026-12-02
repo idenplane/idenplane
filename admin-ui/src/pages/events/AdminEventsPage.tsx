@@ -1,7 +1,8 @@
 import { useState, Fragment } from 'react'
 import { useParams } from 'react-router'
-import { useQuery } from '@tanstack/react-query'
-import { getAdminEvents } from '../../api/events'
+import { useMutation, useQuery } from '@tanstack/react-query'
+import { getAdminEvents, verifyAdminEvents, type AdminEventChainVerification } from '../../api/events'
+import { Alert } from '../../components/ui'
 
 const OPERATION_TYPES = ['CREATE', 'UPDATE', 'DELETE'] as const
 const RESOURCE_TYPES = ['USER', 'CLIENT', 'REALM', 'ROLE', 'GROUP', 'SCOPE', 'IDP'] as const
@@ -23,6 +24,27 @@ function operationBadgeClasses(operation: string): string {
   }
 }
 
+/** What a walk of the realm's admin event hash chain found. */
+function ChainResult({ result }: { result: AdminEventChainVerification }) {
+  const pending = result.pending > 0 ? ` ${result.pending} recent or older event(s) are not hashed yet and were not checked.` : ''
+  if (result.ok) {
+    return (
+      <Alert variant="success" role="status">
+        Audit trail intact: {result.checked} event(s) verified up to #{result.head.seq}.{pending}{' '}
+        <span className="font-mono text-xs">Head hash {result.head.hash.slice(0, 16)}…</span>
+      </Alert>
+    )
+  }
+  const b = result.firstBreak!
+  return (
+    <Alert variant="danger" role="alert">
+      Audit trail broken{b.seq !== null ? ` at event #${b.seq}` : ' at the end'}
+      {b.createdAt ? ` (recorded ${formatDate(b.createdAt)})` : ''}: {b.message}
+      {b.id && <span className="ml-1 font-mono text-xs">{b.id}</span>} ({result.checked} event(s) before it verified.)
+    </Alert>
+  )
+}
+
 export default function AdminEventsPage() {
   const { name } = useParams<{ name: string }>()
 
@@ -41,6 +63,8 @@ export default function AdminEventsPage() {
     refetchInterval: 30000,
   })
 
+  const verify = useMutation({ mutationFn: () => verifyAdminEvents(name!) })
+
   const clearFilters = () => {
     setOperationType('')
     setResourceType('')
@@ -52,11 +76,27 @@ export default function AdminEventsPage() {
     <div className="space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold text-fg">Admin Events</h1>
-        <span className="text-sm text-subtle">
-          {events?.length ?? 0} event{events?.length !== 1 ? 's' : ''}
-          <span className="ml-2 text-subtle">Auto-refreshes every 30s</span>
-        </span>
+        <div className="flex items-center gap-4">
+          <span className="text-sm text-subtle">
+            {events?.length ?? 0} event{events?.length !== 1 ? 's' : ''}
+            <span className="ml-2 text-subtle">Auto-refreshes every 30s</span>
+          </span>
+          <button
+            onClick={() => verify.mutate()}
+            disabled={!name || verify.isPending}
+            className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm hover:bg-hover disabled:opacity-50"
+          >
+            {verify.isPending ? 'Verifying...' : 'Verify integrity'}
+          </button>
+        </div>
       </div>
+
+      {verify.data && <ChainResult result={verify.data} />}
+      {verify.isError && (
+        <Alert variant="danger">
+          The audit trail could not be verified: {verify.error instanceof Error ? verify.error.message : 'request failed'}
+        </Alert>
+      )}
 
       {/* Filter bar */}
       <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface p-4 shadow-sm">

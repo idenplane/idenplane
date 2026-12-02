@@ -31,6 +31,8 @@ import { wouldCreateCycle } from '../roles/effective-roles.js';
 import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
 import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
+import { keycloakOtp } from './keycloak-credentials.js';
+import { totpSecret } from '../mfa/totp-secret.js';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -182,10 +184,20 @@ export class KeycloakImporterService {
       await this.importClientScopes(data, realmId, report, true);
       await this.importClients(data, realmId, report, true);
       await this.importClientRoles(data, realmId, report, true);
-      await this.importUsers(data, realmId, report, true);
-      await this.importIdentityProviders(
+      const users = new Map<string, string | null>();
+      await this.importUsers(data, realmId, report, true, undefined, {
+        users,
+      });
+      const aliases = await this.importIdentityProviders(
         data,
         { id: realmId, name: realmName },
+        report,
+        true,
+      );
+      await this.importFederatedIdentities(
+        data,
+        realmId,
+        { users, aliases },
         report,
         true,
       );
@@ -232,13 +244,23 @@ export class KeycloakImporterService {
             report,
             tx,
           );
+          const users = new Map<string, string | null>();
           await this.importUsers(data, realmId, report, false, tx, {
             groupIds,
             findRole,
+            users,
           });
-          await this.importIdentityProviders(
+          const aliases = await this.importIdentityProviders(
             data,
             { id: realmId, name: realmName },
+            report,
+            false,
+            tx,
+          );
+          await this.importFederatedIdentities(
+            data,
+            realmId,
+            { users, aliases },
             report,
             false,
             tx,
@@ -875,10 +897,12 @@ export class KeycloakImporterService {
     realmId: string,
     report: MigrationReport,
     dryRun: boolean,
-    tx?: PrismaTx,
-    mappings?: {
-      groupIds: Map<string, string>;
-      findRole: (ref: KeycloakRoleRef) => Promise<string | null>;
+    tx: PrismaTx | undefined,
+    mappings: {
+      groupIds?: Map<string, string>;
+      findRole?: (ref: KeycloakRoleRef) => Promise<string | null>;
+      /** Filled in: username → id of each user created (null in a dry run). */
+      users: Map<string, string | null>;
     },
   ): Promise<void> {
     const db = tx ?? this.prisma;
@@ -904,6 +928,14 @@ export class KeycloakImporterService {
             ? await this.crypto.hashPassword(imported.plaintext)
             : imported.hash;
         const algorithm = imported.algorithm;
+        const otp = keycloakOtp(user.credentials);
+        for (const warning of otp.warnings) {
+          report.warnings.push({
+            entity: 'user',
+            message: `User '${user.username}': ${warning}`,
+          });
+        }
+        let createdId: string | null = null;
 
         if (!dryRun) {
           const created = await db.user.create({
@@ -924,6 +956,23 @@ export class KeycloakImporterService {
             },
           });
 
+          createdId = created.id;
+
+          // The authenticator app the user had in Keycloak keeps working.
+          if (otp.totp) {
+            await db.userCredential.create({
+              data: {
+                userId: created.id,
+                type: 'totp',
+                secretKey: totpSecret.forCreate(this.crypto, otp.totp.base32),
+                algorithm: otp.totp.algorithm,
+                digits: otp.totp.digits,
+                period: otp.totp.period,
+                verified: true,
+              },
+            });
+          }
+
           // Assign realm roles
           if (user.realmRoles?.length) {
             for (const roleName of user.realmRoles) {
@@ -941,7 +990,7 @@ export class KeycloakImporterService {
           }
 
           // Client roles and group memberships (groups by Keycloak path).
-          if (mappings) {
+          if (mappings.groupIds && mappings.findRole) {
             const clientRoles = keycloakRoleRefs([], user.clientRoles);
             for (const ref of clientRoles) {
               const roleId = await mappings.findRole(ref);
@@ -969,6 +1018,8 @@ export class KeycloakImporterService {
           }
         }
         report.summary.users.created++;
+        if (otp.totp) report.summary.otpCredentials.created++;
+        mappings.users.set(user.username, createdId);
       } catch (error: unknown) {
         report.summary.users.failed++;
         const errRecord = error as { message?: string };
@@ -987,9 +1038,11 @@ export class KeycloakImporterService {
     report: MigrationReport,
     dryRun: boolean,
     tx?: PrismaTx,
-  ): Promise<void> {
+  ): Promise<Map<string, string | null>> {
     const db = tx ?? this.prisma;
     const realmId = realm.id;
+    // alias → id of each provider users can be linked to (null: dry run).
+    const aliases = new Map<string, string | null>();
     const clientIds = new Set((data.clients ?? []).map((c) => c.clientId));
     for (const idp of data.identityProviders ?? []) {
       const config = idp.config ?? {};
@@ -1042,6 +1095,7 @@ export class KeycloakImporterService {
         });
         if (existing) {
           report.summary.identityProviders.skipped++;
+          aliases.set(idp.alias, existing.id);
           continue;
         }
         const converted = keycloakIdpMappers(idpMappers, {
@@ -1065,6 +1119,7 @@ export class KeycloakImporterService {
           });
         }
         report.summary.identityProviders.created++;
+        aliases.set(idp.alias, created?.id ?? null);
         const notes = [...converted.notes];
         const names = new Set<string>();
         for (const fields of converted.mappers) {
@@ -1110,6 +1165,104 @@ export class KeycloakImporterService {
           name: idp.alias,
           error: (error as Error).message,
         });
+      }
+    }
+    return aliases;
+  }
+
+  /**
+   * The links of the imported users to identity provider accounts
+   * (`federatedIdentities`), so a user who signed in to Keycloak through
+   * Google or a company IdP lands on the same account here. A link to a
+   * provider that was not imported, or to an external account another user
+   * is already linked to, is left out with a warning. Users that already
+   * existed are left as they are, like their roles.
+   */
+  private async importFederatedIdentities(
+    data: KeycloakRealmExport,
+    realmId: string,
+    imported: {
+      users: Map<string, string | null>;
+      aliases: Map<string, string | null>;
+    },
+    report: MigrationReport,
+    dryRun: boolean,
+    tx?: PrismaTx,
+  ): Promise<void> {
+    const db = tx ?? this.prisma;
+    // alias + external id, so no two users take the same external account.
+    const taken = new Set<string>();
+    for (const user of data.users ?? []) {
+      if (!imported.users.has(user.username)) continue;
+      const userId = imported.users.get(user.username) ?? null;
+      const linked = new Set<string>();
+      for (const link of user.federatedIdentities ?? []) {
+        const alias = link?.identityProvider;
+        const externalId = link?.userId;
+        const skip = (reason: string) => {
+          report.summary.federatedIdentities.skipped++;
+          report.warnings.push({
+            entity: 'user',
+            message: `User '${user.username}': link to identity provider '${String(alias)}' not imported: ${reason}`,
+          });
+        };
+        if (typeof alias !== 'string' || typeof externalId !== 'string') {
+          skip('the export names no provider or external user id');
+          continue;
+        }
+        if (!externalId || externalId.length > 255) {
+          skip('the external user id is empty or too long');
+          continue;
+        }
+        if (!imported.aliases.has(alias)) {
+          skip('that identity provider was not imported');
+          continue;
+        }
+        if (linked.has(alias)) {
+          skip('the user has another link to that provider');
+          continue;
+        }
+        const key = `${alias}\u0000${externalId}`;
+        const idpId = imported.aliases.get(alias) ?? null;
+        try {
+          const other =
+            taken.has(key) ||
+            (idpId !== null &&
+              (await db.federatedIdentity.findFirst({
+                where: {
+                  identityProviderId: idpId,
+                  externalUserId: externalId,
+                },
+                select: { id: true },
+              })) !== null);
+          if (other) {
+            skip('another user is already linked to that external account');
+            continue;
+          }
+          if (!dryRun && userId && idpId) {
+            await db.federatedIdentity.create({
+              data: {
+                userId,
+                identityProviderId: idpId,
+                externalUserId: externalId,
+                externalUsername:
+                  typeof link.userName === 'string' && link.userName
+                    ? link.userName.slice(0, 255)
+                    : null,
+              },
+            });
+          }
+          taken.add(key);
+          linked.add(alias);
+          report.summary.federatedIdentities.created++;
+        } catch (error: unknown) {
+          report.summary.federatedIdentities.failed++;
+          report.errors.push({
+            entity: 'federated_identity',
+            name: `${user.username}/${alias}`,
+            error: (error as Error).message,
+          });
+        }
       }
     }
   }

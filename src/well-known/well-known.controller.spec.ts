@@ -321,9 +321,13 @@ describe('WellKnownController', () => {
 
       const result = await controller.certs(realm);
 
+      // The active keys, then the one the rotation schedule published ahead.
       expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
-        where: { realmId: 'realm-1', active: true },
-        orderBy: { createdAt: 'desc' },
+        where: {
+          realmId: 'realm-1',
+          OR: [{ active: true }, { activatesAt: { not: null } }],
+        },
+        orderBy: [{ active: 'desc' }, { createdAt: 'desc' }],
       });
       expect(mockJwkService.publicKeyToJwk).toHaveBeenCalledWith(
         'pk-1',

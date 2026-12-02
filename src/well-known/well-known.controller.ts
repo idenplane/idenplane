@@ -13,6 +13,10 @@ import { MTLS_CONFIG, type MtlsConfig } from '../mtls/mtls-config.js';
 import { SUPPORTED_GRANT_TYPES } from '../clients/grant-types.js';
 import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
 import { ScopesService } from '../scopes/scopes.service.js';
+import {
+  PUBLISHED_KEYS,
+  PUBLISHED_KEY_ORDER,
+} from '../realms/signing-key-schedule.js';
 import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
 import { realmAcceptedLocales } from '../theme/i18n.service.js';
@@ -179,9 +183,11 @@ export class WellKnownController {
 
     // Every published key, the current signing key first: after a rotation
     // the previous key stays here (and keeps verifying) until it is retired.
+    // The key the rotation schedule published ahead of time comes last, so
+    // clients have it before it signs anything.
     const keys = await this.prisma.realmSigningKey.findMany({
-      where: { realmId: realm.id, active: true },
-      orderBy: { createdAt: 'desc' },
+      where: { realmId: realm.id, ...PUBLISHED_KEYS },
+      orderBy: PUBLISHED_KEY_ORDER,
     });
 
     const jwks = await Promise.all(

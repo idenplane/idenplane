@@ -23,6 +23,31 @@ export interface AdminEvent {
   representation: Record<string, unknown> | null;
   ipAddress: string | null;
   createdAt: string;
+  /** Position in the realm's hash chain (null until the backfill places it). */
+  seq?: number | null;
+  hash?: string | null;
+}
+
+/** The result of walking a realm's admin event hash chain. */
+export interface AdminEventChainVerification {
+  ok: boolean;
+  checked: number;
+  pending: number;
+  anchor: { seq: number; hash: string };
+  head: { seq: number; hash: string };
+  firstBreak: {
+    seq: number | null;
+    id: string | null;
+    createdAt: string | null;
+    reason: 'modified' | 'linkage' | 'missing-hash' | 'truncated';
+    message: string;
+  } | null;
+  verifiedAt: string;
+}
+
+export async function verifyAdminEvents(realmName: string): Promise<AdminEventChainVerification> {
+  const { data } = await apiClient.get<AdminEventChainVerification>(`/realms/${realmName}/admin-events/verify`);
+  return data;
 }
 
 export async function getLoginEvents(
