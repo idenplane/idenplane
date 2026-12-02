@@ -25,7 +25,11 @@ import {
 } from './saml-request-verifier.js';
 import { SamlMetadataService } from './saml-metadata.service.js';
 import { LoginService } from '../login/login.service.js';
-import { SAML_REQUEST_COOKIE, SESSION_COOKIE } from '../authn-core/cookies.js';
+import {
+  DEVICE_REQUEST_COOKIE,
+  SAML_REQUEST_COOKIE,
+  SESSION_COOKIE,
+} from '../authn-core/cookies.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
@@ -539,6 +543,10 @@ export class SamlIdpController {
       maxAge: SAML_REQUEST_TTL_MS,
       path: `/realms/${realm.name}`,
     });
+    // The sign-in that follows is for this request: a device verification
+    // this browser left waiting must not take it over. The newest request
+    // wins, as when a device code is entered after this (DeviceController).
+    res.clearCookie(DEVICE_REQUEST_COOKIE, { path: `/realms/${realm.name}` });
 
     // Redirect to login page
     const loginUrl = `/realms/${realm.name}/login?saml=1`;

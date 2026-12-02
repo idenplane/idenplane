@@ -5,6 +5,7 @@ import { DeviceController } from './device.controller.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
 import {
   DEVICE_REQUEST_COOKIE,
+  SAML_REQUEST_COOKIE,
   SESSION_COOKIE,
 } from '../authn-core/cookies.js';
 import { SERVER_MESSAGES } from '../theme/server-messages.js';
@@ -146,6 +147,39 @@ describe('DeviceController (verification pages)', () => {
         '/realms/demo/device/continue',
       );
       expect(bruteForce.recordIpFailure).not.toHaveBeenCalled();
+    });
+
+    it('drops a SAML request the browser left waiting, so the sign-in comes back to the device', async () => {
+      verification.start.mockResolvedValue({
+        kind: 'ok',
+        handle: 'opaque',
+        expiresAt: new Date(Date.now() + 300_000),
+      });
+      const r = res();
+      await controller.submitCode(
+        realm,
+        { user_code: 'ABCD-EFGH', _csrf: CSRF },
+        req({ [SAML_REQUEST_COOKIE]: 'waiting' }),
+        r,
+      );
+      expect(r.clearCookie).toHaveBeenCalledWith(SAML_REQUEST_COOKIE, {
+        path: '/realms/demo',
+      });
+    });
+
+    it('keeps a waiting SAML request when the code is not accepted', async () => {
+      verification.start.mockResolvedValue({ kind: 'expired' });
+      const r = res();
+      await controller.submitCode(
+        realm,
+        { user_code: 'ABCD-EFGH', _csrf: CSRF },
+        req({ [SAML_REQUEST_COOKIE]: 'waiting' }),
+        r,
+      );
+      expect(r.clearCookie).not.toHaveBeenCalledWith(
+        SAML_REQUEST_COOKIE,
+        expect.anything(),
+      );
     });
 
     it('counts a wrong code as a failed attempt of the IP', async () => {

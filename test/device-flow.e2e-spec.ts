@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types';
 import request from 'supertest';
+import { randomUUID } from 'node:crypto';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import {
@@ -31,6 +32,18 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
   const DEVICE_COOKIE = 'IDENPLANE_DEVICE_REQUEST';
   const SESSION = 'IDENPLANE_SESSION';
   const base = `/realms/${REALM}`;
+  const SAML_COOKIE = 'IDENPLANE_SAML_REQUEST';
+  const SP_ENTITY = 'https://sp.example.test/metadata';
+  const ACS = 'https://sp.example.test/acs';
+
+  /** A service provider's AuthnRequest (HTTP-Redirect binding). */
+  const authnRequestUrl = () => {
+    const xml = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="_${randomUUID()}" Version="2.0" IssueInstant="${new Date().toISOString()}" AssertionConsumerServiceURL="${ACS}"><saml:Issuer>${SP_ENTITY}</saml:Issuer></samlp:AuthnRequest>`;
+    const qs = new URLSearchParams({
+      SAMLRequest: Buffer.from(xml).toString('base64'),
+    });
+    return `${base}/protocol/saml?${qs.toString()}`;
+  };
 
   const newUser = () =>
     createUser(ctx.prisma, seeded.realm.id, `device-user-${++userSeq}`);
@@ -109,6 +122,15 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
       grantTypes: [DEVICE_GRANT],
       redirectUris: [],
       requireConsent: true,
+    });
+    await ctx.prisma.samlServiceProvider.create({
+      data: {
+        realmId: seeded.realm.id,
+        entityId: SP_ENTITY,
+        name: 'Test SP',
+        acsUrl: ACS,
+        validRedirectUris: [],
+      },
     });
   }, 30_000);
 
@@ -311,6 +333,49 @@ describe('Device authorization: verification through the hosted login (e2e)', ()
     // The code is accepted, but nobody is signed in or approved by it.
     expect(res.status).toBe(303);
     expect(browser.jar.has(SESSION)).toBe(false);
+    expect((await poll(device_code)).body.error).toBe('authorization_pending');
+  });
+
+  // A browser holds one sign-in without an OAuth client at a time: the
+  // request started last (a device code entered, or a SAML AuthnRequest)
+  // is the one the sign-in goes back to.
+  it('goes back to the device, not to a SAML request the browser left waiting', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    const sso = await browser.get(authnRequestUrl());
+    expect(sso.status).toBe(302);
+    expect(browser.jar.has(SAML_COOKIE)).toBe(true);
+
+    const { device_code, user_code } = await startDevice('openid');
+    await enterCode(browser, user_code);
+    expect(browser.jar.has(SAML_COOKIE)).toBe(false);
+    expect(browser.jar.has(DEVICE_COOKIE)).toBe(true);
+
+    const login = await signInWithPassword(browser, user.username);
+    expect(login.headers['location']).toBe(`${base}/device/continue`);
+    const approved = await decide(browser, 'approve');
+    expect(approved.status).toBe(200);
+    expect((await poll(device_code)).status).toBe(200);
+  });
+
+  it('answers a SAML request started after a device code was entered', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    const { device_code, user_code } = await startDevice('openid');
+    await enterCode(browser, user_code);
+    expect(browser.jar.has(DEVICE_COOKIE)).toBe(true);
+
+    const sso = await browser.get(authnRequestUrl());
+    expect(sso.status).toBe(302);
+    expect(browser.jar.has(SAML_COOKIE)).toBe(true);
+    expect(browser.jar.has(DEVICE_COOKIE)).toBe(false);
+
+    const login = await signInWithPassword(browser, user.username);
+    expect(login.headers['location']).toBe(`${base}/protocol/saml/resume`);
+    const resumed = await browser.get(`${base}/protocol/saml/resume`);
+    expect(resumed.status).toBe(200);
+    expect(resumed.text).toContain(`action="${ACS}"`);
+    // The device was never approved.
     expect((await poll(device_code)).body.error).toBe('authorization_pending');
   });
 });

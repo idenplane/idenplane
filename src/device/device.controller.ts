@@ -41,6 +41,7 @@ import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import {
   DEVICE_REQUEST_COOKIE,
+  SAML_REQUEST_COOKIE,
   SESSION_COOKIE,
 } from '../authn-core/cookies.js';
 import { describeScopes } from '../consent/scope-descriptions.js';
@@ -307,6 +308,11 @@ export class DeviceController {
       maxAge: Math.max(0, started.expiresAt.getTime() - Date.now()),
       path: `/realms/${realm.name}`,
     });
+    // The sign-in that follows is for this device: a SAML request this
+    // browser left waiting must not take it over (PostAuthService answers a
+    // waiting SAML request first). The newest request wins, as when a SAML
+    // request is started after this one (SamlIdpController.waitForSignIn).
+    res.clearCookie(SAML_REQUEST_COOKIE, { path: `/realms/${realm.name}` });
     return res.redirect(
       HttpStatus.SEE_OTHER,
       `/realms/${realm.name}/device/continue`,
