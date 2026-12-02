@@ -17,7 +17,7 @@ final class TokenStorage: @unchecked Sendable {
 
     // MARK: - Stored Keys
 
-    private enum Key: String {
+    private enum Key: String, CaseIterable {
         case accessToken  = "access_token"
         case refreshToken = "refresh_token"
         case idToken      = "id_token"
@@ -29,27 +29,37 @@ final class TokenStorage: @unchecked Sendable {
 
     var accessToken: String? {
         get { read(key: .accessToken) }
-        set { newValue == nil ? delete(key: .accessToken) : write(newValue!, key: .accessToken) }
+        set {
+            if let newValue { write(newValue, key: .accessToken) } else { delete(key: .accessToken) }
+        }
     }
 
     var refreshToken: String? {
         get { read(key: .refreshToken) }
-        set { newValue == nil ? delete(key: .refreshToken) : write(newValue!, key: .refreshToken) }
+        set {
+            if let newValue { write(newValue, key: .refreshToken) } else { delete(key: .refreshToken) }
+        }
     }
 
     var idToken: String? {
         get { read(key: .idToken) }
-        set { newValue == nil ? delete(key: .idToken) : write(newValue!, key: .idToken) }
+        set {
+            if let newValue { write(newValue, key: .idToken) } else { delete(key: .idToken) }
+        }
     }
 
     var pkceVerifier: String? {
         get { read(key: .pkceVerifier) }
-        set { newValue == nil ? delete(key: .pkceVerifier) : write(newValue!, key: .pkceVerifier) }
+        set {
+            if let newValue { write(newValue, key: .pkceVerifier) } else { delete(key: .pkceVerifier) }
+        }
     }
 
     var authState: String? {
         get { read(key: .authState) }
-        set { newValue == nil ? delete(key: .authState) : write(newValue!, key: .authState) }
+        set {
+            if let newValue { write(newValue, key: .authState) } else { delete(key: .authState) }
+        }
     }
 
     // MARK: - Bulk operations
@@ -127,6 +137,3 @@ final class TokenStorage: @unchecked Sendable {
     }
 }
 
-// MARK: - CaseIterable conformance for Key
-
-extension TokenStorage.Key: CaseIterable {}
