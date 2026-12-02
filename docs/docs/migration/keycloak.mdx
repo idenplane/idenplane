@@ -149,7 +149,10 @@ The migration returns a detailed report:
     "roles": { "created": 25, "skipped": 5, "failed": 0 },
     "groups": { "created": 10, "skipped": 0, "failed": 0 },
     "scopes": { "created": 0, "skipped": 0, "failed": 0 },
-    "identityProviders": { "created": 2, "skipped": 0, "failed": 0 }
+    "identityProviders": { "created": 2, "skipped": 0, "failed": 0 },
+    "otpCredentials": { "created": 120, "skipped": 0, "failed": 0 },
+    "federatedIdentities": { "created": 85, "skipped": 1, "failed": 0 },
+    "organizations": { "created": 0, "skipped": 0, "failed": 0 }
   },
   "errors": [
     { "entity": "user", "name": "broken-user", "error": "..." }
@@ -239,6 +242,35 @@ Tell affected users before the switch, so a password reset e-mail does not surpr
 
 ---
 
+## Authenticator Apps (OTP)
+
+Users keep the authenticator app they set up in Keycloak: each user's OTP credential becomes their Idenplane authenticator (TOTP factor), already verified, so they sign in with the codes the same app shows and do not enrol again.
+
+- Both credential formats are read: Keycloak 7 and later (`type: "otp"`, the secret in `secretData` and `subType`, `digits`, `period` and `algorithm` in `credentialData`) and the legacy one (`type: "totp"` with the fields on the credential).
+- Keycloak's secret is the key as text: the QR code it shows holds the base32 of the text's UTF-8 bytes, and that is what Idenplane stores. A secret with `secretEncoding: "BASE32"` is kept as it is.
+- `algorithm` `HmacSHA1`, `HmacSHA256` or `HmacSHA512`, 6 to 8 digits and a period of 10 to 300 seconds are kept. A used code cannot be replayed for its whole validity window (three periods).
+- The seed is stored encrypted, like the seeds of authenticators enrolled in Idenplane.
+- Idenplane has one authenticator per user. A user with several OTP credentials in Keycloak keeps the first one Keycloak offers (lowest `priority`); the others are named in `warnings`.
+
+Left out, each with a warning naming the user:
+
+| Keycloak credential | Why | What the user does |
+|---|---|---|
+| HOTP (`subType: "hotp"`, counter-based) | Idenplane checks time-based codes only | Enrols an authenticator app again |
+| Other algorithms, digits or periods | Not supported | Enrols an authenticator app again |
+| `webauthn`, `webauthn-passwordless` (passkeys, security keys) | A passkey is bound to the host name it was registered on (Keycloak's relying party ID), and the export does not say whether it is synced or device-bound | Registers the passkey again |
+| `recovery-authn-codes` (recovery codes) | Keycloak stores them hashed with its own scheme | Generates new recovery codes in the account console |
+
+`summary.otpCredentials` counts the authenticators carried over. A realm with `mfaRequired` sends users without an authenticator through enrolment at their next sign-in, as for any user.
+
+## Linked Identity Provider Accounts
+
+A user who signed in through Google, Microsoft or a company IdP in Keycloak has a link to that account (`federatedIdentities`: `identityProvider` alias, `userId`, `userName`). The importer creates the same link to the identity provider imported with that alias (or one the realm already has), so the user's next sign-in through it lands on their account instead of creating a new one or asking them to link it. The `userId` is the account's id at the provider (the OIDC `sub` or the SAML NameID/subject attribute) and `userName` is kept as the external username.
+
+A link is left out, counted in `summary.federatedIdentities.skipped` and named in `warnings` when its provider was not imported (an unsupported provider type, for example), when another user is already linked to the same external account, or when the user has a second link to the same provider. Users that already existed in the realm (skipped) keep their links as they are.
+
+---
+
 ## Client Migration
 
 ### Imported Client Properties
@@ -258,6 +290,26 @@ Tell affected users before the switch, so a password reset e-mail does not surpr
 ### Wildcard redirect URIs
 
 Keycloak allows redirect URIs ending in `/*`. Idenplane matches redirect URIs exactly (RFC 9700), so a client imported with such an entry gets `allowInsecureWildcardRedirectUris`, which keeps the Keycloak behaviour, and the migration report lists it as a warning. That option is insecure: replace the wildcards with the exact callback URLs after the import and turn it off. See [Redirect URI matching](../api/clients.md#redirect-uri-matching). A `*` web origin is not imported.
+
+### SAML clients
+
+A Keycloak client with `protocol: saml` is imported as a [SAML service provider](/guides/saml-applications) (it is counted with the clients in the report). Before 0.23.0 it was imported as an OAuth client, which could not sign anyone in.
+
+| Keycloak | Idenplane service provider |
+|---|---|
+| `clientId` | `entityId` |
+| `name`, `enabled` | `name`, `enabled` |
+| `saml_assertion_consumer_url_post`, else the Master SAML Processing URL (`adminUrl`), else the first exact redirect URI | `acsUrl` (Idenplane posts the response over HTTP-POST) |
+| The other exact `redirectUris` | `validRedirectUris` (wildcards are left out, with a warning) |
+| `saml_single_logout_service_url_redirect`, else `saml_single_logout_service_url_post` | `sloUrl`, `sloBinding` |
+| `frontchannelLogout` | `frontchannelLogout` |
+| `saml.client.signature` with `saml.signing.certificate` | `certificate` (the SP's requests must be signed) |
+| `saml.assertion.signature`, `saml.server.signature` | `signAssertions`, `signResponses` |
+| `saml.signature.algorithm` `RSA_SHA256` / `RSA_SHA512` | `signatureAlgorithm` (others become RSA-SHA256, with a warning) |
+| `saml_name_id_format` `username` / `email` / `persistent` / `transient` | `nameIdFormat` unspecified / emailAddress / persistent / transient |
+| `saml_idp_initiated_sso_url_name`, `saml_idp_initiated_sso_relay_state` | IdP-initiated SSO on, at `/realms/{realm}/protocol/saml/clients/{name}`, with that RelayState |
+
+A client with no usable ACS URL is skipped, and assertion encryption (`saml.encrypt`), SOAP and artifact logout URLs are reported as warnings: Idenplane does not do them. The IdP entity ID stays `{BASE_URL}/realms/{realm}`, but the signing key is new: give the applications Idenplane's metadata (`/realms/{realm}/protocol/saml/descriptor`).
 
 ### Built-in Clients
 
@@ -462,6 +514,7 @@ Send communications to users about the migration:
 
 - Migration completion date
 - Password reset requirements (if applicable)
+- Passkeys and counter-based (HOTP) tokens to register again (see [Authenticator Apps](#authenticator-apps-otp))
 - New login URL
 - Support contacts
 

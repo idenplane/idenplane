@@ -105,7 +105,11 @@ describe('Organization invitations (e2e)', () => {
     expect(events.map((e) => e.resourcePath)).toContain(
       `${base}/invitations/[REDACTED]/accept`,
     );
-    expect(JSON.stringify(events)).not.toContain(created.token);
+    expect(
+      JSON.stringify(events, (_k, v: unknown) =>
+        typeof v === 'bigint' ? String(v) : v,
+      ),
+    ).not.toContain(created.token);
   });
 
   it('refuses a wrong token, and the hash itself', async () => {

@@ -221,6 +221,17 @@ model Realm {
   loginEventRetentionDays Int     @default(30) @map("login_event_retention_days")
   adminEventRetentionDays Int     @default(90) @map("admin_event_retention_days")
 
+  /// Scheduled signing key rotation (realms/signing-key-schedule.ts): a new
+  /// key every `signingKeyRotationDays` days (0 = off, the value existing
+  /// realms keep; 90 for new realms), published in the JWKS and SAML
+  /// metadata `signingKeyPrePublishHours` before it signs. A key that no
+  /// longer signs stays published for `signingKeyRetainDays` days (0 =
+  /// automatic: just over the longest token and session lifetime of the
+  /// realm, and never less than that), then is retired.
+  signingKeyRotationDays    Int @default(90) @map("signing_key_rotation_days")
+  signingKeyPrePublishHours Int @default(24) @map("signing_key_pre_publish_hours")
+  signingKeyRetainDays      Int @default(0) @map("signing_key_retain_days")
+
   // Rate limiting
   rateLimitEnabled         Boolean @default(false) @map("rate_limit_enabled")
   clientRateLimitPerMinute Int     @default(60) @map("client_rate_limit_per_minute")
@@ -295,6 +306,7 @@ model Realm {
   clientScopes                ClientScope[]
   loginEvents                 LoginEvent[]
   adminEvents                 AdminEvent[]
+  adminEventChain             AdminEventChain?
   userFederations             UserFederation[]
   samlServiceProviders        SamlServiceProvider[]
   webhooks                    Webhook[]
@@ -774,7 +786,13 @@ model RealmSigningKey {
   algorithm  String  @default("RS256")
   publicKey  String  @map("public_key")
   privateKey String  @map("private_key")
+  /// Signs (the newest active key) or signed. A key the rotation schedule
+  /// published ahead of time is not active yet: it is in the JWKS and SAML
+  /// metadata, but signs nothing until it is activated at `activatesAt`.
   active     Boolean @default(true)
+  /// When a scheduled key starts signing (pending until then), or started.
+  /// Null for a key that signed from its creation.
+  activatesAt DateTime? @map("activates_at")
 
   createdAt DateTime @default(now()) @map("created_at")
 
@@ -813,6 +831,8 @@ model LoginSession {
 
   user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
+
+  samlParticipants SamlSessionParticipant[]
 
   @@map("login_sessions")
 }
@@ -1278,15 +1298,56 @@ model SamlServiceProvider {
   signResponses       Boolean  @default(true) @map("sign_responses")
   attributeStatements Json     @default("{}") @map("attribute_statements")
   validRedirectUris   String[] @map("valid_redirect_uris")
+  /// How LogoutRequests and LogoutResponses reach `sloUrl`: `redirect`
+  /// (HTTP-Redirect) or `post` (HTTP-POST).
+  sloBinding          String   @default("redirect") @map("slo_binding")
+  /// Whether the SP takes part in Single Logout (front-channel, through the
+  /// browser) when it has an `sloUrl`.
+  frontchannelLogout  Boolean  @default(true) @map("frontchannel_logout")
+  /// The XML signature algorithm of what the IdP signs for this SP:
+  /// `rsa-sha256` or `rsa-sha512`.
+  signatureAlgorithm  String   @default("rsa-sha256") @map("signature_algorithm")
+
+  /// IdP-initiated SSO (an unsolicited Response) is off unless set.
+  idpInitiatedSsoEnabled    Boolean @default(false) @map("idp_initiated_sso_enabled")
+  /// The `{name}` of `/realms/{realm}/protocol/saml/clients/{name}`, the link
+  /// that starts IdP-initiated SSO (Keycloak's idpInitiatedSsoUrlName).
+  idpInitiatedSsoUrlName    String? @map("idp_initiated_sso_url_name")
+  /// The RelayState of an IdP-initiated Response when the link names none.
+  idpInitiatedSsoRelayState String? @map("idp_initiated_sso_relay_state")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  realm      Realm           @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  requestIds SamlRequestId[]
+  realm               Realm                    @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  requestIds          SamlRequestId[]
+  sessionParticipants SamlSessionParticipant[]
 
   @@unique([realmId, entityId])
+  @@unique([realmId, idpInitiatedSsoUrlName])
   @@map("saml_service_providers")
+}
+
+/// A service provider a browser SSO session signed in to over SAML, with the
+/// NameID and SessionIndex its assertion carried: what a LogoutRequest from
+/// or to that SP names. Deleted with the login session.
+model SamlSessionParticipant {
+  id             String @id @default(uuid())
+  loginSessionId String @map("login_session_id")
+  spId           String @map("sp_id")
+  nameId         String @map("name_id")
+  nameIdFormat   String @map("name_id_format")
+  sessionIndex   String @map("session_index")
+
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  loginSession LoginSession        @relation(fields: [loginSessionId], references: [id], onDelete: Cascade)
+  sp           SamlServiceProvider @relation(fields: [spId], references: [id], onDelete: Cascade)
+
+  @@unique([loginSessionId, spId])
+  @@index([spId])
+  @@map("saml_session_participants")
 }
 
 /// The ID of every AuthnRequest a service provider sent and the IdP accepted,
@@ -1590,12 +1651,46 @@ model AdminEvent {
   representation Json?
   ipAddress      String?  @map("ip_address")
   createdAt      DateTime @default(now()) @map("created_at")
+  /// Position in the realm's tamper-evident chain (events/admin-event-chain.ts).
+  /// Null only for a row written before the chain existed, until the
+  /// backfill places it.
+  seq            BigInt?
+  /// `hash` of the row before this one in the chain (or the chain's anchor).
+  prevHash       String?  @map("prev_hash")
+  /// SHA-256 over `prevHash` and the row's canonical form. Null until sealed.
+  hash           String?
 
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
+  @@unique([realmId, seq])
   @@index([realmId, createdAt])
   @@index([realmId, resourceType])
   @@map("admin_events")
+}
+
+/// The head of a realm's admin event hash chain (events/admin-event-chain.ts).
+/// Every append locks this row, so a realm's events are chained one at a time.
+model AdminEventChain {
+  realmId    String   @id @map("realm_id")
+  /// The last position handed out.
+  lastSeq    BigInt   @default(0) @map("last_seq")
+  /// Every row up to here is sealed (has its hash).
+  sealedSeq  BigInt   @default(0) @map("sealed_seq")
+  /// Hash of the last sealed row; null before the first.
+  headHash   String?  @map("head_hash")
+  /// Rows up to here were purged (retention or clear); the first remaining
+  /// row chains from `anchorHash`.
+  anchorSeq  BigInt   @default(0) @map("anchor_seq")
+  anchorHash String?  @map("anchor_hash")
+  /// Positions `legacyNext`..`legacyEnd` are reserved for the rows written
+  /// before the chain existed, in the order they were written.
+  legacyNext BigInt   @default(1) @map("legacy_next")
+  legacyEnd  BigInt   @default(0) @map("legacy_end")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at")
+
+  realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
+
+  @@map("admin_event_chains")
 }
 
 // ─── IMPERSONATION SESSIONS ──────────────────────────────

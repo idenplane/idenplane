@@ -293,9 +293,24 @@ export function createMockPrismaService(): MockPrismaService {
     },
     adminEvent: {
       findMany: jest.fn(),
+      findFirst: jest.fn(),
       create: jest.fn(),
       deleteMany: jest.fn(),
       count: jest.fn(),
+    },
+    // The head of a realm's admin event hash chain: an empty, caught-up chain.
+    adminEventChain: {
+      findUniqueOrThrow: jest.fn().mockResolvedValue({
+        lastSeq: 0n,
+        sealedSeq: 0n,
+        headHash: null,
+        anchorSeq: 0n,
+        anchorHash: null,
+        legacyNext: 1n,
+        legacyEnd: 0n,
+      }),
+      findUnique: jest.fn(),
+      update: jest.fn(),
     },
     pendingAction: {
       findUnique: jest.fn(),
@@ -317,6 +332,11 @@ export function createMockPrismaService(): MockPrismaService {
       create: jest.fn(),
       update: jest.fn(),
       delete: jest.fn(),
+    },
+    samlSessionParticipant: {
+      findUnique: jest.fn(),
+      upsert: jest.fn(),
+      count: jest.fn().mockResolvedValue(0),
     },
     samlRequestId: {
       create: jest.fn(),

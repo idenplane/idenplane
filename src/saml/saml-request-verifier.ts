@@ -403,12 +403,17 @@ export function spVerificationKey(certificate: string): KeyObject {
 
 // ─── HTTP-POST: ENVELOPED XML SIGNATURE ─────────────────
 
-function onlyChild(parent: Element, ns: string, name: string): Element {
+function onlyChild(
+  parent: Element,
+  ns: string,
+  name: string,
+  failed: string,
+): Element {
   const matches = childElements(parent).filter((c) => is(c, ns, name));
   if (matches.length !== 1) {
     throw new SamlRequestError(
       `expected exactly one ${name} in ${parent.localName}`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   return matches[0];
@@ -418,12 +423,29 @@ function algorithmOf(el: Element): string {
   return el.getAttribute('Algorithm') ?? '';
 }
 
+/** What a signature failure tells the sender, per kind of message. */
+export interface SignatureMessages {
+  /** The message is not signed. */
+  unsigned: string;
+  /** The signature is there but does not pass. */
+  failed: string;
+}
+
+const AUTHN_REQUEST_SIGNATURE: SignatureMessages = {
+  unsigned: 'AuthnRequest is not signed',
+  failed: SIGNATURE_FAILED,
+};
+
 /**
- * Checks the shape of the request's enveloped signature before xml-crypto
+ * Checks the shape of a message's enveloped signature before xml-crypto
  * sees it: one Signature, on the root, with one Reference to the root, and
  * only allowed algorithms.
  */
-function checkEnvelopedSignatureShape(root: Element): Element {
+function checkEnvelopedSignatureShape(
+  root: Element,
+  messages: SignatureMessages,
+): Element {
+  const failed = messages.failed;
   const doc = root.ownerDocument;
   const signatures = Array.from(
     doc.getElementsByTagNameNS(XMLDSIG_NS, 'Signature'),
@@ -431,20 +453,20 @@ function checkEnvelopedSignatureShape(root: Element): Element {
   if (signatures.length === 0) {
     throw new SamlRequestError(
       'the request has no signature',
-      'AuthnRequest is not signed',
+      messages.unsigned,
     );
   }
   if (signatures.length > 1) {
     throw new SamlRequestError(
       `the request has ${signatures.length} signatures`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   const signature = signatures[0];
   if (signature.parentNode !== root) {
     throw new SamlRequestError(
       'the signature is not a child of the root element',
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   for (const child of childElements(signature)) {
@@ -455,53 +477,55 @@ function checkEnvelopedSignatureShape(root: Element): Element {
     ) {
       throw new SamlRequestError(
         `unexpected element ${q(child.localName)} in Signature`,
-        SIGNATURE_FAILED,
+        failed,
       );
     }
   }
 
-  const signedInfo = onlyChild(signature, XMLDSIG_NS, 'SignedInfo');
-  onlyChild(signature, XMLDSIG_NS, 'SignatureValue');
+  const signedInfo = onlyChild(signature, XMLDSIG_NS, 'SignedInfo', failed);
+  onlyChild(signature, XMLDSIG_NS, 'SignatureValue', failed);
   const c14n = algorithmOf(
-    onlyChild(signedInfo, XMLDSIG_NS, 'CanonicalizationMethod'),
+    onlyChild(signedInfo, XMLDSIG_NS, 'CanonicalizationMethod', failed),
   );
   if (!ALLOWED_C14N_ALGORITHMS.has(c14n)) {
     throw new SamlRequestError(
       `canonicalization ${q(c14n)} is not allowed`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   const sigAlg = algorithmOf(
-    onlyChild(signedInfo, XMLDSIG_NS, 'SignatureMethod'),
+    onlyChild(signedInfo, XMLDSIG_NS, 'SignatureMethod', failed),
   );
   if (!(sigAlg in ALLOWED_SIGNATURE_ALGORITHMS)) {
     throw new SamlRequestError(
       `signature algorithm ${q(sigAlg)} is not allowed`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
 
-  const reference = onlyChild(signedInfo, XMLDSIG_NS, 'Reference');
+  const reference = onlyChild(signedInfo, XMLDSIG_NS, 'Reference', failed);
   const rootId = root.getAttribute('ID') ?? '';
   const uri = reference.getAttribute('URI');
   if (!rootId || uri !== `#${rootId}`) {
     throw new SamlRequestError(
       `the signature references ${q(uri)}, not the root element`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
-  const digest = algorithmOf(onlyChild(reference, XMLDSIG_NS, 'DigestMethod'));
+  const digest = algorithmOf(
+    onlyChild(reference, XMLDSIG_NS, 'DigestMethod', failed),
+  );
   if (!ALLOWED_DIGEST_ALGORITHMS.has(digest)) {
     throw new SamlRequestError(
       `digest algorithm ${q(digest)} is not allowed`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   const transforms = childElements(reference).filter((c) =>
     is(c, XMLDSIG_NS, 'Transforms'),
   );
   if (transforms.length > 1) {
-    throw new SamlRequestError('more than one Transforms', SIGNATURE_FAILED);
+    throw new SamlRequestError('more than one Transforms', failed);
   }
   for (const transform of transforms.length
     ? childElements(transforms[0])
@@ -512,7 +536,7 @@ function checkEnvelopedSignatureShape(root: Element): Element {
     ) {
       throw new SamlRequestError(
         `transform ${q(algorithmOf(transform))} is not allowed`,
-        SIGNATURE_FAILED,
+        failed,
       );
     }
   }
@@ -540,7 +564,38 @@ export function verifyEnvelopedSignature(
   parsed: ParsedSamlRequest,
   key: KeyObject,
 ): SamlAuthnRequest {
-  const signature = checkEnvelopedSignatureShape(parsed.root);
+  const signedRoot = verifySignedRoot(
+    parsed.xml,
+    parsed.root,
+    key,
+    AUTHN_REQUEST_SIGNATURE,
+  );
+  // From here on, only the signed bytes are read.
+  const request = extractAuthnRequest(signedRoot);
+  if (request.id !== parsed.request.id) {
+    throw new SamlRequestError(
+      'the signed element is not the request root',
+      SIGNATURE_FAILED,
+    );
+  }
+  return request;
+}
+
+/**
+ * Verifies the enveloped signature on the root element of an HTTP-POST
+ * message (`xml`, whose parsed root is `root`) with `key`, and returns the
+ * root element read again from the canonical bytes the signature covers:
+ * the only copy the caller may read fields from. It is the same element
+ * (namespace, name and ID) as the one presented.
+ */
+export function verifySignedRoot(
+  xml: string,
+  root: Element,
+  key: KeyObject,
+  messages: SignatureMessages,
+): Element {
+  const failed = messages.failed;
+  const signature = checkEnvelopedSignatureShape(root, messages);
 
   const sig = new SignedXml({
     publicCert: key,
@@ -561,34 +616,36 @@ export function verifyEnvelopedSignature(
   let valid: boolean;
   try {
     sig.loadSignature(signature);
-    valid = sig.checkSignature(parsed.xml);
+    valid = sig.checkSignature(xml);
   } catch (err) {
     throw new SamlRequestError(
       `signature check failed: ${(err as Error).message}`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   if (!valid) {
-    throw new SamlRequestError('the signature is not valid', SIGNATURE_FAILED);
+    throw new SamlRequestError('the signature is not valid', failed);
   }
 
   const signed = sig.getSignedReferences();
   if (signed.length !== 1) {
     throw new SamlRequestError(
       `the signature covers ${signed.length} references`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
-  // From here on, only the signed bytes are read.
   const signedRoot = parseStrictXml(signed[0]).documentElement;
-  const request = extractAuthnRequest(signedRoot);
-  if (request.id !== parsed.request.id) {
+  if (
+    signedRoot.namespaceURI !== root.namespaceURI ||
+    signedRoot.localName !== root.localName ||
+    attr(signedRoot, 'ID') !== attr(root, 'ID')
+  ) {
     throw new SamlRequestError(
-      'the signed element is not the request root',
-      SIGNATURE_FAILED,
+      'the signed element is not the message root',
+      failed,
     );
   }
-  return request;
+  return signedRoot;
 }
 
 // ─── HTTP-REDIRECT: QUERY-STRING SIGNATURE ──────────────
@@ -598,17 +655,25 @@ export interface RedirectQuery {
   /** Values exactly as received, still URL-encoded. */
   raw: {
     SAMLRequest?: string;
+    SAMLResponse?: string;
     RelayState?: string;
     SigAlg?: string;
     Signature?: string;
   };
   samlRequest?: string;
+  samlResponse?: string;
   relayState?: string;
   sigAlg?: string;
   signature?: string;
 }
 
-const REDIRECT_PARAMS = ['SAMLRequest', 'RelayState', 'SigAlg', 'Signature'];
+const REDIRECT_PARAMS = [
+  'SAMLRequest',
+  'SAMLResponse',
+  'RelayState',
+  'SigAlg',
+  'Signature',
+];
 
 /** Decodes an application/x-www-form-urlencoded value as Express does. */
 function formDecode(raw: string): string {
@@ -642,6 +707,7 @@ export function parseRedirectQuery(rawQuery: string): RedirectQuery {
   return {
     raw,
     samlRequest: decoded(raw.SAMLRequest),
+    samlResponse: decoded(raw.SAMLResponse),
     relayState: decoded(raw.RelayState),
     sigAlg: decoded(raw.SigAlg),
     signature: decoded(raw.Signature),
@@ -650,28 +716,39 @@ export function parseRedirectQuery(rawQuery: string): RedirectQuery {
 
 /**
  * Verifies a Redirect-binding signature (SAML bindings §3.4.4.1) over the
- * octets `SAMLRequest=…&RelayState=…&SigAlg=…` built from the values as
- * received, not re-encoded.
+ * octets `SAMLRequest=…&RelayState=…&SigAlg=…` (or `SAMLResponse=…`) built
+ * from the values as received, not re-encoded.
  */
 export function verifyRedirectSignature(
   query: RedirectQuery,
   key: KeyObject,
+  messages: SignatureMessages = AUTHN_REQUEST_SIGNATURE,
 ): void {
+  const failed = messages.failed;
   const { raw } = query;
   if (raw.Signature === undefined || raw.SigAlg === undefined) {
     throw new SamlRequestError(
       'the request has no query-string signature',
-      'AuthnRequest is not signed',
+      messages.unsigned,
+    );
+  }
+  if ((raw.SAMLRequest === undefined) === (raw.SAMLResponse === undefined)) {
+    throw new SamlRequestError(
+      'the query string must carry exactly one of SAMLRequest and SAMLResponse',
+      failed,
     );
   }
   const digest = ALLOWED_SIGNATURE_ALGORITHMS[query.sigAlg ?? ''];
   if (!digest) {
     throw new SamlRequestError(
       `signature algorithm ${q(query.sigAlg)} is not allowed`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
-  let octets = `SAMLRequest=${raw.SAMLRequest ?? ''}`;
+  let octets =
+    raw.SAMLRequest !== undefined
+      ? `SAMLRequest=${raw.SAMLRequest}`
+      : `SAMLResponse=${raw.SAMLResponse ?? ''}`;
   if (raw.RelayState !== undefined) octets += `&RelayState=${raw.RelayState}`;
   octets += `&SigAlg=${raw.SigAlg}`;
 
@@ -684,11 +761,11 @@ export function verifyRedirectSignature(
   } catch (err) {
     throw new SamlRequestError(
       `signature check failed: ${(err as Error).message}`,
-      SIGNATURE_FAILED,
+      failed,
     );
   }
   if (!valid) {
-    throw new SamlRequestError('the signature is not valid', SIGNATURE_FAILED);
+    throw new SamlRequestError('the signature is not valid', failed);
   }
 }
 

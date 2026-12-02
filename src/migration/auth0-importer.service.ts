@@ -12,6 +12,7 @@ import {
   reportIdpPlan,
   samlFromMetadata,
 } from './idp-import.js';
+import { planAuth0Organization } from './auth0-organizations.js';
 
 export interface Auth0ImportOptions {
   dryRun: boolean;
@@ -54,18 +55,29 @@ export class Auth0ImporterService {
     await this.importClients(data, realm.id, report, options.dryRun);
 
     // 3. Import users
-    await this.importUsers(data, realm.id, report, options.dryRun);
+    const users = await this.importUsers(
+      data,
+      realm.id,
+      report,
+      options.dryRun,
+    );
 
     // 4. Import connections as identity providers
-    await this.importConnections(data, realm.id, report, options.dryRun);
+    const aliases = await this.importConnections(
+      data,
+      realm.id,
+      report,
+      options.dryRun,
+    );
 
-    // 5. Warn about non-migratable features
-    if (data.organizations?.length) {
-      report.warnings.push({
-        entity: 'organizations',
-        message: `${data.organizations.length} Auth0 organizations found. Use Idenplane's Organization module to recreate them.`,
-      });
-    }
+    // 5. Organizations, their members and SSO connections
+    await this.importOrganizations(
+      data,
+      realm.id,
+      { users, aliases },
+      report,
+      options.dryRun,
+    );
 
     report.completedAt = new Date();
     return report;
@@ -177,7 +189,11 @@ export class Auth0ImporterService {
     realmId: string,
     report: MigrationReport,
     dryRun: boolean,
-  ): Promise<void> {
+  ): Promise<Map<string, string>> {
+    // Auth0 user_id → the Idenplane user's id (its username in a dry run),
+    // for organization members. A user that already exists (an earlier
+    // batch of the same export) counts, so members are added on every run.
+    const ids = new Map<string, string>();
     for (const user of data.users ?? []) {
       const username = user.username ?? user.email ?? user.user_id;
       if (!username) {
@@ -195,6 +211,7 @@ export class Auth0ImporterService {
         });
         if (existing) {
           report.summary.users.skipped++;
+          if (user.user_id) ids.set(user.user_id, existing.id);
           continue;
         }
         const { hash, algorithm, warning } = auth0Password(user);
@@ -204,8 +221,9 @@ export class Auth0ImporterService {
             message: `User '${username}': ${warning}`,
           });
         }
+        let id = username;
         if (!dryRun) {
-          await this.prisma.user.create({
+          const created = await this.prisma.user.create({
             data: {
               realmId,
               username,
@@ -218,7 +236,9 @@ export class Auth0ImporterService {
               passwordAlgorithm: algorithm,
             },
           });
+          id = created.id;
         }
+        if (user.user_id) ids.set(user.user_id, id);
         report.summary.users.created++;
       } catch (error: unknown) {
         report.summary.users.failed++;
@@ -229,6 +249,7 @@ export class Auth0ImporterService {
         });
       }
     }
+    return ids;
   }
 
   private async importConnections(
@@ -236,7 +257,10 @@ export class Auth0ImporterService {
     realmId: string,
     report: MigrationReport,
     dryRun: boolean,
-  ): Promise<void> {
+  ): Promise<Set<string>> {
+    // The aliases of the connections that are (or, in a dry run, would be)
+    // identity providers of the realm.
+    const aliases = new Set<string>();
     for (const conn of data.connections ?? []) {
       // Only import social/enterprise connections as IdPs
       if (conn.strategy === 'auth0') {
@@ -277,6 +301,7 @@ export class Auth0ImporterService {
         });
         if (existing) {
           report.summary.identityProviders.skipped++;
+          aliases.add(conn.name);
           continue;
         }
         if (!dryRun) {
@@ -293,11 +318,119 @@ export class Auth0ImporterService {
           });
         }
         report.summary.identityProviders.created++;
+        aliases.add(conn.name);
       } catch (error: unknown) {
         report.summary.identityProviders.failed++;
         report.errors.push({
           entity: 'identity_provider',
           name: conn.name,
+          error: (error as Error).message,
+        });
+      }
+    }
+    return aliases;
+  }
+
+  /**
+   * Auth0 organizations as organizations of the realm (see
+   * planAuth0Organization for the mapping). An organization that already
+   * exists (same slug, e.g. from an earlier batch of the same export) is
+   * left as it is, but this export's members are added to it.
+   */
+  private async importOrganizations(
+    data: Auth0Export,
+    realmId: string,
+    imported: { users: Map<string, string>; aliases: Set<string> },
+    report: MigrationReport,
+    dryRun: boolean,
+  ): Promise<void> {
+    if (!data.organizations?.length) return;
+    // Identity providers an admin created before the import count too.
+    const existingIdps = await this.prisma.identityProvider.findMany({
+      where: { realmId },
+      select: { alias: true },
+    });
+    const identityProviders = new Set([
+      ...imported.aliases,
+      ...existingIdps.map((i) => i.alias),
+    ]);
+    for (const org of data.organizations) {
+      const label = String(org?.name ?? org?.id ?? 'unknown');
+      const plan = planAuth0Organization(org, {
+        connections: data.connections ?? [],
+        identityProviders,
+        users: imported.users,
+      });
+      if ('skip' in plan) {
+        report.summary.organizations.failed++;
+        report.errors.push({
+          entity: 'organization',
+          name: label,
+          error: `Not imported: ${plan.skip}`,
+        });
+        continue;
+      }
+      for (const note of plan.notes) {
+        report.warnings.push({
+          entity: 'organization',
+          message: `Organization '${plan.slug}': ${note}`,
+        });
+      }
+      try {
+        const existing = await this.prisma.organization.findUnique({
+          where: { realmId_slug: { realmId, slug: plan.slug } },
+          select: { id: true },
+        });
+        const count = () => {
+          if (existing) report.summary.organizations.skipped++;
+          else report.summary.organizations.created++;
+        };
+        if (dryRun) {
+          count();
+          continue;
+        }
+        const organizationId =
+          existing?.id ??
+          (
+            await this.prisma.organization.create({
+              data: {
+                realmId,
+                slug: plan.slug,
+                name: plan.name,
+                displayName: plan.displayName,
+                logoUrl: plan.logoUrl,
+                primaryColor: plan.primaryColor,
+                autoAssignMembers: plan.autoAssignMembers,
+                verifiedDomains: [],
+                ssoConnections: {
+                  create: plan.ssoConnections.map((c) => ({
+                    type: c.type,
+                    name: c.alias,
+                    enabled: true,
+                    identityProviderAlias: c.alias,
+                    config: {},
+                  })),
+                },
+              },
+              select: { id: true },
+            })
+          ).id;
+        if (plan.members.length) {
+          await this.prisma.organizationMember.createMany({
+            data: plan.members.map((m) => ({
+              organizationId,
+              userId: m.userId,
+              role: m.role,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        count();
+      } catch (error: unknown) {
+        report.summary.organizations.failed++;
+        report.errors.push({
+          entity: 'organization',
+          name: plan.slug,
           error: (error as Error).message,
         });
       }

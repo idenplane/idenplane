@@ -19,6 +19,10 @@ describe('EventsService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
+    // Admin events are appended in a transaction (the hash chain).
+    prisma.$transaction.mockImplementation((fn: (tx: unknown) => unknown) =>
+      fn(prisma),
+    );
     service = new EventsService(prisma as any);
   });
 
@@ -300,16 +304,57 @@ describe('EventsService', () => {
         select: { adminEventsEnabled: true },
       });
       expect(prisma.adminEvent.create).toHaveBeenCalledWith({
-        data: {
+        data: expect.objectContaining({
           realmId: 'realm-1',
           adminUserId: 'admin-1',
           operationType: 'CREATE',
           resourceType: 'USER',
           resourcePath: '/users/user-1',
-          representation: undefined,
           ipAddress: '10.0.0.1',
+          // The first event of the realm's hash chain.
+          seq: 1n,
+          prevHash: '0'.repeat(64),
+          hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        }),
+      });
+      // The chain head moves with it, in the same transaction.
+      expect(prisma.adminEventChain.update).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1' },
+        data: {
+          lastSeq: 1n,
+          sealedSeq: 1n,
+          headHash: prisma.adminEvent.create.mock.calls[0][0].data.hash,
         },
       });
+    });
+
+    it('sends the chain position and hash to the audit streams', async () => {
+      const streams = { dispatchToStreams: jest.fn() };
+      service = new EventsService(
+        prisma as any,
+        {
+          get: (t: unknown) => (t === AuditStreamsService ? streams : {}),
+        } as any,
+      );
+      service.onApplicationBootstrap();
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      await service.recordAdminEvent(adminParams);
+      expect(streams.dispatchToStreams).toHaveBeenCalledWith(
+        'realm-1',
+        'admin.create',
+        expect.objectContaining({
+          seq: 1,
+          hash: expect.stringMatching(/^[0-9a-f]{64}$/),
+        }),
+      );
+    });
+
+    it('does not throw when the write fails (the event is lost, the request is not)', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.$transaction.mockRejectedValueOnce(new Error('DB down'));
+      await expect(
+        service.recordAdminEvent(adminParams),
+      ).resolves.toBeUndefined();
     });
 
     it('should NOT create event when realm.adminEventsEnabled is false', async () => {

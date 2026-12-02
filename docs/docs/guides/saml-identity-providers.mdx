@@ -8,7 +8,7 @@ description: Let users sign in to Idenplane through Microsoft Entra ID (Azure AD
 
 A realm can add an external **SAML 2.0 identity provider** (IdP), such as Microsoft Entra ID (Azure AD), Okta, ADFS, Google Workspace or Keycloak, and let users sign in through it. Idenplane acts as the SAML **service provider** (SP). After the IdP vouches for the user, the sign-in continues exactly like an [OpenID Connect identity provider](/guides/authentication#identity-providers): the external account is linked to a local one (or a local one is created), the realm's MFA policy applies, and the application gets its code.
 
-This page is about Idenplane **signing users in through** a SAML IdP. Idenplane can also **be** the SAML IdP for your applications: see **SAML Providers** in the admin console, and [roles and groups to SAML applications](/guides/identity-provider-mappers#roles-and-groups-to-saml-applications).
+This page is about Idenplane **signing users in through** a SAML IdP. Idenplane can also **be** the SAML IdP for your applications: see [SAML applications](/guides/saml-applications), and [roles and groups to SAML applications](/guides/identity-provider-mappers#roles-and-groups-to-saml-applications).
 
 ## How it works
 

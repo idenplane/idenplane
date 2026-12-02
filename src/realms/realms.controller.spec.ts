@@ -10,28 +10,40 @@ describe('RealmsController', () => {
     create: jest.Mock;
     findAll: jest.Mock;
     findByName: jest.Mock;
+    findByNameRaw: jest.Mock;
     update: jest.Mock;
     remove: jest.Mock;
   };
-  let exportService: { exportRealm: jest.Mock };
+  let exportService: {
+    exportRealm: jest.Mock;
+    exportRealmWithResult: jest.Mock;
+  };
   let importService: { importRealm: jest.Mock };
   let emailService: { sendTestMessage: jest.Mock; sendTestEmail: jest.Mock };
   let themeService: { getAvailableThemes: jest.Mock };
   let themeEmail: { getSubject: jest.Mock; renderEmail: jest.Mock };
+  let eventsService: { recordAdminEvent: jest.Mock };
 
   beforeEach(() => {
     realmsService = {
       create: jest.fn(),
       findAll: jest.fn(),
       findByName: jest.fn(),
+      findByNameRaw: jest.fn(),
       update: jest.fn(),
       remove: jest.fn(),
     };
-    exportService = { exportRealm: jest.fn() };
+    exportService = {
+      exportRealm: jest.fn(),
+      exportRealmWithResult: jest.fn(),
+    };
     importService = { importRealm: jest.fn() };
     emailService = { sendTestMessage: jest.fn(), sendTestEmail: jest.fn() };
     themeService = { getAvailableThemes: jest.fn() };
     themeEmail = { getSubject: jest.fn(), renderEmail: jest.fn() };
+    eventsService = {
+      recordAdminEvent: jest.fn().mockResolvedValue(undefined),
+    };
 
     controller = new RealmsController(
       realmsService as any,
@@ -40,6 +52,7 @@ describe('RealmsController', () => {
       emailService as any,
       themeService as any,
       themeEmail as any,
+      eventsService as any,
     );
   });
 
@@ -195,28 +208,135 @@ describe('RealmsController', () => {
   });
 
   describe('importRealm', () => {
-    it('should call importService.importRealm with body and overwrite false by default', () => {
+    it('should call importService.importRealm with body and overwrite false by default', async () => {
       const body = { realm: 'imported' };
       const expected = { success: true };
-      importService.importRealm.mockReturnValue(expected);
+      importService.importRealm.mockResolvedValue(expected);
 
-      const result = controller.importRealm(body);
+      const result = await controller.importRealm(body);
 
       expect(importService.importRealm).toHaveBeenCalledWith(body, {
         overwrite: false,
+        credentialsPassphrase: undefined,
       });
       expect(result).toEqual(expected);
+      expect(eventsService.recordAdminEvent).not.toHaveBeenCalled();
     });
 
-    it('should pass overwrite true when query param is "true"', () => {
+    it('should pass overwrite true when query param is "true"', async () => {
       const body = { realm: 'imported' };
-      importService.importRealm.mockReturnValue({});
+      importService.importRealm.mockResolvedValue({});
 
-      controller.importRealm(body, 'true');
+      await controller.importRealm(body, 'true');
 
       expect(importService.importRealm).toHaveBeenCalledWith(body, {
         overwrite: true,
+        credentialsPassphrase: undefined,
       });
+    });
+
+    it('passes the passphrase header on and records a credentials import', async () => {
+      const body = { realm: 'imported' };
+      importService.importRealm.mockResolvedValue({
+        realmName: 'imported',
+        credentialsImported: 3,
+      });
+      realmsService.findByNameRaw.mockResolvedValue({ id: 'r9' });
+
+      await controller.importRealm(body, undefined, 'a long passphrase', {
+        ip: '203.0.113.7',
+        adminUser: { userId: 'admin-1' },
+      } as any);
+
+      expect(importService.importRealm).toHaveBeenCalledWith(body, {
+        overwrite: false,
+        credentialsPassphrase: 'a long passphrase',
+      });
+      expect(eventsService.recordAdminEvent).toHaveBeenCalledWith({
+        realmId: 'r9',
+        adminUserId: 'admin-1',
+        operationType: 'CREATE',
+        resourceType: 'REALM',
+        resourcePath: '/admin/realms/import',
+        representation: {
+          action: 'import-credentials',
+          overwrite: false,
+          usersWithCredentials: 3,
+        },
+        ipAddress: '203.0.113.7',
+        always: true,
+      });
+      // The passphrase never reaches the trail.
+      expect(
+        JSON.stringify(eventsService.recordAdminEvent.mock.calls),
+      ).not.toContain('a long passphrase');
+    });
+  });
+
+  describe('exportRealmWithOptions', () => {
+    const req = {
+      ip: '203.0.113.7',
+      adminUser: { userId: 'admin-1' },
+    } as any;
+
+    it('exports without credentials like GET, with no admin event', async () => {
+      exportService.exportRealmWithResult.mockResolvedValue({
+        realmId: 'r1',
+        data: { version: 2 },
+        credentialUsers: 0,
+      });
+
+      const result = await controller.exportRealmWithOptions(
+        'my-realm',
+        { includeUsers: true, passphrase: 'ignored without the option' },
+        req,
+      );
+
+      expect(result).toEqual({ version: 2 });
+      expect(exportService.exportRealmWithResult).toHaveBeenCalledWith(
+        'my-realm',
+        { includeUsers: true, includeSecrets: false },
+      );
+      expect(eventsService.recordAdminEvent).not.toHaveBeenCalled();
+    });
+
+    it('passes the passphrase to the export and records the event without it', async () => {
+      exportService.exportRealmWithResult.mockResolvedValue({
+        realmId: 'r1',
+        data: { version: 2, credentials: {} },
+        credentialUsers: 2,
+      });
+
+      await controller.exportRealmWithOptions(
+        'my-realm',
+        { includeCredentials: true, passphrase: 'correct horse battery' },
+        req,
+      );
+
+      expect(exportService.exportRealmWithResult).toHaveBeenCalledWith(
+        'my-realm',
+        {
+          includeUsers: false,
+          includeSecrets: false,
+          credentialsPassphrase: 'correct horse battery',
+        },
+      );
+      expect(eventsService.recordAdminEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          realmId: 'r1',
+          adminUserId: 'admin-1',
+          resourcePath: '/admin/realms/my-realm/export',
+          representation: {
+            action: 'export-credentials',
+            includeSecrets: false,
+            usersWithCredentials: 2,
+          },
+          always: true,
+        }),
+      );
+      expect(
+        JSON.stringify(eventsService.recordAdminEvent.mock.calls),
+      ).not.toContain('correct horse battery');
     });
   });
 

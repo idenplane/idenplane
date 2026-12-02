@@ -1,0 +1,93 @@
+---
+id: key-rotation
+title: Signing Key Rotation
+description: Rotate a realm's token and SAML signing key on a schedule or by hand in Idenplane — pre-publication in the JWKS, retention of replaced keys, emergency rotation, and what relying parties need to do.
+---
+
+# Signing Key Rotation
+
+Every realm signs its access tokens, ID tokens, logout tokens and SAML responses with an RSA key (RS256). The public half is published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata (`/realms/{realm}/protocol/saml/descriptor`). Rotating replaces that key. A key that signs for a bounded time limits what a leaked key can do.
+
+There are two ways to rotate:
+
+- **On a schedule** (since 0.23.0, on by default for new realms): the realm rotates by itself, with an overlap that no well-behaved client notices.
+- **By hand**: `POST /admin/realms/{realm}/keys/rotate`, for example after a leak. See [Signing Keys](../api/realms.md#signing-keys) in the API reference.
+
+## How a scheduled rotation works
+
+```text
+day 0           day 89           day 90                       day 121
+  │ key A signs   │ key B published │ key B signs                 │ key A retired
+  │               │ (JWKS, SAML)    │ key A still verifies        │ (leaves JWKS)
+```
+
+With the defaults (`signingKeyRotationDays` 90, `signingKeyPrePublishHours` 24, `signingKeyRetainDays` 0):
+
+1. **Day 89: publish.** Key B is added to the JWKS (after key A) and to the SAML metadata. It signs nothing yet. Relying parties that refresh the JWKS, and service providers that refresh the metadata, already have it.
+2. **Day 90: activate.** Key B becomes the current key. Every new token carries `kid` B. Tokens signed with key A keep verifying: key A stays published.
+3. **Day 121: retire.** Key A has been replaced for longer than anything it signed can live, and is deleted, private half included.
+
+The schedule runs every 5 minutes on one server of the cluster (the elected leader), so activation is at most a few minutes late. Each realm is changed in one transaction under a lock, so two servers never rotate the same realm twice. Every server drops its cached keys as soon as the database changes, as after a manual rotation.
+
+Every step is an admin event of the realm, recorded even when the realm does not record admin events: `adminUserId` is `system`, and `representation.action` is `published`, `activated` or `retired`.
+
+## Settings
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `signingKeyRotationDays` | `90` for new realms, `0` for realms created before 0.23.0 | A new key every this many days, counted from when the current key started signing. `0` turns the schedule off. |
+| `signingKeyPrePublishHours` | `24` | How long the next key is published before it signs. Must be shorter than the rotation period. |
+| `signingKeyRetainDays` | `0` | How long a replaced key stays published. `0` is automatic: one day more than the longest of `accessTokenLifespan`, `refreshTokenLifespan`, `ssoSessionMaxLifespanRememberMe` and `impersonationMaxDuration`. A smaller value is raised to that. |
+
+Why those lifetimes: access tokens and ID tokens must verify until they expire, and an ID token is accepted as `id_token_hint` at logout for as long as its session lives (30 days for a "remember me" session). Refresh tokens are opaque and do not depend on the key.
+
+Set them in the console (**Realm settings → Signing keys → Scheduled rotation**) or with the admin API:
+
+```bash
+curl -X PUT "https://idp.example.com/admin/realms/my-realm" \
+  -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
+  -d '{"signingKeyRotationDays": 90, "signingKeyPrePublishHours": 24, "signingKeyRetainDays": 0}'
+```
+
+What the schedule does next:
+
+```bash
+curl "https://idp.example.com/admin/realms/my-realm/keys/rotation" -H "Authorization: Bearer $ADMIN_TOKEN"
+```
+
+```json
+{
+  "rotationDays": 90,
+  "prePublishHours": 24,
+  "retainDays": 0,
+  "effectiveRetainDays": 31,
+  "nextPublishAt": "2027-02-28T09:00:00.000Z",
+  "nextActivationAt": "2027-03-01T09:00:00.000Z",
+  "retiresAt": {}
+}
+```
+
+The settings are in realm exports and imports. An export from before 0.23.0 does not carry them; the imported realm gets the defaults of a new realm.
+
+## Turning it on for an existing realm
+
+Realms created before 0.23.0 keep rotating by hand: a client that pinned the key would break. Before you set `signingKeyRotationDays`:
+
+- **Relying parties** must select the key by the `kid` in the token header and refresh the JWKS when they meet a `kid` they do not know. Every OpenID Connect library does; a hand-written verifier with one public key copied into its configuration does not.
+- **SAML service providers** must read the IdP metadata periodically, or be given the next certificate within the pre-publication window. Raise `signingKeyPrePublishHours` if they refresh less often than once a day.
+- **A realm whose key is already older than the period** publishes the next key at the next run and activates it `signingKeyPrePublishHours` later; it never skips the pre-publication.
+
+## Manual rotation and the schedule
+
+- `POST .../keys/rotate` makes a new key current at once. A key the schedule had published is dropped (it never signed), and the next period counts from the new key.
+- `POST .../keys/rotate` with `{"retirePrevious": true}` is the emergency rotation for a leaked key: every other key is deleted, and everything they signed stops verifying.
+- `DELETE .../keys/{kid}` retires a previous key early, or cancels the published next key (the schedule publishes another while it is on).
+- With the schedule off, a key already published still activates at its time, and nothing is retired automatically.
+
+## Other keys
+
+Only the realm signing key rotates. These are separate and are not touched:
+
+- **Encryption of secrets at rest** (`WEBHOOK_SECRET_KEY`): rotated with `WEBHOOK_SECRET_KEY_PREVIOUS`, see [Environment Variables](../configuration/environment-variables.md).
+- **Keys of SAML identity providers and service providers** you configured: they belong to the other party.
+- **Client keys** (`private_key_jwt`, mTLS certificates): rotated by the client.

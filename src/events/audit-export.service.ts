@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { Response } from 'express';
 import { Prisma as _Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { adminEventJson } from './admin-event-chain.js';
 
 export interface ExportLoginEventsParams {
   realmId: string;
@@ -196,7 +197,7 @@ export class AuditExportService {
         'Content-Disposition',
         `attachment; filename="${filename}"`,
       );
-      res.json(events);
+      res.json(events.map(adminEventJson));
     }
   }
 }

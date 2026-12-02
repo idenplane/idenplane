@@ -41,13 +41,42 @@ export async function exportRealm(
   return data;
 }
 
+/**
+ * The export with users' password hashes and authenticator seeds, encrypted
+ * with `passphrase`. A POST, so the passphrase never goes in a URL.
+ */
+export async function exportRealmWithCredentials(
+  name: string,
+  options: { includeSecrets?: boolean; passphrase: string },
+): Promise<Record<string, unknown>> {
+  const { data } = await apiClient.post(`/realms/${name}/export`, {
+    includeUsers: true,
+    includeSecrets: options.includeSecrets === true,
+    includeCredentials: true,
+    passphrase: options.passphrase,
+  });
+  return data;
+}
+
+/** True when an export file carries encrypted credentials (needs a passphrase). */
+export function hasEncryptedCredentials(payload: Record<string, unknown>): boolean {
+  const credentials = payload['credentials'];
+  return (
+    typeof credentials === 'object' &&
+    credentials !== null &&
+    (credentials as Record<string, unknown>)['format'] === 'idenplane-credentials'
+  );
+}
+
 export async function importRealm(
   payload: Record<string, unknown>,
-  options?: { overwrite?: boolean },
+  options?: { overwrite?: boolean; passphrase?: string },
 ): Promise<Record<string, unknown>> {
   const params = new URLSearchParams();
   if (options?.overwrite) params.set('overwrite', 'true');
-  const { data } = await apiClient.post(`/realms/import?${params.toString()}`, payload);
+  const { data } = await apiClient.post(`/realms/import?${params.toString()}`, payload, {
+    headers: options?.passphrase ? { 'X-Credentials-Passphrase': options.passphrase } : undefined,
+  });
   return data;
 }
 
@@ -113,10 +142,33 @@ export interface SigningKey {
   createdAt: string;
   /** The key new tokens and SAML responses are signed with. */
   current: boolean;
+  /** current: signs; previous: replaced, still verifies; next: published by the schedule, signs from activatesAt. */
+  status?: 'current' | 'previous' | 'next';
+  /** When the key starts (or started) signing; null if from its creation. */
+  activatesAt?: string | null;
+  /** When the rotation schedule retires a previous key; null if nothing will. */
+  retiresAt?: string | null;
 }
 
 export async function getSigningKeys(name: string): Promise<SigningKey[]> {
   const { data } = await apiClient.get<SigningKey[]>(`/realms/${name}/keys`);
+  return data;
+}
+
+/** A realm's scheduled signing key rotation and what it does next. */
+export interface SigningKeyRotation {
+  rotationDays: number;
+  prePublishHours: number;
+  retainDays: number;
+  /** The retention that applies: the setting, or the minimum the realm's lifetimes need. */
+  effectiveRetainDays: number;
+  nextPublishAt: string | null;
+  nextActivationAt: string | null;
+  retiresAt: Record<string, string | null>;
+}
+
+export async function getSigningKeyRotation(name: string): Promise<SigningKeyRotation> {
+  const { data } = await apiClient.get<SigningKeyRotation>(`/realms/${name}/keys/rotation`);
   return data;
 }
 

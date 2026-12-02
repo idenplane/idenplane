@@ -139,6 +139,21 @@ export class EventsController {
     });
   }
 
+  @Get('admin-events/verify')
+  @ApiOperation({
+    summary: "Verify the realm's admin event hash chain",
+    description:
+      'Every admin event is chained to the one before it by a SHA-256 hash. This walks the chain from its anchor (where retention or a clear cut it) to its head and reports the first row that was changed (modified), deleted, inserted or reordered (linkage), and rows missing at the end (truncated). pending counts events not hashed yet (the backfill of events recorded before 0.23.0). Keep head.hash somewhere else to catch a rewrite of the whole chain.',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'The verification result (ok, checked, firstBreak, head)',
+  })
+  @ApiResponse({ status: 401, description: 'Unauthorized' })
+  verifyAdminEvents(@CurrentRealm() realm: Realm) {
+    return this.eventsService.verifyAdminEvents(realm.id);
+  }
+
   @Get('events/admin/export')
   @ApiOperation({ summary: 'Export admin events as JSON or CSV' })
   @ApiResponse({ status: 200, description: 'Admin events export file' })
