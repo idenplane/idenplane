@@ -606,6 +606,24 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
         });
         this.count(pass, 'webhooks', n);
       }
+
+      // SAML identity providers' SP encryption keys: always encrypted too.
+      for (const key of await tx.samlBrokerEncryptionKey.findMany({
+        select: { id: true, privateKey: true },
+      })) {
+        const s = this.reseal(
+          pass,
+          `saml_broker_encryption_keys ${key.id} privateKey`,
+          key.privateKey,
+          true,
+        );
+        if (!s.changed || pass.dryRun) continue;
+        const { count: n } = await tx.samlBrokerEncryptionKey.updateMany({
+          where: { id: key.id, privateKey: key.privateKey },
+          data: { privateKey: s.value },
+        });
+        this.count(pass, 'saml_broker_encryption_keys', n);
+      }
     }
 
     // ── JSON columns: compare-and-set on updatedAt ──

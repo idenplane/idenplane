@@ -29,7 +29,10 @@ describe('samlForm', () => {
       wantAssertionsSigned: true,
       wantResponseSigned: false,
       allowSha1: false,
-      sloUrl: null,
+      wantAssertionsEncrypted: true,
+      allowRsa15KeyTransport: false,
+      sloUrl: 'https://idp/slo',
+      sloBinding: 'post' as const,
       clockSkewSeconds: 90,
       subjectAttribute: 'objectId',
       usernameSource: 'attribute' as const,
@@ -49,12 +52,15 @@ describe('samlForm', () => {
       ssoBinding: 'redirect',
       signingCertificates: [PEM_A],
       nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-      sloUrl: null,
+      sloUrl: 'https://login/slo',
+      sloBinding: 'post',
     });
     expect(filled).toMatchObject({
       entityId: 'https://sts.windows.net/t/',
       certificates: PEM_A,
       emailAttribute: 'mail',
+      sloUrl: 'https://login/slo',
+      sloBinding: 'post',
     });
   });
 
@@ -63,6 +69,7 @@ describe('samlForm', () => {
       entityId: 'https://iam.example.com/realms/acme/broker/okta/saml/metadata',
       acsUrl: 'https://iam.example.com/realms/acme/broker/okta/saml/acs',
       metadataUrl: 'https://iam.example.com/realms/acme/broker/okta/saml/metadata',
+      sloUrl: 'https://iam.example.com/realms/acme/broker/okta/saml/slo',
     });
     expect(previewSpEndpoints('https://x', 'r', '').acsUrl).toBe(
       'https://x/realms/r/broker/{alias}/saml/acs',

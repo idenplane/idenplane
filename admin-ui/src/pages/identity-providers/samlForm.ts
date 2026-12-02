@@ -48,7 +48,10 @@ export interface SamlForm {
   wantAssertionsSigned: boolean;
   wantResponseSigned: boolean;
   allowSha1: boolean;
+  wantAssertionsEncrypted: boolean;
+  allowRsa15KeyTransport: boolean;
   sloUrl: string;
+  sloBinding: 'redirect' | 'post';
   clockSkewSeconds: string;
   subjectAttribute: string;
   usernameSource: 'nameId' | 'email' | 'attribute';
@@ -68,7 +71,10 @@ export const emptySamlForm = (): SamlForm => ({
   wantAssertionsSigned: true,
   wantResponseSigned: false,
   allowSha1: false,
+  wantAssertionsEncrypted: false,
+  allowRsa15KeyTransport: false,
   sloUrl: '',
+  sloBinding: 'redirect',
   clockSkewSeconds: '60',
   subjectAttribute: '',
   usernameSource: 'email',
@@ -104,7 +110,10 @@ export function samlFormFromConfig(
     wantAssertionsSigned: config.wantAssertionsSigned,
     wantResponseSigned: config.wantResponseSigned,
     allowSha1: config.allowSha1,
+    wantAssertionsEncrypted: config.wantAssertionsEncrypted ?? false,
+    allowRsa15KeyTransport: config.allowRsa15KeyTransport ?? false,
     sloUrl: config.sloUrl ?? '',
+    sloBinding: config.sloBinding ?? 'redirect',
     clockSkewSeconds: String(config.clockSkewSeconds),
     subjectAttribute: config.subjectAttribute ?? '',
     usernameSource: config.usernameSource,
@@ -125,6 +134,7 @@ export function applyMetadata(form: SamlForm, m: SamlMetadataFields): SamlForm {
     certificates: m.signingCertificates.map((c) => c.trim()).join('\n'),
     nameIdFormat: m.nameIdFormat,
     sloUrl: m.sloUrl ?? '',
+    sloBinding: m.sloBinding ?? form.sloBinding,
     signAuthnRequests: m.signAuthnRequests ?? form.signAuthnRequests,
   };
 }
@@ -143,7 +153,10 @@ export function samlConfigFromForm(form: SamlForm): Partial<SamlIdpConfig> {
     wantAssertionsSigned: form.wantAssertionsSigned,
     wantResponseSigned: form.wantResponseSigned,
     allowSha1: form.allowSha1,
+    wantAssertionsEncrypted: form.wantAssertionsEncrypted,
+    allowRsa15KeyTransport: form.allowRsa15KeyTransport,
     sloUrl: opt(form.sloUrl),
+    sloBinding: form.sloBinding,
     clockSkewSeconds: Number.isFinite(skew) ? skew : 60,
     subjectAttribute: opt(form.subjectAttribute),
     usernameSource: form.usernameSource,
@@ -171,5 +184,6 @@ export function previewSpEndpoints(
     entityId: `${base}/metadata`,
     acsUrl: `${base}/acs`,
     metadataUrl: `${base}/metadata`,
+    sloUrl: `${base}/slo`,
   };
 }

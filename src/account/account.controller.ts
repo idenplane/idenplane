@@ -50,6 +50,10 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { ORG_INVITATION_COOKIE } from './organization-invitation.controller.js';
 import { serverText } from '../theme/server-messages.js';
+import {
+  SamlBrokerLogoutService,
+  type UpstreamSamlSession,
+} from '../broker/saml/saml-broker-logout.service.js';
 
 /** The outcome of re-entering the current password on the account page. */
 type CurrentPasswordCheck = 'ok' | 'wrong' | 'locked';
@@ -83,6 +87,7 @@ export class AccountController {
     private readonly sessions: SessionsService,
     private readonly bruteForce: BruteForceService,
     @Optional() private readonly themeEmail?: ThemeEmailService,
+    @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
   /**
@@ -280,6 +285,7 @@ export class AccountController {
     @Res() res: Response,
   ) {
     const sessionToken = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    let upstream: UpstreamSamlSession | null | undefined;
     if (sessionToken) {
       const tokenHash = this.crypto.sha256(sessionToken);
       // A session that signed in to SAML service providers with Single
@@ -298,6 +304,9 @@ export class AccountController {
       if (samlParticipants > 0) {
         return res.redirect(`/realms/${realm.name}/protocol/saml/logout`);
       }
+      // A session that came from a SAML identity provider with Single
+      // Logout: the IdP is told too, then the browser lands on the same page.
+      upstream = await this.samlBrokerLogout?.upstreamOf(realm, sessionToken);
       await this.prisma.loginSession
         .delete({ where: { tokenHash } })
         .catch(() => undefined);
@@ -308,7 +317,19 @@ export class AccountController {
       sameSite: 'strict',
       path: `/realms/${realm.name}`,
     });
-    return res.redirect(`/realms/${realm.name}/login?signedOut=1`);
+    const signedOut = `/realms/${realm.name}/login?signedOut=1`;
+    if (
+      upstream &&
+      (await this.samlBrokerLogout?.startLogout(
+        realm,
+        upstream,
+        signedOut,
+        res,
+      ))
+    ) {
+      return;
+    }
+    return res.redirect(signedOut);
   }
 
   @Post('profile')

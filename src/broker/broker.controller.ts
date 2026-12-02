@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -24,6 +25,12 @@ import {
   SAML_BROKER_COOKIE,
   SamlBrokerService,
 } from './saml/saml-broker.service.js';
+import { SamlBrokerLogoutService } from './saml/saml-broker-logout.service.js';
+import {
+  SamlRequestError,
+  parseRedirectQuery,
+  type RedirectQuery,
+} from '../saml/saml-request-verifier.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { LoginFlowService } from '../login/login-flow.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
@@ -47,6 +54,7 @@ export class BrokerController {
     private readonly loginFlow: LoginFlowService,
     private readonly flowRuntime: FlowRuntimeService,
     private readonly samlBroker: SamlBrokerService,
+    private readonly samlBrokerLogout: SamlBrokerLogoutService,
   ) {}
 
   @Get(':alias/login')
@@ -267,7 +275,7 @@ export class BrokerController {
       const cookie = (req.cookies as Record<string, unknown> | undefined)?.[
         SAML_BROKER_COOKIE
       ];
-      const { state, identity } = await this.samlBroker.complete(
+      const { state, identity, upstream } = await this.samlBroker.complete(
         realm,
         alias,
         id,
@@ -277,9 +285,109 @@ export class BrokerController {
         SAML_BROKER_COOKIE,
         this.samlBroker.cookieOptions(realm, alias),
       );
+      if (identity && upstream) {
+        // For Single Logout: joins the SSO session this sign-in leads to.
+        await this.samlBrokerLogout.recordSignIn(
+          realm,
+          identity.idp,
+          identity.external.sub,
+          upstream,
+          res,
+        );
+      }
       await this.finishFederated(realm, alias, state, identity, req, res);
     } catch (err) {
       this.renderBrokerError(realm, err, req, res);
+    }
+  }
+
+  @Get(':alias/saml/slo')
+  @ApiOperation({
+    summary:
+      'SAML Single Logout from the identity provider (HTTP-Redirect binding)',
+  })
+  @ApiResponse({
+    status: 302,
+    description:
+      'A LogoutResponse to the IdP, or on to where the sign-out was going',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  async samlSloRedirect(
+    @CurrentRealm() realm: Realm,
+    @Param('alias') alias: string,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    try {
+      const url = req.originalUrl ?? req.url;
+      const i = url.indexOf('?');
+      let query: RedirectQuery;
+      try {
+        query = parseRedirectQuery(i < 0 ? '' : url.slice(i + 1));
+      } catch (err) {
+        throw new BadRequestException(
+          err instanceof SamlRequestError
+            ? err.publicMessage
+            : 'Invalid SAML message',
+        );
+      }
+      await this.samlBrokerLogout.handle(
+        realm,
+        alias,
+        { binding: 'redirect', query },
+        req,
+        res,
+      );
+    } catch (err) {
+      this.renderBrokerError(realm, err, req, res, 'pageTitleRequestError');
+    }
+  }
+
+  @Post(':alias/saml/slo')
+  @ApiOperation({
+    summary:
+      'SAML Single Logout from the identity provider (HTTP-POST binding)',
+  })
+  @ApiResponse({
+    status: 303,
+    description: 'On to where the sign-out was going (a LogoutResponse)',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Auto-submitting LogoutResponse to the IdP (a LogoutRequest)',
+  })
+  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  async samlSloPost(
+    @CurrentRealm() realm: Realm,
+    @Param('alias') alias: string,
+    @Body('SAMLRequest') samlRequest: unknown,
+    @Body('SAMLResponse') samlResponse: unknown,
+    @Body('RelayState') relayState: unknown,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    try {
+      if (
+        (samlRequest !== undefined && typeof samlRequest !== 'string') ||
+        (samlResponse !== undefined && typeof samlResponse !== 'string') ||
+        (relayState !== undefined && typeof relayState !== 'string')
+      ) {
+        throw new BadRequestException('Invalid SAML message');
+      }
+      await this.samlBrokerLogout.handle(
+        realm,
+        alias,
+        {
+          binding: 'post',
+          samlRequest,
+          samlResponse,
+          relayState,
+        },
+        req,
+        res,
+      );
+    } catch (err) {
+      this.renderBrokerError(realm, err, req, res, 'pageTitleRequestError');
     }
   }
 
@@ -334,6 +442,9 @@ export class BrokerController {
     err: unknown,
     req: Request,
     res: Response,
+    title:
+      | 'pageTitleSignInFailed'
+      | 'pageTitleRequestError' = 'pageTitleSignInFailed',
   ): void {
     const status = err instanceof HttpException ? err.getStatus() : 400;
     res.status(status);
@@ -343,8 +454,8 @@ export class BrokerController {
       'login',
       'error',
       {
-        pageTitle: serverText('pageTitleSignInFailed'),
-        errorTitle: serverText('pageTitleSignInFailed'),
+        pageTitle: serverText(title),
+        errorTitle: serverText(title),
         errorMessage: this.describeBrokerError(err),
       },
       req,

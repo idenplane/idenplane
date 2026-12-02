@@ -833,6 +833,7 @@ model LoginSession {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   samlParticipants SamlSessionParticipant[]
+  samlBrokerSessions SamlBrokerSession[]
 
   @@map("login_sessions")
 }
@@ -1150,6 +1151,8 @@ model IdentityProvider {
   federatedIdentities FederatedIdentity[]
   samlRequests        SamlBrokerRequest[]
   samlAssertionIds    SamlBrokerAssertionId[]
+  samlEncryptionKey   SamlBrokerEncryptionKey?
+  samlSessions        SamlBrokerSession[]
   mappers             IdentityProviderMapper[]
 
   @@unique([realmId, alias])
@@ -1258,6 +1261,58 @@ model SamlBrokerAssertionId {
   @@unique([identityProviderId, assertionId])
   @@index([expiresAt])
   @@map("saml_broker_assertion_ids")
+}
+
+/// The SP encryption key pair of a `saml` identity provider: the IdP encrypts
+/// assertions to its certificate (published in the provider's SP metadata as
+/// a KeyDescriptor use="encryption"); the broker decrypts with the private key.
+/// One per provider, made on first use, kept apart from the realm's signing
+/// keys. `privateKey` is a PEM encrypted at rest (CryptoService.encrypt);
+/// `certificate` a self-signed X.509 certificate (PEM) of its public key.
+model SamlBrokerEncryptionKey {
+  id                 String @id @default(uuid())
+  identityProviderId String @unique @map("identity_provider_id")
+  privateKey         String @map("private_key")
+  certificate        String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  identityProvider IdentityProvider @relation(fields: [identityProviderId], references: [id], onDelete: Cascade)
+
+  @@map("saml_broker_encryption_keys")
+}
+
+/// A sign-in through a `saml` identity provider that has Single Logout, with
+/// what a LogoutRequest to or from that IdP names: the NameID (with its
+/// Format and qualifiers) and the SessionIndex of the assertion.
+///
+/// Recorded when the browser finishes the SAML sign-in, bound to it by a
+/// cookie (`bindingHash`, SHA-256 of its value) until the SSO session is
+/// created, then attached to that session (`loginSessionId`) and deleted
+/// with it. `externalUserId` is the identity the IdP vouched for: the row
+/// attaches only to a session of the user linked to it.
+model SamlBrokerSession {
+  id                 String  @id @default(uuid())
+  identityProviderId String  @map("identity_provider_id")
+  loginSessionId     String? @map("login_session_id")
+  bindingHash        String? @unique @map("binding_hash")
+  externalUserId     String  @map("external_user_id")
+  nameId             String  @map("name_id")
+  nameIdFormat       String? @map("name_id_format")
+  nameQualifier      String? @map("name_qualifier")
+  spNameQualifier    String? @map("sp_name_qualifier")
+  sessionIndex       String? @map("session_index")
+  expiresAt          DateTime @map("expires_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  identityProvider IdentityProvider @relation(fields: [identityProviderId], references: [id], onDelete: Cascade)
+  loginSession     LoginSession?    @relation(fields: [loginSessionId], references: [id], onDelete: Cascade)
+
+  @@index([identityProviderId, nameId])
+  @@index([loginSessionId])
+  @@index([expiresAt])
+  @@map("saml_broker_sessions")
 }
 
 // ─── FEDERATED IDENTITIES ────────────────────────────────

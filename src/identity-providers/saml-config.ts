@@ -58,8 +58,25 @@ export interface SamlIdpConfig {
   wantResponseSigned: boolean;
   /** Accept RSA-SHA1 and SHA-1 digests. Off unless set. */
   allowSha1: boolean;
-  /** Stored only: Idenplane does not send or accept SAML logout messages. */
+  /**
+   * Refuse an assertion that is not encrypted (an EncryptedAssertion, to the
+   * provider's SP encryption key). An encrypted one is accepted either way;
+   * encryption never replaces the signature checks.
+   */
+  wantAssertionsEncrypted: boolean;
+  /**
+   * Accept RSA PKCS#1 v1.5 key transport (`rsa-1_5`) in an encrypted
+   * assertion, for an IdP that cannot use RSA-OAEP. Off unless set.
+   */
+  allowRsa15KeyTransport: boolean;
+  /**
+   * The IdP's Single Logout endpoint. Set: a sign-in records the NameID and
+   * SessionIndex, signing out of Idenplane sends a LogoutRequest there, and
+   * the IdP's own LogoutRequests are answered there.
+   */
   sloUrl: string | null;
+  /** How LogoutRequests and LogoutResponses reach `sloUrl`. */
+  sloBinding: SamlSsoBinding;
   /** Allowed clock difference with the IdP, in seconds. */
   clockSkewSeconds: number;
   /**
@@ -87,6 +104,9 @@ export const SAML_CONFIG_DEFAULTS = {
   wantAssertionsSigned: true,
   wantResponseSigned: false,
   allowSha1: false,
+  wantAssertionsEncrypted: false,
+  allowRsa15KeyTransport: false,
+  sloBinding: 'redirect' as SamlSsoBinding,
   clockSkewSeconds: SAML_CONFIG_LIMITS.defaultClockSkewSeconds,
   usernameSource: 'email' as SamlUsernameSource,
 };
@@ -133,7 +153,10 @@ const KEYS: ReadonlySet<string> = new Set([
   'wantAssertionsSigned',
   'wantResponseSigned',
   'allowSha1',
+  'wantAssertionsEncrypted',
+  'allowRsa15KeyTransport',
   'sloUrl',
+  'sloBinding',
   'clockSkewSeconds',
   'subjectAttribute',
   'usernameSource',
@@ -328,6 +351,18 @@ export function validateSamlConfig(input: unknown): SamlConfigResult {
     SAML_CONFIG_DEFAULTS.wantResponseSigned,
   );
   const allowSha1 = bool('allowSha1', SAML_CONFIG_DEFAULTS.allowSha1);
+  const wantAssertionsEncrypted = bool(
+    'wantAssertionsEncrypted',
+    SAML_CONFIG_DEFAULTS.wantAssertionsEncrypted,
+  );
+  const allowRsa15KeyTransport = bool(
+    'allowRsa15KeyTransport',
+    SAML_CONFIG_DEFAULTS.allowRsa15KeyTransport,
+  );
+  const sloBindingRaw = raw['sloBinding'] ?? SAML_CONFIG_DEFAULTS.sloBinding;
+  if (sloBindingRaw !== 'redirect' && sloBindingRaw !== 'post') {
+    errors.push("samlConfig.sloBinding must be 'redirect' or 'post'");
+  }
 
   let sloUrl: string | null = null;
   if (
@@ -432,7 +467,10 @@ export function validateSamlConfig(input: unknown): SamlConfigResult {
       wantAssertionsSigned,
       wantResponseSigned,
       allowSha1,
+      wantAssertionsEncrypted,
+      allowRsa15KeyTransport,
       sloUrl,
+      sloBinding: sloBindingRaw as SamlSsoBinding,
       clockSkewSeconds,
       subjectAttribute,
       usernameSource: usernameSource as SamlUsernameSource,

@@ -26,6 +26,7 @@ import { ScopesModule } from './scopes/scopes.module.js';
 import { LoginModule } from './login/login.module.js';
 import { IdentityProvidersModule } from './identity-providers/identity-providers.module.js';
 import { BrokerModule } from './broker/broker.module.js';
+import { SamlBrokerLogoutModule } from './broker/saml/saml-broker-logout.module.js';
 import { ConsentModule } from './consent/consent.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
@@ -133,6 +134,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     SessionsModule,
     IdentityProvidersModule,
     BrokerModule,
+    SamlBrokerLogoutModule,
     AccountModule,
     ClientScopesModule,
     DeviceModule,

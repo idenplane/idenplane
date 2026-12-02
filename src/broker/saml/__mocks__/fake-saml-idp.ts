@@ -1,4 +1,12 @@
-import { generateKeyPairSync, randomBytes } from 'node:crypto';
+import {
+  X509Certificate,
+  constants,
+  createCipheriv,
+  createHash,
+  generateKeyPairSync,
+  publicEncrypt,
+  randomBytes,
+} from 'node:crypto';
 import { SignedXml } from 'xml-crypto';
 import { spCertificatePem } from '../saml-sp-credentials.js';
 
@@ -81,6 +89,8 @@ export interface FakeResponseOptions {
   sha1?: boolean;
   /** Raw XML placed in the Assertion after the AuthnStatement. */
   extraStatements?: string;
+  /** Encrypt the (signed) assertion to this SP encryption certificate. */
+  encrypt?: FakeEncryptOptions;
 }
 
 const esc = (s: string) =>
@@ -175,6 +185,7 @@ export function responseXml(o: FakeResponseOptions): string {
   if (o.signAssertion ?? true) {
     assertion = signElement(assertion, assertionId, key, o.sha1);
   }
+  if (o.encrypt) assertion = encryptAssertion(assertion, o.encrypt);
   const now = o.issueInstant ?? new Date();
   const destination =
     o.destination === null
@@ -203,3 +214,170 @@ export function responseXml(o: FakeResponseOptions): string {
 /** The SAMLResponse form value. */
 export const encodeResponse = (xml: string) =>
   Buffer.from(xml, 'utf-8').toString('base64');
+
+// ─── ASSERTION ENCRYPTION (as an IdP encrypts) ─────────
+
+const XENC = 'http://www.w3.org/2001/04/xmlenc#';
+const XENC11 = 'http://www.w3.org/2009/xmlenc11#';
+const DSIG = 'http://www.w3.org/2000/09/xmldsig#';
+
+export const ENC = {
+  aes128gcm: `${XENC11}aes128-gcm`,
+  aes256gcm: `${XENC11}aes256-gcm`,
+  aes128cbc: `${XENC}aes128-cbc`,
+  aes256cbc: `${XENC}aes256-cbc`,
+  tripleDes: `${XENC}tripledes-cbc`,
+  rsaOaepMgf1p: `${XENC}rsa-oaep-mgf1p`,
+  rsaOaep: `${XENC11}rsa-oaep`,
+  rsa15: `${XENC}rsa-1_5`,
+} as const;
+
+const HASH_URI: Record<string, string> = {
+  sha1: `${DSIG}sha1`,
+  sha256: `${XENC}sha256`,
+  sha512: `${XENC}sha512`,
+};
+
+export interface FakeEncryptOptions {
+  /** The SP's encryption certificate (PEM). */
+  certificatePem: string;
+  /** Content algorithm URI (default AES-256-GCM). */
+  dataAlgorithm?: string;
+  /** Key transport URI (default rsa-oaep-mgf1p). */
+  keyAlgorithm?: string;
+  /** OAEP digest (default sha1; written as DigestMethod unless sha1). */
+  digest?: 'sha1' | 'sha256' | 'sha512';
+  /** xmlenc11#rsa-oaep MGF1 digest (default: none written, i.e. sha1). */
+  mgf?: 'sha1' | 'sha256' | 'sha512';
+  /** EncryptedKey inside EncryptedData/KeyInfo (default) or next to it. */
+  keyPlacement?: 'keyinfo' | 'sibling';
+  /** EncryptedKey Recipient attribute. */
+  recipient?: string;
+  /** Content key to use (default random of the cipher's length). */
+  contentKey?: Buffer;
+}
+
+const CIPHERS: Record<string, { name: string; key: number; iv: number }> = {
+  [ENC.aes128gcm]: { name: 'aes-128-gcm', key: 16, iv: 12 },
+  [ENC.aes256gcm]: { name: 'aes-256-gcm', key: 32, iv: 12 },
+  [ENC.aes128cbc]: { name: 'aes-128-cbc', key: 16, iv: 16 },
+  [ENC.aes256cbc]: { name: 'aes-256-cbc', key: 32, iv: 16 },
+};
+
+function mgf1(seed: Buffer, length: number, hash: string): Buffer {
+  const out: Buffer[] = [];
+  for (let c = 0; Buffer.concat(out).length < length; c++) {
+    const counter = Buffer.alloc(4);
+    counter.writeUInt32BE(c);
+    out.push(createHash(hash).update(seed).update(counter).digest());
+  }
+  return Buffer.concat(out).subarray(0, length);
+}
+
+/** RSAES-OAEP encryption with separate digest and MGF1 digest. */
+function oaepEncrypt(
+  key: X509Certificate['publicKey'],
+  message: Buffer,
+  digest: string,
+  mgf: string,
+): Buffer {
+  const k = Math.ceil((key.asymmetricKeyDetails?.modulusLength ?? 0) / 8);
+  const lHash = createHash(digest).digest();
+  const hLen = lHash.length;
+  const ps = Buffer.alloc(k - message.length - 2 * hLen - 2);
+  const db = Buffer.concat([lHash, ps, Buffer.from([1]), message]);
+  const seed = randomBytes(hLen);
+  const dbMask = mgf1(seed, db.length, mgf);
+  const maskedDb = Buffer.from(db.map((b, i) => b ^ dbMask[i]));
+  const seedMask = mgf1(maskedDb, hLen, mgf);
+  const maskedSeed = Buffer.from(seed.map((b, i) => b ^ seedMask[i]));
+  const em = Buffer.concat([Buffer.from([0]), maskedSeed, maskedDb]);
+  return publicEncrypt({ key, padding: constants.RSA_NO_PADDING }, em);
+}
+
+/** The content key encrypted as the options say (base64). */
+function wrapKey(cek: Buffer, o: FakeEncryptOptions): string {
+  const key = new X509Certificate(o.certificatePem).publicKey;
+  const algorithm = o.keyAlgorithm ?? ENC.rsaOaepMgf1p;
+  if (algorithm === ENC.rsa15) {
+    return publicEncrypt(
+      { key, padding: constants.RSA_PKCS1_PADDING },
+      cek,
+    ).toString('base64');
+  }
+  const digest = o.digest ?? 'sha1';
+  const mgf = algorithm === ENC.rsaOaep ? (o.mgf ?? 'sha1') : 'sha1';
+  if (digest === mgf) {
+    return publicEncrypt(
+      { key, padding: constants.RSA_PKCS1_OAEP_PADDING, oaepHash: digest },
+      cek,
+    ).toString('base64');
+  }
+  return oaepEncrypt(key, cek, digest, mgf).toString('base64');
+}
+
+/** An `xenc:EncryptedKey` for the options. */
+function encryptedKeyXml(cek: Buffer, o: FakeEncryptOptions): string {
+  const algorithm = o.keyAlgorithm ?? ENC.rsaOaepMgf1p;
+  const digest =
+    algorithm !== ENC.rsa15 && o.digest && o.digest !== 'sha1'
+      ? `<ds:DigestMethod xmlns:ds="${DSIG}" Algorithm="${HASH_URI[o.digest]}"/>`
+      : '';
+  const mgf =
+    algorithm === ENC.rsaOaep && o.mgf
+      ? `<xenc11:MGF xmlns:xenc11="${XENC11}" Algorithm="${XENC11}mgf1${o.mgf}"/>`
+      : '';
+  const recipient = o.recipient ? ` Recipient="${esc(o.recipient)}"` : '';
+  return (
+    `<xenc:EncryptedKey xmlns:xenc="${XENC}"${recipient}>` +
+    `<xenc:EncryptionMethod Algorithm="${algorithm}">${digest}${mgf}</xenc:EncryptionMethod>` +
+    `<xenc:CipherData><xenc:CipherValue>${wrapKey(cek, o)}</xenc:CipherValue></xenc:CipherData>` +
+    `</xenc:EncryptedKey>`
+  );
+}
+
+/** Encrypts content bytes: IV, ciphertext and (GCM) tag, base64. */
+export function encryptContent(
+  plain: Buffer,
+  dataAlgorithm: string,
+  cek: Buffer,
+): string {
+  const c = CIPHERS[dataAlgorithm];
+  const iv = randomBytes(c.iv);
+  if (c.name.endsWith('gcm')) {
+    const cipher = createCipheriv(c.name as 'aes-256-gcm', cek, iv);
+    const body = Buffer.concat([cipher.update(plain), cipher.final()]);
+    return Buffer.concat([iv, body, cipher.getAuthTag()]).toString('base64');
+  }
+  const cipher = createCipheriv(c.name, cek, iv);
+  return Buffer.concat([iv, cipher.update(plain), cipher.final()]).toString(
+    'base64',
+  );
+}
+
+/**
+ * `saml:EncryptedAssertion` holding `plaintext` (normally a signed
+ * Assertion), encrypted to the SP's certificate as the options say.
+ */
+export function encryptAssertion(
+  plaintext: string,
+  o: FakeEncryptOptions,
+): string {
+  const dataAlgorithm = o.dataAlgorithm ?? ENC.aes256gcm;
+  const cek = o.contentKey ?? randomBytes(CIPHERS[dataAlgorithm]?.key ?? 32);
+  const content = CIPHERS[dataAlgorithm]
+    ? encryptContent(Buffer.from(plaintext, 'utf-8'), dataAlgorithm, cek)
+    : randomBytes(64).toString('base64');
+  const key = encryptedKeyXml(cek, o);
+  const inline = (o.keyPlacement ?? 'keyinfo') === 'keyinfo';
+  return (
+    `<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">` +
+    `<xenc:EncryptedData xmlns:xenc="${XENC}" Type="${XENC}Element">` +
+    `<xenc:EncryptionMethod Algorithm="${dataAlgorithm}"/>` +
+    (inline ? `<ds:KeyInfo xmlns:ds="${DSIG}">${key}</ds:KeyInfo>` : '') +
+    `<xenc:CipherData><xenc:CipherValue>${content}</xenc:CipherValue></xenc:CipherData>` +
+    `</xenc:EncryptedData>` +
+    (inline ? '' : key) +
+    `</saml:EncryptedAssertion>`
+  );
+}

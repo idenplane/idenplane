@@ -26,6 +26,7 @@ function cryptoWithKey(key: string | undefined): CryptoService {
 function fakeDb(opts: {
   realms?: Array<Record<string, unknown>>;
   webhooks?: Array<{ id: string; secret: string }>;
+  samlKeys?: Array<{ id: string; privateKey: string }>;
   keyCheck?: { keyCheck: string; sweepVersion: number } | null;
 }) {
   const writes: string[] = [];
@@ -53,6 +54,10 @@ function fakeDb(opts: {
     webhook: {
       findMany: jest.fn(() => Promise.resolve(opts.webhooks ?? [])),
       updateMany: record('webhook.updateMany', { count: 1 }),
+    },
+    samlBrokerEncryptionKey: {
+      findMany: jest.fn(() => Promise.resolve(opts.samlKeys ?? [])),
+      updateMany: record('samlBrokerEncryptionKey.updateMany', { count: 1 }),
     },
     nhiCredential: { findMany: jest.fn(empty) },
     realm: {
@@ -239,6 +244,27 @@ describe('SecretsAtRestService key rotation', () => {
     const keyCheck = updates['encryptionKeyCheck.update'][0].data.keyCheck;
     expect(rotating.open(keyCheck)?.slot).toBe('current');
     expect(rotating.decrypt(keyCheck)).toBe(KEY_CHECK_PLAINTEXT);
+  });
+
+  it('re-encrypts SAML SP encryption keys under the previous key', async () => {
+    const { prisma, writes, updates } = fakeDb({
+      keyCheck: underOld,
+      samlKeys: [{ id: 'k', privateKey: oldKey.encrypt('pem') }],
+    });
+    const result = await new SecretsAtRestService(
+      prisma as any,
+      rotating,
+    ).run();
+    expect(writes).toEqual([
+      'samlBrokerEncryptionKey.updateMany',
+      'encryptionKeyCheck.update',
+    ]);
+    expect(result.encrypted).toEqual({ saml_broker_encryption_keys: 1 });
+    const moved = updates['samlBrokerEncryptionKey.updateMany'][0].data;
+    expect(rotating.open(moved.privateKey)).toEqual({
+      plaintext: 'pem',
+      slot: 'current',
+    });
   });
 
   it('leaves values already under the current key alone', async () => {

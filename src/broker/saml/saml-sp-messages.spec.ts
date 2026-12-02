@@ -57,6 +57,7 @@ describe('SP endpoints', () => {
       acsUrl: 'https://iam.example.com/realms/acme/broker/okta/saml/acs',
       metadataUrl:
         'https://iam.example.com/realms/acme/broker/okta/saml/metadata',
+      sloUrl: 'https://iam.example.com/realms/acme/broker/okta/saml/slo',
     });
     expect(sp.entityId).not.toBe('https://iam.example.com/realms/acme');
   });
@@ -176,6 +177,58 @@ describe('SP certificate and metadata', () => {
     expect(xml).not.toContain('use="encryption"');
     expect(xml).not.toContain('SingleLogoutService');
   });
+
+  it('publishes the encryption certificate with its algorithms, and the SLO endpoint when the IdP has one', async () => {
+    const pem = await spCertificatePem(realmKey, 'acme');
+    const encryption = await makeFakeIdp();
+    const xml = buildSpMetadata({
+      sp,
+      certificatePem: pem,
+      encryptionCertificatePem: encryption.certificatePem,
+      config: {
+        signAuthnRequests: false,
+        wantAssertionsSigned: true,
+        nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        sloUrl: 'https://login.example/slo',
+        allowRsa15KeyTransport: false,
+      },
+    });
+    const descriptor =
+      /<md:KeyDescriptor use="encryption">[\s\S]*?<\/md:KeyDescriptor>/.exec(
+        xml,
+      )![0];
+    expect(descriptor).toContain(pemBody(encryption.certificatePem));
+    expect(descriptor).toContain(
+      'Algorithm="http://www.w3.org/2009/xmlenc11#aes256-gcm"',
+    );
+    expect(descriptor).toContain(
+      'Algorithm="http://www.w3.org/2001/04/xmlenc#rsa-oaep-mgf1p"',
+    );
+    expect(descriptor).not.toContain('rsa-1_5');
+    expect(xml).toContain(
+      `<md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="${sp.sloUrl}"/>`,
+    );
+    expect(xml).toContain(
+      `<md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="${sp.sloUrl}"/>`,
+    );
+    // The signing KeyDescriptor still comes first, as before.
+    expect(xml.indexOf('use="signing"')).toBeLessThan(
+      xml.indexOf('use="encryption"'),
+    );
+
+    const withRsa15 = buildSpMetadata({
+      sp,
+      certificatePem: pem,
+      encryptionCertificatePem: encryption.certificatePem,
+      config: {
+        signAuthnRequests: false,
+        wantAssertionsSigned: true,
+        nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        allowRsa15KeyTransport: true,
+      },
+    });
+    expect(withRsa15).toContain('xmlenc#rsa-1_5');
+  });
 });
 
 describe('parseIdpMetadata', () => {
@@ -205,8 +258,33 @@ describe('parseIdpMetadata', () => {
       signingCertificates: [certificateToPem(idp.certificatePem)],
       nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
       sloUrl: 'https://login.example/slo',
+      sloBinding: 'redirect',
       signAuthnRequests: true,
     });
+  });
+
+  it('takes a POST SingleLogoutService when there is no Redirect one, and ignores SOAP', async () => {
+    const idp = await makeFakeIdp();
+    const xml = metadata(pemBody(idp.certificatePem))
+      .replace(
+        'Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://login.example/slo"',
+        'Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://login.example/soap"',
+      )
+      .replace(
+        '<NameIDFormat>urn:oasis:names:tc:SAML:1.1',
+        '<SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST" Location="https://login.example/slo-post"/><NameIDFormat>urn:oasis:names:tc:SAML:1.1',
+      );
+    expect(parseIdpMetadata(xml)).toMatchObject({
+      sloUrl: 'https://login.example/slo-post',
+      sloBinding: 'post',
+    });
+    const soapOnly = metadata(pemBody(idp.certificatePem)).replace(
+      'Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="https://login.example/slo"',
+      'Binding="urn:oasis:names:tc:SAML:2.0:bindings:SOAP" Location="https://login.example/soap"',
+    );
+    const fields = parseIdpMetadata(soapOnly);
+    expect(fields.sloUrl).toBeNull();
+    expect(fields).not.toHaveProperty('sloBinding');
   });
 
   it('refuses a DTD', () => {

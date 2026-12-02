@@ -56,6 +56,28 @@ describe('SessionIssuer', () => {
     expect(usage.record).toHaveBeenCalledWith('realm-1', 'user-1');
   });
 
+  it('hands a SAML sign-in just finished to the new session, for Single Logout', async () => {
+    delete process.env[ENV];
+    const samlBrokerLogout = {
+      attachToSession: jest.fn().mockResolvedValue(undefined),
+    };
+    const withSlo = new SessionIssuer(
+      login as never,
+      resolver as never,
+      usage as never,
+      undefined,
+      samlBrokerLogout as never,
+    );
+    await withSlo.issue(realm, user, {}, req, res as never);
+    expect(samlBrokerLogout.attachToSession).toHaveBeenCalledWith(
+      realm,
+      'user-1',
+      'session',
+      req,
+      res,
+    );
+  });
+
   it('issues built-in sessions where the resolver says legacy', async () => {
     process.env[ENV] = 'true';
     resolver.resolve.mockResolvedValue({ kind: 'legacy' });

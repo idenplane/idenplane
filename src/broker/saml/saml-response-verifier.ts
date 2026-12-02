@@ -9,9 +9,19 @@
  * 2. `parseStrictXml` (shared with the IdP side): no DTD or entity (no
  *    XXE), no comment, processing instruction or CDATA, one root, no ID
  *    value used twice. Any xmldom warning is fatal.
- * 3. {@link readResponse} / {@link readAssertion}: the schema shape of
+ * 3. {@link readResponse} / {@link checkAssertion}: the schema shape of
  *    Response, Assertion and Subject (each child in order and at most as
- *    often as the schema allows); encrypted elements refused.
+ *    often as the schema allows). An EncryptedAssertion is accepted only as
+ *    the Response's child; EncryptedID and EncryptedAttribute are refused.
+ * 3a. {@link decryptAssertion}: an EncryptedAssertion is decrypted with the
+ *    provider's SP encryption key (saml-xml-encryption.ts), taken from the
+ *    signed Response's bytes when the Response is signed (the ciphertext is
+ *    then authenticated before it is decrypted). The plaintext is parsed
+ *    with the same strict parser, must be exactly one Assertion, and goes
+ *    through steps 4 to 6 like a plain one: encryption never stands in for
+ *    a signature. While the plaintext is not yet authenticated (an
+ *    unsigned Response), every failure has the same public message, so the
+ *    sender learns nothing about the plaintext (no padding oracle).
  * 4. {@link verifyElementSignature}: a Signature must be a direct child of
  *    the element it signs, with one Reference to that element's ID and
  *    allow-listed algorithms only (RSA-SHA256/512; RSA-SHA1 only with
@@ -48,13 +58,19 @@ import {
   q,
 } from '../../saml/saml-request-verifier.js';
 import { NAMEID_FORMATS } from '../../identity-providers/saml-config.js';
+import {
+  SamlDecryptionError,
+  XMLENC_NS,
+  decryptEncryptedAssertion,
+  inScopeNamespaces,
+  type SamlDecryptionKey,
+} from './saml-xml-encryption.js';
 
 export const SHA1_SIGNATURE_ALGORITHM =
   'http://www.w3.org/2000/09/xmldsig#rsa-sha1';
 export const SHA1_DIGEST_ALGORITHM = 'http://www.w3.org/2000/09/xmldsig#sha1';
 export const STATUS_SUCCESS = 'urn:oasis:names:tc:SAML:2.0:status:Success';
 export const BEARER = 'urn:oasis:names:tc:SAML:2.0:cm:bearer';
-const XMLENC_NS = 'http://www.w3.org/2001/04/xmlenc#';
 
 /** Largest SAMLResponse accepted, base64 as posted. */
 export const MAX_SAML_RESPONSE_LENGTH = 512 * 1024;
@@ -90,6 +106,12 @@ export class SamlStatusError extends SamlResponseError {
 }
 
 const SIGNATURE_FAILED = 'The identity provider’s signature is not valid.';
+/**
+ * The one message for any failure while an encrypted assertion is not yet
+ * authenticated (see step 3a).
+ */
+export const ENCRYPTED_ASSERTION_FAILED =
+  'The identity provider’s encrypted assertion could not be decrypted and verified.';
 
 /** What the ACS expects of a response. */
 export interface SamlResponseExpectations {
@@ -109,6 +131,10 @@ export interface SamlResponseExpectations {
   clockSkewSeconds: number;
   /** The configured NameID format; `unspecified` accepts any. */
   nameIdFormat: string;
+  /** Refuse an assertion that is not encrypted. */
+  wantAssertionsEncrypted?: boolean;
+  /** The SP encryption key; without it an EncryptedAssertion is refused. */
+  decryption?: SamlDecryptionKey | null;
   /** For tests; defaults to Date.now(). */
   now?: number;
 }
@@ -120,6 +146,9 @@ export interface VerifiedSamlAssertion {
   issuer: string;
   nameId: string;
   nameIdFormat: string | null;
+  /** The NameID NameQualifier and SPNameQualifier, for a LogoutRequest. */
+  nameQualifier: string | null;
+  spNameQualifier: string | null;
   sessionIndex: string | null;
   /** Attribute name → its text values. */
   attributes: Record<string, string[]>;
@@ -130,6 +159,8 @@ export interface VerifiedSamlAssertion {
   replayUntil: number;
   /** Which signatures were present and verified. */
   signed: { response: boolean; assertion: boolean };
+  /** The assertion came encrypted (an EncryptedAssertion). */
+  encrypted: boolean;
 }
 
 // ─── DECODING AND PARSING ───────────────────────────────
@@ -236,6 +267,7 @@ const RESPONSE_CHILDREN = [
   spec(SAML_PROTOCOL_NS, 'Extensions', 2, 0, 1),
   spec(SAML_PROTOCOL_NS, 'Status', 3, 1, 1),
   spec(SAML_ASSERTION_NS, 'Assertion', 4, 0, 1),
+  spec(SAML_ASSERTION_NS, 'EncryptedAssertion', 4, 0, 1),
 ] as const;
 
 const ASSERTION_CHILDREN = [
@@ -287,27 +319,44 @@ function checkVersion(el: Element, what: string): void {
 }
 
 /**
- * Anything encrypted is refused before any other check, with a message
- * that says so: the broker does not decrypt (no xml-encryption support).
+ * Encrypted parts other than one EncryptedAssertion directly in the
+ * Response (an EncryptedID or EncryptedAttribute, encrypted data anywhere
+ * else) are refused before any other check, with a message that says so.
+ * In a decrypted assertion (`decrypted`) nothing may be encrypted.
  */
-function refuseEncryption(doc: Document): void {
-  for (const name of [
-    'EncryptedAssertion',
-    'EncryptedID',
-    'EncryptedAttribute',
-  ]) {
+function refuseUnsupportedEncryption(doc: Document, decrypted = false): void {
+  for (const name of ['EncryptedID', 'EncryptedAttribute']) {
     if (doc.getElementsByTagNameNS(SAML_ASSERTION_NS, name).length) {
       throw new SamlResponseError(
         `the response has an ${name}`,
-        'The identity provider encrypted the assertion. Idenplane does not support encrypted assertions: turn assertion encryption off for this application at the identity provider.',
+        'The identity provider encrypted the NameID or attributes on their own, which Idenplane does not support: have it encrypt the whole assertion instead.',
       );
     }
   }
-  if (doc.getElementsByTagNameNS(XMLENC_NS, 'EncryptedData').length) {
-    throw new SamlResponseError(
-      'the response has xenc:EncryptedData',
-      'The identity provider encrypted part of the response. Idenplane does not support encrypted assertions.',
-    );
+  for (const el of Array.from(
+    doc.getElementsByTagNameNS(SAML_ASSERTION_NS, 'EncryptedAssertion'),
+  )) {
+    if (decrypted || el.parentNode !== doc.documentElement) {
+      throw new SamlResponseError(
+        'an EncryptedAssertion is not a child of the Response',
+      );
+    }
+  }
+  for (const el of Array.from(
+    doc.getElementsByTagNameNS(XMLENC_NS, 'EncryptedData'),
+  )) {
+    const parent = el.parentNode as Element | null;
+    if (
+      decrypted ||
+      !parent ||
+      parent.nodeType !== 1 ||
+      !is(parent, SAML_ASSERTION_NS, 'EncryptedAssertion')
+    ) {
+      throw new SamlResponseError(
+        'the response has xenc:EncryptedData outside an EncryptedAssertion',
+        'The identity provider encrypted a part of the response other than the assertion, which Idenplane does not support.',
+      );
+    }
   }
 }
 
@@ -654,7 +703,7 @@ function checkAssertion(
   assertion: Element,
   exp: SamlResponseExpectations,
   now: number,
-): Omit<VerifiedSamlAssertion, 'responseId' | 'signed'> {
+): Omit<VerifiedSamlAssertion, 'responseId' | 'signed' | 'encrypted'> {
   checkVersion(assertion, 'Assertion');
   const assertionId = idOf(assertion, 'Assertion');
   const children = readChildren(assertion, ASSERTION_CHILDREN, 'Assertion');
@@ -766,6 +815,8 @@ function checkAssertion(
     issuer: exp.idpEntityId,
     nameId,
     nameIdFormat,
+    nameQualifier: attr(nameIdEl, 'NameQualifier'),
+    spNameQualifier: attr(nameIdEl, 'SPNameQualifier'),
     sessionIndex,
     attributes,
     replayUntil,
@@ -861,6 +912,196 @@ function readAttributes(statements: Element[]): Record<string, string[]> {
   return out;
 }
 
+// ─── DECRYPTION ─────────────────────────────────────────
+
+const DECRYPTION_FAILED =
+  'The identity provider’s encrypted assertion could not be decrypted. Check that it encrypts with the certificate in Idenplane’s SP metadata, with a supported algorithm.';
+
+/** A decrypted assertion, in a document of its own. */
+interface DecryptedAssertion {
+  /** The document the assertion (and its signature) was parsed from. */
+  xml: string;
+  assertion: Element;
+  /** Its enveloped signature, if it has one. */
+  signature: Element | undefined;
+}
+
+/**
+ * Decrypts an EncryptedAssertion and parses the plaintext as strictly as a
+ * response: inside a wrapper carrying the namespace declarations in scope
+ * at the EncryptedAssertion (a fragment may use a prefix declared on the
+ * Response), it must be exactly one Assertion, nothing in it encrypted,
+ * and at most one signature, the Assertion's own.
+ */
+function decryptAssertion(
+  encrypted: Element,
+  key: SamlDecryptionKey,
+): DecryptedAssertion {
+  let plaintext: string;
+  try {
+    plaintext = decryptEncryptedAssertion(encrypted, key);
+  } catch (err) {
+    if (err instanceof SamlDecryptionError) {
+      throw new SamlResponseError(
+        `the EncryptedAssertion does not decrypt: ${err.reason}`,
+        DECRYPTION_FAILED,
+      );
+    }
+    throw err;
+  }
+  // An XML declaration at the start of an Element plaintext is tolerated.
+  plaintext = plaintext.replace(/^\uFEFF?<\?xml[^<>?]*\?>/, '');
+  const declarations = [...inScopeNamespaces(encrypted)]
+    .map(
+      ([name, value]) =>
+        ` ${name}="${value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')}"`,
+    )
+    .join('');
+  const xml = `<DecryptedAssertion${declarations}>${plaintext}</DecryptedAssertion>`;
+  const doc = parseXml(xml);
+  refuseUnsupportedEncryption(doc, true);
+  const wrapper = doc.documentElement;
+  for (const node of Array.from(wrapper.childNodes)) {
+    if (node.nodeType !== 1 && (node.nodeValue ?? '').trim()) {
+      throw new SamlResponseError('the decrypted assertion has text around it');
+    }
+  }
+  const children = childElements(wrapper);
+  if (
+    children.length !== 1 ||
+    !is(children[0], SAML_ASSERTION_NS, 'Assertion')
+  ) {
+    throw new SamlResponseError(
+      'the EncryptedAssertion does not hold exactly one Assertion',
+    );
+  }
+  const assertion = children[0];
+  const signature = childElements(assertion).find((c) =>
+    is(c, XMLDSIG_NS, 'Signature'),
+  );
+  if (
+    doc.getElementsByTagNameNS(XMLDSIG_NS, 'Signature').length !==
+    (signature ? 1 : 0)
+  ) {
+    throw new SamlResponseError(
+      'the decrypted assertion has a signature on an element other than the Assertion',
+      SIGNATURE_FAILED,
+    );
+  }
+  return { xml, assertion, signature };
+}
+
+/**
+ * The encrypted-assertion path of {@link verifySamlResponse}: the same
+ * signature rules as a plain assertion (a valid signature by a configured
+ * certificate must cover the assertion: the Response's, over the
+ * ciphertext, or the Assertion's own, inside it), the Response signature
+ * checked before anything is decrypted.
+ */
+function verifyEncryptedResponse(
+  xml: string,
+  doc: Document,
+  presented: ResponseParts,
+  presentedEncrypted: Element,
+  exp: SamlResponseExpectations,
+  now: number,
+): VerifiedSamlAssertion {
+  const responseSignature = one(presented.children, 'Signature');
+  if (
+    doc.getElementsByTagNameNS(XMLDSIG_NS, 'Signature').length !==
+    (responseSignature ? 1 : 0)
+  ) {
+    throw new SamlResponseError(
+      'the response has a signature on an element other than the Response',
+      SIGNATURE_FAILED,
+    );
+  }
+  if (exp.wantResponseSigned && !responseSignature) {
+    throw new SamlResponseError(
+      'the Response is not signed and a signed Response is required',
+      'The identity provider’s response is not signed, and this provider requires a signed response.',
+    );
+  }
+  if (!exp.decryption) {
+    throw new SamlResponseError(
+      'the assertion is encrypted and no SP encryption key is set up',
+      'The identity provider encrypted the assertion, but Idenplane has no encryption key for it yet. Download Idenplane’s SP metadata again and update it at the identity provider.',
+    );
+  }
+  const keys = verificationKeys(exp.certificates);
+
+  // A signed Response: its signature is checked first, and the ciphertext
+  // decrypted is the one it covers.
+  let encrypted = presentedEncrypted;
+  if (responseSignature) {
+    const bytes = verifyElementSignature(
+      xml,
+      presented.root,
+      responseSignature,
+      keys,
+      exp.allowSha1,
+    );
+    const parts = readResponse(signedElement(bytes, presented.root));
+    checkResponse(parts, exp, now);
+    const fromSigned = parts.children.get('EncryptedAssertion') ?? [];
+    if (fromSigned.length !== 1 || parts.children.has('Assertion')) {
+      throw new SamlResponseError(
+        'the signed Response does not hold exactly one EncryptedAssertion',
+        SIGNATURE_FAILED,
+      );
+    }
+    encrypted = fromSigned[0];
+  }
+
+  let trusted: Element;
+  let assertionSigned: boolean;
+  try {
+    const decrypted = decryptAssertion(encrypted, exp.decryption);
+    assertionSigned = !!decrypted.signature;
+    if (exp.wantAssertionsSigned && !decrypted.signature) {
+      throw new SamlResponseError(
+        'the Assertion is not signed and a signed Assertion is required',
+        'The identity provider’s assertion is not signed, and this provider requires a signed assertion.',
+      );
+    }
+    if (!responseSignature && !decrypted.signature) {
+      // Encryption is not authentication: anyone can encrypt to our key.
+      throw new SamlResponseError(
+        'neither the Response nor the decrypted Assertion is signed',
+        'The identity provider’s response is not signed.',
+      );
+    }
+    if (decrypted.signature) {
+      const bytes = verifyElementSignature(
+        decrypted.xml,
+        decrypted.assertion,
+        decrypted.signature,
+        keys,
+        exp.allowSha1,
+      );
+      trusted = signedElement(bytes, decrypted.assertion);
+    } else {
+      // Covered by the Response signature, which covers the ciphertext.
+      trusted = decrypted.assertion;
+    }
+  } catch (err) {
+    if (!responseSignature && err instanceof SamlResponseError) {
+      // The plaintext is not authenticated yet: whatever failed, the
+      // sender is told the same thing.
+      throw new SamlResponseError(err.reason, ENCRYPTED_ASSERTION_FAILED);
+    }
+    throw err;
+  }
+
+  const checked = checkAssertion(trusted, exp, now);
+  return {
+    responseId: attr(presented.root, 'ID')!,
+    ...checked,
+    signed: { response: !!responseSignature, assertion: assertionSigned },
+    encrypted: true,
+  };
+}
+
 // ─── ENTRY POINT ────────────────────────────────────────
 
 /**
@@ -874,7 +1115,7 @@ export function verifySamlResponse(
 ): VerifiedSamlAssertion {
   const now = exp.now ?? Date.now();
   const doc = parseXml(xml);
-  refuseEncryption(doc);
+  refuseUnsupportedEncryption(doc);
 
   const presented = readResponse(doc.documentElement);
   // Response-level checks on the document as presented; a non-Success
@@ -882,9 +1123,31 @@ export function verifySamlResponse(
   // signature).
   checkResponse(presented, exp, now);
 
+  const presentedEncrypted = one(presented.children, 'EncryptedAssertion');
   const presentedAssertion = one(presented.children, 'Assertion');
+  if (presentedEncrypted && presentedAssertion) {
+    throw new SamlResponseError(
+      'the response has both an Assertion and an EncryptedAssertion',
+    );
+  }
+  if (presentedEncrypted) {
+    return verifyEncryptedResponse(
+      xml,
+      doc,
+      presented,
+      presentedEncrypted,
+      exp,
+      now,
+    );
+  }
   if (!presentedAssertion) {
     throw new SamlResponseError('the response has no Assertion');
+  }
+  if (exp.wantAssertionsEncrypted) {
+    throw new SamlResponseError(
+      'the assertion is not encrypted and an encrypted assertion is required',
+      'The identity provider did not encrypt the assertion, and this provider requires encrypted assertions. Turn on assertion encryption at the identity provider, with the certificate in Idenplane’s SP metadata.',
+    );
   }
 
   // Signatures may only sit on the Response and on the Assertion.
@@ -993,5 +1256,6 @@ export function verifySamlResponse(
     responseId: attr(presented.root, 'ID')!,
     ...checked,
     signed: { response: !!responseSignature, assertion: !!assertionSignature },
+    encrypted: false,
   };
 }
