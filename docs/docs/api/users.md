@@ -33,6 +33,13 @@ Returns a paginated list of users in the realm.
 | `email` | string | - | Filter by email (case-insensitive contains) |
 | `firstName` | string | - | Filter by first name |
 | `lastName` | string | - | Filter by last name |
+| `q` | string | - | Custom attributes, Keycloak syntax: space-separated `key:value` pairs that must all match, e.g. `department:sales country:DE`. Quote a value with spaces: `team:"Platform Ops"` |
+| `role` | string | - | Users who hold this realm role (with `roleClient`: this role of that client), directly, through a group or through a composite role |
+| `roleClient` | string | - | The client (`client_id` or id) of `role` |
+| `group` | string | - | Direct members of this group (id or name) |
+| `exact` | boolean | false | Match whole values (ignoring case) of `search`, `username`, `email`, `firstName`, `lastName` and `q` instead of a part |
+
+Text filters match a part of the value, ignoring case, unless `exact=true`. An unknown `role` or `group` matches no user.
 
 ### Request Example
 

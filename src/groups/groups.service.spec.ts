@@ -444,4 +444,117 @@ describe('GroupsService', () => {
       });
     });
   });
+
+  // ─── Group client roles ─────────────────────────────────
+
+  describe('group client roles', () => {
+    const client = { id: 'client-db-1', clientId: 'billing' };
+
+    it('lists only realm roles under role-mappings', async () => {
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      prisma.groupRole.findMany.mockResolvedValue([]);
+
+      await service.getGroupRoles(mockRealm, 'group-1');
+
+      expect(prisma.groupRole.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { groupId: 'group-1', role: { clientId: null } },
+        }),
+      );
+    });
+
+    it('assigns client roles, finding the client by client_id', async () => {
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      prisma.client.findFirst.mockResolvedValueOnce(client);
+      prisma.role.findMany.mockResolvedValue([
+        { id: 'role-read', name: 'invoice:read' },
+      ]);
+      prisma.groupRole.createMany.mockResolvedValue({ count: 1 });
+
+      const result = await service.assignClientRolesToGroup(
+        mockRealm,
+        'group-1',
+        'billing',
+        ['invoice:read'],
+      );
+
+      expect(result).toEqual({ assigned: ['invoice:read'] });
+      expect(prisma.role.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          clientId: 'client-db-1',
+          name: { in: ['invoice:read'] },
+        },
+      });
+      expect(prisma.groupRole.createMany).toHaveBeenCalledWith({
+        data: [{ groupId: 'group-1', roleId: 'role-read' }],
+        skipDuplicates: true,
+      });
+    });
+
+    it('finds the client by its database id too', async () => {
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      prisma.client.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(client);
+      prisma.groupRole.findMany.mockResolvedValue([
+        { role: { id: 'role-read', name: 'invoice:read' } },
+      ]);
+
+      const roles = await service.getGroupClientRoles(
+        mockRealm,
+        'group-1',
+        'client-db-1',
+      );
+
+      expect(roles).toEqual([{ id: 'role-read', name: 'invoice:read' }]);
+      expect(prisma.client.findFirst).toHaveBeenLastCalledWith({
+        where: { realmId: 'realm-1', id: 'client-db-1' },
+        select: { id: true, clientId: true },
+      });
+      expect(prisma.groupRole.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { groupId: 'group-1', role: { clientId: 'client-db-1' } },
+        }),
+      );
+    });
+
+    it('404s for a missing client role, a missing client or group', async () => {
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      prisma.client.findFirst.mockResolvedValue(client);
+      prisma.role.findMany.mockResolvedValue([]);
+      await expect(
+        service.assignClientRolesToGroup(mockRealm, 'group-1', 'billing', [
+          'ghost',
+        ]),
+      ).rejects.toThrow(/Roles not found on client 'billing': ghost/);
+
+      prisma.client.findFirst.mockResolvedValue(null);
+      await expect(
+        service.assignClientRolesToGroup(mockRealm, 'group-1', 'nope', ['x']),
+      ).rejects.toThrow(NotFoundException);
+
+      prisma.group.findFirst.mockResolvedValue(null);
+      await expect(
+        service.getGroupClientRoles(mockRealm, 'other-realm-group', 'billing'),
+      ).rejects.toThrow(NotFoundException);
+    });
+
+    it('removes client roles', async () => {
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      prisma.client.findFirst.mockResolvedValue(client);
+      prisma.role.findMany.mockResolvedValue([{ id: 'role-read' }]);
+
+      await service.removeClientRolesFromGroup(
+        mockRealm,
+        'group-1',
+        'billing',
+        ['invoice:read'],
+      );
+
+      expect(prisma.groupRole.deleteMany).toHaveBeenCalledWith({
+        where: { groupId: 'group-1', roleId: { in: ['role-read'] } },
+      });
+    });
+  });
 });

@@ -613,13 +613,37 @@ model Role {
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  realm      Realm       @relation(fields: [realmId], references: [id], onDelete: Cascade)
-  client     Client?     @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  userRoles  UserRole[]
-  groupRoles GroupRole[]
+  realm       Realm           @relation(fields: [realmId], references: [id], onDelete: Cascade)
+  client      Client?         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  userRoles   UserRole[]
+  groupRoles  GroupRole[]
+  /// The roles this one contains (it is composite when there is any).
+  composites  RoleComposite[] @relation("RoleCompositeParent")
+  /// The composite roles that contain this one.
+  compositeOf RoleComposite[] @relation("RoleCompositeChild")
 
   @@unique([realmId, clientId, name])
   @@map("roles")
+}
+
+/// A composite role's member: whoever holds the parent role also holds the
+/// child (and, transitively, every role the child contains). Realm and
+/// client roles of the same realm can be on either side. The admin API
+/// refuses a link that would close a cycle; role resolution is cycle-safe
+/// and depth-limited regardless (src/roles/effective-roles.ts).
+model RoleComposite {
+  id           String @id @default(uuid())
+  parentRoleId String @map("parent_role_id")
+  childRoleId  String @map("child_role_id")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  parentRole Role @relation("RoleCompositeParent", fields: [parentRoleId], references: [id], onDelete: Cascade)
+  childRole  Role @relation("RoleCompositeChild", fields: [childRoleId], references: [id], onDelete: Cascade)
+
+  @@unique([parentRoleId, childRoleId])
+  @@index([childRoleId])
+  @@map("role_composites")
 }
 
 // ─── USER-ROLE ASSIGNMENT ─────────────────────────────────
@@ -2869,6 +2893,15 @@ model ProxyApplication {
   emailHeader  String @default("X-Forwarded-Email") @map("email_header")
   nameHeader   String @default("X-Forwarded-Preferred-Username") @map("name_header")
   groupsHeader String @default("X-Forwarded-Groups") @map("groups_header")
+
+  /// Who may use the application once signed in. A user passes `verify` when
+  /// they have one of `allowedRoles` (realm role names, or `<clientId>:<role>`
+  /// for a client role; direct or through a group) or are a member of one of
+  /// `allowedGroups` (group names, or paths such as `/engineering/backend`; a
+  /// member of a subgroup counts as a member of its parents). Both empty: any
+  /// enabled user of the realm, as before 0.22.0.
+  allowedRoles  String[] @default([]) @map("allowed_roles")
+  allowedGroups String[] @default([]) @map("allowed_groups")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

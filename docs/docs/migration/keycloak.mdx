@@ -292,7 +292,7 @@ curl -X POST "http://localhost:3000/admin/realms/my-realm/clients/${CLIENT_ID}/r
 |---------------|-------------------|
 | Realm roles | Realm roles |
 | Client roles | Client-scoped roles |
-| Composite roles | Role compositions |
+| Composite roles | Composite roles |
 
 ### Default Roles
 
@@ -306,13 +306,13 @@ Keycloak's built-in realm roles are left out:
 
 ### Composite Roles
 
-Idenplane has no composite roles. A Keycloak composite role is imported as a plain role, without the roles it contains; assign those roles directly, or through a group.
+A Keycloak composite role is imported as a composite role with the realm and client roles it contains (`composites.realm` and `composites.client`). Keycloak's built-in roles are left out of it. A contained role that was not imported, or one that would make the role contain itself, is left out and named in the report's warnings.
 
 ---
 
 ## Group Migration
 
-Groups are imported by name, with their sub-groups. A group's `realmRoles` and `clientRoles` are **not** imported; assign roles to the groups again after the import.
+Groups are imported by name, with their sub-groups and their `realmRoles` and `clientRoles`. Users keep their group memberships (`groups`, by path) and their client roles (`clientRoles`). A role that was not imported (for example one of a Keycloak built-in client such as `realm-management`) is left out of a group with a warning.
 
 ### Group Hierarchy
 

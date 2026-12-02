@@ -121,3 +121,39 @@ export async function removeGroupRoles(
     { data: { roleNames } },
   );
 }
+
+// Client role mappings
+export async function getGroupClientRoles(
+  realmName: string,
+  groupId: string,
+  clientId: string,
+): Promise<Role[]> {
+  const { data } = await apiClient.get<Role[]>(
+    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+  );
+  return data;
+}
+
+export async function assignGroupClientRoles(
+  realmName: string,
+  groupId: string,
+  clientId: string,
+  roleNames: string[],
+): Promise<void> {
+  await apiClient.post(
+    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+    { roleNames },
+  );
+}
+
+export async function removeGroupClientRoles(
+  realmName: string,
+  groupId: string,
+  clientId: string,
+  roleNames: string[],
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/groups/${groupId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
+    { data: { roleNames } },
+  );
+}

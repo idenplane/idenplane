@@ -1,8 +1,9 @@
-import { useState, type FormEvent } from 'react';
+import { Fragment, useState, type FormEvent } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRealmRoles, createRealmRole, deleteRealmRole } from '../../api/roles';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import RoleCompositesPanel from '../../components/roles/RoleCompositesPanel';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 
@@ -14,6 +15,7 @@ export default function RoleListPage() {
   const [showCreate, setShowCreate] = useState(false);
   const [newRole, setNewRole] = useState({ name: '', description: '' });
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<string | null>(null);
 
   const { data: roles, isLoading, error } = useQuery({
     queryKey: ['roles', name],
@@ -155,6 +157,9 @@ export default function RoleListPage() {
                 Description
               </th>
               <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                Composite
+              </th>
+              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
                 Created
               </th>
               <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
@@ -165,17 +170,28 @@ export default function RoleListPage() {
           <tbody className="divide-y divide-line">
             {roles && roles.length > 0 ? (
               roles.map((role) => (
-                <tr key={role.id} className="hover:bg-hover">
+                <Fragment key={role.id}>
+                <tr className="hover:bg-hover">
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
                     {role.name}
                   </td>
                   <td className="px-6 py-4 text-sm text-muted">
                     {role.description || '-'}
                   </td>
+                  <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                    {role.composite ? 'Yes' : 'No'}
+                  </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {new Date(role.createdAt).toLocaleDateString()}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-right">
+                    <button
+                      onClick={() => setExpanded(expanded === role.name ? null : role.name)}
+                      aria-expanded={expanded === role.name}
+                      className="mr-4 text-sm font-medium text-accent hover:text-accent-hover"
+                    >
+                      Associated roles
+                    </button>
                     {canWrite && (
                       <button
                         onClick={() => setDeleteTarget(role.name)}
@@ -186,10 +202,18 @@ export default function RoleListPage() {
                     )}
                   </td>
                 </tr>
+                {expanded === role.name && (
+                  <tr>
+                    <td colSpan={5} className="bg-sunken px-6 py-4">
+                      <RoleCompositesPanel realmName={name!} roleName={role.name} canWrite={canWrite} />
+                    </td>
+                  </tr>
+                )}
+                </Fragment>
               ))
             ) : (
               <tr>
-                <td colSpan={4} className="px-6 py-8 text-center text-sm text-subtle">
+                <td colSpan={5} className="px-6 py-8 text-center text-sm text-subtle">
                   No roles found in this realm.
                 </td>
               </tr>

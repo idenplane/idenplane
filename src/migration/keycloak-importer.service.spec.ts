@@ -442,6 +442,247 @@ describe('KeycloakImporterService', () => {
     });
   });
 
+  describe('composite roles, client roles and group role mappings', () => {
+    /** Just enough of a database, in memory, for these imports. */
+    function memoryDb() {
+      let n = 0;
+      const id = (p: string) => `${p}-${++n}`;
+      const t = {
+        clients: [] as any[],
+        roles: [] as any[],
+        groups: [] as any[],
+        users: [] as any[],
+        roleComposites: [] as any[],
+        groupRoles: [] as any[],
+        userRoles: [] as any[],
+        userGroups: [] as any[],
+      };
+      const match = (row: any, where: any) =>
+        Object.entries(where ?? {}).every(([k, v]) =>
+          v && typeof v === 'object' && 'in' in (v as any)
+            ? (v as any).in.includes(row[k])
+            : (row[k] ?? null) === v,
+        );
+      const table = (rows: any[], prefix: string) => ({
+        findFirst: jest.fn(
+          async ({ where }: any) => rows.find((r) => match(r, where)) ?? null,
+        ),
+        findUnique: jest.fn(
+          async ({ where }: any) => rows.find((r) => match(r, where)) ?? null,
+        ),
+        findMany: jest.fn(async ({ where }: any) =>
+          rows.filter((r) => match(r, where)),
+        ),
+        create: jest.fn(async ({ data }: any) => {
+          const row = { id: id(prefix), ...data };
+          rows.push(row);
+          return row;
+        }),
+        createMany: jest.fn(async ({ data }: any) => {
+          rows.push(...data);
+          return { count: data.length };
+        }),
+      });
+      const db: any = {
+        t,
+        realm: {
+          findUnique: jest.fn().mockResolvedValue(null),
+          create: jest.fn().mockResolvedValue({ id: 'realm-1' }),
+        },
+        client: table(t.clients, 'client'),
+        role: table(t.roles, 'role'),
+        group: table(t.groups, 'group'),
+        user: table(t.users, 'user'),
+        roleComposite: table(t.roleComposites, 'rc'),
+        groupRole: table(t.groupRoles, 'gr'),
+        userRole: table(t.userRoles, 'ur'),
+        userGroup: table(t.userGroups, 'ug'),
+        clientScope: table([], 'scope'),
+        identityProvider: table([], 'idp'),
+      };
+      // The cycle check asks for the contained roles of a set of roles.
+      db.roleComposite.findMany = jest.fn(async ({ where }: any) =>
+        t.roleComposites
+          .filter((rc) => where.parentRoleId.in.includes(rc.parentRoleId))
+          .map((rc) => ({ childRoleId: rc.childRoleId })),
+      );
+      db.$transaction = jest.fn((cb: (tx: any) => unknown) => cb(db));
+      return db;
+    }
+
+    const kcExport: KeycloakRealmExport = {
+      realm: 'kc',
+      clients: [
+        { clientId: 'billing', enabled: true },
+        { clientId: 'realm-management', enabled: true },
+      ],
+      roles: {
+        realm: [
+          {
+            name: 'manager',
+            composite: true,
+            composites: {
+              realm: ['viewer', 'offline_access'],
+              client: {
+                billing: ['invoice:approve'],
+                'realm-management': ['view-users'],
+              },
+            },
+          },
+          { name: 'viewer', composite: false },
+          {
+            name: 'default-roles-kc',
+            composite: true,
+            composites: { realm: ['offline_access', 'viewer'] },
+          },
+          { name: 'offline_access' },
+          // Keycloak lets this cycle exist; it is broken on import.
+          {
+            name: 'loop-a',
+            composite: true,
+            composites: { realm: ['loop-b'] },
+          },
+          {
+            name: 'loop-b',
+            composite: true,
+            composites: { realm: ['loop-a'] },
+          },
+        ],
+        client: {
+          billing: [
+            {
+              name: 'invoice:approve',
+              composite: true,
+              composites: { client: { billing: ['invoice:read'] } },
+            },
+            { name: 'invoice:read' },
+          ],
+          'realm-management': [{ name: 'view-users' }],
+          gone: [{ name: 'x' }],
+        },
+      },
+      groups: [
+        {
+          name: 'finance',
+          realmRoles: ['viewer'],
+          clientRoles: { billing: ['invoice:read'] },
+          subGroups: [
+            {
+              name: 'approvers',
+              clientRoles: { billing: ['invoice:approve', 'ghost'] },
+            },
+          ],
+        },
+      ],
+      users: [
+        {
+          username: 'ann',
+          enabled: true,
+          credentials: [],
+          realmRoles: ['manager'],
+          clientRoles: { billing: ['invoice:read'] },
+          groups: ['/finance/approvers', '/nowhere'],
+        },
+      ],
+    };
+
+    async function run() {
+      const db = memoryDb();
+      const module = await Test.createTestingModule({
+        providers: [
+          KeycloakImporterService,
+          { provide: PrismaService, useValue: db },
+          {
+            provide: CryptoService,
+            useValue: {
+              hashPassword: jest.fn(),
+              hashSecret: jest.fn(),
+              encryptSecret: jest.fn(),
+            },
+          },
+        ],
+      }).compile();
+      const report = await module
+        .get(KeycloakImporterService)
+        .importRealm(kcExport, { dryRun: false });
+      const role = (rid: string) => {
+        const r = db.t.roles.find((x: any) => x.id === rid);
+        const c = db.t.clients.find((x: any) => x.id === r.clientId);
+        return c ? `${c.clientId}/${r.name}` : r.name;
+      };
+      return { db, report, role };
+    }
+
+    it('imports client roles of imported clients only', async () => {
+      const { db, report } = await run();
+      expect(
+        db.t.roles
+          .filter((r: any) => r.clientId)
+          .map((r: any) => r.name)
+          .sort(),
+      ).toEqual(['invoice:approve', 'invoice:read']);
+      expect(report.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: expect.stringMatching(
+              /Roles of client 'gone' were not imported/,
+            ),
+          }),
+        ]),
+      );
+    });
+
+    it('links composite roles, leaving out Keycloak built-ins and cycles', async () => {
+      const { db, report, role } = await run();
+      const links = db.t.roleComposites
+        .map((rc: any) => `${role(rc.parentRoleId)} > ${role(rc.childRoleId)}`)
+        .sort();
+      expect(links).toEqual([
+        'billing/invoice:approve > billing/invoice:read',
+        'loop-a > loop-b',
+        'manager > billing/invoice:approve',
+        'manager > viewer',
+      ]);
+      expect(report.warnings).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            message: expect.stringMatching(
+              /'loop-a' is left out, it contains 'loop-b' \(a cycle\)/,
+            ),
+          }),
+        ]),
+      );
+    });
+
+    it('maps group realm and client roles, and user client roles and groups', async () => {
+      const { db, report, role } = await run();
+      const groupName = (gid: string) =>
+        db.t.groups.find((g: any) => g.id === gid).name;
+      expect(
+        db.t.groupRoles
+          .map((gr: any) => `${groupName(gr.groupId)}: ${role(gr.roleId)}`)
+          .sort(),
+      ).toEqual([
+        'approvers: billing/invoice:approve',
+        'finance: billing/invoice:read',
+        'finance: viewer',
+      ]);
+      expect(db.t.userRoles.map((ur: any) => role(ur.roleId)).sort()).toEqual([
+        'billing/invoice:read',
+        'manager',
+      ]);
+      expect(db.t.userGroups.map((ug: any) => groupName(ug.groupId))).toEqual([
+        'approvers',
+      ]);
+      expect(report.warnings.map((w) => w.message)).toEqual(
+        expect.arrayContaining([
+          "Group '/finance/approvers': role 'billing/ghost' was not imported, mapping left out",
+          "User 'ann': group '/nowhere' was not imported, membership left out",
+        ]),
+      );
+    });
+  });
+
   describe('client scope names', () => {
     it('skips a scope whose name the admin API would refuse, with a warning', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);

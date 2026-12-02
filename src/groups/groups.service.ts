@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   ConflictException,
@@ -181,8 +182,9 @@ export class GroupsService {
     });
     if (!group) throw new NotFoundException('Group not found');
 
+    // Realm roles only; client roles are under role-mappings/clients/:clientId.
     const mappings = await this.prisma.groupRole.findMany({
-      where: { groupId },
+      where: { groupId, role: { clientId: null } },
       include: { role: true },
       orderBy: { role: { name: 'asc' } },
     });
@@ -230,67 +232,105 @@ export class GroupsService {
     });
   }
 
-  /**
-   * Get all roles a user inherits via groups (including ancestor groups).
-   */
-  async getUserGroupRoles(userId: string) {
-    // Get all groups the user belongs to
-    const memberships = await this.prisma.userGroup.findMany({
-      where: { userId },
-      include: { group: true },
+  // ─── Group Client Role Mappings ──────────────
+
+  /** The roles of client `clientIdOrUuid` assigned to the group. */
+  async getGroupClientRoles(
+    realm: Realm,
+    groupId: string,
+    clientIdOrUuid: string,
+  ) {
+    await this.findGroup(realm, groupId);
+    const client = await this.findClient(realm, clientIdOrUuid);
+    const mappings = await this.prisma.groupRole.findMany({
+      where: { groupId, role: { clientId: client.id } },
+      include: { role: true },
+      orderBy: { role: { name: 'asc' } },
     });
-
-    // Collect roles from all groups and their ancestors
-    const allRoles: Array<{
-      id: string;
-      name: string;
-      clientId: string | null;
-      client?: { clientId: string } | null;
-    }> = [];
-    const visitedGroupIds = new Set<string>();
-
-    for (const membership of memberships) {
-      await this.collectGroupRoles(
-        membership.groupId,
-        allRoles,
-        visitedGroupIds,
-      );
-    }
-
-    return allRoles;
+    return mappings.map((m) => m.role);
   }
 
-  private async collectGroupRoles(
+  /** Assigns roles of client `clientIdOrUuid` to the group. */
+  async assignClientRolesToGroup(
+    realm: Realm,
     groupId: string,
-    allRoles: Array<{
-      id: string;
-      name: string;
-      clientId: string | null;
-      client?: { clientId: string } | null;
-    }>,
-    visited: Set<string>,
+    clientIdOrUuid: string,
+    roleNames: string[],
   ) {
-    if (visited.has(groupId)) return;
-    visited.add(groupId);
-
-    const group = await this.prisma.group.findUnique({
-      where: { id: groupId },
-      include: {
-        groupRoles: {
-          include: { role: { include: { client: true } } },
-        },
+    if (roleNames.length === 0) {
+      throw new BadRequestException('At least one role name must be provided');
+    }
+    await this.findGroup(realm, groupId);
+    const client = await this.findClient(realm, clientIdOrUuid);
+    const roles = await this.prisma.role.findMany({
+      where: {
+        realmId: realm.id,
+        clientId: client.id,
+        name: { in: roleNames },
       },
     });
-
-    if (!group) return;
-
-    for (const gr of group.groupRoles) {
-      allRoles.push(gr.role);
+    const foundNames = roles.map((r) => r.name);
+    const missing = roleNames.filter((n) => !foundNames.includes(n));
+    if (missing.length > 0) {
+      throw new NotFoundException(
+        `Roles not found on client '${client.clientId}': ${missing.join(', ')}`,
+      );
     }
+    await this.prisma.groupRole.createMany({
+      data: roles.map((role) => ({ groupId, roleId: role.id })),
+      skipDuplicates: true,
+    });
+    return { assigned: foundNames };
+  }
 
-    // Walk up to parent
-    if (group.parentId) {
-      await this.collectGroupRoles(group.parentId, allRoles, visited);
+  /** Removes roles of client `clientIdOrUuid` from the group. */
+  async removeClientRolesFromGroup(
+    realm: Realm,
+    groupId: string,
+    clientIdOrUuid: string,
+    roleNames: string[],
+  ) {
+    await this.findGroup(realm, groupId);
+    const client = await this.findClient(realm, clientIdOrUuid);
+    const roles = await this.prisma.role.findMany({
+      where: {
+        realmId: realm.id,
+        clientId: client.id,
+        name: { in: roleNames },
+      },
+      select: { id: true },
+    });
+    await this.prisma.groupRole.deleteMany({
+      where: { groupId, roleId: { in: roles.map((r) => r.id) } },
+    });
+  }
+
+  private async findGroup(realm: Realm, groupId: string) {
+    const group = await this.prisma.group.findFirst({
+      where: { id: groupId, realmId: realm.id },
+    });
+    if (!group) throw new NotFoundException('Group not found');
+    return group;
+  }
+
+  /**
+   * A client of the realm, by its client_id or else its database id (like
+   * ClientsService.findByClientId).
+   */
+  private async findClient(realm: Realm, clientIdOrUuid: string) {
+    const select = { id: true, clientId: true } as const;
+    const client =
+      (await this.prisma.client.findFirst({
+        where: { realmId: realm.id, clientId: clientIdOrUuid },
+        select,
+      })) ??
+      (await this.prisma.client.findFirst({
+        where: { realmId: realm.id, id: clientIdOrUuid },
+        select,
+      }));
+    if (!client) {
+      throw new NotFoundException(`Client '${clientIdOrUuid}' not found`);
     }
+    return client;
   }
 }

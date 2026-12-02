@@ -363,6 +363,16 @@ export const EXPORT_MODELS = {
     },
   },
 
+  RoleComposite: {
+    section: 'roles[].composites[]',
+    fields: {},
+    refs: {
+      parentRoleId: 'implied by the role it is nested in',
+      childRoleId: 'the contained role, by name and clientId',
+    },
+    excluded: { id: ID, createdAt: CREATED },
+  },
+
   Group: {
     section: 'groups[]',
     fields: { name: 'String', description: 'String?' },
@@ -840,6 +850,8 @@ export const EXPORT_MODELS = {
       emailHeader: 'String @default',
       nameHeader: 'String @default',
       groupsHeader: 'String @default',
+      allowedRoles: 'String[] @default',
+      allowedGroups: 'String[] @default',
     },
     refs: { clientId: 'client: the OAuth client_id' },
     excluded: {

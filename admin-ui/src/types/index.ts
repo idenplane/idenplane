@@ -231,6 +231,10 @@ export interface ProxyApplication {
   emailHeader: string;
   nameHeader: string;
   groupsHeader: string;
+  /** Realm role names, or `<clientId>:<role>` for a client role. */
+  allowedRoles: string[];
+  /** Group names, or paths such as `/engineering/backend`. */
+  allowedGroups: string[];
   createdAt: string;
   updatedAt: string;
 }
@@ -261,6 +265,8 @@ export interface CreateProxyApplicationInput {
   emailHeader?: string;
   nameHeader?: string;
   groupsHeader?: string;
+  allowedRoles?: string[];
+  allowedGroups?: string[];
 }
 
 /** Everything except `slug`, which is immutable: it is baked into the proxy config. */
@@ -274,6 +280,8 @@ export interface Role {
   clientId: string | null;
   name: string;
   description: string | null;
+  /** Set by role lists: whether the role contains other roles. */
+  composite?: boolean;
   createdAt: string;
   updatedAt: string;
 }
