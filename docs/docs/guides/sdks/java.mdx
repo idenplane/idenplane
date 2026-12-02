@@ -34,7 +34,7 @@ Only `idenplane-java-core` is published to Maven Central, as `com.idenplane:iden
 <dependency>
     <groupId>com.idenplane</groupId>
     <artifactId>idenplane-java-core</artifactId>
-    <version>1.1.0</version>
+    <version>1.2.0</version>
 </dependency>
 ```
 
@@ -92,6 +92,24 @@ String authorizeUrl = client.buildAuthorizationUrl(
 TokenResponse tokens = client.exchangeAuthorizationCode(code, redirectUri, verifier);
 TokenClaims idClaims = client.validateIdToken(tokens.getIdToken());
 ```
+
+#### Open the login page in the user's language
+
+Pass `AuthorizationRequestOptions` (1.2.0+) to add `ui_locales`, `login_hint`, `prompt`, `acr_values`, `kc_idp_hint` or any other parameter:
+
+```java
+import com.idenplane.sdk.AuthorizationRequestOptions;
+
+AuthorizationRequestOptions options = AuthorizationRequestOptions.builder()
+        .uiLocales(request.getLocale().toLanguageTag())   // ui_locales
+        .loginHint("alice@example.com")                   // login_hint
+        .idpHint("google")                                // kc_idp_hint
+        .extraParam("max_age", "300")
+        .build();
+String authorizeUrl = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of("profile"), options);
+```
+
+`IdenplaneClient.builder(issuer, clientId).uiLocales("ar")` sends a language on every authorization URL whose options set none. The named options win over an `extraParam` of the same name, and `extraParam` refuses `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` and `scope` with an `IllegalArgumentException`. `ReactiveIdenplaneClient` has the same overload.
 
 ### Refresh, userinfo, logout
 

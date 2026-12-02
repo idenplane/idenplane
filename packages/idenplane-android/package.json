@@ -1,6 +1,6 @@
 {
   "name": "@idenplane/idenplane-android",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Native Kotlin SDK for Idenplane Identity and Access Management server",
   "type": "module",
   "main": "build.gradle.kts",

@@ -104,6 +104,21 @@ describe('useAuth', () => {
     expect(client.login).toHaveBeenCalledWith({ scope: ['openid'] });
   });
 
+  it('passes the authorization request options to client.login', async () => {
+    const client = buildClient();
+    const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;
+    const options = {
+      uiLocales: ['ar', 'en'],
+      loginHint: 'alice@example.com',
+      prompt: 'login',
+      acrValues: 'mfa',
+      idpHint: 'google',
+      extraParams: { max_age: '300' },
+    };
+    await auth.login(options);
+    expect(client.login).toHaveBeenCalledWith(options);
+  });
+
   it('calls client.logout when logout() is invoked', async () => {
     const client = buildClient();
     const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;

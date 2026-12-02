@@ -187,19 +187,25 @@ Registration uses `attestationType: 'none'`, so "attestation failures" are not a
 
 ### Always run test-connection before troubleshooting a sync
 
-`POST /admin/realms/{realm}/user-federation/{id}/test-connection` performs a real LDAP bind with the configured `bindDn`/`bindCredential` and returns `{ success: false, error: "<raw LDAP client error>" }` on failure — this is the only endpoint that surfaces the actual LDAP error message (wrong bind DN, bad credentials, unreachable host, etc.). Run this first whenever federation isn't behaving as expected.
+`POST /admin/realms/{realm}/user-federation/{id}/test-connection` performs a real LDAP bind with the configured `bindDn`/`bindCredential` and returns `{ success: false, error: "<LDAP error>" }` on failure (wrong bind DN, bad credentials, unreachable host, untrusted certificate). Run it first when federation is not behaving as expected.
 
-### A sync that reports `0` synced users is not proof the directory is empty
+### A failed sync is an error, with the reason
 
-This is the single most important thing to know about the sync path: `syncUsers()` calls `searchAllUsers()`, and that method (along with `searchUser()` and `authenticate()`) **swallows all exceptions** and returns `[]` / `null` / `false` on any failure — a bad bind, a wrong `usersDn`, or a malformed `searchFilter` all look identical to "the directory has no matching users." The sync result and `lastSyncStatus` will cheerfully report `Synced 0 new users (0 total in LDAP)` with no error surfaced anywhere. If a sync returns 0 total unexpectedly, don't trust it — run test-connection, then double check `usersDn`, `userObjectClass`, and `searchFilter` are correct for your directory.
+`POST /admin/realms/{realm}/user-federation/{id}/sync` answers `502` when the directory cannot be reached, the bind is refused or the search fails, with a message that says which and why: `LDAP connection failed: connect ECONNREFUSED …`, `LDAP bind failed: invalid credentials (LDAP result 49)`, `LDAP search failed: no such object (LDAP result 32)` (usually a wrong `usersDn` or `groupsDn`). The same message is stored in the provider's `lastSyncStatus` with `lastSyncOk: false`, logged as a warning, and recorded as an admin event (with the admin events of the realm on). A failed sync changes nothing: in particular it never disables users. Before 0.21.0 these failures were reported as `Synced 0 new users (0 total in LDAP)`.
 
-### Sync only creates users — it never updates them
+A successful sync returns its counts (`added`, `updated`, `disabled`, `skipped`, `failed`, `total`, and `groups` with a group mapper) and a summary in `message` and `lastSyncStatus`. `skipped` counts LDAP users whose username belongs to a local user or to another provider's: they are never taken over. `failed` counts users that could not be written, most often because their email address belongs to another user; the server log names them.
 
-`syncUsers()` imports any LDAP entry with no matching local user (`realmId` + `username`), and increments the counter only for those. Existing users linked via `federationLink` are **not** refreshed by a sync — attribute changes made in LDAP after the initial import won't reappear until the user logs in again (login-time federation re-resolves the user via `authenticateViaFederation`).
+### Users removed from LDAP
 
-### `Import is disabled for this federation`
+A full sync disables (never deletes) the users linked to the provider that the directory no longer returns, and signs them out, when the provider's `removeMissing` is `disable` (the default for providers created from 0.21.0). Providers created earlier keep `ignore`. A sync never enables a user again: re-enable them in the admin console. A directory that returns no users at all disables no one (an empty result is far more likely a wrong `usersDn` or filter). A changed-users sync (`?mode=changed`, or `syncMode: changed`) reads only the entries created or modified since the last successful sync, so it cannot see removals: run a full sync for that.
 
-If `importEnabled` is `false` on the federation record, `syncUsers()` returns immediately with `{ synced: 0, message: 'Import is disabled for this federation' }` without touching LDAP at all. This is expected behavior for federations configured purely for pass-through authentication, not user provisioning — check `importEnabled` before assuming sync is broken.
+### `Import is disabled for this provider`
+
+If `importEnabled` is `false`, a sync answers `400` without contacting the directory. This is expected for providers used only to check passwords at sign-in.
+
+### A large directory fails with "size limit exceeded"
+
+Searches use the LDAP paged results control (RFC 2696) with pages of `pageSize` entries (500 by default). If the server allows the service account fewer entries per search than that (OpenLDAP `sizelimit`, Active Directory `MaxPageSize`, 1000 by default), lower `pageSize`.
 
 ### LDAP TLS certificate errors
 
@@ -291,8 +297,8 @@ The SMTP provider (`nodemailer` under the hood) only treats itself as configured
 **My refresh token suddenly stopped working and now the whole session is dead — why?**
 You (or a concurrent request from the same client) reused an already-rotated refresh token. Reuse detection revokes every refresh token on that session as a compromise precaution, not just the one that was reused. See [Refresh token rotation and reuse](#refresh-token-rotation-and-reuse).
 
-**My LDAP sync says `0 users synced` — is my directory actually empty?**
-Not necessarily. Failed binds, a wrong `usersDn`, or a bad `searchFilter` are swallowed silently by the sync path and also report `0`. Always run test-connection first. See [A sync that reports 0 synced users is not proof the directory is empty](#a-sync-that-reports-0-synced-users-is-not-proof-the-directory-is-empty).
+**My LDAP sync failed with `502` — what now?**
+The message names the step that failed (connection, bind or search) and the LDAP reason; it is also on the provider as `lastSyncStatus`. See [A failed sync is an error, with the reason](#a-failed-sync-is-an-error-with-the-reason).
 
 **WebAuthn registration fails immediately with an origin/verification error — what's wrong?**
 Almost always a mismatch between `BASE_URL`'s host/port and the realm's `webAuthnRpId`. The expected origin is built from `BASE_URL`'s scheme/port plus `webAuthnRpId`'s hostname — if `webAuthnRpId` is still `localhost` in a deployed environment, every ceremony will fail. See [Origin / RP ID mismatch](#origin--rp-id-mismatch--the-most-common-cause-of-registration-failures).

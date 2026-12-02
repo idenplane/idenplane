@@ -1,0 +1,64 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleSessions"}}</h2>
+<p style="color: #94a3b8; margin-bottom: 1.25rem; font-size: 0.9rem;">{{msg "sessionsIntro"}}</p>
+
+<div id="sessions-list">
+  {{#each sessions}}
+  <div class="account-session" style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="display: flex; align-items: flex-start; justify-content: space-between; gap: 0.75rem;">
+      <div style="min-width: 0;">
+        <div class="account-field-value">
+          {{#if this.browser}}{{#if this.os}}{{msgArgs "sessionsDevice" this.browser this.os}}{{else}}{{this.browser}}{{/if}}{{else}}{{#if this.os}}{{this.os}}{{else}}{{msg "sessionsUnknownDevice"}}{{/if}}{{/if}}
+          {{#if this.current}}<span class="account-badge account-badge-success">{{msg "sessionsThisDevice"}}</span>{{/if}}
+          {{#if this.offline}}<span class="account-badge account-badge-warning">{{msg "sessionsOfflineAccess"}}</span>{{/if}}
+        </div>
+        <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">
+          {{#if this.clientName}}{{msgArgs "sessionsApplication" this.clientName}}{{else}}{{msg "sessionsBrowserSignIn"}}{{/if}}
+        </div>
+        <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">
+          {{#if this.ipAddress}}{{this.ipAddress}}{{#if this.location}} &middot; {{this.location}}{{/if}}{{else}}{{#if this.privateNetwork}}{{msg "sessionsPrivateNetwork"}}{{else}}{{msg "sessionsUnknownAddress"}}{{/if}}{{/if}}
+        </div>
+        <div class="account-field-label" style="margin-top: 0.2rem; font-size: 0.8rem;">
+          {{msgArgs "sessionsStarted" this.createdAt}} &middot; {{msgArgs "sessionsLastActive" this.lastActiveAt}}
+        </div>
+      </div>
+      {{#unless this.current}}
+      <form method="POST" action="/realms/{{../realmName}}/account/sessions/sign-out" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+        <input type="hidden" name="sessionId" value="{{this.id}}">
+        <input type="hidden" name="type" value="{{this.type}}">
+        <button type="submit" class="btn-danger" style="padding: 0.35rem 0.8rem; font-size: 0.8rem; white-space: nowrap;">{{msg "sessionsSignOut"}}</button>
+      </form>
+      {{/unless}}
+    </div>
+  </div>
+  {{/each}}
+</div>
+
+{{#if hasOtherSessions}}
+<form method="POST" action="/realms/{{realmName}}/account/sessions/sign-out-others" class="auth-form" style="margin-top: 1rem;">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <button type="submit" class="btn-danger" data-confirm-msg="{{msg "sessionsSignOutOthersConfirm"}}">{{msg "sessionsSignOutOthers"}}</button>
+</form>
+{{else}}
+<p style="color: #94a3b8; font-size: 0.875rem; font-style: italic;">{{msg "sessionsNoOthers"}}</p>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="font-size: 0.85rem;">{{msg "deleteAccountBack"}}</a>
+</p>
+
+<script nonce="{{scriptNonce}}">
+  document.querySelectorAll('button[data-confirm-msg]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      if (!confirm(btn.getAttribute('data-confirm-msg'))) { e.preventDefault(); }
+    });
+  });
+</script>

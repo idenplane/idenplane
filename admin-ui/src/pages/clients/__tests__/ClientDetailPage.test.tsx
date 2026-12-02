@@ -72,3 +72,45 @@ describe('ClientDetailPage: resource identifier', () => {
     expect(saved!['resourceIdentifier']).toBeNull();
   });
 });
+
+describe('ClientDetailPage: policy enforcement', () => {
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    saved = null;
+    server.use(
+      http.get('/admin/realms/:name/client-scopes', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () => HttpResponse.json([])),
+      http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+  });
+
+  it('is Disabled for a client without the setting, and saves the chosen mode', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const field = await screen.findByLabelText(/policy enforcement at sign-in/i);
+    await screen.findByDisplayValue('My Application');
+    expect(field).toHaveValue('DISABLED');
+
+    await user.selectOptions(field, 'ENFORCING');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['policyEnforcementMode']).toBe('ENFORCING');
+  });
+
+  it('shows the stored mode', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ policyEnforcementMode: 'PERMISSIVE' })),
+      ),
+    );
+    renderPage();
+    const field = await screen.findByLabelText(/policy enforcement at sign-in/i);
+    await waitFor(() => expect(field).toHaveValue('PERMISSIVE'));
+  });
+});

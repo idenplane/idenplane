@@ -101,6 +101,24 @@ export function NavBar() {
 }
 ```
 
+### Open the login page in the app's language
+
+`login()` takes the authorization request options of `idenplane-sdk` 2.1+:
+
+```tsx
+'use client';
+import { useAuth } from 'idenplane-nextjs';
+import { useLocale } from 'next-intl'; // or your i18n library
+
+export function SignIn() {
+  const { login } = useAuth();
+  const locale = useLocale();
+  return <button onClick={() => login({ uiLocales: locale })}>Sign In</button>; // ui_locales=<locale>
+}
+```
+
+The other options are `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` for any other parameter. To send a language on every login, set `uiLocales` on the client (`new IdenplaneClient({ ..., uiLocales: 'ar' })`) or `<AuthProvider uiLocales="ar">`; `useBrowserLocale: true` sends the browser's languages. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
+
 ### 4. Redirect signed-out users with middleware
 
 ```typescript
@@ -191,7 +209,7 @@ await fetch('/api/profile', { headers: { Authorization: `Bearer ${getToken()}` }
 Re-exports from `idenplane-sdk/react`:
 
 - `AuthProvider` / `IdenplaneProvider` — context provider
-- `useAuth()` — authentication state and actions
+- `useAuth()` — authentication state and actions; `login(options?: LoginOptions)` (see above)
 - `useUser()` — current user info
 - `usePermissions()` — role and permission helpers
 - `ProtectedRoute` — render-gate component

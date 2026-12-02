@@ -23,6 +23,16 @@
   {{/if}}
 </div>
 
+<nav id="account-links" aria-label="{{msg "accountSecurityPrivacy"}}" style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 0.5rem;">
+  <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 0.75rem;">{{msg "accountSecurityPrivacy"}}</h3>
+  <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0.5rem; margin-bottom: 1rem;">
+    <a href="/realms/{{realmName}}/account/sessions" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleSessions"}}</a>
+    <a href="/realms/{{realmName}}/account/applications" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleApplications"}}</a>
+    <a href="/realms/{{realmName}}/account/email" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleChangeEmail"}}</a>
+    <a href="/realms/{{realmName}}/account/linked-accounts" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleLinkedAccounts"}}</a>
+  </div>
+</nav>
+
 <div style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 0.5rem;">
   <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 1rem;">{{msg "accountProfile"}}</h3>
   <form method="POST" action="/realms/{{realmName}}/account/profile" class="auth-form">

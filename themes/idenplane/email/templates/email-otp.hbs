@@ -1,4 +1,9 @@
 <h2>{{msg "emailOtpTitle"}}</h2>
 <p>{{msgArgs "emailOtpBody" minutes}}</p>
 <p style="font-size:1.75rem;font-weight:bold;letter-spacing:0.3rem;">{{code}}</p>
+{{#if passwordless}}
+{{!-- A code asked for on the sign-in page instead of a password. --}}
+<p style="color:#6b7280;font-size:0.875rem;">{{msg "magicLinkFooter"}}</p>
+{{else}}
 <p style="color:#6b7280;font-size:0.875rem;">{{msg "emailOtpFooter"}}</p>
+{{/if}}

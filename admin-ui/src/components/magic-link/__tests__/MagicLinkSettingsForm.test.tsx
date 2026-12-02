@@ -60,6 +60,28 @@ describe('MagicLinkSettingsForm', () => {
       magicLinkRateLimitWindowSeconds: 1800,
       magicLinkEmailSubject: null,
       magicLinkEmailTemplate: null,
+      emailOtpLoginEnabled: false,
     });
+  });
+
+  it('turns on sign-in with an emailed code', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<MagicLinkSettingsForm realm={makeRealm({ name: 'my-realm', emailOtpLoginEnabled: false })} />);
+
+    const toggle = screen.getByLabelText(/enable sign-in with an emailed code/i);
+    expect(toggle).not.toBeChecked();
+    await user.click(toggle);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Magic link settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toMatchObject({ emailOtpLoginEnabled: true });
   });
 });

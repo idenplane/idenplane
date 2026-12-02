@@ -346,6 +346,77 @@ class IdenplaneClientTest {
     }
 
     // -------------------------------------------------------------------
+    // buildAuthorizationUri (login options)
+    // -------------------------------------------------------------------
+
+    private val authEndpoint = "https://auth.example.com/realms/test/protocol/openid-connect/auth"
+    private val authConfig = AuthConfig(
+        serverUrl = "https://auth.example.com",
+        realm = "test",
+        clientId = "test-client",
+        redirectUri = redirectUri,
+    )
+
+    @Test
+    fun `buildAuthorizationUri sends only the fixed parameters by default`() {
+        val uri = IdenplaneClient.buildAuthorizationUri(authEndpoint, authConfig, "the-state", "the-challenge")
+
+        assertEquals(
+            setOf("response_type", "client_id", "redirect_uri", "scope", "state", "code_challenge", "code_challenge_method"),
+            uri.queryParameterNames,
+        )
+        assertEquals("code", uri.getQueryParameter("response_type"))
+        assertEquals("openid profile email", uri.getQueryParameter("scope"))
+        assertEquals("the-challenge", uri.getQueryParameter("code_challenge"))
+        assertEquals("S256", uri.getQueryParameter("code_challenge_method"))
+    }
+
+    @Test
+    fun `buildAuthorizationUri adds the login options`() {
+        val uri = IdenplaneClient.buildAuthorizationUri(
+            authEndpoint, authConfig, "s", "c",
+            LoginOptions(
+                uiLocales = listOf("ar", "en"),
+                loginHint = "alice@example.com",
+                prompt = "login",
+                acrValues = listOf("mfa", "phr"),
+                idpHint = "google",
+                extraParams = mapOf("max_age" to "300", "ui_locales" to "de"),
+            ),
+        )
+
+        assertEquals("ar en", uri.getQueryParameter("ui_locales"))
+        assertEquals("alice@example.com", uri.getQueryParameter("login_hint"))
+        assertEquals("login", uri.getQueryParameter("prompt"))
+        assertEquals("mfa phr", uri.getQueryParameter("acr_values"))
+        assertEquals("google", uri.getQueryParameter("kc_idp_hint"))
+        assertEquals("300", uri.getQueryParameter("max_age"))
+        assertEquals("named options win over extraParams", 1, uri.getQueryParameters("ui_locales").size)
+    }
+
+    @Test
+    fun `buildAuthorizationUri uses the configured uiLocales unless the login overrides them`() {
+        val config = authConfig.copy(uiLocales = listOf("fr"))
+
+        assertEquals("fr", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c")
+            .getQueryParameter("ui_locales"))
+        assertEquals("ar", IdenplaneClient.buildAuthorizationUri(authEndpoint, config, "s", "c",
+            LoginOptions(uiLocales = listOf("ar"))).getQueryParameter("ui_locales"))
+    }
+
+    @Test
+    fun `LoginOptions refuses every protected parameter in extraParams`() {
+        for (key in LoginOptions.PROTECTED_PARAMS) {
+            try {
+                LoginOptions(extraParams = mapOf(key to "attacker"))
+                fail("extraParams.$key should be refused")
+            } catch (e: IllegalArgumentException) {
+                assertTrue(e.message!!.contains("extraParams cannot set \"$key\""))
+            }
+        }
+    }
+
+    // -------------------------------------------------------------------
     // authState
     // -------------------------------------------------------------------
 

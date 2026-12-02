@@ -7,6 +7,9 @@ import {
   IsObject,
   IsArray,
   MinLength,
+  MaxLength,
+  ArrayMinSize,
+  ArrayMaxSize,
   Min,
   ValidateNested,
   Validate,
@@ -333,4 +336,157 @@ export class TestPolicyDto {
   @ValidateNested()
   @Type(() => EvaluationEnvironmentDto)
   environment?: EvaluationEnvironmentDto;
+}
+
+// ─── Decision DTOs (server-built subject) ────────────────
+
+/** The most requests one batch decision may carry. */
+export const MAX_DECISION_BATCH = 50;
+
+export class DecisionEnvironmentDto {
+  @ApiPropertyOptional({
+    example: '203.0.113.7',
+    description:
+      "The end user's IP address, as the application saw it. Not set by the server: the address of the decision request is the application's, not the user's.",
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  ip?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-03-24T10:00:00Z',
+    description: 'The time of the access. Defaults to the time of the request.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  time?: string;
+
+  @ApiPropertyOptional({
+    example: { channel: 'mobile' },
+    description:
+      'Anything else about the access, addressed as `environment.attributes.<name>`.',
+  })
+  @IsOptional()
+  @IsObject()
+  attributes?: Record<string, unknown>;
+}
+
+export class DecisionItemDto {
+  @ApiProperty({ example: 'read', description: 'The action asked about.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  action!: string;
+
+  @ApiPropertyOptional({ type: () => EvaluationResourceDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EvaluationResourceDto)
+  resource?: EvaluationResourceDto;
+
+  @ApiPropertyOptional({ type: () => DecisionEnvironmentDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DecisionEnvironmentDto)
+  environment?: DecisionEnvironmentDto;
+}
+
+/**
+ * `POST /realms/{realm}/authz/decision`. The subject is never part of the
+ * body: the server builds it from the user `subject_token` names. An
+ * unknown property (such as `subject`) is refused with a 400.
+ */
+export class DecisionRequestDto {
+  @ApiProperty({
+    description:
+      "The user's access token, as the application received it. It must be an active access token of this realm, issued to the calling client or meant for it (its `aud`), like token introspection.",
+    example: 'eyJ…',
+  })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(16384)
+  subject_token!: string;
+
+  @ApiPropertyOptional({
+    example: 'read',
+    description: 'A single decision: the action. Send this or `requests`.',
+  })
+  @IsOptional()
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  action?: string;
+
+  @ApiPropertyOptional({ type: () => EvaluationResourceDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => EvaluationResourceDto)
+  resource?: EvaluationResourceDto;
+
+  @ApiPropertyOptional({ type: () => DecisionEnvironmentDto })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DecisionEnvironmentDto)
+  environment?: DecisionEnvironmentDto;
+
+  @ApiPropertyOptional({
+    type: () => [DecisionItemDto],
+    description: `A batch: up to ${MAX_DECISION_BATCH} decisions for the same user, answered in order as \`results\`. Send this or \`action\`.`,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(MAX_DECISION_BATCH)
+  @ValidateNested({ each: true })
+  @Type(() => DecisionItemDto)
+  requests?: DecisionItemDto[];
+
+  // Client authentication in the body (client_secret_post, private_key_jwt);
+  // HTTP Basic and certificates work too.
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  client_id?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  client_secret?: string;
+
+  @ApiPropertyOptional({
+    example: 'urn:ietf:params:oauth:client-assertion-type:jwt-bearer',
+  })
+  @IsOptional()
+  @IsString()
+  client_assertion_type?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsString()
+  client_assertion?: string;
+}
+
+/**
+ * `POST /admin/realms/{realm}/policies/decide`: the decision for a stored
+ * user, with the subject built by the server as the decision API builds it
+ * (without token claims). For testing policies from the admin console.
+ */
+export class AdminDecisionDto extends DecisionItemDto {
+  @ApiProperty({ description: 'The user: their id or username.' })
+  @IsString()
+  @MinLength(1)
+  @MaxLength(256)
+  user!: string;
+
+  @ApiPropertyOptional({
+    example: 'my-api',
+    description:
+      'Decide as this client would: its client-scoped policies apply too. Without it, only the global policies apply.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(256)
+  clientId?: string;
 }

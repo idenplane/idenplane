@@ -27,6 +27,13 @@ import { IDENPLANE_CONFIG } from './auth.config.js';
 import type { IdenplaneConfig } from './auth.config.js';
 import { resolveBearerTokenOrigins } from './bearer-origins.js';
 
+/**
+ * Options of `AuthService.login()`: `scope`, `state`, and the authorization
+ * request parameters of `idenplane-sdk` 2.1+ (`uiLocales`, `loginHint`,
+ * `prompt`, `acrValues`, `idpHint`, `extraParams`).
+ */
+export type LoginOptions = NonNullable<Parameters<IdenplaneClient['login']>[0]>;
+
 @Injectable({ providedIn: 'root' })
 export class AuthService implements OnDestroy {
   /** The underlying IdenplaneClient instance. */
@@ -105,8 +112,11 @@ export class AuthService implements OnDestroy {
 
   // ── Auth actions ────────────────────────────────────────────────
 
-  /** Redirect to the Idenplane login page. */
-  async login(options?: { scope?: string[] }): Promise<void> {
+  /**
+   * Redirect to the Idenplane login page, e.g. `login({ uiLocales: 'ar' })`
+   * to open it in Arabic.
+   */
+  async login(options?: LoginOptions): Promise<void> {
     return this.client.login(options);
   }
 

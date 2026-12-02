@@ -212,6 +212,7 @@ export class RealmsService {
         magicLinkRateLimitWindowSeconds: dto.magicLinkRateLimitWindowSeconds,
         magicLinkEmailSubject: dto.magicLinkEmailSubject,
         magicLinkEmailTemplate: dto.magicLinkEmailTemplate,
+        emailOtpLoginEnabled: dto.emailOtpLoginEnabled,
         // Localisation
         defaultLocale: dto.defaultLocale,
         supportedLocales: dto.supportedLocales,
@@ -446,6 +447,7 @@ export class RealmsService {
       magicLinkRateLimitWindowSeconds: dto.magicLinkRateLimitWindowSeconds,
       magicLinkEmailSubject: dto.magicLinkEmailSubject,
       magicLinkEmailTemplate: dto.magicLinkEmailTemplate,
+      emailOtpLoginEnabled: dto.emailOtpLoginEnabled,
       // Localisation
       defaultLocale: dto.defaultLocale,
       supportedLocales: dto.supportedLocales,

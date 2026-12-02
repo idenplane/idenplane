@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { AccountController } from './account.controller.js';
+import { AccountPortalController } from './account-portal.controller.js';
+import { AccountPortalService } from './account-portal.service.js';
 import { OrganizationInvitationController } from './organization-invitation.controller.js';
 import { OrganizationsModule } from '../organizations/organizations.module.js';
 import { LoginCoreModule } from '../login/login-core.module.js';
@@ -18,11 +20,16 @@ import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
     SessionsModule,
     OrganizationsModule,
   ],
-  controllers: [AccountController, OrganizationInvitationController],
+  controllers: [
+    AccountController,
+    AccountPortalController,
+    OrganizationInvitationController,
+  ],
   providers: [
     DataExportService,
     AccountDeletionService,
     AccountDeletionScheduler,
+    AccountPortalService,
   ],
 })
 export class AccountModule {}

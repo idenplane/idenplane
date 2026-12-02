@@ -61,12 +61,14 @@ public final class IdenplaneClient {
     private final ObjectMapper objectMapper = new ObjectMapper();
     private final Clock clock;
     private final Duration discoveryTtl;
+    private final List<String> uiLocales;
 
     private OpenIDConfiguration discoveryCache;
     private Instant discoveryFetchedAt = Instant.EPOCH;
     private JwksCache jwksCache;
 
     private IdenplaneClient(Builder builder) {
+        this.uiLocales = builder.uiLocales;
         this.issuer = stripTrailingSlash(Objects.requireNonNull(builder.issuer, "issuer is required"));
         this.clientId = Objects.requireNonNull(builder.clientId, "clientId is required");
         this.clientSecret = builder.clientSecret;
@@ -148,6 +150,30 @@ public final class IdenplaneClient {
      * @return the fully-formed authorization URL
      */
     public String buildAuthorizationUrl(String redirectUri, String state, String codeChallenge, List<String> scopes) {
+        return buildAuthorizationUrl(redirectUri, state, codeChallenge, scopes, AuthorizationRequestOptions.none());
+    }
+
+    /**
+     * Builds the Authorization Code + PKCE authorization URL with optional request parameters:
+     * {@code ui_locales} (the login page's language), {@code login_hint}, {@code prompt},
+     * {@code acr_values}, {@code kc_idp_hint} and others. Without {@code uiLocales} in
+     * {@code options}, the client's {@link Builder#uiLocales(String...)} is used.
+     *
+     * <pre>{@code
+     * String url = client.buildAuthorizationUrl(redirectUri, state, challenge, List.of(),
+     *     AuthorizationRequestOptions.builder().uiLocales("ar").build());
+     * }</pre>
+     *
+     * @param redirectUri   the registered redirect URI
+     * @param state         an opaque value echoed back on the callback, see
+     *                      {@link #buildAuthorizationUrl(String, String, String, List)}
+     * @param codeChallenge the S256 PKCE code challenge
+     * @param scopes        additional requested scopes; {@code openid} is always included
+     * @param options       the optional parameters; {@code null} adds none
+     * @return the fully-formed authorization URL
+     */
+    public String buildAuthorizationUrl(String redirectUri, String state, String codeChallenge, List<String> scopes,
+                                        AuthorizationRequestOptions options) {
         List<String> effectiveScopes = new ArrayList<>();
         effectiveScopes.add("openid");
         if (scopes != null) {
@@ -165,6 +191,13 @@ public final class IdenplaneClient {
         params.put("state", state);
         params.put("code_challenge", codeChallenge);
         params.put("code_challenge_method", "S256");
+        AuthorizationRequestOptions effective = options != null ? options : AuthorizationRequestOptions.none();
+        for (Map.Entry<String, String> entry : effective.toParams(uiLocales).entrySet()) {
+            // The builder refuses protected names already; never let one replace a fixed parameter.
+            if (!AuthorizationRequestOptions.PROTECTED_PARAMS.contains(entry.getKey())) {
+                params.put(entry.getKey(), entry.getValue());
+            }
+        }
         return buildUrl(discover().getAuthorizationEndpoint(), params);
     }
 
@@ -364,6 +397,7 @@ public final class IdenplaneClient {
         private HttpTransport transport;
         private Clock clock;
         private Duration discoveryTtl;
+        private List<String> uiLocales;
 
         private Builder(String issuer, String clientId) {
             this.issuer = issuer;
@@ -401,6 +435,16 @@ public final class IdenplaneClient {
          */
         public Builder discoveryTtl(Duration discoveryTtl) {
             this.discoveryTtl = discoveryTtl;
+            return this;
+        }
+
+        /**
+         * Language(s) of the hosted login page, sent as {@code ui_locales} on every
+         * authorization URL whose options set none.
+         * Default: none, so the server picks the language.
+         */
+        public Builder uiLocales(String... uiLocales) {
+            this.uiLocales = uiLocales == null ? null : List.of(uiLocales);
             return this;
         }
 

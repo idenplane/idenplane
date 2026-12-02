@@ -87,6 +87,8 @@ export interface PolicyResource {
 export interface PolicyEnvironment {
   ip?: string;
   time?: Date | string;
+  /** Anything else about the access (the decision API's caller sets it). */
+  attributes?: Record<string, unknown>;
 }
 
 export interface PolicyEvaluationRequest {

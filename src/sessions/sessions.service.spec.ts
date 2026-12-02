@@ -379,4 +379,75 @@ describe('SessionsService', () => {
       );
     });
   });
+
+  // ─── revokeUserClientSessions ───────────────────────────────
+
+  describe('revokeUserClientSessions', () => {
+    beforeEach(() => {
+      prisma.$transaction.mockResolvedValue([]);
+      prisma.refreshToken.updateMany.mockReturnValue('revoke-client-tokens');
+      prisma.session.deleteMany.mockReturnValue('delete-client-sessions');
+    });
+
+    it("ends the user's sessions of that client and revokes its tokens", async () => {
+      prisma.session.findMany.mockResolvedValue([{ id: 's1' }, { id: 's2' }]);
+      const ended = [
+        { id: 's1', userId: 'user-1', clientIds: ['app'] },
+        { id: 's2', userId: 'user-1', clientIds: ['app'] },
+      ];
+      backchannel.endedSessions.mockResolvedValue(ended);
+
+      const count = await service.revokeUserClientSessions(
+        mockRealm,
+        'user-1',
+        'app',
+      );
+
+      expect(count).toBe(2);
+      const ofUser = { userId: 'user-1', user: { realmId: 'realm-1' } };
+      expect(prisma.session.findMany).toHaveBeenCalledWith({
+        where: { ...ofUser, clientId: 'app' },
+        select: { id: true },
+      });
+      // Every token of the client, offline ones and those in shared
+      // sessions included; only the user's own, in this realm.
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { clientId: 'app', session: ofUser },
+        data: { revoked: true },
+      });
+      expect(prisma.session.deleteMany).toHaveBeenCalledWith({
+        where: { ...ofUser, id: { in: ['s1', 's2'] } },
+      });
+      expect(prisma.$transaction).toHaveBeenCalledWith([
+        'revoke-client-tokens',
+        'delete-client-sessions',
+      ]);
+      // The clients are read before the tokens are revoked, and told after.
+      expect(backchannel.endedSessions).toHaveBeenCalledWith(['s1', 's2']);
+      expect(
+        backchannel.endedSessions.mock.invocationCallOrder[0],
+      ).toBeLessThan(prisma.$transaction.mock.invocationCallOrder[0]);
+      expect(backchannel.notifySessionsEnded).toHaveBeenCalledWith(
+        mockRealm,
+        ended,
+      );
+    });
+
+    it('still revokes the tokens when no session belongs to the client alone', async () => {
+      prisma.session.findMany.mockResolvedValue([]);
+
+      const count = await service.revokeUserClientSessions(
+        mockRealm,
+        'user-1',
+        'app',
+      );
+
+      expect(count).toBe(0);
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalled();
+      expect(backchannel.notifySessionsEnded).toHaveBeenCalledWith(
+        mockRealm,
+        [],
+      );
+    });
+  });
 });

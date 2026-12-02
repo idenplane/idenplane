@@ -1,6 +1,7 @@
 import type {
   IdenplaneConfig,
   IdenplaneEventMap,
+  LoginOptions,
   OpenIDConfiguration,
   TokenClaims,
   TokenResponse,
@@ -13,6 +14,7 @@ import { saveLoginTransaction, readLoginTransaction, clearLoginTransaction } fro
 import { EventEmitter } from './events.js';
 import { DiscoveryClient } from './discovery.js';
 import { TokenRefresher } from './token-refresh.js';
+import { applyAuthorizationParams, assertNoProtectedParams, browserLocales } from './authorization-params.js';
 
 const DEFAULT_SCOPES = ['openid', 'profile', 'email'];
 const DEFAULT_REFRESH_BUFFER = 30; // seconds before expiry to trigger refresh
@@ -99,6 +101,8 @@ export class IdenplaneClient {
     refreshStrategy: 'silent' | 'rotation' | 'eager';
     silentRedirectUri?: string;
     postLogoutRedirectUri?: string;
+    uiLocales?: string | string[];
+    useBrowserLocale: boolean;
     onLogin?: (tokens: TokenResponse) => void;
     onLogout?: () => void;
     onError?: (error: Error) => void;
@@ -134,6 +138,8 @@ export class IdenplaneClient {
       refreshStrategy: config.refreshStrategy ?? 'rotation',
       silentRedirectUri: config.silentRedirectUri,
       postLogoutRedirectUri: config.postLogoutRedirectUri,
+      uiLocales: config.uiLocales,
+      useBrowserLocale: config.useBrowserLocale ?? false,
       onLogin: config.onLogin,
       onLogout: config.onLogout,
       onError: config.onError,
@@ -249,11 +255,17 @@ export class IdenplaneClient {
   /**
    * Redirect the user to the Idenplane login page.
    * Generates PKCE challenge and state parameter automatically.
+   *
+   * Optional authorization parameters (`uiLocales`, `loginHint`, `prompt`,
+   * `acrValues`, `idpHint`, `extraParams`) are added to the request, e.g.
+   * `login({ uiLocales: 'ar' })` opens the login page in Arabic.
    */
-  async login(options?: { scope?: string[]; state?: string }): Promise<void> {
+  async login(options?: LoginOptions): Promise<void> {
     if (typeof window === 'undefined') {
       throw new Error('login() is not supported in server-side environments');
     }
+    // Refuse a protected extraParams entry before storing or navigating.
+    assertNoProtectedParams(options?.extraParams);
 
     const config = await this.getOidcConfig();
     const verifier = generateCodeVerifier();
@@ -271,6 +283,13 @@ export class IdenplaneClient {
       state,
       code_challenge: challenge,
       code_challenge_method: 'S256',
+    });
+    applyAuthorizationParams(params, {
+      ...options,
+      uiLocales:
+        options?.uiLocales ??
+        this.config.uiLocales ??
+        (this.config.useBrowserLocale ? browserLocales() : undefined),
     });
 
     window.location.href = `${config.authorization_endpoint}?${params.toString()}`;

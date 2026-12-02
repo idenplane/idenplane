@@ -28,6 +28,11 @@ import {
 import { policyProblems } from '../../authorization/policy-engine.js';
 import { SECRET_PLACEHOLDER } from '../secret-placeholder.js';
 import {
+  GROUP_MAPPER,
+  MAPPER_TYPES,
+  parseGroupMapperConfig,
+} from '../../user-federation/ldap-mappers.js';
+import {
   SecretJsonTooDeepError,
   secretJsonHasPlaceholder,
   type SecretJsonShape,
@@ -726,12 +731,34 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const federations = list(payload, 'userFederations', 'userFederations');
   federations.forEach((f, i) => {
     const path = `userFederations[${i}]`;
-    row('UserFederation', f, path, ['mappers']);
+    // editMode: always READ_ONLY, still accepted from older exports.
+    row('UserFederation', f, path, ['mappers', 'editMode']);
     checkSecrets('UserFederation', f, path);
+    const oneOf = (key: string, allowed: readonly string[]) => {
+      if (f[key] !== undefined && !allowed.includes(f[key] as string)) {
+        fail(`${path}.${key}`, `must be one of ${allowed.join(', ')}`);
+      }
+    };
+    oneOf('syncMode', ['on_demand', 'full', 'changed']);
+    oneOf('removeMissing', ['disable', 'ignore']);
     const mappers = list(f, 'mappers', `${path}.mappers`);
-    mappers.forEach((m, j) =>
-      row('UserFederationMapper', m, `${path}.mappers[${j}]`, []),
-    );
+    mappers.forEach((m, j) => {
+      row('UserFederationMapper', m, `${path}.mappers[${j}]`, []);
+      if (!(MAPPER_TYPES as readonly unknown[]).includes(m['mapperType'])) {
+        fail(
+          `${path}.mappers[${j}].mapperType`,
+          `must be one of ${MAPPER_TYPES.join(', ')}`,
+        );
+      } else if (m['mapperType'] === GROUP_MAPPER) {
+        const { problems: groupProblems } = parseGroupMapperConfig({
+          ldapAttribute: (m['ldapAttribute'] as string) ?? '',
+          config: m['config'],
+        });
+        for (const p of groupProblems) {
+          fail(`${path}.mappers[${j}]`, p);
+        }
+      }
+    });
     unique(mappers, `${path}.mappers`, (m) => m['name'], 'mapper name');
   });
   unique(federations, 'userFederations', (f) => f['name'], 'federation name');

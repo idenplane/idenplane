@@ -17,6 +17,9 @@ import kotlinx.serialization.Serializable
  * @param scopes      OAuth 2.0 scopes to request (default: openid, profile, email)
  * @param autoRefresh Automatically refresh tokens before expiry (default: true)
  * @param refreshBuffer Seconds before expiry at which to trigger a refresh (default: 30)
+ * @param uiLocales   Language(s) of the hosted login page, sent as `ui_locales` on every
+ *                    [IdenplaneClient.login], e.g. `listOf("ar")` (default: none, the server
+ *                    decides). [LoginOptions.uiLocales] wins.
  */
 data class AuthConfig(
     val serverUrl: String,
@@ -26,10 +29,60 @@ data class AuthConfig(
     val scopes: List<String> = listOf("openid", "profile", "email"),
     val autoRefresh: Boolean = true,
     val refreshBuffer: Int = 30,
+    val uiLocales: List<String> = emptyList(),
 ) {
     /** The OIDC discovery URL for this realm. */
     val discoveryUrl: String
         get() = "${serverUrl.trimEnd('/')}/realms/$realm/.well-known/openid-configuration"
+}
+
+// ---------------------------------------------------------------------------
+// LoginOptions
+// ---------------------------------------------------------------------------
+
+/**
+ * Optional parameters of the authorization request, for [IdenplaneClient.login].
+ * Each is sent only when set.
+ *
+ * ```kotlin
+ * // Open the login page in the app's language
+ * authMe.login(activity, LoginOptions(uiLocales = listOf(Locale.getDefault().toLanguageTag())))
+ * ```
+ *
+ * @param uiLocales   Language(s) of the login page, sent as space-separated `ui_locales`
+ *                    (most preferred first), e.g. `listOf("fr-CA", "fr")`.
+ * @param loginHint   Prefills the username or email (`login_hint`).
+ * @param prompt      `prompt`: "login", "consent", "select_account" or "none".
+ * @param acrValues   Requested authentication context classes (`acr_values`).
+ * @param idpHint     Alias of an identity provider to go to directly (`kc_idp_hint`).
+ * @param extraParams Any other authorization request parameter. The named options win over an
+ *                    entry of the same name. The parameters the SDK sets itself
+ *                    ([PROTECTED_PARAMS]) are refused with an [IllegalArgumentException].
+ */
+data class LoginOptions(
+    val uiLocales: List<String>? = null,
+    val loginHint: String? = null,
+    val prompt: String? = null,
+    val acrValues: List<String>? = null,
+    val idpHint: String? = null,
+    val extraParams: Map<String, String> = emptyMap(),
+) {
+    init {
+        for (key in extraParams.keys) {
+            require(key !in PROTECTED_PARAMS) {
+                "extraParams cannot set \"$key\"; the SDK sets it itself" +
+                    (if (key == "scope") " (use AuthConfig.scopes instead)" else "") + "."
+            }
+        }
+    }
+
+    companion object {
+        /** Authorization request parameters the SDK sets itself; [extraParams] cannot set them. */
+        val PROTECTED_PARAMS: Set<String> = setOf(
+            "client_id", "redirect_uri", "response_type", "state", "nonce",
+            "code_challenge", "code_challenge_method", "scope",
+        )
+    }
 }
 
 // ---------------------------------------------------------------------------

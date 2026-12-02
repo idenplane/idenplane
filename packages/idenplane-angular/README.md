@@ -63,6 +63,19 @@ export class NavComponent {
 }
 ```
 
+### Open the login page in the app's language
+
+`login()` takes the authorization request options of `idenplane-sdk` 2.1+:
+
+```typescript
+this.auth.login({ uiLocales: 'ar' });                     // ui_locales=ar
+this.auth.login({ uiLocales: [this.locale], loginHint: 'alice@example.com' });
+this.auth.login({ idpHint: 'google' });                   // kc_idp_hint
+this.auth.login({ prompt: 'login', acrValues: 'mfa', extraParams: { max_age: '300' } });
+```
+
+To send a language on every login, add `uiLocales` to the configuration (`IdenplaneModule.forRoot({ ..., uiLocales: 'ar' })`, for example from Angular's `LOCALE_ID`); a `uiLocales` passed to `login()` wins. `useBrowserLocale: true` sends the browser's languages instead. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
+
 ### 3. Protect routes with `AuthGuard`
 
 ```typescript
@@ -164,7 +177,7 @@ export const appConfig = {
 | `user$` | `Observable<UserInfo \| null>` | Current user |
 | `isAuthenticated` | `boolean` | Synchronous getter |
 | `user` | `UserInfo \| null` | Synchronous getter |
-| `login(opts?)` | `Promise<void>` | Redirect to login |
+| `login(opts?: LoginOptions)` | `Promise<void>` | Redirect to login; `opts`: `scope`, `uiLocales`, `loginHint`, `prompt`, `acrValues`, `idpHint`, `extraParams` |
 | `logout()` | `Promise<void>` | Log out |
 | `getToken()` | `string \| null` | Current access token |
 | `hasRole(role)` | `boolean` | Realm role check |

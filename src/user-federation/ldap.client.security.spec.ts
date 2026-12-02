@@ -20,13 +20,11 @@ const makeClient = () => ({
   startTLS: jest.fn().mockResolvedValue(undefined),
   bind: jest.fn().mockResolvedValue(undefined),
   unbind: jest.fn().mockResolvedValue(undefined),
-  search: jest
-    .fn()
-    .mockResolvedValue({
-      searchEntries: [
-        { dn: 'uid=alice,dc=example', uid: 'alice', entryUUID: 'user-1' },
-      ],
-    }),
+  search: jest.fn().mockResolvedValue({
+    searchEntries: [
+      { dn: 'uid=alice,dc=example', uid: 'alice', entryUUID: 'user-1' },
+    ],
+  }),
 });
 const wrapper = (overrides = {}) =>
   new LdapClientWrapper({ ...config, ...overrides }, search);
@@ -132,21 +130,28 @@ describe('LDAP verified transport and connection cleanup', () => {
     expect(user.unbind).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['searchUser', 'searchAllUsers'] as const)(
-    'closes %s after a search failure',
-    async (method) => {
-      const client = makeClient();
-      client.search.mockRejectedValue(new Error('search failed'));
-      ClientMock.mockReturnValue(client);
-      const service = wrapper();
-      const result =
-        method === 'searchUser'
-          ? await service.searchUser('alice')
-          : await service.searchAllUsers();
-      expect(result).toEqual(method === 'searchUser' ? null : []);
-      expect(client.unbind).toHaveBeenCalledTimes(1);
-    },
-  );
+  it('closes searchUser after a search failure', async () => {
+    const client = makeClient();
+    client.search.mockRejectedValue(new Error('search failed'));
+    ClientMock.mockReturnValue(client);
+    expect(await wrapper().searchUser('alice')).toBeNull();
+    expect(client.unbind).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes searchUsers after a search failure, and reports it', async () => {
+    const client = {
+      ...makeClient(),
+      // eslint-disable-next-line require-yield -- fails before the first page
+      searchPaginated: jest.fn(async function* () {
+        throw new Error('search failed');
+      }),
+    };
+    ClientMock.mockReturnValue(client);
+    await expect(wrapper().searchUsers({}, () => undefined)).rejects.toThrow(
+      'LDAP search failed: search failed',
+    );
+    expect(client.unbind).toHaveBeenCalledTimes(1);
+  });
 
   it('rejects an empty password without attempting an anonymous bind', async () => {
     const client = makeClient();

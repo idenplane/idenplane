@@ -1,5 +1,9 @@
 import apiClient from './client';
-import type { UserFederation } from '../types';
+import type {
+  LdapSyncResult,
+  UserFederation,
+  UserFederationMapper,
+} from '../types';
 
 export async function getFederations(
   realmName: string,
@@ -40,6 +44,8 @@ export interface CreateFederationPayload {
   syncPeriod?: number;
   importEnabled?: boolean;
   editMode?: string;
+  removeMissing?: string;
+  pageSize?: number;
 }
 
 export async function createFederation(
@@ -77,19 +83,66 @@ export async function deleteFederation(
 export async function testConnection(
   realmName: string,
   id: string,
-): Promise<{ success: boolean; message: string }> {
-  const { data } = await apiClient.post<{ success: boolean; message: string }>(
+): Promise<{ success: boolean; error?: string }> {
+  const { data } = await apiClient.post<{ success: boolean; error?: string }>(
     `/realms/${realmName}/user-federation/${id}/test-connection`,
   );
   return data;
 }
 
+/** Runs a sync now; fails (502) with the LDAP error when LDAP fails. */
 export async function syncFederation(
   realmName: string,
   id: string,
-): Promise<{ success: boolean; message: string }> {
-  const { data } = await apiClient.post<{ success: boolean; message: string }>(
+  mode: 'full' | 'changed' = 'full',
+): Promise<LdapSyncResult> {
+  const { data } = await apiClient.post<LdapSyncResult>(
     `/realms/${realmName}/user-federation/${id}/sync`,
+    undefined,
+    { params: { mode } },
   );
   return data;
+}
+
+export interface FederationMapperPayload {
+  name: string;
+  mapperType: string;
+  ldapAttribute?: string;
+  userAttribute?: string;
+  config?: Record<string, unknown>;
+}
+
+export async function createFederationMapper(
+  realmName: string,
+  id: string,
+  payload: FederationMapperPayload,
+): Promise<UserFederationMapper> {
+  const { data } = await apiClient.post<UserFederationMapper>(
+    `/realms/${realmName}/user-federation/${id}/mappers`,
+    payload,
+  );
+  return data;
+}
+
+export async function updateFederationMapper(
+  realmName: string,
+  id: string,
+  mapperId: string,
+  payload: Partial<FederationMapperPayload>,
+): Promise<UserFederationMapper> {
+  const { data } = await apiClient.put<UserFederationMapper>(
+    `/realms/${realmName}/user-federation/${id}/mappers/${mapperId}`,
+    payload,
+  );
+  return data;
+}
+
+export async function deleteFederationMapper(
+  realmName: string,
+  id: string,
+  mapperId: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/user-federation/${id}/mappers/${mapperId}`,
+  );
 }

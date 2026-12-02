@@ -29,6 +29,10 @@ import {
   clientJwksUriProblem,
 } from '../../client-auth/client-jwks.js';
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
+import {
+  POLICY_ENFORCEMENT_MODES,
+  type PolicyEnforcementModeValue,
+} from '../../authorization/policy-enforcement.js';
 
 /** A string the predicate accepts. */
 function Satisfies(
@@ -215,6 +219,16 @@ export class CreateClientDto {
     'must be an absolute URI without a fragment',
   )
   resourceIdentifier?: string | null;
+
+  @ApiPropertyOptional({
+    enum: POLICY_ENFORCEMENT_MODES,
+    default: 'DISABLED',
+    description:
+      "Whether the realm's authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm's global ones and those scoped to this client, with action `token` and resource `{ type: 'client', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.",
+  })
+  @NotNullIfPresent()
+  @IsIn(POLICY_ENFORCEMENT_MODES)
+  policyEnforcementMode?: PolicyEnforcementModeValue;
 
   @ApiPropertyOptional({
     description:

@@ -269,6 +269,26 @@ const handleLogin = async () => {
 </template>
 ```
 
+### Example: Open the login page in the app's language
+
+`login()` takes `uiLocales` (`ui_locales`), `loginHint` (`login_hint`), `prompt`, `acrValues` (`acr_values`), `idpHint` (`kc_idp_hint`) and `extraParams` (`idenplane-sdk` 2.1.0+), typed as `LoginOptions`:
+
+```vue
+<script setup lang="ts">
+import { useI18n } from 'vue-i18n';
+import { useAuth } from 'idenplane-vue';
+
+const { locale } = useI18n();
+const { login } = useAuth();
+</script>
+
+<template>
+  <button @click="login({ uiLocales: locale })">Sign In</button>
+</template>
+```
+
+`uiLocales` on the client configuration (or the `ui-locales` prop of `AuthProvider`) sends a language on every login; `useBrowserLocale: true` sends the browser's languages. `extraParams` cannot set `client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method` or `scope`: `login()` throws.
+
 ---
 
 ## useUser Composable
