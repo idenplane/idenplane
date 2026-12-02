@@ -282,12 +282,21 @@ describe('MagicLinkService', () => {
       mockRateLimit.checkIpLimit.mockResolvedValue(okRateLimit);
       prisma.magicLinkRequest.count.mockResolvedValue(5);
 
-      const before = Date.now();
-      const result = await service.requestMagicLink(
-        'test@example.com',
-        mockRealmSlim.id,
-        'my-client',
-      );
+      // Pin the clock: the service reads it itself, so comparing the window
+      // with a second, earlier Date.now() is off by whatever milliseconds
+      // pass in between.
+      const now = new Date('2026-12-02T10:00:00.000Z');
+      jest.useFakeTimers({ now });
+      let result: Awaited<ReturnType<MagicLinkService['requestMagicLink']>>;
+      try {
+        result = await service.requestMagicLink(
+          'test@example.com',
+          mockRealmSlim.id,
+          'my-client',
+        );
+      } finally {
+        jest.useRealTimers();
+      }
 
       expect(result).toEqual({
         success: true,
@@ -297,8 +306,7 @@ describe('MagicLinkService', () => {
       // The window is the realm's magicLinkRateLimitWindowSeconds.
       const since = prisma.magicLinkRequest.count.mock.calls[0][0].where
         .createdAt.gte as Date;
-      expect(before - since.getTime()).toBeGreaterThanOrEqual(1800 * 1000);
-      expect(before - since.getTime()).toBeLessThan(1801 * 1000);
+      expect(since.getTime()).toBe(now.getTime() - 1800 * 1000);
     });
 
     it("uses the realm's own subject and template when set", async () => {
