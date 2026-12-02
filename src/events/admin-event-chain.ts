@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'crypto';
+import { hash as digest, randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../prisma/prisma.service.js';
 
@@ -107,11 +107,13 @@ export function canonicalRow(row: ChainedRow): string {
   ]);
 }
 
-/** The hash of a row chained after `prevHash`. */
+/**
+ * The hash of a row chained after `prevHash`: an integrity digest of a
+ * record (whose secrets are already redacted), not a stored credential, so
+ * a fast hash is what it needs; verify recomputes it for every row.
+ */
 export function chainHash(prevHash: string, row: ChainedRow): string {
-  return createHash('sha256')
-    .update(`${prevHash}\n${canonicalRow(row)}`, 'utf8')
-    .digest('hex');
+  return digest('sha256', `${prevHash}\n${canonicalRow(row)}`, 'hex');
 }
 
 /** An admin event to record. */
