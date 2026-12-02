@@ -35,6 +35,23 @@ describe('Realm export with encrypted credentials (e2e)', () => {
     if (passphrase) req.set('x-credentials-passphrase', passphrase);
     return req.send(payload as object);
   };
+  /**
+   * The event is in the realm's tamper-evident chain like every other admin
+   * event (recorded with `always`, so also when the realm does not record
+   * admin events), and the chain verifies.
+   */
+  const expectChained = async (
+    realm: string,
+    event: { seq: bigint | null; hash: string | null },
+  ) => {
+    expect(event.seq).not.toBeNull();
+    expect(event.hash).toBeTruthy();
+    const verified = await admin()
+      .get(`/admin/realms/${realm}/admin-events/verify`)
+      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+      .expect(200);
+    expect(verified.body).toMatchObject({ ok: true });
+  };
   const renamed = (e: Row, name: string): Row => ({
     ...structuredClone(e),
     realm: { ...structuredClone(e['realm']), name },
@@ -136,6 +153,7 @@ describe('Realm export with encrypted credentials (e2e)', () => {
       usersWithCredentials: 1,
     });
     expect(JSON.stringify(events)).not.toContain(PASSPHRASE);
+    await expectChained(SOURCE, events[0]);
   });
 
   it('refuses a credentials export without a good passphrase', async () => {
@@ -213,6 +231,7 @@ describe('Realm export with encrypted credentials (e2e)', () => {
       action: 'import-credentials',
       usersWithCredentials: 1,
     });
+    await expectChained(COPY, events[0]);
   });
 
   it('still refuses a wrong password in the copy', async () => {
