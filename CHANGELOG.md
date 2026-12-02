@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.22.0] - 2026-12-02
+
+Roles and groups now move between Idenplane and the systems around it. Identity provider mappers turn a group or claim from Entra ID, Okta or any OIDC or SAML provider into a role, a group or an attribute, and SAML applications get the user's roles and groups. Roles can contain other roles (composite roles, as in Keycloak), groups can hold client roles, and the admin user list can be searched by attribute, role and group. Forward auth can limit an application to some roles or groups. Webhooks are signed with the time of sending, can subscribe to admin changes and to wildcards, and `idenplane-sdk` 2.2.0 verifies them. The admin console's authorization policy pages work again, the session-termination email is in the user's language, discovery lists `ui_locales_supported`, and the iOS SDK is built in CI. Database migrations run at startup, and webhooks subscribed to some event names start receiving admin events: read _Before you upgrade_.
+
 ### Added
 
 - **Composite roles.** A realm role or a client role can now contain other realm and client roles of its realm, as in Keycloak: whoever holds it holds them too, and the roles they contain, transitively. They are expanded everywhere a user's roles are read: `realm_access` and `resource_access` in access and ID tokens (and the role mappers), userinfo, introspection, the authorization policies' `subject.roles` and `subject.clientRoles`, and the `user.roles` condition of authentication flows (which now also counts roles held through groups). Roles are resolved in one place (`src/roles/effective-roles.ts`), a level at a time (one query per level of the group tree and per level of composites, not per role or group), visiting each role once and following at most 16 levels. Adding a role that already contains the composite role, directly or through others, is refused with `400`. Managed with `GET`/`POST`/`DELETE …/roles/{role}/composites` and `…/clients/{clientId}/roles/{role}/composites` (body `{ "realmRoles": [...], "clientRoles": [{ "clientId": "...", "roles": [...] }] }`); role lists say `composite: true|false`. `GET …/users/{id}/role-mappings/effective` lists every role a user holds. Admin console: a **Composite role** switch and an associated-roles picker on the Roles page, and **Effective Roles** on the user page. Exported and imported with the realm (`roles[].composites`, a cycle refuses the file).
@@ -38,6 +42,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Security
 
 - **Webhook signatures cover the time of sending.** Every delivery now has `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the webhook's secret, set again for each retry. A receiver that checks it and refuses an old `t` cannot be sent a captured delivery again later. The old `X-Webhook-Signature` signed the body alone and `X-Webhook-Timestamp` was not signed, so a captured delivery verified forever. Both are still sent for existing receivers and are deprecated: move receivers to `X-Idenplane-Signature` (see the [Webhooks guide](docs/docs/guides/webhooks.mdx#verifying-the-signature)).
+
+### Before you upgrade
+
+- **Three database migrations run at startup.** `20261226090000_proxy_access_policy` adds `allowed_roles` and `allowed_groups` to `proxy_applications` (empty, so every existing application still lets in any signed-in user). `20261227090000_idp_mappers` adds the identity provider mapper tables (no mappers exist until you add them). `20261228090000_composite_roles` adds `role_composites` and its cache-invalidation trigger (no role is composite until you make it one).
+
+- **Webhooks receive admin events.** A webhook subscribed to `user.created`, `user.updated`, `user.deleted`, `role.assigned`, `role.removed`, `group.member_added`, `group.member_removed`, `client.created`, `client.updated`, `client.deleted` or `realm.updated` (names the admin console offered before, which were never sent) now gets those events, and one subscribed to `user.*` or `*` gets the admin user events too. Admin events are sent only while the realm's `adminEventsEnabled` is on (the default). Check the event types of your webhooks before upgrading if a receiver should not get them.
+
+- **Webhook receivers can move to the new signature.** Every delivery now also has `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>`, which covers the time of sending. `X-Webhook-Signature` and `X-Webhook-Timestamp` are still sent, and are deprecated.
+
+- **Role checks count group and composite roles.** Everything that reads a user's roles (tokens, userinfo, introspection, authorization policies, auth-flow `user.roles` conditions, forward-auth `allowedRoles`, SAML role attributes) now counts the roles a user gets through groups and the roles composite roles contain. Auth-flow `user.roles` conditions counted direct roles only before. Admin console access still comes from direct master-realm roles only.
+
+- **`GET …/groups/{id}/role-mappings` lists realm roles only**, like its `POST` and `DELETE`. Client roles of a group are under `…/groups/{id}/role-mappings/clients/{clientId}`.
 
 ## [0.21.0] - 2026-12-02
 
@@ -1494,7 +1510,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.21.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.22.0...HEAD
+[0.22.0]: https://github.com/idenplane/idenplane/releases/tag/v0.22.0
 [0.21.0]: https://github.com/idenplane/idenplane/releases/tag/v0.21.0
 [0.20.0]: https://github.com/idenplane/idenplane/releases/tag/v0.20.0
 [0.19.0]: https://github.com/idenplane/idenplane/releases/tag/v0.19.0
