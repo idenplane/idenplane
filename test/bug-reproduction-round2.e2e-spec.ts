@@ -539,7 +539,7 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
   // ═══════════════════════════════════════════════════════════════
 
   describe('BUG #15: Device code grant fails if user has MFA instead of supporting step-up', () => {
-    it('should support MFA step-up in device code flow — BUG: throws error telling to use different flow', async () => {
+    it('refuses tokens for an MFA user whose approval did not include the second factor', async () => {
       // Dedicated user with a verified TOTP credential (TOTP lives in
       // UserCredential, not on User). Self-contained so shared-user state
       // from earlier tests cannot interfere.
@@ -608,12 +608,14 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
           client_secret: 'test-client-secret',
         });
 
-      // EXPECTED: Support MFA step-up within device code flow
-      // ACTUAL: 400 with message saying to use authorization_code grant
-      // BUG: Lines 582-586 throw error instead of supporting step-up
+      // Fixed in 0.23.0: the verification page signs the user in through
+      // the hosted login, second factor included, and records the level the
+      // approval reached (test/device-flow.e2e-spec.ts). An approval without
+      // that record (as written here, straight into the database) is still
+      // refused for a user with MFA.
       expect(res.status).toBe(400);
-      const bodyText = JSON.stringify(res.body);
-      expect(bodyText).toContain('authorization_code');
+      expect(res.body.error).toBe('invalid_grant');
+      expect(JSON.stringify(res.body)).toContain('second factor');
 
       // Restore the client's original grant types.
       await ctx.prisma.client.update({

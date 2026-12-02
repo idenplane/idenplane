@@ -34,6 +34,7 @@ import {
   BrokerService,
   FEDERATED_LINK_CONFLICT,
   FederatedLinkConflictException,
+  type BrokerState,
 } from './broker.service.js';
 import {
   createMockPrismaService,
@@ -255,6 +256,46 @@ describe('BrokerService', () => {
         }),
       ).rejects.toThrow(BadRequestException);
     });
+
+    it('starts a sign-in for no client (the login page opened on its own)', async () => {
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.signJwt.mockResolvedValue('signed-state-jwt');
+
+      const result = await service.initiateLogin(mockRealm, 'google', {
+        client_id: '',
+        redirect_uri: '',
+      });
+
+      expect(new URL(result).searchParams.get('state')).toBe(
+        'signed-state-jwt',
+      );
+      expect(prisma.client.findUnique).not.toHaveBeenCalled();
+      const state = jwkService.signJwt.mock.calls[0][0] as Record<
+        string,
+        unknown
+      >;
+      expect(state).toMatchObject({ noClient: true, typ: 'broker_state' });
+      expect(state).not.toHaveProperty('clientId');
+      // It continues without an OAuth request (to the account page, or a
+      // SAML request or device verification waiting in the browser).
+      expect(service.oauthParamsOf(state as unknown as BrokerState)).toEqual(
+        {},
+      );
+    });
+
+    it.each([
+      [{ client_id: 'my-app', redirect_uri: '' }],
+      [{ client_id: '', redirect_uri: 'https://example.com/callback' }],
+    ])(
+      'still requires both client_id and redirect_uri when one is given: %p',
+      async (partial) => {
+        idpService.findByAlias.mockResolvedValue(mockIdp);
+        await expect(
+          service.initiateLogin(mockRealm, 'google', partial),
+        ).rejects.toThrow(BadRequestException);
+      },
+    );
 
     it('should throw Error when no active signing key exists', async () => {
       idpService.findByAlias.mockResolvedValue(mockIdp);

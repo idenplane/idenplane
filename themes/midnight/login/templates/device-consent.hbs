@@ -1,0 +1,71 @@
+<h2 class="auth-subtitle">{{msgArgs "deviceConfirmTitle" clientName}}</h2>
+
+{{#if clientDescription}}
+<p class="consent-description">{{clientDescription}}</p>
+{{/if}}
+
+<p class="consent-description">{{msg "deviceConfirmCode"}}</p>
+<p class="device-user-code" dir="ltr">{{userCode}}</p>
+
+<p class="consent-description">{{msg "deviceConfirmScopes"}}</p>
+<ul class="consent-scopes">
+  {{#each scopes}}
+  <li>{{this}}</li>
+  {{/each}}
+</ul>
+
+<p class="consent-description device-warning">{{msg "deviceConfirmWarning"}}</p>
+
+<form method="POST" action="/realms/{{realmName}}/device/continue" class="auth-form consent-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <div class="consent-buttons">
+    <button type="submit" name="action" value="approve" class="btn-primary">{{msg "deviceApprove"}}</button>
+    <button type="submit" name="action" value="deny" class="btn-secondary">{{msg "deviceDeny"}}</button>
+  </div>
+</form>
+
+<form method="POST" action="/realms/{{realmName}}/device/switch-account" class="device-account">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <span>{{msgArgs "deviceSignedInAs" accountName}}</span>
+  <button type="submit" class="device-switch">{{msg "deviceSwitchAccount"}}</button>
+</form>
+
+<style nonce="{{scriptNonce}}">
+.device-user-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: 0.15em;
+  text-align: center;
+  margin: 0.5rem 0 1.25rem;
+}
+.device-warning {
+  font-size: 0.85rem;
+}
+.consent-buttons {
+  display: flex;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+}
+.consent-buttons button {
+  flex: 1;
+}
+.device-account {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.25rem 0.5rem;
+  margin-top: 1.25rem;
+  font-size: 0.85rem;
+  text-align: center;
+}
+.device-switch {
+  background: none;
+  border: none;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: inherit;
+}
+</style>

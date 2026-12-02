@@ -19,3 +19,9 @@ export const WEBAUTHN_LOGIN_COOKIE = 'IDENPLANE_WEBAUTHN_LOGIN';
  * token; only its hash is stored, and it rotates once the user is identified.
  */
 export const AUTHN_TXN_COOKIE = 'IDENPLANE_AUTHN_TXN';
+
+/**
+ * A device verification (RFC 8628) waiting for the user to sign in and
+ * confirm: an opaque handle to the server-side request, never the user_code.
+ */
+export const DEVICE_REQUEST_COOKIE = 'IDENPLANE_DEVICE_REQUEST';

@@ -1386,6 +1386,14 @@ model DeviceCode {
   interval     Int       @default(5)
   lastPolledAt DateTime? @map("last_polled_at")
   expiresAt    DateTime  @map("expires_at")
+  /// The ACR level the approving sign-in satisfied (null for a code approved
+  /// before 0.23.0: password level). Read back when the device redeems the
+  /// code, so its tokens carry the real acr/amr, as after a code flow.
+  satisfiedAcr String?   @map("satisfied_acr")
+  /// The authentication methods (RFC 8176) of the approving sign-in.
+  amr          String[]  @default([]) @map("amr")
+  /// When the approving user signed in (OIDC `auth_time`).
+  authTime     DateTime? @map("auth_time")
 
   createdAt DateTime @default(now()) @map("created_at")
 

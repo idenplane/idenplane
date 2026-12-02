@@ -94,6 +94,12 @@ export interface BrokerState {
   realmId: string;
   realmName: string;
   alias: string;
+  /**
+   * A built-in sign-in for no OAuth client (the login page opened on its
+   * own: the account page, or a SAML request or device verification waiting
+   * in this browser).
+   */
+  noClient?: true;
   /** The OAuth request of a built-in (unbound) federated sign-in. */
   clientId?: string;
   redirectUri?: string;
@@ -201,16 +207,28 @@ export class BrokerService {
       login_hint?: string;
     },
   ): Promise<string> {
-    if (!params.client_id) {
+    // Neither: the login page was opened without a client. Like a password
+    // sign-in there, this one ends at the account page, or at a SAML request
+    // or device verification waiting in this browser (PostAuthService).
+    const noClient = !params.client_id && !params.redirect_uri;
+    if (!noClient && !params.client_id) {
       throw new BadRequestException('client_id is required');
     }
-    if (!params.redirect_uri) {
+    if (!noClient && !params.redirect_uri) {
       throw new BadRequestException('redirect_uri is required');
     }
 
     const idp = await this.idpService.findByAlias(realm, alias);
     if (!idp.enabled) {
       throw new BadRequestException(`Identity provider '${alias}' is disabled`);
+    }
+    if (noClient) {
+      return this.startUpstream(
+        realm,
+        idp,
+        { realmId: realm.id, realmName: realm.name, alias, noClient: true },
+        params.login_hint,
+      );
     }
 
     // Validate the Idenplane client
@@ -230,8 +248,6 @@ export class BrokerService {
       throw new BadRequestException('Invalid redirect_uri');
     }
 
-    // Build broker state as signed JWT
-    const signingKey = await this.getActiveSigningKey(realm.id);
     const brokerState: BrokerState = {
       realmId: realm.id,
       realmName: realm.name,
@@ -246,13 +262,27 @@ export class BrokerService {
       acrValues: params.acr_values,
       claims: params.claims,
     };
+    return this.startUpstream(realm, idp, brokerState, params.login_hint);
+  }
 
+  /**
+   * The provider's sign-in URL for a built-in sign-in: a one-time start
+   * link for SAML, otherwise the authorization URL with the signed state.
+   */
+  private async startUpstream(
+    realm: Realm,
+    idp: IdentityProvider,
+    brokerState: BrokerState,
+    loginHintParam: string | undefined,
+  ): Promise<string> {
     // SAML: the state stays on the server, the browser gets a one-time
     // start link (see SamlBrokerService).
     if (idp.providerType === 'saml') {
       return this.samlBroker().createStart(realm, idp, brokerState);
     }
 
+    // Build broker state as signed JWT
+    const signingKey = await this.getActiveSigningKey(realm.id);
     const upstream = startUpstream(this.crypto, idp);
     brokerState.upstream = upstream.state;
     const stateJwt = await this.jwkService.signJwt(
@@ -264,7 +294,7 @@ export class BrokerService {
 
     // The provider gets the address as its login_hint (OIDC Core 3.1.2.1),
     // so the user need not type it again. Only a hint, never trusted back.
-    const loginHint = params.login_hint?.trim();
+    const loginHint = loginHintParam?.trim();
     const providerParams: Record<string, string> = { ...upstream.params };
     if (loginHint && loginHint.length <= 320) {
       providerParams['login_hint'] = loginHint;
@@ -567,7 +597,10 @@ export class BrokerService {
     stateJwt: string,
   ): Promise<{ user: User; oauthParams: Record<string, string> }> {
     const brokerState = await this.readState(realm, alias, stateJwt);
-    if (!brokerState.clientId || !brokerState.redirectUri) {
+    if (
+      !brokerState.noClient &&
+      (!brokerState.clientId || !brokerState.redirectUri)
+    ) {
       throw new BadRequestException('Broker state mismatch');
     }
 
@@ -597,6 +630,8 @@ export class BrokerService {
    * from its broker state, for LoginFlowService.
    */
   oauthParamsOf(brokerState: BrokerState): Record<string, string> {
+    // A sign-in for no client continues without an OAuth request.
+    if (brokerState.noClient) return {};
     if (!brokerState.clientId || !brokerState.redirectUri) {
       throw new BadRequestException('Broker state mismatch');
     }

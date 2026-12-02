@@ -9,6 +9,23 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **Device sign-in (RFC 8628) uses the hosted login.** The device verification page (`/realms/<realm>/device`) asked for a username and password on the page itself, so it had no SSO, passkeys, second factor, external identity providers, passwordless sign-in or CAPTCHA, and no confirmation screen. It now only asks for the code. A browser already signed in to the realm reuses its session; otherwise the user signs in on the regular login page, with everything it offers (custom authentication flows and required actions included), and comes back to the device page. The session must be as strong as the authorization endpoint would require for the same client (its required ACR, its custom flow, a risk step-up, and the user's own second factor); a weaker one signs in again, and if the fresh sign-in is still too weak the device gets `access_denied`, as a code flow client would. A confirmation screen then shows the application, the code to compare with the device, the scopes it asks for and the signed-in account (with **Not you? Use another account**), with **Approve** and **Deny**; for a client with **Require consent**, approving records the consent like the code flow's consent screen. While the user signs in, the browser only holds an opaque cookie that points to the verification on the server, never the code. The device gets the same tokens as after a code flow sign-in: `acr`, `amr`, `auth_time` and `sid` from the approving sign-in, kept across refreshes. The token endpoint's polling answers are unchanged. Expired, used and mistyped codes get a clear message on the page, in all ten languages of both themes. The "Sign in with …" buttons of a login page opened without an application (the account page, a SAML request, a device) now work too: they needed a `client_id` and `redirect_uri` before. See [Device Authorization Grant](https://docs.idenplane.com/guides/authentication#device-authorization-grant).
+
+### Fixed
+
+- **Users with a second factor can sign in on a device.** The verification page accepted the password of a user with TOTP, and the device was then refused at the token endpoint (`MFA verification required … Use authorization_code grant instead`), so these users could not use device sign-in at all. They now answer their second factor on the login page, and the device gets tokens at the MFA level.
+
+### Security
+
+- **Denying a device needs the signed-in user.** The **Deny** button of the verification page worked without signing in, so anyone who saw a user code (on a shared screen, say) could cancel that device's sign-in. Approving and denying now both need the signed-in user the confirmation screen was shown to, and a CSRF token.
+- **A device code is redeemed once.** Two concurrent token requests for the same approved device code could both get tokens; the code is now removed with a conditional delete, and only the request that removed it gets them.
+
+### Before you upgrade
+
+- **The device verification page has no username and password fields any more.** A theme that overrides `device.hbs` must be updated: the page posts only `user_code` (and `_csrf`), and the new `device-consent.hbs` renders the confirmation screen. A device code approved before the upgrade still works for a user without a second factor; one with a second factor approves the device again. A database migration (`20261231090000_device_code_auth_context`) adds three columns to `device_codes`.
+
 ## [0.22.0] - 2026-12-02
 
 Roles and groups now move between Idenplane and the systems around it. Identity provider mappers turn a group or claim from Entra ID, Okta or any OIDC or SAML provider into a role, a group or an attribute, and SAML applications get the user's roles and groups. Roles can contain other roles (composite roles, as in Keycloak), groups can hold client roles, and the admin user list can be searched by attribute, role and group. Forward auth can limit an application to some roles or groups. Webhooks are signed with the time of sending, can subscribe to admin changes and to wildcards, and `idenplane-sdk` 2.2.0 verifies them. The admin console's authorization policy pages work again, the session-termination email is in the user's language, discovery lists `ui_locales_supported`, and the iOS SDK is built in CI. Database migrations run at startup, and webhooks subscribed to some event names start receiving admin events: read _Before you upgrade_.
