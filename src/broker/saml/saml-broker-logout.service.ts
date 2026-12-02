@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
-import type { KeyObject } from 'node:crypto';
+import { randomBytes, type KeyObject } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import type { Request, Response } from 'express';
 import type { IdentityProvider, Prisma, Realm } from '@prisma/client';
@@ -190,7 +190,8 @@ export class SamlBrokerLogoutService {
     res: Response,
   ): Promise<void> {
     try {
-      const binding = this.crypto.generateSecret(32);
+      // A random browser-binding value, kept only as its hash here.
+      const binding = randomBytes(32).toString('base64url');
       await this.prisma.samlBrokerSession.create({
         data: {
           identityProviderId: idp.id,
@@ -496,7 +497,7 @@ export class SamlBrokerLogoutService {
         idp,
         config,
         inbound,
-        encoded ?? '',
+        encoded,
         readLogoutResponse,
         LOGOUT_RESPONSE_SIGNATURE,
       );
@@ -566,7 +567,7 @@ export class SamlBrokerLogoutService {
         idp,
         config,
         inbound,
-        encoded ?? '',
+        encoded,
         readLogoutRequest,
         LOGOUT_REQUEST_SIGNATURE,
       );
@@ -716,11 +717,15 @@ export class SamlBrokerLogoutService {
     idp: IdentityProvider,
     config: SamlIdpConfig,
     inbound: SamlInboundLogout,
-    encoded: string,
+    encoded: unknown,
     read: (root: Element) => T,
     messages: SignatureMessages,
   ): T {
-    if (!encoded || encoded.length > MAX_XML_SIZE * 2) {
+    if (
+      typeof encoded !== 'string' ||
+      !encoded ||
+      encoded.length > MAX_XML_SIZE * 2
+    ) {
       throw new SamlRequestError('the message is missing or too large');
     }
     const xml = decodeLogoutMessage(encoded, inbound.binding);
