@@ -40,7 +40,8 @@ export default function AccessRuleFields({
         />
         <p className={hint}>
           One per line: a realm role name, or <code>clientId:role</code> for a
-          client role. Roles a user has through a group count.
+          client role. Roles a user has through a group or a composite role
+          count.
         </p>
       </div>
 

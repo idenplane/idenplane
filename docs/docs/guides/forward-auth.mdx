@@ -221,7 +221,7 @@ curl -X PUT https://auth.example.com/admin/realms/master/proxy-applications/graf
   }'
 ```
 
-- **`allowedRoles`**: realm role names, or `<clientId>:<role>` for a client role. Roles a user has through a group count, exactly as they do in tokens.
+- **`allowedRoles`**: realm role names, or `<clientId>:<role>` for a client role. Roles a user has through a group or a composite role count, exactly as they do in tokens.
 - **`allowedGroups`**: group names, or paths from the top starting with `/` (`/engineering/sre`). A member of a subgroup counts as a member of every group above it, the same way they inherit its roles: with `/engineering`, members of `/engineering/sre` get in too.
 
 A user needs **one** of the roles **or** one of the groups. With both lists empty (the default, and every application created before 0.22.0) nothing changes: any signed-in user gets in. Names that match no role or group simply match no one; rename a role or group and update the application with it.

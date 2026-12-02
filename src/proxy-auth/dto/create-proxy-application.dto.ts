@@ -122,7 +122,7 @@ export class CreateProxyApplicationDto {
 
   @ApiPropertyOptional({
     description:
-      'Roles that may use the application: realm role names, or <clientId>:<role> for a client role. Roles a user has through a group count. A user needs one of these roles or one of allowedGroups; with both empty (the default) any enabled user of the realm may use it.',
+      'Roles that may use the application: realm role names, or <clientId>:<role> for a client role. Roles a user has through a group or a composite role count. A user needs one of these roles or one of allowedGroups; with both empty (the default) any enabled user of the realm may use it.',
     example: ['admin', 'grafana-proxy:viewer'],
     type: [String],
     default: [],
