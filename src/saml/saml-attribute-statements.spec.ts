@@ -251,6 +251,26 @@ describe('SAML attribute statements', () => {
           findUnique: jest.fn(
             async ({ where }: any) => groups[where.id] ?? null,
           ),
+          findMany: jest.fn(async ({ where }: any) =>
+            (where.id.in as string[]).map((id) => groups[id]).filter(Boolean),
+          ),
+        },
+        // developer is a composite role that contains reader.
+        roleComposite: {
+          findMany: jest.fn(async ({ where }: any) =>
+            (where.parentRoleId.in as string[]).includes('r-1')
+              ? [
+                  {
+                    childRole: {
+                      id: 'r-c',
+                      name: 'reader',
+                      clientId: null,
+                      client: null,
+                    },
+                  },
+                ]
+              : [],
+          ),
         },
         userAttribute: {
           findMany: jest
@@ -331,9 +351,13 @@ describe('SAML attribute statements', () => {
       );
     });
 
-    it('roles: realm roles, direct and through groups, one value each', async () => {
+    it('roles: realm roles, direct, through groups and composites, one value each', async () => {
       const { attrs } = await assertionOf({ roles: { name: 'Role' } });
-      expect(attrs['Role'].values.sort()).toEqual(['developer', 'from-group']);
+      expect(attrs['Role'].values.sort()).toEqual([
+        'developer',
+        'from-group',
+        'reader',
+      ]);
       expect(attrs['email']).toBeDefined();
     });
 
