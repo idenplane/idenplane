@@ -234,12 +234,29 @@ const CONDITIONAL_TAGS: ReadonlySet<string> = new Set([
 ]);
 
 /** Elements whose content is dropped with them inside an Outlook-only block. */
-const DROPPED_WITH_CONTENT =
-  /<(script|iframe|object|embed|noembed|noframes|template|textarea|xmp|svg|math|title)\b[\s\S]*?<\/\1\s*>/gi;
+const DROPPED_WITH_CONTENT: ReadonlySet<string> = new Set([
+  'script',
+  'iframe',
+  'object',
+  'embed',
+  'noembed',
+  'noframes',
+  'template',
+  'textarea',
+  'xmp',
+  'svg',
+  'math',
+  'title',
+]);
 
 /** A start or end tag, with its attributes. */
 const TAG =
   /<(\/?)([a-zA-Z][a-zA-Z0-9:]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g;
+/** A comment (dropped) or a tag (filtered): the tokens of an Outlook-only block. */
+const CONDITIONAL_TOKEN = new RegExp(
+  `<!--[\\s\\S]*?(?:-->|$)|${TAG.source}`,
+  'g',
+);
 const ATTRIBUTE =
   /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
 /** An `<style>` element. */
@@ -334,13 +351,10 @@ function conditionalTag(
  * the comment early. A `<style>` element is kept when its CSS is safe.
  */
 function sanitizeConditionalContent(content: string): string {
-  const cleaned = content
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .replace(DROPPED_WITH_CONTENT, '');
   let out = '';
   let last = 0;
-  for (const style of cleaned.matchAll(STYLE_ELEMENT)) {
-    out += sanitizeConditionalMarkup(cleaned.slice(last, style.index));
+  for (const style of content.matchAll(STYLE_ELEMENT)) {
+    out += sanitizeConditionalMarkup(content.slice(last, style.index));
     const css = style[1];
     // The CSS is written as it is, so it must not end the comment either.
     if (isSafeEmailCss(css) && !/--!?>/.test(css)) {
@@ -348,19 +362,36 @@ function sanitizeConditionalContent(content: string): string {
     }
     last = style.index + style[0].length;
   }
-  return out + sanitizeConditionalMarkup(cleaned.slice(last));
+  return out + sanitizeConditionalMarkup(content.slice(last));
 }
 
-/** Markup without `<style>` elements: tags filtered, text escaped. */
+/**
+ * Markup without `<style>` elements: comments dropped, tags filtered, text
+ * escaped. A script, frame, object, form-like or foreign element is dropped
+ * with everything up to its end tag.
+ */
 function sanitizeConditionalMarkup(markup: string): string {
   let out = '';
   let last = 0;
-  for (const match of markup.matchAll(TAG)) {
-    out += escapeConditionalText(markup.slice(last, match.index));
-    out += conditionalTag(match[1], match[2], match[3], match[4]);
+  let skipping: string | null = null;
+  for (const match of markup.matchAll(CONDITIONAL_TOKEN)) {
+    if (!skipping)
+      out += escapeConditionalText(markup.slice(last, match.index));
     last = match.index + match[0].length;
+    const rawName = match[2];
+    if (rawName === undefined) continue; // a comment
+    const name = rawName.toLowerCase();
+    if (skipping) {
+      if (match[1] && name === skipping) skipping = null;
+      continue;
+    }
+    if (!match[1] && !match[4] && DROPPED_WITH_CONTENT.has(name)) {
+      skipping = name;
+      continue;
+    }
+    out += conditionalTag(match[1], rawName, match[3], match[4]);
   }
-  return out + escapeConditionalText(markup.slice(last));
+  return skipping ? out : out + escapeConditionalText(markup.slice(last));
 }
 
 /**

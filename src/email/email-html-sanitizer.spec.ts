@@ -346,7 +346,22 @@ describe('Outlook conditional comments', () => {
     [
       'an attribute that would end the comment early',
       "<!--[if mso]><p title='--><script>alert(1)</script>'>a</p><![endif]-->",
-      '<!--[if mso]><p title="--&gt;">a</p><![endif]-->',
+      '<!--[if mso]><p title="--&gt;&lt;script&gt;alert(1)&lt;/script&gt;">a</p><![endif]-->',
+    ],
+    [
+      'a script split by a comment',
+      '<!--[if mso]><scr<!-- x -->ipt>alert(1)</script><p>a</p><![endif]-->',
+      '<!--[if mso]>&lt;script&gt;alert(1)<p>a</p><![endif]-->',
+    ],
+    [
+      'a comment inside',
+      '<!--[if mso]><p>a<!-- note --></p><![endif]-->',
+      '<!--[if mso]><p>a</p><![endif]-->',
+    ],
+    [
+      'an unclosed script',
+      '<!--[if mso]><p>a</p><script>alert(1)<![endif]--><p>b</p>',
+      '<!--[if mso]><p>a</p><![endif]--><p>b</p>',
     ],
     [
       'an unknown element',
