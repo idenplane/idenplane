@@ -1,4 +1,3 @@
-import { createHmac } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   constructWebhookEvent,
@@ -16,9 +15,32 @@ const body = JSON.stringify({
   userId: 'u1',
 });
 const t = 1_700_000_000; // 2023: long out of range of the real clock
-const v1 = (ts: number, b = body, s = secret) =>
-  createHmac('sha256', s).update(`${ts}.${b}`).digest('hex');
-const header = `t=${t},v1=${v1(t)}`;
+
+// Known answers, computed with Node's createHmac('sha256', key) over
+// `${t}.${body}`, as the server signs: with 'whsec-test' and 'old-secret'.
+const V1 = '41532f2106a4a814d2e8c5d56574317b2f19ea59084150a166aa6eafea510954';
+const V1_OLD_KEY =
+  '1ba8e3816b7fd3fb246f4a3fef7e2a3b3abff88eb207c6d711d6a7f632d42551';
+const header = `t=${t},v1=${V1}`;
+
+/** HMAC-SHA256 hex of `${ts}.${body}`, for a timestamp from the live clock. */
+async function sign(ts: number): Promise<string> {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const mac = await crypto.subtle.sign(
+    'HMAC',
+    key,
+    new TextEncoder().encode(`${ts}.${body}`),
+  );
+  return Array.from(new Uint8Array(mac), (b) =>
+    b.toString(16).padStart(2, '0'),
+  ).join('');
+}
 
 async function codeOf(options: VerifyWebhookOptions): Promise<string> {
   try {
@@ -33,9 +55,11 @@ async function codeOf(options: VerifyWebhookOptions): Promise<string> {
 describe('verifyWebhookSignature', () => {
   const base = { payload: body, signatureHeader: header, secret, now: t };
 
-  it('accepts a delivery signed by the server, as a string, a Buffer or bytes', async () => {
+  it('accepts a delivery signed by the server, as a string, bytes or an ArrayBuffer', async () => {
     expect(await codeOf(base)).toBe('ok');
-    expect(await codeOf({ ...base, payload: Buffer.from(body) })).toBe('ok');
+    expect(
+      await codeOf({ ...base, payload: new TextEncoder().encode(body) }),
+    ).toBe('ok');
     expect(
       await codeOf({ ...base, payload: new TextEncoder().encode(body).buffer }),
     ).toBe('ok');
@@ -59,7 +83,7 @@ describe('verifyWebhookSignature', () => {
   });
 
   it('refuses a re-dated header: the timestamp is signed', async () => {
-    const redated = `t=${t + 600},v1=${v1(t)}`;
+    const redated = `t=${t + 600},v1=${V1}`;
     expect(
       await codeOf({ ...base, signatureHeader: redated, now: t + 600 }),
     ).toBe('signature_mismatch');
@@ -75,8 +99,12 @@ describe('verifyWebhookSignature', () => {
   });
 
   it('accepts any matching v1 and ignores unknown parts', async () => {
-    const rotating = `t=${t},v1=${v1(t, body, 'old-secret')},v1=${v1(t)},v9=zz`;
+    const rotating = `t=${t},v1=${V1_OLD_KEY},v1=${V1},v9=zz`;
     expect(await codeOf({ ...base, signatureHeader: rotating })).toBe('ok');
+    const oldOnly = `t=${t},v1=${V1_OLD_KEY}`;
+    expect(await codeOf({ ...base, signatureHeader: oldOnly })).toBe(
+      'signature_mismatch',
+    );
   });
 
   it('refuses a missing or malformed header', async () => {
@@ -87,10 +115,10 @@ describe('verifyWebhookSignature', () => {
       'missing_header',
     );
     for (const bad of [
-      `v1=${v1(t)}`,
+      `v1=${V1}`,
       `t=${t}`,
-      `t=abc,v1=${v1(t)}`,
-      `sha256=${v1(t)}`,
+      `t=abc,v1=${V1}`,
+      `sha256=${V1}`,
       `t=${t},v1=nothex`,
     ]) {
       expect(await codeOf({ ...base, signatureHeader: bad })).toBe(
@@ -101,20 +129,20 @@ describe('verifyWebhookSignature', () => {
 
   it('uses the clock by default', async () => {
     const now = Math.floor(Date.now() / 1000);
-    const fresh = `t=${now},v1=${v1(now)}`;
+    const fresh = `t=${now},v1=${await sign(now)}`;
     expect(
       await codeOf({ payload: body, signatureHeader: fresh, secret }),
     ).toBe('ok');
-    expect(await codeOf({ payload: body, signatureHeader: header, secret })).toBe(
-      'timestamp_out_of_range',
-    );
+    expect(
+      await codeOf({ payload: body, signatureHeader: header, secret }),
+    ).toBe('timestamp_out_of_range');
   });
 });
 
 describe('constructWebhookEvent', () => {
   it('returns the parsed body of a verified delivery', async () => {
     const event = await constructWebhookEvent({
-      payload: Buffer.from(body),
+      payload: new TextEncoder().encode(body),
       signatureHeader: header,
       secret,
       now: t,
