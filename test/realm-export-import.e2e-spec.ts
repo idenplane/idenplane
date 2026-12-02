@@ -199,10 +199,16 @@ describe('Realm export/import, format 2 (e2e)', () => {
         defaultLocale: 'de',
         supportedLocales: ['en', 'de'],
         // A registration policy the import accepts (not the defaults).
-        clientRegistrationGrantTypes: ['authorization_code', 'client_credentials'],
+        clientRegistrationGrantTypes: [
+          'authorization_code',
+          'client_credentials',
+        ],
         clientRegistrationRedirectHosts: ['app.example.com', '*.example.org'],
         clientRegistrationScopes: ['rx-scope'],
-        clientRegistrationAuthMethods: ['private_key_jwt', 'client_secret_post'],
+        clientRegistrationAuthMethods: [
+          'private_key_jwt',
+          'client_secret_post',
+        ],
         smtpPassword: enc('smtp-pass'),
         recaptchaSecretKey: enc('recaptcha-secret'),
         hcaptchaSecretKey: enc('hcaptcha-secret'),

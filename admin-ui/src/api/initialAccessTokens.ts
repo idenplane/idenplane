@@ -3,8 +3,6 @@ import apiClient from './client';
 /** An initial access token for dynamic client registration (never the token itself). */
 export interface InitialAccessToken {
   id: string;
-  /** Creation time, seconds since the epoch (Keycloak's field). */
-  timestamp: number;
   /** Lifetime in seconds (Keycloak's field). */
   expiration: number;
   count: number;

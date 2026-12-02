@@ -13,8 +13,7 @@ export const MAX_INITIAL_ACCESS_TOKEN_USES = 1000;
 /** An initial access token as the admin API shows it (never the token). */
 export interface InitialAccessTokenView {
   id: string;
-  /** Keycloak's fields: creation time and lifetime in seconds. */
-  timestamp: number;
+  /** Keycloak's field: the lifetime in seconds (the creation time is createdAt). */
   expiration: number;
   count: number;
   remainingCount: number;
@@ -27,7 +26,6 @@ export interface InitialAccessTokenView {
 function view(row: ClientInitialAccessToken, now = Date.now()) {
   return {
     id: row.id,
-    timestamp: Math.floor(row.createdAt.getTime() / 1000),
     expiration: Math.round(
       (row.expiresAt.getTime() - row.createdAt.getTime()) / 1000,
     ),

@@ -121,7 +121,6 @@ export function makeInitialAccessToken(
 ): InitialAccessToken {
   return {
     id: 'iat-1',
-    timestamp: 1704067200,
     expiration: 86400,
     count: 5,
     remainingCount: 3,
