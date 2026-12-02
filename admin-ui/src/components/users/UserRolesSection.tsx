@@ -9,6 +9,7 @@ import {
   getUserClientRoles,
   assignUserClientRoles,
   removeUserClientRoles,
+  getUserEffectiveRoles,
 } from '../../api/roles';
 import { getClients } from '../../api/clients';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
@@ -34,17 +35,26 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
     queryFn: () => getUserRealmRoles(realmName, userId),
   });
 
+  const { data: effective, refetch: refetchEffective } = useQuery({
+    queryKey: ['userEffectiveRoles', realmName, userId],
+    queryFn: () => getUserEffectiveRoles(realmName, userId),
+  });
+
   const assignRoleMutation = useMutation({
     mutationFn: (roleName: string) => assignUserRealmRoles(realmName, userId, [roleName]),
     onSuccess: () => {
       refetchUserRoles();
+      refetchEffective();
       setSelectedRole('');
     },
   });
 
   const removeRoleMutation = useMutation({
     mutationFn: (roleName: string) => removeUserRealmRoles(realmName, userId, [roleName]),
-    onSuccess: () => refetchUserRoles(),
+    onSuccess: () => {
+      refetchUserRoles();
+      refetchEffective();
+    },
   });
 
   const { data: allClients } = useQuery({
@@ -69,6 +79,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
       assignUserClientRoles(realmName, userId, selectedClientId, [roleName]),
     onSuccess: () => {
       refetchUserClientRoles();
+      refetchEffective();
       setSelectedClientRole('');
     },
   });
@@ -76,7 +87,10 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
   const removeClientRoleMutation = useMutation({
     mutationFn: (roleName: string) =>
       removeUserClientRoles(realmName, userId, selectedClientId, [roleName]),
-    onSuccess: () => refetchUserClientRoles(),
+    onSuccess: () => {
+      refetchUserClientRoles();
+      refetchEffective();
+    },
   });
 
   const assignedRoleNames = new Set(userRoles?.map((r) => r.name) ?? []);
@@ -245,6 +259,32 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
               </div>
             )}
           </>
+        )}
+      </div>
+      {/* Effective roles */}
+      <div className="space-y-3 rounded-lg border border-line bg-surface p-6 shadow-sm">
+        <h2 className="text-lg font-semibold text-fg">Effective Roles</h2>
+        <p className="text-sm text-subtle">
+          Every role this user holds: assigned directly, through groups and through composite roles. What their
+          tokens carry.
+        </p>
+        {effective && (effective.realmRoles.length > 0 || Object.keys(effective.clientRoles).length > 0) ? (
+          <div className="flex flex-wrap gap-2">
+            {effective.realmRoles.map((role) => (
+              <span key={role} className="rounded-full bg-sunken px-3 py-1 text-sm text-muted">
+                {role}
+              </span>
+            ))}
+            {Object.entries(effective.clientRoles).flatMap(([client, roles]) =>
+              roles.map((role) => (
+                <span key={client + '/' + role} className="rounded-full bg-sunken px-3 py-1 text-sm text-muted">
+                  {client} / {role}
+                </span>
+              )),
+            )}
+          </div>
+        ) : (
+          <p className="text-sm text-subtle">The user holds no roles.</p>
         )}
       </div>
     </>

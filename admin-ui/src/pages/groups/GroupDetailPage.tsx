@@ -11,8 +11,12 @@ import {
   assignGroupRoles,
   removeGroupRoles,
   getGroups,
+  getGroupClientRoles,
+  assignGroupClientRoles,
+  removeGroupClientRoles,
 } from '../../api/groups';
-import { getRealmRoles } from '../../api/roles';
+import { getRealmRoles, getClientRoles } from '../../api/roles';
+import { getClients } from '../../api/clients';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 
@@ -23,7 +27,9 @@ export default function GroupDetailPage() {
   const queryClient = useQueryClient();
   const [showDelete, setShowDelete] = useState(false);
   const [selectedRole, setSelectedRole] = useState('');
-  const [activeTab, setActiveTab] = useState<'settings' | 'members' | 'roles'>('settings');
+  const [activeTab, setActiveTab] = useState<'settings' | 'members' | 'roles' | 'clientRoles'>('settings');
+  const [selectedClientId, setSelectedClientId] = useState('');
+  const [selectedClientRole, setSelectedClientRole] = useState('');
 
   const { data: group, isLoading } = useQuery({
     queryKey: ['group', name, groupId],
@@ -53,6 +59,37 @@ export default function GroupDetailPage() {
     queryKey: ['roles', name],
     queryFn: () => getRealmRoles(name!),
     enabled: !!name && activeTab === 'roles',
+  });
+
+  const { data: clients } = useQuery({
+    queryKey: ['clients', name],
+    queryFn: () => getClients(name!),
+    enabled: !!name && activeTab === 'clientRoles',
+  });
+
+  const { data: clientRoles } = useQuery({
+    queryKey: ['clientRoles', name, selectedClientId],
+    queryFn: () => getClientRoles(name!, selectedClientId),
+    enabled: !!name && activeTab === 'clientRoles' && !!selectedClientId,
+  });
+
+  const { data: groupClientRoles, refetch: refetchGroupClientRoles } = useQuery({
+    queryKey: ['groupClientRoles', name, groupId, selectedClientId],
+    queryFn: () => getGroupClientRoles(name!, groupId!, selectedClientId),
+    enabled: !!name && !!groupId && activeTab === 'clientRoles' && !!selectedClientId,
+  });
+
+  const assignClientRoleMutation = useMutation({
+    mutationFn: (roleName: string) => assignGroupClientRoles(name!, groupId!, selectedClientId, [roleName]),
+    onSuccess: () => {
+      refetchGroupClientRoles();
+      setSelectedClientRole('');
+    },
+  });
+
+  const removeClientRoleMutation = useMutation({
+    mutationFn: (roleName: string) => removeGroupClientRoles(name!, groupId!, selectedClientId, [roleName]),
+    onSuccess: () => refetchGroupClientRoles(),
   });
 
   const [form, setForm] = useState({ name: '', description: '', parentId: '' });
@@ -125,11 +162,14 @@ export default function GroupDetailPage() {
   const availableParents = groups?.filter((g) => g.id !== groupId) ?? [];
   const assignedRoleNames = new Set(groupRoles?.map((r) => r.name) ?? []);
   const availableRoles = allRoles?.filter((r) => !assignedRoleNames.has(r.name)) ?? [];
+  const assignedClientRoleNames = new Set(groupClientRoles?.map((r) => r.name) ?? []);
+  const availableClientRoles = clientRoles?.filter((r) => !assignedClientRoleNames.has(r.name)) ?? [];
 
   const tabs = [
     { key: 'settings' as const, label: 'Settings' },
     { key: 'members' as const, label: 'Members' },
     { key: 'roles' as const, label: 'Role Mappings' },
+    { key: 'clientRoles' as const, label: 'Client Roles' },
   ];
 
   return (
@@ -352,6 +392,104 @@ export default function GroupDetailPage() {
                 Assign
               </button>
             </div>
+          )}
+        </div>
+      )}
+
+      {/* Client Roles Tab */}
+      {activeTab === 'clientRoles' && (
+        <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
+          <h2 className="text-lg font-semibold text-fg">Client Role Mappings</h2>
+          <p className="text-sm text-subtle">
+            Client roles assigned to this group are inherited by all members, in the client&apos;s{' '}
+            <code>resource_access</code> entry of their tokens.
+          </p>
+
+          <div>
+            <label htmlFor="field-group-client" className="mb-1.5 block text-sm font-medium text-muted">Client</label>
+            <select
+              id="field-group-client"
+              value={selectedClientId}
+              onChange={(e) => {
+                setSelectedClientId(e.target.value);
+                setSelectedClientRole('');
+              }}
+              className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            >
+              <option value="">Select a client...</option>
+              {clients?.map((client) => (
+                <option key={client.id} value={client.clientId}>
+                  {client.clientId}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {selectedClientId && (
+            <>
+              <div>
+                <h3 className="mb-2 text-sm font-medium text-muted">
+                  Assigned Roles for <span className="font-semibold text-fg">{selectedClientId}</span>
+                </h3>
+                {groupClientRoles && groupClientRoles.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {groupClientRoles.map((role) => (
+                      <span
+                        key={role.id}
+                        className="inline-flex items-center gap-1 rounded-full bg-violet-100 px-3 py-1 text-sm font-medium text-violet-700"
+                      >
+                        {role.name}
+                        {canWrite && (
+                          <button
+                            type="button"
+                            aria-label={`Remove ${role.name}`}
+                            onClick={() => removeClientRoleMutation.mutate(role.name)}
+                            className="ml-1 text-violet-400 hover:text-violet-600"
+                          >
+                            <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-subtle">No client roles assigned.</p>
+                )}
+              </div>
+
+              {canWrite && availableClientRoles.length > 0 && (
+                <div className="flex items-end gap-3 border-t border-line pt-4">
+                  <div className="flex-1">
+                    <label htmlFor="field-group-addClientRole" className="mb-1.5 block text-sm font-medium text-muted">
+                      Add Client Role
+                    </label>
+                    <select
+                      id="field-group-addClientRole"
+                      value={selectedClientRole}
+                      onChange={(e) => setSelectedClientRole(e.target.value)}
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    >
+                      <option value="">Select a role...</option>
+                      {availableClientRoles.map((role) => (
+                        <option key={role.id} value={role.name}>
+                          {role.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => selectedClientRole && assignClientRoleMutation.mutate(selectedClientRole)}
+                    disabled={!selectedClientRole || assignClientRoleMutation.isPending}
+                    className="rounded-md bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
+                  >
+                    Assign
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       )}

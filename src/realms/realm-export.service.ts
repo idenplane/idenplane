@@ -137,6 +137,7 @@ export class RealmExportService {
       roles,
       groups,
       groupRoles,
+      roleComposites,
       idps,
       samlSps,
       federations,
@@ -168,6 +169,9 @@ export class RealmExportService {
       this.prisma.role.findMany({ where }),
       this.prisma.group.findMany({ where }),
       this.prisma.groupRole.findMany({ where: { group: { realmId } } }),
+      this.prisma.roleComposite.findMany({
+        where: { parentRole: { realmId } },
+      }),
       this.prisma.identityProvider.findMany({ where }),
       this.prisma.samlServiceProvider.findMany({ where }),
       this.prisma.userFederation.findMany({
@@ -325,6 +329,11 @@ export class RealmExportService {
       .map((r): Row => ({
         ...this.pick('Role', r, includeSecrets),
         clientId: r.clientId ? (clientKey.get(r.clientId) ?? null) : null,
+        composites: roleList(
+          roleComposites
+            .filter((rc) => rc.parentRoleId === r.id)
+            .map((rc) => rc.childRoleId),
+        ),
       }))
       .sort((a, b) =>
         roleOrder(

@@ -638,6 +638,78 @@ describe('RealmImportService', () => {
     });
   });
 
+  describe('composite roles', () => {
+    it('version 2: creates the roles each composite role contains', async () => {
+      const autoMock = (target: Record<string, any>) =>
+        new Proxy(target, {
+          get: (obj, method: string) =>
+            (obj[method] ??= jest
+              .fn()
+              .mockResolvedValue({ id: `${method}-id`, count: 0 })),
+        });
+      const tx = new Proxy(prisma as unknown as Record<string, any>, {
+        get: (obj, model: string) =>
+          typeof obj[model] === 'function'
+            ? obj[model]
+            : autoMock((obj[model] ??= {})),
+      });
+      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
+        fn(tx),
+      );
+      prisma.role.create.mockReset();
+      prisma.role.create.mockImplementation(({ data }: any) =>
+        Promise.resolve({ id: `db-${data.name}` }),
+      );
+
+      await service.importRealm({
+        version: 2,
+        realm: { name: 'imported-realm' },
+        clients: [{ clientId: 'web', redirectUris: [], webOrigins: [] }],
+        roles: [
+          {
+            name: 'admin',
+            clientId: null,
+            composites: [
+              { name: 'viewer', clientId: null },
+              { name: 'read', clientId: 'web' },
+            ],
+          },
+          { name: 'viewer', clientId: null, composites: [] },
+          { name: 'read', clientId: 'web' },
+        ],
+      });
+
+      expect(prisma.roleComposite.createMany).toHaveBeenCalledWith({
+        data: [
+          { parentRoleId: 'db-admin', childRoleId: 'db-viewer' },
+          { parentRoleId: 'db-admin', childRoleId: 'db-read' },
+        ],
+      });
+    });
+
+    it('version 2: refuses a file whose composite roles form a cycle', async () => {
+      await expect(
+        service.importRealm({
+          version: 2,
+          realm: { name: 'imported-realm' },
+          roles: [
+            {
+              name: 'a',
+              clientId: null,
+              composites: [{ name: 'b', clientId: null }],
+            },
+            {
+              name: 'b',
+              clientId: null,
+              composites: [{ name: 'a', clientId: null }],
+            },
+          ],
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.roleComposite.createMany).not.toHaveBeenCalled();
+    });
+  });
+
   describe('client scope names', () => {
     it('version 1: skips a scope whose name the admin API would refuse, and its assignments, with a warning', async () => {
       prisma.clientScope.create.mockImplementation(

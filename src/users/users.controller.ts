@@ -20,7 +20,14 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import type { Realm } from '@prisma/client';
-import { IsOptional, IsString, IsInt, Min } from 'class-validator';
+import {
+  IsOptional,
+  IsString,
+  IsInt,
+  Min,
+  IsIn,
+  MaxLength,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -69,6 +76,27 @@ class ListUsersQueryDto {
   @IsOptional()
   @IsString()
   lastName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  q?: string;
+
+  @IsOptional()
+  @IsString()
+  role?: string;
+
+  @IsOptional()
+  @IsString()
+  roleClient?: string;
+
+  @IsOptional()
+  @IsString()
+  group?: string;
+
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  exact?: 'true' | 'false';
 }
 
 @ApiTags('Users')
@@ -94,7 +122,8 @@ export class UsersController {
   @ApiQuery({
     name: 'search',
     required: false,
-    description: 'Free-text search across username, email, firstName, lastName',
+    description:
+      'Free-text search across username, email, firstName, lastName (contains, case-insensitive; the whole value with exact=true)',
   })
   @ApiQuery({
     name: 'username',
@@ -116,6 +145,36 @@ export class UsersController {
     required: false,
     description: 'Filter by last name (contains, case-insensitive)',
   })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    description:
+      'Custom attribute filters, Keycloak syntax: space-separated key:value pairs that must all match, e.g. `department:sales country:DE`. Quote a value with spaces: `team:"Platform Ops"`. A value matches like the text filters (contains, or the whole value with exact=true), ignoring case.',
+  })
+  @ApiQuery({
+    name: 'role',
+    required: false,
+    description:
+      'Only users who hold this role: a realm role, or with roleClient a role of that client. Counts roles held directly, through groups (and parent groups) and through composite roles, as tokens do. An unknown role matches no one.',
+  })
+  @ApiQuery({
+    name: 'roleClient',
+    required: false,
+    description: 'The client (client_id or id) whose role `role` names',
+  })
+  @ApiQuery({
+    name: 'group',
+    required: false,
+    description:
+      'Only direct members of this group (by id or name). An unknown group matches no one.',
+  })
+  @ApiQuery({
+    name: 'exact',
+    required: false,
+    enum: ['true', 'false'],
+    description:
+      'true: search, username, email, firstName, lastName and q values must match the whole value (still ignoring case). Default false: a part of it.',
+  })
   findAll(@CurrentRealm() realm: Realm, @Query() query: ListUsersQueryDto) {
     return this.usersService.findAll(
       realm,
@@ -127,6 +186,11 @@ export class UsersController {
         email: query.email,
         firstName: query.firstName,
         lastName: query.lastName,
+        q: query.q,
+        role: query.role,
+        roleClient: query.roleClient,
+        group: query.group,
+        exact: query.exact === 'true',
       },
     );
   }

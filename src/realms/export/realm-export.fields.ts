@@ -363,6 +363,16 @@ export const EXPORT_MODELS = {
     },
   },
 
+  RoleComposite: {
+    section: 'roles[].composites[]',
+    fields: {},
+    refs: {
+      parentRoleId: 'implied by the role it is nested in',
+      childRoleId: 'the contained role, by name and clientId',
+    },
+    excluded: { id: ID, createdAt: CREATED },
+  },
+
   Group: {
     section: 'groups[]',
     fields: { name: 'String', description: 'String?' },

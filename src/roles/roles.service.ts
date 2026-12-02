@@ -4,9 +4,22 @@ import {
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
-import type { Realm } from '@prisma/client';
+import type { Realm, Role } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientsService } from '../clients/clients.service.js';
+import { loadEffectiveRoles, wouldCreateCycle } from './effective-roles.js';
+import type { CompositeRolesDto } from './dto/composite-roles.dto.js';
+
+/** Counted with a role list, to tell composite roles apart. */
+const COMPOSITE_COUNT = { _count: { select: { composites: true } } } as const;
+
+/** A listed role, with `composite`: whether it contains other roles. */
+function withComposite<T extends { _count?: { composites: number } }>(
+  role: T,
+): Omit<T, '_count'> & { composite: boolean } {
+  const { _count, ...rest } = role;
+  return { ...rest, composite: (_count?.composites ?? 0) > 0 };
+}
 
 @Injectable()
 export class RolesService {
@@ -31,10 +44,12 @@ export class RolesService {
   }
 
   async findRealmRoles(realm: Realm) {
-    return this.prisma.role.findMany({
+    const roles = await this.prisma.role.findMany({
       where: { realmId: realm.id, clientId: null },
+      include: COMPOSITE_COUNT,
       orderBy: { name: 'asc' },
     });
+    return roles.map(withComposite);
   }
 
   async findByName(realm: Realm, roleName: string) {
@@ -124,10 +139,12 @@ export class RolesService {
       realm,
       clientIdOrUuid,
     );
-    return this.prisma.role.findMany({
+    const roles = await this.prisma.role.findMany({
       where: { realmId: realm.id, clientId: client.id },
+      include: COMPOSITE_COUNT,
       orderBy: { name: 'asc' },
     });
+    return roles.map(withComposite);
   }
 
   /** One role of a client, by name. */
@@ -201,6 +218,214 @@ export class RolesService {
       );
     }
     return { client, role };
+  }
+
+  // ─── Composite Roles ───────────────────────────────────
+
+  /** The roles realm role `roleName` contains directly. */
+  async getRealmRoleComposites(realm: Realm, roleName: string) {
+    const role = await this.findByName(realm, roleName);
+    return this.compositesOf(role);
+  }
+
+  /** The roles client role `roleName` contains directly. */
+  async getClientRoleComposites(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+  ) {
+    const { role } = await this.clientRole(realm, clientIdOrUuid, roleName);
+    return this.compositesOf(role);
+  }
+
+  /** Adds roles to realm role `roleName`, making it composite. */
+  async addRealmRoleComposites(
+    realm: Realm,
+    roleName: string,
+    dto: CompositeRolesDto,
+  ) {
+    const role = await this.findByName(realm, roleName);
+    return this.addComposites(realm, role, dto);
+  }
+
+  /** Adds roles to client role `roleName`, making it composite. */
+  async addClientRoleComposites(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+    dto: CompositeRolesDto,
+  ) {
+    const { role } = await this.clientRole(realm, clientIdOrUuid, roleName);
+    return this.addComposites(realm, role, dto);
+  }
+
+  /** Removes roles from realm role `roleName`. */
+  async removeRealmRoleComposites(
+    realm: Realm,
+    roleName: string,
+    dto: CompositeRolesDto,
+  ) {
+    const role = await this.findByName(realm, roleName);
+    await this.removeComposites(realm, role, dto);
+  }
+
+  /** Removes roles from client role `roleName`. */
+  async removeClientRoleComposites(
+    realm: Realm,
+    clientIdOrUuid: string,
+    roleName: string,
+    dto: CompositeRolesDto,
+  ) {
+    const { role } = await this.clientRole(realm, clientIdOrUuid, roleName);
+    await this.removeComposites(realm, role, dto);
+  }
+
+  private async compositesOf(role: Role) {
+    const links = await this.prisma.roleComposite.findMany({
+      where: { parentRoleId: role.id },
+      select: {
+        childRole: { include: { client: { select: { clientId: true } } } },
+      },
+    });
+    return links
+      .map((l) => l.childRole)
+      .sort(
+        (a, b) =>
+          (a.client?.clientId ?? '').localeCompare(b.client?.clientId ?? '') ||
+          a.name.localeCompare(b.name),
+      );
+  }
+
+  /**
+   * Makes `parent` contain the roles `dto` names. Refused with 400 when one
+   * of them is `parent` itself or already contains it, directly or through
+   * other roles: the link would close a cycle.
+   */
+  private async addComposites(
+    realm: Realm,
+    parent: Role,
+    dto: CompositeRolesDto,
+  ) {
+    const children = await this.resolveRoleRefs(realm, dto, true);
+    if (children.length === 0) {
+      throw new BadRequestException('At least one role must be provided');
+    }
+    if (children.some((c) => c.id === parent.id)) {
+      throw new BadRequestException(
+        `Role '${parent.name}' cannot contain itself`,
+      );
+    }
+    if (
+      await wouldCreateCycle(
+        this.prisma,
+        parent.id,
+        children.map((c) => c.id),
+      )
+    ) {
+      throw new BadRequestException(
+        `A role being added already contains '${parent.name}' (directly or through other roles): adding it would create a cycle`,
+      );
+    }
+    await this.prisma.roleComposite.createMany({
+      data: children.map((c) => ({
+        parentRoleId: parent.id,
+        childRoleId: c.id,
+      })),
+      skipDuplicates: true,
+    });
+    return this.compositesOf(parent);
+  }
+
+  private async removeComposites(
+    realm: Realm,
+    parent: Role,
+    dto: CompositeRolesDto,
+  ) {
+    const children = await this.resolveRoleRefs(realm, dto, false);
+    await this.prisma.roleComposite.deleteMany({
+      where: {
+        parentRoleId: parent.id,
+        childRoleId: { in: children.map((c) => c.id) },
+      },
+    });
+  }
+
+  /**
+   * The roles of this realm `dto` names: realm roles by name, client roles
+   * by client and name. With `strict`, a name that matches no role is a 404.
+   */
+  private async resolveRoleRefs(
+    realm: Realm,
+    dto: CompositeRolesDto,
+    strict: boolean,
+  ) {
+    const found: Array<{
+      id: string;
+      name: string;
+      clientId: string | null;
+      client: { clientId: string } | null;
+    }> = [];
+    const missing: string[] = [];
+    const realmNames = [...new Set(dto.realmRoles ?? [])];
+    if (realmNames.length > 0) {
+      const roles = await this.prisma.role.findMany({
+        where: { realmId: realm.id, clientId: null, name: { in: realmNames } },
+        select: { id: true, name: true, clientId: true },
+      });
+      found.push(...roles.map((r) => ({ ...r, client: null })));
+      const names = new Set(roles.map((r) => r.name));
+      missing.push(...realmNames.filter((n) => !names.has(n)));
+    }
+    for (const entry of dto.clientRoles ?? []) {
+      const client = await this.clientsService.findByClientId(
+        realm,
+        entry.clientId,
+      );
+      const wanted = [...new Set(entry.roles)];
+      const roles = await this.prisma.role.findMany({
+        where: { realmId: realm.id, clientId: client.id, name: { in: wanted } },
+        select: { id: true, name: true, clientId: true },
+      });
+      found.push(
+        ...roles.map((r) => ({ ...r, client: { clientId: client.clientId } })),
+      );
+      const names = new Set(roles.map((r) => r.name));
+      missing.push(
+        ...wanted
+          .filter((n) => !names.has(n))
+          .map((n) => `${client.clientId}/${n}`),
+      );
+    }
+    if (strict && missing.length > 0) {
+      throw new NotFoundException(`Roles not found: ${missing.join(', ')}`);
+    }
+    return found;
+  }
+
+  // ─── Effective Roles ───────────────────────────────────
+
+  /**
+   * Every role user `userId` holds, direct, through groups and through
+   * composites: what their tokens carry. Read from the database, not the
+   * token cache, so it shows a change at once.
+   */
+  async getUserEffectiveRoles(realm: Realm, userId: string) {
+    const user = await this.prisma.user.findFirst({
+      where: { id: userId, realmId: realm.id },
+      select: { id: true },
+    });
+    if (!user) throw new NotFoundException('User not found');
+    const roles = await loadEffectiveRoles(this.prisma, userId);
+    const realmRoles = roles
+      .filter((r) => !r.client)
+      .map((r) => r.name)
+      .sort();
+    const clientRoles: Record<string, string[]> = {};
+    for (const r of roles) {
+      if (r.client) (clientRoles[r.client.clientId] ??= []).push(r.name);
+    }
+    for (const names of Object.values(clientRoles)) names.sort();
+    return { realmRoles, clientRoles };
   }
 
   // ─── Role Assignment ───────────────────────────────────

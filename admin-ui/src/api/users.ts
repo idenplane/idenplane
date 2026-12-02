@@ -1,14 +1,36 @@
 import apiClient from './client';
 import type { User, OfflineSession } from '../types';
 
+/** Filters of the users list; empty ones are not sent. */
+export interface UserListFilters {
+  /** Any of username, email, first or last name. */
+  search?: string;
+  /** Custom attributes, space-separated key:value pairs. */
+  q?: string;
+  /** A realm role, or with roleClient a role of that client. */
+  role?: string;
+  roleClient?: string;
+  /** A group id or name: its direct members. */
+  group?: string;
+  /** Match whole values instead of a part. */
+  exact?: boolean;
+}
+
 export async function getUsers(
   realmName: string,
   page = 1,
   limit = 20,
+  filters: UserListFilters = {},
 ): Promise<{ users: User[]; total: number }> {
+  const params: Record<string, string | number> = { page, limit };
+  for (const key of ['search', 'q', 'role', 'roleClient', 'group'] as const) {
+    const value = filters[key]?.trim();
+    if (value) params[key] = value;
+  }
+  if (filters.exact) params.exact = 'true';
   const { data } = await apiClient.get<{ users: User[]; total: number }>(
     `/realms/${realmName}/users`,
-    { params: { page, limit } },
+    { params },
   );
   return data;
 }

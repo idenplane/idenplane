@@ -663,6 +663,21 @@ export class RealmImportService {
           }),
         )!,
       );
+    const roleComposites = items(payload, 'roles').flatMap((r) => {
+      const parentRoleId = roleId.get(
+        roleKey({
+          name: r['name'] as string,
+          clientId: (r['clientId'] as string | null | undefined) ?? null,
+        }),
+      )!;
+      return roleIdOf(r['composites']).map((childRoleId) => ({
+        parentRoleId,
+        childRoleId,
+      }));
+    });
+    if (roleComposites.length) {
+      await tx.roleComposite.createMany({ data: roleComposites });
+    }
 
     const groups = items(payload, 'groups');
     const groupByName = new Map(groups.map((g) => [g['name'] as string, g]));

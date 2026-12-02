@@ -60,6 +60,8 @@ A condition gates whether a step applies. `field` must be one of:
 
 `user.username`, `user.email`, `user.emailVerified`, `user.groups`, `user.roles`, `user.totpEnrolled`, `user.webauthnEnrolled`, `client.clientId`, `risk.level`
 
+`user.roles` holds the names of every role the user holds, realm and client roles: assigned directly, through their groups and through composite roles (since 0.22.0; before, direct assignments only). `user.groups` holds the groups they are a direct member of.
+
 `eq`/`neq` take a string, number or boolean; `in`/`not_in` take a non-empty array (at most 100) of those; `exists`/`not_exists` take no value. The first step may not have a condition.
 
 ### Fallbacks and the Execution Model

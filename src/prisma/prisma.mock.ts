@@ -210,6 +210,11 @@ export function createMockPrismaService(): MockPrismaService {
       createMany: jest.fn(),
       deleteMany: jest.fn(),
     },
+    roleComposite: {
+      findMany: jest.fn().mockResolvedValue([]),
+      createMany: jest.fn(),
+      deleteMany: jest.fn(),
+    },
     clientScope: {
       findUnique: jest.fn(),
       findFirst: jest.fn(),

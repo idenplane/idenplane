@@ -21,6 +21,31 @@ import { UpdateUserDto } from './dto/update-user.dto.js';
 import type { Realm } from '@prisma/client';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
+import { compositeAncestorIds } from '../roles/effective-roles.js';
+import { parseAttributeQuery } from './user-search.js';
+
+/** The admin users list's filters; every one given must match. */
+export interface UserListFilters {
+  /** Any of username, email, first or last name. */
+  search?: string;
+  username?: string;
+  email?: string;
+  firstName?: string;
+  lastName?: string;
+  /** Custom attributes, `key:value` pairs (see parseAttributeQuery). */
+  q?: string;
+  /** Holders of this role: a realm role, or a role of `roleClient`. */
+  role?: string;
+  /** The client (client_id or id) whose role `role` names. */
+  roleClient?: string;
+  /** Direct members of this group, by id or name. */
+  group?: string;
+  /**
+   * Text filters match the whole value (ignoring case) instead of a part of
+   * it. Applies to search, username, email, firstName, lastName and q.
+   */
+  exact?: boolean;
+}
 
 const USER_SELECT = {
   id: true,
@@ -182,43 +207,67 @@ export class UsersService {
     realm: Realm,
     skip: number,
     take: number,
-    filters?: {
-      search?: string;
-      username?: string;
-      email?: string;
-      firstName?: string;
-      lastName?: string;
-    },
+    filters?: UserListFilters,
   ) {
-    const { search, username, email, firstName, lastName } = filters ?? {};
+    const { search, username, email, firstName, lastName, exact } =
+      filters ?? {};
+    // Case-insensitive, a part of the value or (exact) all of it.
+    const text = (value: string) =>
+      exact
+        ? { equals: value, mode: 'insensitive' as const }
+        : { contains: value, mode: 'insensitive' as const };
 
     // Build field-level filter conditions. Each provided param narrows the
-    // result set with a case-insensitive contains match.
+    // result set.
     const fieldFilters: Prisma.UserWhereInput[] = [];
-    if (username)
+    if (username) fieldFilters.push({ username: text(username) });
+    if (email) fieldFilters.push({ email: text(email) });
+    if (firstName) fieldFilters.push({ firstName: text(firstName) });
+    if (lastName) fieldFilters.push({ lastName: text(lastName) });
+
+    // Custom attributes: every pair must match one of the user's values.
+    for (const { key, value } of parseAttributeQuery(filters?.q)) {
       fieldFilters.push({
-        username: { contains: username, mode: 'insensitive' },
+        attributes: {
+          some: {
+            attribute: { realmId: realm.id, name: key },
+            value: text(value),
+          },
+        },
       });
-    if (email)
-      fieldFilters.push({ email: { contains: email, mode: 'insensitive' } });
-    if (firstName)
-      fieldFilters.push({
-        firstName: { contains: firstName, mode: 'insensitive' },
+    }
+
+    if (filters?.role) {
+      const holders = await this.roleHolderFilter(
+        realm,
+        filters.role,
+        filters.roleClient,
+      );
+      if (!holders) return { users: [], total: 0 };
+      fieldFilters.push(holders);
+    }
+
+    if (filters?.group) {
+      const group = await this.prisma.group.findFirst({
+        where: {
+          realmId: realm.id,
+          OR: [{ id: filters.group }, { name: filters.group }],
+        },
+        select: { id: true },
       });
-    if (lastName)
-      fieldFilters.push({
-        lastName: { contains: lastName, mode: 'insensitive' },
-      });
+      if (!group) return { users: [], total: 0 };
+      fieldFilters.push({ userGroups: { some: { groupId: group.id } } });
+    }
 
     // `search` performs an OR across all text fields so a caller can supply a
     // single term and match any of them.
     const searchFilter: Prisma.UserWhereInput | undefined = search
       ? {
           OR: [
-            { username: { contains: search, mode: 'insensitive' } },
-            { email: { contains: search, mode: 'insensitive' } },
-            { firstName: { contains: search, mode: 'insensitive' } },
-            { lastName: { contains: search, mode: 'insensitive' } },
+            { username: text(search) },
+            { email: text(search) },
+            { firstName: text(search) },
+            { lastName: text(search) },
           ],
         }
       : undefined;
@@ -240,6 +289,68 @@ export class UsersService {
       this.prisma.user.count({ where }),
     ]);
     return { users, total };
+  }
+
+  /**
+   * The users who hold role `roleName` (a realm role, or a role of client
+   * `roleClient`) as tokens see it: assigned directly or through a role that
+   * contains it, to them or to a group they are in or below. Null when there
+   * is no such role.
+   */
+  private async roleHolderFilter(
+    realm: Realm,
+    roleName: string,
+    roleClient: string | undefined,
+  ): Promise<Prisma.UserWhereInput | null> {
+    let clientDbId: string | null = null;
+    if (roleClient) {
+      const client =
+        (await this.prisma.client.findFirst({
+          where: { realmId: realm.id, clientId: roleClient },
+          select: { id: true },
+        })) ??
+        (await this.prisma.client.findFirst({
+          where: { realmId: realm.id, id: roleClient },
+          select: { id: true },
+        }));
+      if (!client) return null;
+      clientDbId = client.id;
+    }
+    const role = await this.prisma.role.findFirst({
+      where: { realmId: realm.id, clientId: clientDbId, name: roleName },
+      select: { id: true },
+    });
+    if (!role) return null;
+
+    // Every role that grants it, then every group that has one of those
+    // roles, and those groups' descendants (members inherit them).
+    const roleIds = [...(await compositeAncestorIds(this.prisma, [role.id]))];
+    const groupIds = new Set(
+      (
+        await this.prisma.groupRole.findMany({
+          where: { roleId: { in: roleIds }, group: { realmId: realm.id } },
+          select: { groupId: true },
+        })
+      ).map((gr) => gr.groupId),
+    );
+    let frontier = [...groupIds];
+    while (frontier.length > 0) {
+      const children = await this.prisma.group.findMany({
+        where: { realmId: realm.id, parentId: { in: frontier } },
+        select: { id: true },
+      });
+      frontier = children.map((c) => c.id).filter((id) => !groupIds.has(id));
+      for (const id of frontier) groupIds.add(id);
+    }
+
+    return {
+      OR: [
+        { userRoles: { some: { roleId: { in: roleIds } } } },
+        ...(groupIds.size > 0
+          ? [{ userGroups: { some: { groupId: { in: [...groupIds] } } } }]
+          : []),
+      ],
+    };
   }
 
   async findById(realm: Realm, userId: string) {
