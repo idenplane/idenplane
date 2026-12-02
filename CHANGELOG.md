@@ -19,6 +19,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - **Realm settings changes are recorded in the admin event trail.** `PUT` and `PATCH /admin/realms/{realm}` are not behind the guard that tells the admin event recorder which realm a request is for, so a change to a realm's settings left no admin event (and reached no audit stream). It is now recorded against the realm in the response, and sent to webhooks as `realm.updated`.
+- **The Java SDK publishes to Maven Central again.** The `java-v1.2.0` publish failed at signing with `gpg: signing failed: No pinentry`. `actions/setup-java` v6 defaults its new `gpg-passphrase-env-var` to `GPG_PASSPHRASE` and tells `maven-gpg-plugin` to read the passphrase from that variable, but `publish-java.yml` passes it in `MAVEN_GPG_PASSPHRASE`, so the plugin got no passphrase. The workflow now names `MAVEN_GPG_PASSPHRASE` in `gpg-passphrase-env-var`, and uses the non-deprecated `server-username-env-var` and `server-password-env-var` inputs. The Android publish signs with Gradle and was not affected.
 
 ### Security
 
