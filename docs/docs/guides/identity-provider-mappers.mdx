@@ -141,7 +141,7 @@ When Idenplane is the SAML identity provider of an application (**SAML Providers
 | Setting | What the assertion gets |
 |---|---|
 | `includeDefaults` (default `true`) | the five attributes above; `false` leaves them out (the NameID stays) |
-| `roles.name` | one attribute, one value per realm role of the user, direct and through groups (as in tokens); with `roles.clientId`, also the user's roles of that client. Left out when the user has none. |
+| `roles.name` | one attribute, one value per realm role of the user, direct, through groups and through composite roles (as in tokens); with `roles.clientId`, also the user's roles of that client. Left out when the user has none. |
 | `groups.name` | one attribute, one value per group the user is a member of: its name, or its path (`/parent/child`) with `fullPath` |
 | `attributes[]` | `static`: a fixed value. `user-attribute`: a user field (`email`, `firstName`, `lastName`, `username`, `id`) or a custom attribute of the realm (left out when the user has none). |
 

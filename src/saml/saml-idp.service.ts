@@ -635,7 +635,7 @@ ${attrXml}
   </saml:AttributeStatement>`;
   }
 
-  /** The user's roles as tokens see them (direct and through groups). */
+  /** The user's roles as tokens see them (groups and composites included). */
   private async userGrants(userId: string): Promise<UserGrants> {
     const attributes = this.customAttributes;
     if (!attributes) {

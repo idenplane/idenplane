@@ -17,8 +17,9 @@
  * - `includeDefaults` (default true): the five attributes every provider
  *   has always had: `email`, `firstName`, `lastName`, `username`, `uid`.
  * - `roles`: one attribute named `name` with a value per realm role of the
- *   user (direct and through groups, as in tokens), and per role of the
- *   client `clientId` when one is named. Left out when the user has none.
+ *   user (direct, through groups and composites, as in tokens), and per
+ *   role of the client `clientId` when one is named. Left out when the
+ *   user has none.
  * - `groups`: one attribute named `name` with a value per group the user is
  *   a member of: its name, or its path (`/parent/child`) with `fullPath`.
  * - `attributes`: a fixed value (`static`), or the value of a user field
