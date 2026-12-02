@@ -13,7 +13,12 @@ import {
   UnauthorizedException,
   UseGuards,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import {
+  ApiExcludeEndpoint,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -301,17 +306,10 @@ export class BrokerController {
     }
   }
 
+  // A SAML protocol endpoint for the IdP and the browser (HTML pages and
+  // redirects), like the IdP-side SAML controller: not in the API docs.
   @Get(':alias/saml/slo')
-  @ApiOperation({
-    summary:
-      'SAML Single Logout from the identity provider (HTTP-Redirect binding)',
-  })
-  @ApiResponse({
-    status: 302,
-    description:
-      'A LogoutResponse to the IdP, or on to where the sign-out was going',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  @ApiExcludeEndpoint()
   async samlSloRedirect(
     @CurrentRealm() realm: Realm,
     @Param('alias') alias: string,
@@ -344,19 +342,7 @@ export class BrokerController {
   }
 
   @Post(':alias/saml/slo')
-  @ApiOperation({
-    summary:
-      'SAML Single Logout from the identity provider (HTTP-POST binding)',
-  })
-  @ApiResponse({
-    status: 303,
-    description: 'On to where the sign-out was going (a LogoutResponse)',
-  })
-  @ApiResponse({
-    status: 200,
-    description: 'Auto-submitting LogoutResponse to the IdP (a LogoutRequest)',
-  })
-  @ApiResponse({ status: 400, description: 'Invalid logout message' })
+  @ApiExcludeEndpoint()
   async samlSloPost(
     @CurrentRealm() realm: Realm,
     @Param('alias') alias: string,
