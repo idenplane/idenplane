@@ -150,9 +150,10 @@ describe('sanitizeEmailHtml', () => {
         '<meta http-equiv="refresh" content="0;url=https://evil.test" />',
         '<meta http-equiv content="0;url=https://evil.test" />',
       ],
+      ['html comment', '<!-- note --><p>b</p>', '<p>b</p>'],
       [
-        'html comment (conditional comment)',
-        '<!--[if mso]><p>a</p><![endif]--><p>b</p>',
+        'conditional comment for anything but Outlook or IE',
+        '<!--[if gte vml 1]><p>a</p><![endif]--><p>b</p>',
         '<p>b</p>',
       ],
       [
@@ -275,6 +276,121 @@ describe('sanitizeEmailHtml', () => {
 </body>
 </html>`;
     expect(sanitizeEmailHtml(template)).toBe(template);
+  });
+});
+
+describe('Outlook conditional comments', () => {
+  it.each([
+    ['mso block', '<!--[if mso]><p>a</p><![endif]--><p>b</p>'],
+    [
+      'ghost table opened and closed in two blocks',
+      '<!--[if mso | IE]><table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0"><tr><td><![endif]--><div style="max-width:600px">x</div><!--[if mso | IE]></td></tr></table><![endif]-->',
+    ],
+    [
+      'content for every client but Outlook',
+      '<!--[if !mso]><!--><div class="web">x</div><!--<![endif]-->',
+    ],
+    [
+      'Office DPI settings in the head',
+      '<head><!--[if gte mso 9]><xml><o:officedocumentsettings><o:allowpng /><o:pixelsperinch>96</o:pixelsperinch></o:officedocumentsettings></xml><![endif]--></head>',
+    ],
+    [
+      'Outlook-only style',
+      '<head><!--[if mso]><style>table{border-collapse:collapse}.x > td{padding:0}</style><![endif]--></head>',
+    ],
+    [
+      'VML button',
+      '<!--[if mso]><v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="https://id.example.com/x" style="height:40px;width:200px" arcsize="10%" strokecolor="#2563eb" fillcolor="#2563eb"><w:anchorlock /><center style="color:#ffffff">Go</center></v:roundrect><![endif]-->',
+    ],
+    ['IE condition', '<!--[if lt IE 9]><p>old</p><![endif]-->'],
+  ])('keeps %s', (_name, html) => {
+    expect(sanitizeEmailHtml(html)).toBe(html);
+  });
+
+  it.each([
+    [
+      'a script',
+      '<!--[if mso]><p>a</p><script>alert(1)</script><![endif]-->',
+      '<!--[if mso]><p>a</p><![endif]-->',
+    ],
+    [
+      'an event handler and a javascript: link',
+      '<!--[if mso]><a href="javascript:alert(1)" onclick="x()">a</a><img src="x" onerror="y()" /><![endif]-->',
+      '<!--[if mso]><a>a</a><img /><![endif]-->',
+    ],
+    [
+      'an entity-encoded javascript: link',
+      '<!--[if mso]><a href="jav&#x61;script:alert(1)">a</a><![endif]-->',
+      '<!--[if mso]><a>a</a><![endif]-->',
+    ],
+    [
+      'unsafe CSS in a style attribute',
+      '<!--[if mso]><td style="width:&#x65;xpression(alert(1))">a</td><![endif]-->',
+      '<!--[if mso]><td>a</td><![endif]-->',
+    ],
+    [
+      'an unsafe style element',
+      '<!--[if mso]><style>@import url(https://evil.test/x.css);</style><p>a</p><![endif]-->',
+      '<!--[if mso]><p>a</p><![endif]-->',
+    ],
+    [
+      'a style element that would end the comment',
+      '<!--[if mso]><style>p{} --></style><![endif]-->',
+      '<!--[if mso]><![endif]-->',
+    ],
+    [
+      'text that would end the comment early',
+      '<!--[if mso]>--><img src=x onerror=alert(1)><![endif]-->',
+      '<!--[if mso]>--&gt;<img><![endif]-->',
+    ],
+    [
+      'an attribute that would end the comment early',
+      "<!--[if mso]><p title='--><script>alert(1)</script>'>a</p><![endif]-->",
+      '<!--[if mso]><p title="--&gt;">a</p><![endif]-->',
+    ],
+    [
+      'an unknown element',
+      '<!--[if mso]><form action="https://evil.test"><p>a</p></form><![endif]-->',
+      '<!--[if mso]><p>a</p><![endif]-->',
+    ],
+    [
+      'a namespace that is not Microsoft Office',
+      '<!--[if mso]><v:rect xmlns:v="https://evil.test/ns">a</v:rect><![endif]-->',
+      '<!--[if mso]><v:rect>a</v:rect><![endif]-->',
+    ],
+  ])('sanitizes %s inside', (_name, html, expected) => {
+    expect(sanitizeEmailHtml(html)).toBe(expected);
+  });
+
+  it('refuses a condition with anything but the condition syntax', () => {
+    expect(
+      sanitizeEmailHtml('<!--[if mso"><script>]><p>a</p><![endif]--><p>b</p>'),
+    ).toBe('<p>b</p>');
+  });
+
+  it('sanitizes the content between the markers of a block for other clients', () => {
+    expect(
+      sanitizeEmailHtml(
+        '<!--[if !mso]><!--><p onclick="x()">a</p><script>alert(1)</script><!--<![endif]-->',
+      ),
+    ).toBe('<!--[if !mso]><!--><p>a</p><!--<![endif]-->');
+  });
+
+  it('keeps a block only where it stands as text, not inside an attribute or a style', () => {
+    expect(
+      sanitizeEmailHtml(
+        '<p title="<!--[if mso]>a<![endif]-->">x</p><style>p{}<!--[if mso]>b<![endif]--></style>',
+      ),
+    ).toBe('<p title="">x</p><style>p{}</style>');
+  });
+
+  it('cannot be faked with a placeholder-looking text', () => {
+    const out = sanitizeEmailHtml(
+      '<p>mso0000000000000000x0z</p><!--[if mso]><p>a</p><![endif]-->',
+    );
+    expect(out).toBe(
+      '<p>mso0000000000000000x0z</p><!--[if mso]><p>a</p><![endif]-->',
+    );
   });
 });
 

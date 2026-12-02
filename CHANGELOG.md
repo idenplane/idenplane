@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **`ui_locales_supported` in OIDC discovery.** `/.well-known/openid-configuration` now lists the languages the hosted pages accept in `ui_locales`: the realm's supported locales plus its default locale, or all ten bundled languages when the realm lists none.
+- **The iOS SDK is built in CI.** A new `iOS SDK` workflow runs `swift build` and `swift test` on macOS, and builds the SDK for the iOS Simulator, whenever `Package.swift` or `packages/idenplane-ios` changes, every Monday, and on demand.
+- **Outlook conditional comments in email templates.** `<!--[if mso]>…<![endif]-->` and `<!--[if !mso]><!-->…<!--<![endif]-->` with `mso` or `IE` conditions are no longer removed from emails. What an Outlook-only block holds is sanitized tag by tag with the same allow-list (plus the VML and Office elements of Outlook buttons and DPI settings), so nothing in it can run script or end the comment early. Other comments are still removed.
+
+### Fixed
+
+- **The admin console could not create or edit authorization policies.** Its policy pages sent `effect: "allow"` and a `conditions` object, which the policies API refuses with `400`, and showed stored policies wrongly. They now edit what the API takes and the engine evaluates: effect (`ALLOW`/`DENY`), priority, logic (`AND`/`OR`), an optional client scope, and the subject, resource, action and environment condition lists, checked in the browser like the server checks them. "Test policy" now starts from a request the test endpoint accepts and says whether the policy matched.
+- **The session-termination email was in English only.** The email continuous verification sends when it ends a session is now the themed `session-terminated` email, in the user's language (their saved language when the realm accepts it, else the realm's default), in all ten languages of both bundled themes. The reasons the server writes are translated; a reason an administrator gives is sent as written.
+- **SDK release tags started the server release workflows.** `Publish Docker image`, `Release Version Check` and `Tag the Go SDK` ran on any tag starting with `v`, so an SDK tag such as `vue-v1.2.0` started them (they failed without publishing anything). They now run on `v<digit>…` tags only, and the release assets job only for server releases.
+
 ## [0.21.0] - 2026-12-02
 
 Features that were stored but did nothing now work. LDAP providers sync on a schedule, update and disable users, page their searches, map attributes and groups, and report failures instead of "Synced 0"; an LDAP password no longer signs in a local user of the same username. Applications can ask for authorization decisions about a user, and a client can require a policy before tokens are issued. Users can sign in with an emailed link or code from the login page, and manage their sessions, applications, email address and linked accounts in the account console. Every SDK can open the login page in the app's language and send `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` (reported by a user). Database migrations run at startup: read _Before you upgrade_.

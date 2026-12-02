@@ -76,6 +76,37 @@ describe('WellKnownController', () => {
       expect(result.end_session_endpoint).toBe(`${protocolUrl}/logout`);
     });
 
+    it('lists every bundled language in ui_locales_supported when the realm lists none', async () => {
+      const result = await controller.discovery({
+        ...realm,
+        supportedLocales: [],
+        defaultLocale: null,
+      } as unknown as Realm);
+
+      expect(result.ui_locales_supported).toEqual([
+        'en',
+        'es',
+        'fr',
+        'de',
+        'pt',
+        'zh',
+        'ja',
+        'ko',
+        'ar',
+        'ru',
+      ]);
+    });
+
+    it("lists the realm's supported languages and its default in ui_locales_supported", async () => {
+      const result = await controller.discovery({
+        ...realm,
+        supportedLocales: ['fr-FR', 'ar', 'xx'],
+        defaultLocale: 'de',
+      } as unknown as Realm);
+
+      expect(result.ui_locales_supported).toEqual(['fr', 'de', 'ar']);
+    });
+
     it('should include expected supported values', async () => {
       const result = await controller.discovery(realm);
 

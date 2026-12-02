@@ -36,6 +36,26 @@ export function normalizeLocaleTag(raw: string): string | null {
   return null;
 }
 
+/**
+ * The locales a realm accepts: its `supportedLocales` that are bundled, or
+ * every bundled locale when it lists none. The realm's default locale is
+ * always accepted. In the bundled order, so the language switcher and the
+ * discovery document (`ui_locales_supported`) are stable.
+ */
+export function realmAcceptedLocales(
+  realm?: Pick<Realm, 'defaultLocale' | 'supportedLocales'> | null,
+): string[] {
+  const listed = (realm?.supportedLocales ?? [])
+    .map((l) => normalizeLocaleTag(l))
+    .filter((l): l is string => !!l);
+  if (listed.length === 0) return [...SUPPORTED_LOCALES];
+  const fallback = realm?.defaultLocale
+    ? normalizeLocaleTag(realm.defaultLocale)
+    : null;
+  if (fallback) listed.push(fallback);
+  return SUPPORTED_LOCALES.filter((l) => listed.includes(l));
+}
+
 /** RTL (right-to-left) locales. */
 const RTL_LOCALES = new Set<string>(['ar']);
 
@@ -203,16 +223,7 @@ export class I18nService {
    * is always accepted.
    */
   acceptedLocales(realm?: LocaleRealm | null): string[] {
-    const listed = (realm?.supportedLocales ?? [])
-      .map((l) => this.normalizeLocale(l))
-      .filter((l): l is string => !!l);
-    if (listed.length === 0) return [...SUPPORTED_LOCALES];
-    const fallback = realm?.defaultLocale
-      ? this.normalizeLocale(realm.defaultLocale)
-      : null;
-    if (fallback) listed.push(fallback);
-    // Keep the bundled order, so the language switcher is stable.
-    return SUPPORTED_LOCALES.filter((l) => listed.includes(l));
+    return realmAcceptedLocales(realm);
   }
 
   /**

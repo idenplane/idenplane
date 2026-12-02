@@ -141,9 +141,11 @@ Every email body, from a theme or built by the server, goes through an HTML sani
 | Link URLs                 | `https:`, `http:` and `mailto:`                                                                                                                                                                       |
 | Image URLs                | `https:` and `cid:` (an attached image) only                                                                                                                                                          |
 
-Everything else is removed: `<script>`, `<iframe>`, `<object>`, `<embed>`, forms and inputs, `<svg>`, `<math>`, `<link>`, `<base>`, event handler attributes (`onclick`, `onerror`, …) and HTML comments, including Outlook conditional comments (`<!--[if mso]>`). An element that is not allowed is dropped but its text is kept. An image whose `src` is `http:`, relative or a `data:` URL loses its `src`: host images on `https` or attach them and use `cid:`. `data:` images are not allowed because Gmail and Outlook do not show them anyway, and they make the message large.
+Everything else is removed: `<script>`, `<iframe>`, `<object>`, `<embed>`, forms and inputs, `<svg>`, `<math>`, `<link>`, `<base>`, event handler attributes (`onclick`, `onerror`, …) and HTML comments. An element that is not allowed is dropped but its text is kept. An image whose `src` is `http:`, relative or a `data:` URL loses its `src`: host images on `https` or attach them and use `cid:`. `data:` images are not allowed because Gmail and Outlook do not show them anyway, and they make the message large.
 
 CSS, in `style` attributes and in `<style>` elements, is checked too. A `style` attribute or a whole `<style>` element is removed when it contains `expression()`, `javascript:`, `behavior`, `-moz-binding`, `@import`, `image-set()`, a `<`, or a `url()` that is not `https:` or `cid:`. CSS escapes and comments are undone before the check.
+
+Outlook conditional comments are the one kind of comment kept, for `mso` and `IE` conditions (`[if mso]`, `[if !mso]`, `[if gte mso 9]`, `[if mso | IE]`, `[if lt IE 9]`): `<!--[if mso]>…<![endif]-->` for content only Outlook shows, and `<!--[if !mso]><!-->…<!--<![endif]-->` for content every other client shows. What an Outlook-only block holds is sanitized with the same rules, tag by tag, so a "ghost table" opened in one block and closed in another still works; it may also use the VML and Office elements of Outlook buttons and DPI settings (`v:roundrect`, `v:rect`, `v:fill`, `v:stroke`, `v:textbox`, `v:image`, `w:anchorlock`, `<xml>` with `o:OfficeDocumentSettings`, `o:PixelsPerInch` and `o:AllowPNG`), with `xmlns:v`, `xmlns:o` and `xmlns:w` set to `urn:schemas-microsoft-com:…` namespaces. Element names are written in lower case. A conditional comment with any other condition is removed like any comment.
 
 ### Writing an email that displays everywhere
 
@@ -229,7 +231,7 @@ A hosted page (login, registration, password reset, MFA, consent, device, accoun
 6. the realm's `defaultLocale`;
 7. English.
 
-Tags are matched on their language: `fr-CA` is `fr`. Only the realm's **supported locales** count at steps 1 to 5: the realm's `supportedLocales` plus its `defaultLocale`, or every bundled language when `supportedLocales` is empty (the default). The language switcher lists the same languages, and is not shown when there is only one.
+Tags are matched on their language: `fr-CA` is `fr`. Only the realm's **supported locales** count at steps 1 to 5: the realm's `supportedLocales` plus its `defaultLocale`, or every bundled language when `supportedLocales` is empty (the default). The language switcher lists the same languages, and is not shown when there is only one. The realm's OpenID Connect discovery document lists them as `ui_locales_supported`.
 
 Choosing a language (steps 1 and 2) sets the `IDENPLANE_LOCALE` cookie (path `/realms/<realm>`, `SameSite=Lax`, HttpOnly, `Secure` over HTTPS, one year), so the next page and every form post stay in that language without carrying it. For a signed-in user it is also saved as their language, as Keycloak's `locale` user attribute is: when they pick it in the account console, or when they sign in or register after picking it on the sign-in pages. An admin can set it too, as `locale` on the user in the admin API (an empty string clears it).
 
@@ -258,6 +260,7 @@ Every email is written in the recipient's saved language, else the realm's `defa
 | `email-change`            | The user asked to change their email address; sent to the new one (`confirmUrl`, `minutes`) |
 | `email-changed`           | The user's email address changed; sent to the old one (`newEmail`)                     |
 | `suspicious-login`        | Adaptive authentication blocked a sign-in (`time`, `ipAddress`, `location`, `device`)  |
+| `session-terminated`      | Continuous verification ended one of the user's sessions (`username`, `time`, `reason`) |
 | `test-email`              | An admin sends a test email                                                            |
 
 Use `{{msg "key"}}` for a string and `{{msgArgs "key" arg0 arg1}}` for one with `{0}`, `{1}` placeholders. A custom email theme overrides any of these by having a template of the same name; the others come from the default theme.

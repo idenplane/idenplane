@@ -1,5 +1,10 @@
 import Foundation
 import AuthenticationServices
+#if canImport(UIKit)
+import UIKit
+#elseif canImport(AppKit)
+import AppKit
+#endif
 
 /// Main entry point for the Idenplane iOS SDK.
 ///

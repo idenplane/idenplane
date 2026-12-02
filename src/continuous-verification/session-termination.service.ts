@@ -3,7 +3,17 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { SessionEventsGateway } from '../realtime/session-events.gateway.js';
 import { EmailService } from '../email/email.service.js';
-import { escapeHtml } from '../common/utils/html-escape.util.js';
+import { ThemeEmailService } from '../theme/theme-email.service.js';
+
+/**
+ * The termination reasons the server itself writes (the risk evaluators
+ * and the default below), with the email message that says them in the
+ * user's language.
+ */
+const SERVER_REASON_MESSAGES: Record<string, string> = {
+  'Critical risk detected': 'sessionTerminatedReasonCriticalRisk',
+  'Critical risk threshold exceeded': 'sessionTerminatedReasonRiskThreshold',
+};
 
 /**
  * SessionTerminationService
@@ -24,6 +34,7 @@ export class SessionTerminationService {
     private readonly sessionsService: SessionsService,
     private readonly sessionEvents: SessionEventsGateway,
     private readonly emailService: EmailService,
+    private readonly themeEmail: ThemeEmailService,
   ) {}
 
   /**
@@ -56,6 +67,7 @@ export class SessionTerminationService {
               select: {
                 username: true,
                 email: true,
+                locale: true,
               },
             },
           },
@@ -116,6 +128,7 @@ export class SessionTerminationService {
               select: {
                 username: true,
                 email: true,
+                locale: true,
               },
             },
           },
@@ -151,7 +164,11 @@ export class SessionTerminationService {
         userId: string;
         realmId: string;
         clientId: string | null;
-        user?: { username: string; email: string | null };
+        user?: {
+          username: string;
+          email: string | null;
+          locale?: string | null;
+        };
       } | null;
     },
     now: Date,
@@ -241,50 +258,53 @@ export class SessionTerminationService {
     if (session.user?.email) {
       await this.sendTerminationEmail(
         profile.realmId,
-        session.user.email,
-        session.user.username,
+        session.user,
         terminationReason,
         now,
       );
     }
   }
 
+  /**
+   * The themed "session-terminated" email, in the user's language (their
+   * saved locale when the realm accepts it, else the realm's default). A
+   * reason the server wrote is translated; an administrator's own reason
+   * is sent as written. The template escapes every value.
+   */
   private async sendTerminationEmail(
     realmId: string,
-    userEmail: string,
-    username: string,
+    user: { username: string; email: string | null; locale?: string | null },
     reason: string,
     timestamp: Date,
   ): Promise<void> {
-    const realm = await this.prisma.realm.findUnique({
-      where: { id: realmId },
-      select: { name: true },
-    });
-    if (!realm) return;
-
-    const time = escapeHtml(timestamp.toUTCString());
-    const safeReason = escapeHtml(reason);
-    const safeUsername = escapeHtml(username);
-
-    const html = `
-      <h2>Session Ended</h2>
-      <p>Hi ${safeUsername},</p>
-      <p>One of your sessions was ended by Idenplane's security monitoring.</p>
-      <table style="border-collapse:collapse;margin-top:12px">
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Time</td><td>${time}</td></tr>
-        <tr><td style="padding:4px 12px 4px 0;font-weight:bold">Reason</td><td>${safeReason}</td></tr>
-      </table>
-      <p style="margin-top:16px">
-        If you're still signed in elsewhere, you may need to sign in again on the device where this session was active.
-        If you don't recognize this activity, please contact your administrator.
-      </p>
-    `;
-
+    const userEmail = user.email;
+    if (!userEmail) return;
     try {
+      const realm = await this.prisma.realm.findUnique({
+        where: { id: realmId },
+      });
+      if (!realm) return;
+
+      const locale = await this.themeEmail.localeFor(realm, {
+        locale: user.locale ?? null,
+      });
+      const reasonKey = SERVER_REASON_MESSAGES[reason];
+      const html = this.themeEmail.renderEmail(
+        realm,
+        'session-terminated',
+        {
+          username: user.username,
+          time: timestamp.toUTCString(),
+          reason: reasonKey
+            ? this.themeEmail.getSubject(realm, reasonKey, locale)
+            : reason,
+        },
+        locale,
+      );
       await this.emailService.sendEmail(
         realm.name,
         userEmail,
-        'Your session was ended',
+        this.themeEmail.getSubject(realm, 'sessionTerminatedSubject', locale),
         html,
       );
     } catch (err) {

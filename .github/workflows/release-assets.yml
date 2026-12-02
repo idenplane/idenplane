@@ -40,7 +40,19 @@ env:
 jobs:
   assets:
     name: SBOM, digests and checksums
-    if: startsWith(github.event.release.tag_name || inputs.tag, 'v')
+    # Server releases only (vX.Y.Z): an SDK release such as vue-v1.2.0 starts
+    # with a v too.
+    if: >-
+      startsWith(github.event.release.tag_name || inputs.tag, 'v0') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v1') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v2') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v3') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v4') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v5') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v6') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v7') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v8') ||
+      startsWith(github.event.release.tag_name || inputs.tag, 'v9')
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
