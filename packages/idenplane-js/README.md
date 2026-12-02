@@ -596,6 +596,38 @@ Express middleware for token validation.
 
 NestJS guard factory for token validation.
 
+### Webhooks (`idenplane-sdk/webhooks`)
+
+Verifies the `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>` header of a webhook delivery: `v1` must be the HMAC-SHA256 of `<t>.<raw body>` with the webhook's secret, and `t` must be within the tolerance window (300 seconds by default), so a captured delivery cannot be replayed later. Web Crypto only (no `jose`), so it runs on Node.js 18+, Deno, Bun, Cloudflare Workers and Edge runtimes.
+
+```typescript
+import express from 'express';
+import { constructWebhookEvent, WebhookVerificationError } from 'idenplane-sdk/webhooks';
+
+app.post('/webhooks/idenplane', express.raw({ type: 'application/json' }), async (req, res) => {
+  try {
+    const event = await constructWebhookEvent({
+      payload: req.body, // the raw body (Buffer), not parsed JSON
+      signatureHeader: req.header('X-Idenplane-Signature'),
+      secret: process.env.WEBHOOK_SIGNING_SECRET!,
+    });
+    console.log(event.eventType, event.realmId);
+    res.sendStatus(200);
+  } catch (err) {
+    if (err instanceof WebhookVerificationError) return res.status(401).send(err.code);
+    throw err;
+  }
+});
+```
+
+| Export | Description |
+|--------|-------------|
+| `verifyWebhookSignature(options)` | Resolves if the delivery is authentic and recent, rejects with a `WebhookVerificationError` otherwise |
+| `constructWebhookEvent(options)` | Verifies, then returns the parsed JSON body |
+| `WebhookVerificationError` | `code` is `missing_header`, `malformed_header`, `timestamp_out_of_range` or `signature_mismatch` |
+
+Options: `payload` (the raw body: `string`, `Uint8Array`/`Buffer` or `ArrayBuffer`), `signatureHeader`, `secret`, `toleranceSeconds` (default 300) and `now` (Unix seconds, for tests). See the [Webhooks guide](https://docs.idenplane.com/guides/webhooks#verifying-the-signature) for the signature format.
+
 ---
 
 ## Backend Integration

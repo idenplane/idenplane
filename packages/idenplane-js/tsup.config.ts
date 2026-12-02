@@ -11,6 +11,8 @@ export default defineConfig({
     // `jose`-dependent verifyToken/JWKS machinery. token.ts has zero runtime
     // imports of its own.
     token: 'src/token.ts',
+    // Web Crypto only, no `jose`: verifies webhook deliveries on any runtime.
+    webhooks: 'src/webhooks.ts',
   },
   format: ['esm', 'cjs'],
   dts: true,

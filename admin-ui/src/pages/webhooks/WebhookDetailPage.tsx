@@ -10,21 +10,8 @@ import {
 } from '../../api/webhooks';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import PasswordInput from '../../components/PasswordInput';
+import WebhookEventTypePicker from '../../components/webhooks/WebhookEventTypePicker';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-
-const EVENT_TYPES = [
-  'user.created',
-  'user.updated',
-  'user.deleted',
-  'user.login',
-  'user.login.failed',
-  'user.password.reset',
-  'realm.updated',
-  'client.created',
-  'client.deleted',
-  'role.assigned',
-  'role.removed',
-];
 
 export default function WebhookDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -101,15 +88,6 @@ export default function WebhookDetailPage() {
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
     updateMutation.mutate();
-  }
-
-  function toggleEventType(eventType: string) {
-    setForm((f) => ({
-      ...f,
-      eventTypes: f.eventTypes.includes(eventType)
-        ? f.eventTypes.filter((t) => t !== eventType)
-        : [...f.eventTypes, eventType],
-    }));
   }
 
   const set = (field: string, value: string | boolean) =>
@@ -216,19 +194,11 @@ export default function WebhookDetailPage() {
 
         <div className="space-y-3 border-t border-line pt-4">
           <h2 className="text-lg font-semibold text-fg">Event Types</h2>
-          <div className="grid grid-cols-2 gap-2">
-            {EVENT_TYPES.map((et) => (
-              <label key={et} className="flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  checked={form.eventTypes.includes(et)}
-                  onChange={() => toggleEventType(et)}
-                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
-                />
-                <span className="text-sm text-muted">{et}</span>
-              </label>
-            ))}
-          </div>
+          <WebhookEventTypePicker
+            realmName={name!}
+            value={form.eventTypes}
+            onChange={(eventTypes) => setForm((f) => ({ ...f, eventTypes }))}
+          />
         </div>
 
         {updateMutation.isSuccess && (

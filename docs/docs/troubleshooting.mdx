@@ -217,25 +217,9 @@ With `ldaps://` and with `startTls`, the LDAP client validates the server's cert
 
 ### Verifying the signature
 
-Every delivery includes an `X-Webhook-Signature: sha256=<hex>` header, computed as `HMAC-SHA256(secret, raw_json_body)` over the exact request body bytes (verify against the raw body, not a re-serialized version of the parsed JSON — key ordering or whitespace differences will break the comparison). An `X-Webhook-Timestamp` header (ISO 8601) and `User-Agent: Idenplane-Webhook/1.0` are also sent.
+Check `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>`: `v1` is `HMAC-SHA256(secret, "<t>.<raw_body>")`, computed over the exact request body bytes (not a re-serialized version of the parsed JSON: key ordering or whitespace differences break the comparison). Refuse a message whose `t` is more than a few minutes from your clock, which stops a captured delivery from being replayed. The [Webhooks guide](/guides/webhooks#verifying-the-signature) has receivers for Node.js (with and without the SDK's `idenplane-sdk/webhooks` helper), Python and Go.
 
-```typescript
-import crypto from 'crypto';
-
-function verifyWebhookSignature(
-  rawBody: string,
-  signatureHeader: string,
-  secret: string,
-): boolean {
-  const expected =
-    'sha256=' +
-    crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
-  return crypto.timingSafeEqual(
-    Buffer.from(signatureHeader),
-    Buffer.from(expected),
-  );
-}
-```
+Common causes of a mismatch: verifying a parsed-and-re-serialized body; signing the body without the `<t>.` prefix; a clock more than the tolerance off (sync it with NTP); or the secret was rotated. The deprecated `X-Webhook-Signature: sha256=<hex>` header (the body alone, no timestamp) is still sent for older receivers.
 
 The plaintext secret is shown exactly once, in the response body of the create/rotate call — it's stored encrypted at rest (`WEBHOOK_SECRET_KEY`/`WEBHOOK_ENCRYPTION_SALT`) and cannot be retrieved again afterward, so if you've lost it, rotate it via update rather than trying to recover it.
 
@@ -258,7 +242,7 @@ Every delivery attempt (and every redirect hop, up to 3) re-resolves the destina
 
 ### A webhook stopped firing but the config looks right
 
-Check, in order: the webhook's `enabled` flag; whether the event type you expect is actually in its `eventTypes` list (delivery only happens for webhooks where `eventTypes` has the exact event string); and the delivery log for that webhook, which records `statusCode`, a truncated response body, and `attempts` for every try.
+Check, in order: the webhook's `enabled` flag; whether the event type you expect is actually in its `eventTypes` list (the event type itself, `*`, or a wildcard such as `user.*` that covers it; compare it with `GET .../webhooks/event-types`: a name the server does not send is accepted but never fires); for login events, the realm's `eventsEnabled`, and for admin events (`user.created`, `role.assigned`, …) its `adminEventsEnabled`; and the delivery log for that webhook, which records `statusCode`, a truncated response body, and `attempts` for every try.
 
 ---
 

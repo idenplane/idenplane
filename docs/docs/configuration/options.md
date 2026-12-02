@@ -544,7 +544,7 @@ curl -X POST http://localhost:3000/admin/realms/{realm}/webhooks \
 
 ### Verifying Webhooks
 
-Idenplane signs each payload with HMAC-SHA256 and sends `X-Webhook-Signature: sha256=<hex>` with `X-Webhook-Timestamp`. The [Webhooks guide](../guides/webhooks.mdx) shows exactly what is signed and how to verify it.
+Idenplane signs each delivery with HMAC-SHA256 over the send time and the body, in `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>`, so a receiver can refuse a replayed message. The older body-only `X-Webhook-Signature: sha256=<hex>` (with an unsigned `X-Webhook-Timestamp`) is still sent and is deprecated. The [Webhooks guide](../guides/webhooks.mdx) shows exactly what is signed and how to verify it.
 
 ---
 

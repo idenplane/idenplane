@@ -1,5 +1,4 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
-import { createHmac } from 'crypto';
 import type { Realm } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -9,6 +8,8 @@ import {
   safePost,
   SsrfBlockedError,
 } from '../common/security/safe-http-client.js';
+import { signWebhookBody, webhookHeaders } from './webhook-signature.js';
+import { WEBHOOK_EVENT_TYPES } from './webhook-event-types.js';
 
 export interface DispatchEventOptions {
   realmId: string;
@@ -67,6 +68,13 @@ export class WebhooksService {
 
   private get db(): any {
     return this.prisma;
+  }
+
+  // ─── Event types ───────────────────────────────────────
+
+  /** Every event type a webhook can subscribe to (see webhook-event-types.ts). */
+  listEventTypes() {
+    return WEBHOOK_EVENT_TYPES;
   }
 
   // ─── CRUD ──────────────────────────────────────────────
@@ -270,7 +278,6 @@ export class WebhooksService {
     const plaintextSecret = this.crypto.decrypt(webhook.secret);
 
     const body = JSON.stringify(payload);
-    const signature = this.signPayload(plaintextSecret, body);
 
     // Create initial delivery record
     const delivery = await this.prisma.webhookDelivery.create({
@@ -296,7 +303,11 @@ export class WebhooksService {
       }
 
       try {
-        const response = await this.doHttpPost(webhook.url, body, signature);
+        const response = await this.doHttpPost(
+          webhook.url,
+          body,
+          plaintextSecret,
+        );
 
         await this.prisma.webhookDelivery.update({
           where: { id: delivery.id },
@@ -347,8 +358,9 @@ export class WebhooksService {
 
   // ─── HMAC-SHA256 Signing ───────────────────────────────
 
+  /** The deprecated body-only signature (see webhook-signature.ts). */
   signPayload(secret: string, body: string): string {
-    return `sha256=${createHmac('sha256', secret).update(body).digest('hex')}`;
+    return signWebhookBody(secret, body);
   }
 
   // ─── HTTP POST ─────────────────────────────────────────
@@ -359,19 +371,15 @@ export class WebhooksService {
    * attempt and the connection is pinned to the validated address. A
    * webhook URL that was public when it was configured can point at an
    * internal address by delivery time, so validating here (not at
-   * configuration time) is what actually enforces the policy.
+   * configuration time) is what actually enforces the policy. Signed as it
+   * is sent, so each retry carries the time of that attempt.
    */
   private async doHttpPost(
     url: string,
     body: string,
-    signature: string,
+    secret: string,
   ): Promise<{ statusCode: number; body: string }> {
-    return safePost(url, body, {
-      'Content-Type': 'application/json',
-      'X-Webhook-Signature': signature,
-      'X-Webhook-Timestamp': new Date().toISOString(),
-      'User-Agent': 'Idenplane-Webhook/1.0',
-    });
+    return safePost(url, body, webhookHeaders(secret, body));
   }
 
   private sleep(ms: number): Promise<void> {

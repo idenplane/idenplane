@@ -6,9 +6,46 @@ import {
   IsUrl,
   MinLength,
   ArrayNotEmpty,
+  Validate,
+  ValidatorConstraint,
+  type ValidatorConstraintInterface,
+  type ValidationArguments,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsSafeWebhookUrl } from '../common/security/is-safe-webhook-url.validator.js';
+import { eventTypePatternProblem } from './webhook-event-types.js';
+
+/**
+ * Every entry must be an event type name, a `prefix.*` wildcard that covers
+ * at least one event type, or `*` (see eventTypePatternProblem).
+ */
+@ValidatorConstraint({ name: 'webhookEventTypes' })
+class WebhookEventTypesConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown): boolean {
+    return (
+      !Array.isArray(value) ||
+      value.every(
+        (t) => typeof t !== 'string' || eventTypePatternProblem(t) === null,
+      )
+    );
+  }
+
+  defaultMessage(args: ValidationArguments): string {
+    const value: unknown = args.value;
+    if (!Array.isArray(value)) return `${args.property} must be an array`;
+    return value
+      .map((t) => (typeof t === 'string' ? eventTypePatternProblem(t) : null))
+      .filter((m): m is string => m !== null)
+      .map((m) => `${args.property}: ${m}`)
+      .join('; ');
+  }
+}
+
+const EVENT_TYPES_HELP =
+  'Event types to subscribe to. Each entry is an event type name ' +
+  "('user.login'), a wildcard covering every type under a prefix " +
+  "('user.*', 'nhi.*'), or '*' for every event. The list of event types is " +
+  'served by GET /admin/realms/{realm}/webhooks/event-types.';
 
 export class CreateWebhookDto {
   @ApiProperty({ example: 'https://example.com/webhook' })
@@ -25,12 +62,13 @@ export class CreateWebhookDto {
   secret!: string;
 
   @ApiProperty({
-    example: ['user.login', 'user.created'],
-    description: 'List of event types to subscribe to',
+    example: ['user.login', 'user.created', 'role.*'],
+    description: EVENT_TYPES_HELP,
   })
   @IsArray()
   @ArrayNotEmpty()
   @IsString({ each: true })
+  @Validate(WebhookEventTypesConstraint)
   eventTypes!: string[];
 
   /**
@@ -44,6 +82,7 @@ export class CreateWebhookDto {
   @IsOptional()
   @IsArray()
   @IsString({ each: true })
+  @Validate(WebhookEventTypesConstraint)
   events?: string[];
 
   @ApiPropertyOptional({ example: 'My webhook for user events' })
@@ -73,11 +112,15 @@ export class UpdateWebhookDto {
   @MinLength(8)
   secret?: string;
 
-  @ApiPropertyOptional({ example: ['user.login', 'user.created'] })
+  @ApiPropertyOptional({
+    example: ['user.login', 'user.created', 'role.*'],
+    description: EVENT_TYPES_HELP,
+  })
   @IsOptional()
   @IsArray()
   @ArrayNotEmpty()
   @IsString({ each: true })
+  @Validate(WebhookEventTypesConstraint)
   eventTypes?: string[];
 
   @ApiPropertyOptional({ example: 'Updated description' })

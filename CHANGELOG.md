@@ -9,6 +9,21 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Webhooks for admin changes.** A webhook can now subscribe to `user.created`, `user.updated` and `user.deleted` (by an admin or SCIM), `role.assigned` and `role.removed` (realm or client roles, on a user or a group), `group.member_added` and `group.member_removed`, `client.created`, `client.updated` and `client.deleted`, and `realm.updated`. They come from the admin event trail every admin write already goes through, so they are sent while the realm's `adminEventsEnabled` is on (the default), like login events with `eventsEnabled`. The payload has the ids from the path (`userId`, `groupId`, `clientId`), the admin (`adminUserId`), the operation and path, and the request body with its secrets redacted, as in the admin event trail. A webhook saved with the admin console's old `user.created`, `client.created`, `role.assigned`, … checkboxes, which never fired, now receives them.
+- **Wildcard webhook subscriptions.** An entry of a webhook's `eventTypes` can be `user.*` (every event type under `user.`, at any depth) or `*` (every event, including ones added later). A `*` anywhere else (`us*`, `user.*.login`) and a wildcard that covers no event type are refused with a 400. Exact names are matched as before, and names the server does not send are still accepted.
+- **One list of webhook event types.** `GET /admin/realms/{realm}/webhooks/event-types` returns every event type a webhook can subscribe to, with its category and a description. The admin console's webhook form is built from it (grouped by category, with the wildcards), so it now offers the login events added since 0.16.0 (`user.authz_denied`, `user.update_email`, `user.revoke_grant`, …), the registration and NHI events and the new admin events instead of a fixed list that partly named events the server never sent; subscriptions not in the list stay visible, marked when they never fire. The [Webhooks guide](docs/docs/guides/webhooks.mdx) publishes the same list, and a test keeps it in step.
+- **`idenplane-sdk/webhooks`.** `verifyWebhookSignature()` and `constructWebhookEvent()` check a delivery's `X-Idenplane-Signature` and its age (300 seconds by default, `toleranceSeconds` to change it) and throw a `WebhookVerificationError` with a `code`. Web Crypto only, so it runs on Node.js, Deno, Bun and Edge runtimes. The guide also has receivers for Node.js without the SDK, Python and Go.
+
+### Fixed
+
+- **Realm settings changes are recorded in the admin event trail.** `PUT` and `PATCH /admin/realms/{realm}` are not behind the guard that tells the admin event recorder which realm a request is for, so a change to a realm's settings left no admin event (and reached no audit stream). It is now recorded against the realm in the response, and sent to webhooks as `realm.updated`.
+
+### Security
+
+- **Webhook signatures cover the time of sending.** Every delivery now has `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>`, where `v1` is HMAC-SHA256 of `<t>.<raw body>` with the webhook's secret, set again for each retry. A receiver that checks it and refuses an old `t` cannot be sent a captured delivery again later. The old `X-Webhook-Signature` signed the body alone and `X-Webhook-Timestamp` was not signed, so a captured delivery verified forever. Both are still sent for existing receivers and are deprecated: move receivers to `X-Idenplane-Signature` (see the [Webhooks guide](docs/docs/guides/webhooks.mdx#verifying-the-signature)).
+
 ## [0.21.0] - 2026-12-02
 
 Features that were stored but did nothing now work. LDAP providers sync on a schedule, update and disable users, page their searches, map attributes and groups, and report failures instead of "Synced 0"; an LDAP password no longer signs in a local user of the same username. Applications can ask for authorization decisions about a user, and a client can require a policy before tokens are issued. Users can sign in with an emailed link or code from the login page, and manage their sessions, applications, email address and linked accounts in the account console. Every SDK can open the login page in the app's language and send `login_hint`, `prompt`, `acr_values` and `kc_idp_hint` (reported by a user). Database migrations run at startup: read _Before you upgrade_.
