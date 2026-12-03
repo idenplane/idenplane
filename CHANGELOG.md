@@ -9,17 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.25.0] - 2026-12-03
 
-- **`20270201090000_nhi_credentials`** adds `jwks` and `jwks_uri` to `nhi_credentials` and the empty `nhi_assertion_jtis` table. No existing row changes.
-- **Existing NHI API keys start working at the token endpoint**, under the realm's credential policy for `API_KEY` if there is one (including its `maxCredentialAgeDays`, 365 by default). Review the NHI API keys and policies you have before upgrading; revoke keys that should not be used. A key's Argon2 hash is replaced by the fast hash on its first use. JWT credentials created before have no keys and stay unusable, and OAUTH credentials created before have no secret: create new ones.
-- **Discovery lists one more grant type:** `urn:ietf:params:oauth:grant-type:jwt-bearer`.
-- **Database migration `20270203090000_ldap_entry_uuid` runs at startup.** It adds `federation_external_id` to `users`, empty, with a unique index per provider. The next sync or sign-in of each LDAP user fills it in; nothing else changes.
-- **LDAP renames are now followed.** After the first sync, a user whose LDAP entry is renamed keeps the same Idenplane user, and the username changes with it. Before, a new user was created and the old one disabled by the next sync.
-- **Realm exports carry the LDAP edit mode.** `editMode` is now in the export of each user federation; an import keeps `WRITABLE` only for a provider with `ldaps://` or StartTLS and imports any other as `READ_ONLY`, with a warning.
-- **Database migration `20270204090000_client_base_url`** adds the nullable `clients.base_url` column. Nothing to do; it runs at startup like the others.
-- **One database migration runs at startup:** `20270205090000_followups_024`. It adds the realm setting `orgAdminReauthMinutes` (0 for existing realms, 15 for new ones), the columns `description`, `previous_key_hash`, `previous_key_expires_at`, `rotated_at` and `updated_at` to `admin_api_keys`, and the table `secrets_reencrypt_jobs`. A re-encryption job running on 0.24.0 during the upgrade is not carried over: start it again once every replica runs 0.25.0 (it resumes where it stopped).
-- **Webhook subscribers to `group.*` or `*` get the new group events,** and SCIM membership changes now send `group.member_added` and `group.member_removed`. A receiver that does not expect them should ignore unknown event types.
+Non-human identities can now authenticate with all three credential types (API key, signed JWT and OAuth client secret), with their policy enforced at token issuance. LDAP providers can be writable (profile and password changes go to the directory first), follow renamed entries by their UUID and resolve nested groups. Tracing with OpenTelemetry is available as an option, metrics can be scraped with a dedicated token, and `openapi.yaml` is generated from every route. The admin console gets a client roles page and the user's language; the account console gets My applications and linking another account; the JS SDK can ask for authorization decisions. Scoped admin API keys can be edited and rotated, the organization admin portal asks for a recent sign-in before SSO and MFA changes, SAML identity providers can encrypt the NameID and attributes, webhooks get group events and a message id, and the secrets re-encryption job reports the same state on every replica. Database migrations run at startup: read _Before you upgrade_.
 
 ### Added
 
@@ -56,6 +48,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **A recent sign-in for organization SSO and MFA changes.** In the organization admin portal, changing the organization's SSO connection or its MFA requirement now needs a sign-in within the realm's new `orgAdminReauthMinutes` (default 15; 0 turns it off, at most 1440). An older session is sent to sign in again and comes back to the page. The setting is in the admin API, the admin console (**Organizations**) and realm export and import. It is on for new realms and off (0) for existing ones.
 - **Encrypted NameIDs and attributes follow the encrypted assertion rules.** They are decrypted only from an assertion whose signature was already verified, the plaintext is parsed strictly and must be exactly one `NameID` or `Attribute` without a signature, and every decryption failure gets the same message, so the ACS is no decryption oracle.
+
+### Before you upgrade
+
+- **Four database migrations run at startup:** `20270201090000_nhi_credentials`, `20270203090000_ldap_entry_uuid`, `20270204090000_client_base_url` and `20270205090000_followups_024`. They only add tables and columns; each is described below.
+- **`20270201090000_nhi_credentials`** adds `jwks` and `jwks_uri` to `nhi_credentials` and the empty `nhi_assertion_jtis` table. No existing row changes.
+- **Existing NHI API keys start working at the token endpoint**, under the realm's credential policy for `API_KEY` if there is one (including its `maxCredentialAgeDays`, 365 by default). Review the NHI API keys and policies you have before upgrading; revoke keys that should not be used. A key's Argon2 hash is replaced by the fast hash on its first use. JWT credentials created before have no keys and stay unusable, and OAUTH credentials created before have no secret: create new ones.
+- **Discovery lists one more grant type:** `urn:ietf:params:oauth:grant-type:jwt-bearer`.
+- **`20270203090000_ldap_entry_uuid`** adds `federation_external_id` to `users`, empty, with a unique index per provider. The next sync or sign-in of each LDAP user fills it in; nothing else changes.
+- **LDAP renames are now followed.** After the first sync, a user whose LDAP entry is renamed keeps the same Idenplane user, and the username changes with it. Before, a new user was created and the old one disabled by the next sync.
+- **Realm exports carry the LDAP edit mode.** `editMode` is now in the export of each user federation; an import keeps `WRITABLE` only for a provider with `ldaps://` or StartTLS and imports any other as `READ_ONLY`, with a warning.
+- **`20270204090000_client_base_url`** adds the nullable `clients.base_url` column.
+- **`20270205090000_followups_024`** adds the realm setting `orgAdminReauthMinutes` (0 for existing realms, 15 for new ones), the columns `description`, `previous_key_hash`, `previous_key_expires_at`, `rotated_at` and `updated_at` to `admin_api_keys`, and the table `secrets_reencrypt_jobs`. A re-encryption job running on 0.24.0 during the upgrade is not carried over: start it again once every replica runs 0.25.0 (it resumes where it stopped).
+- **Webhook subscribers to `group.*` or `*` get the new group events,** and SCIM membership changes now send `group.member_added` and `group.member_removed`. A receiver that does not expect them should ignore unknown event types.
 
 ## [0.24.0] - 2026-12-03
 
@@ -1653,7 +1658,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.24.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.25.0...HEAD
+[0.25.0]: https://github.com/idenplane/idenplane/releases/tag/v0.25.0
 [0.24.0]: https://github.com/idenplane/idenplane/releases/tag/v0.24.0
 [0.23.0]: https://github.com/idenplane/idenplane/releases/tag/v0.23.0
 [0.22.0]: https://github.com/idenplane/idenplane/releases/tag/v0.22.0
