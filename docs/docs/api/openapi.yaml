@@ -6691,6 +6691,8 @@ paths:
                           type: boolean
                         editMode:
                           type: string
+                        syncRegistrations:
+                          type: boolean
                         removeMissing:
                           type: string
                         pageSize:
@@ -8008,6 +8010,8 @@ paths:
                           type: boolean
                         editMode:
                           type: string
+                        syncRegistrations:
+                          type: boolean
                         removeMissing:
                           type: string
                         pageSize:
@@ -9330,6 +9334,8 @@ paths:
                         type: boolean
                       editMode:
                         type: string
+                      syncRegistrations:
+                        type: boolean
                       removeMissing:
                         type: string
                       pageSize:
@@ -16784,6 +16790,10 @@ components:
             - READ_ONLY
             - WRITABLE
           description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
         removeMissing:
           type: string
           default: disable
@@ -16873,6 +16883,10 @@ components:
             - READ_ONLY
             - WRITABLE
           description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
         removeMissing:
           type: string
           default: disable
