@@ -1,10 +1,16 @@
-import { BadGatewayException } from '@nestjs/common';
+import { BadGatewayException, ConflictException } from '@nestjs/common';
 
 const client = {
   findUser: jest.fn(),
   modifyEntry: jest.fn(),
   setPassword: jest.fn(),
   verifyPassword: jest.fn(),
+  serverInfo: jest.fn(),
+  addEntry: jest.fn(),
+  deleteEntry: jest.fn(),
+  renameEntry: jest.fn(),
+  changeValues: jest.fn(),
+  findGroups: jest.fn(),
 };
 jest.mock('./ldap.client.js', () => ({
   ...jest.requireActual<typeof import('./ldap.client.js')>('./ldap.client.js'),
@@ -12,17 +18,26 @@ jest.mock('./ldap.client.js', () => ({
 }));
 
 import {
+  EMPTY_ATTRIBUTE_VALUE,
   LdapWriteService,
   ldapWriteFailed,
+  membershipChanges,
+  newEntryAttributes,
   profileChanges,
+  userObjectClasses,
 } from './ldap-write.service.js';
-import { LdapOperationError } from './ldap.client.js';
+import {
+  EMPTY_MEMBERSHIP_PLACEHOLDER,
+  LdapOperationError,
+  escapeDnValue,
+  parentDn,
+} from './ldap.client.js';
 import { DEFAULT_MAPPERS, GROUP_MAPPER } from './ldap-mappers.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 
 const crypto = new CryptoService();
 
-function federation(editMode: string) {
+function federation(editMode: string, extra: Record<string, unknown> = {}) {
   return {
     id: 'fed-1',
     realmId: 'realm-1',
@@ -39,6 +54,8 @@ function federation(editMode: string) {
     searchFilter: null,
     pageSize: 500,
     editMode,
+    syncRegistrations: false,
+    rdnLdapAttr: 'uid',
     mappers: [
       ...DEFAULT_MAPPERS,
       {
@@ -48,12 +65,15 @@ function federation(editMode: string) {
         userAttribute: 'department',
         config: {},
       },
-    ],
+    ] as unknown[],
+    ...extra,
   };
 }
 
 describe('LdapWriteService', () => {
-  let prisma: { userFederation: { findUnique: jest.Mock } };
+  let prisma: {
+    userFederation: { findUnique: jest.Mock; findFirst: jest.Mock };
+  };
   let service: LdapWriteService;
   const alice = {
     id: 'user-1',
@@ -65,11 +85,22 @@ describe('LdapWriteService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    prisma = { userFederation: { findUnique: jest.fn() } };
+    prisma = {
+      userFederation: { findUnique: jest.fn(), findFirst: jest.fn() },
+    };
     service = new LdapWriteService(prisma as never, crypto);
     client.findUser.mockResolvedValue(entry);
     client.modifyEntry.mockResolvedValue(undefined);
     client.setPassword.mockResolvedValue(undefined);
+    client.serverInfo.mockResolvedValue({
+      activeDirectory: false,
+      passwordModify: true,
+    });
+    client.addEntry.mockResolvedValue(undefined);
+    client.deleteEntry.mockResolvedValue(undefined);
+    client.renameEntry.mockResolvedValue(undefined);
+    client.changeValues.mockResolvedValue(undefined);
+    client.findGroups.mockResolvedValue([]);
   });
 
   it('leaves local users and read-only providers alone', async () => {
@@ -147,6 +178,307 @@ describe('LdapWriteService', () => {
     await expect(service.verifyPassword(alice, 'pw')).resolves.toBe(false);
   });
 
+  describe('createEntry (sync registrations)', () => {
+    const newUser = {
+      username: 'nina',
+      email: 'nina@example.test',
+      firstName: 'Nina',
+      lastName: 'North',
+      custom: { department: 'R&D' },
+    };
+
+    it('creates nothing without a provider that syncs registrations', async () => {
+      prisma.userFederation.findFirst.mockResolvedValue(null);
+      await expect(service.createEntry('realm-1', newUser, 'pw')).resolves.toBe(
+        null,
+      );
+      expect(prisma.userFederation.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId: 'realm-1',
+            enabled: true,
+            editMode: 'WRITABLE',
+            syncRegistrations: true,
+          },
+        }),
+      );
+      expect(client.addEntry).not.toHaveBeenCalled();
+    });
+
+    it('adds the entry with the mapped attributes, sets the password, links its UUID', async () => {
+      prisma.userFederation.findFirst.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true }),
+      );
+      client.findUser.mockResolvedValueOnce(null).mockResolvedValueOnce({
+        dn: 'uid=nina,ou=people',
+        uid: 'nina',
+        uuid: 'uuid-nina',
+      });
+      const created = await service.createEntry('realm-1', newUser, 'pw');
+      expect(created).toMatchObject({
+        federationId: 'fed-1',
+        externalId: 'uuid-nina',
+        dn: 'uid=nina,ou=people',
+      });
+      expect(client.addEntry).toHaveBeenCalledWith('uid=nina,ou=people', {
+        objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson'],
+        mail: ['nina@example.test'],
+        givenName: ['Nina'],
+        sn: ['North'],
+        departmentNumber: ['R&D'],
+        uid: ['nina'],
+        cn: ['Nina North'],
+      });
+      expect(client.setPassword).toHaveBeenCalledWith(
+        'uid=nina,ou=people',
+        'pw',
+      );
+      await created!.undo();
+      expect(client.deleteEntry).toHaveBeenCalledWith('uid=nina,ou=people');
+    });
+
+    it('refuses a username the directory has (409), and removes an entry whose password failed', async () => {
+      prisma.userFederation.findFirst.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true }),
+      );
+      client.findUser.mockResolvedValueOnce(entry);
+      const err = await service
+        .createEntry('realm-1', newUser, 'pw')
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(LdapOperationError);
+      expect(ldapWriteFailed(err)).toBeInstanceOf(ConflictException);
+      expect(client.addEntry).not.toHaveBeenCalled();
+
+      client.findUser.mockResolvedValueOnce(null);
+      client.setPassword.mockRejectedValueOnce(
+        new LdapOperationError(
+          'write',
+          'constraint violation (LDAP result 19)',
+          19,
+        ),
+      );
+      await expect(
+        service.createEntry('realm-1', newUser, 'weak'),
+      ).rejects.toThrow(/constraint violation/);
+      expect(client.deleteEntry).toHaveBeenCalledWith('uid=nina,ou=people');
+    });
+
+    it('creates an Active Directory account disabled until its password is set', async () => {
+      prisma.userFederation.findFirst.mockResolvedValue(
+        federation('WRITABLE', {
+          syncRegistrations: true,
+          userObjectClass: 'user',
+          usernameLdapAttr: 'sAMAccountName',
+          rdnLdapAttr: 'cn',
+          usersDn: 'OU=People,DC=corp',
+        }),
+      );
+      client.serverInfo.mockResolvedValue({
+        activeDirectory: true,
+        passwordModify: false,
+      });
+      client.findUser.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+      const created = await service.createEntry('realm-1', newUser, 'pw');
+      expect(created!.dn).toBe('cn=Nina North,OU=People,DC=corp');
+      expect(client.addEntry.mock.calls[0][1]).toMatchObject({
+        sAMAccountName: ['nina'],
+        userAccountControl: ['546'],
+      });
+      expect(client.modifyEntry).toHaveBeenCalledWith(
+        'cn=Nina North,OU=People,DC=corp',
+        [{ attribute: 'userAccountControl', values: ['512'] }],
+      );
+    });
+  });
+
+  describe('deleteEntry and renameEntry', () => {
+    it('touch nothing unless the provider syncs registrations', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        federation('WRITABLE'),
+      );
+      await expect(service.deleteEntry(alice)).resolves.toBe(false);
+      await expect(service.renameEntry(alice, 'alicia')).resolves.toBe(null);
+      expect(client.deleteEntry).not.toHaveBeenCalled();
+      expect(client.renameEntry).not.toHaveBeenCalled();
+    });
+
+    it('deletes the entry found by its UUID; a gone entry is nothing to do', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true }),
+      );
+      await expect(service.deleteEntry(alice)).resolves.toBe(true);
+      expect(client.deleteEntry).toHaveBeenCalledWith('uid=alice,ou=people');
+      client.findUser.mockResolvedValueOnce(null);
+      await expect(service.deleteEntry(alice)).resolves.toBe(false);
+    });
+
+    it('renames by modify DN when the username is the RDN, and undoes it', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true }),
+      );
+      client.findUser.mockResolvedValueOnce(entry).mockResolvedValueOnce(null);
+      const renamed = await service.renameEntry(alice, 'alicia, jr');
+      expect(client.renameEntry).toHaveBeenCalledWith(
+        'uid=alice,ou=people',
+        'uid=alicia\\, jr,ou=people',
+      );
+      await renamed!.undo();
+      expect(client.renameEntry).toHaveBeenLastCalledWith(
+        'uid=alicia\\, jr,ou=people',
+        'uid=alice,ou=people',
+      );
+    });
+
+    it('renames the username attribute when the RDN is another one; refuses a taken name', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        federation('WRITABLE', { syncRegistrations: true, rdnLdapAttr: 'cn' }),
+      );
+      client.findUser
+        .mockResolvedValueOnce({
+          ...entry,
+          dn: 'cn=Alice,ou=people',
+          attributes: { uid: ['alice'] },
+        })
+        .mockResolvedValueOnce(null);
+      await service.renameEntry(alice, 'alicia');
+      expect(client.modifyEntry).toHaveBeenCalledWith('cn=Alice,ou=people', [
+        { attribute: 'uid', values: ['alicia'] },
+      ]);
+      client.findUser
+        .mockResolvedValueOnce(entry)
+        .mockResolvedValueOnce({ dn: 'uid=bob,ou=people', uid: 'bob' });
+      await expect(service.renameEntry(alice, 'bob')).rejects.toMatchObject({
+        code: 68,
+      });
+    });
+  });
+
+  describe('writeGroupMembership', () => {
+    const withGroups = (
+      config: Record<string, unknown>,
+      ldapAttribute = 'member',
+    ) =>
+      federation('WRITABLE', {
+        mappers: [
+          {
+            name: 'groups',
+            mapperType: GROUP_MAPPER,
+            ldapAttribute,
+            userAttribute: '',
+            config: { groupsDn: 'ou=groups', ...config },
+          },
+        ],
+      });
+
+    it('does nothing for a group no mapper reads', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(withGroups({}));
+      await expect(
+        service.writeGroupMembership(alice, 'local-only', 'add'),
+      ).resolves.toBe(null);
+      expect(client.findGroups).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'local-only', nameAttr: 'cn' }),
+      );
+      expect(client.changeValues).not.toHaveBeenCalled();
+    });
+
+    it('adds the user DN to member, replacing the placeholder, and undoes it', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(withGroups({}));
+      client.findGroups.mockResolvedValue([
+        {
+          dn: 'cn=dev,ou=groups',
+          attributes: {
+            member: [EMPTY_MEMBERSHIP_PLACEHOLDER],
+            objectclass: ['groupOfNames'],
+          },
+        },
+      ]);
+      const done = await service.writeGroupMembership(alice, 'dev', 'add');
+      expect(client.changeValues).toHaveBeenCalledWith(
+        'cn=dev,ou=groups',
+        [
+          {
+            operation: 'delete',
+            attribute: 'member',
+            values: [EMPTY_MEMBERSHIP_PLACEHOLDER],
+          },
+          {
+            operation: 'add',
+            attribute: 'member',
+            values: ['uid=alice,ou=people'],
+          },
+        ],
+        [20],
+      );
+      await done!.undo();
+      expect(client.changeValues).toHaveBeenLastCalledWith(
+        'cn=dev,ou=groups',
+        [
+          {
+            operation: 'delete',
+            attribute: 'member',
+            values: ['uid=alice,ou=people'],
+          },
+        ],
+        [20, 16],
+      );
+    });
+
+    it('removes a memberUid by username (UID type)', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        withGroups(
+          { groupObjectClass: 'posixGroup', membershipAttrType: 'UID' },
+          'memberUid',
+        ),
+      );
+      client.findGroups.mockResolvedValue([
+        { dn: 'cn=ops,ou=groups', attributes: { memberuid: ['alice', 'bob'] } },
+      ]);
+      await service.writeGroupMembership(alice, 'ops', 'remove');
+      expect(client.changeValues).toHaveBeenCalledWith(
+        'cn=ops,ou=groups',
+        [{ operation: 'delete', attribute: 'memberUid', values: ['alice'] }],
+        [16],
+      );
+    });
+
+    it('writes member with the memberOf strategy, and fails on a refusal', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue(
+        withGroups({ retrieveStrategy: 'memberOf' }, 'memberOf'),
+      );
+      client.findGroups.mockResolvedValue([
+        { dn: 'cn=dev,ou=groups', attributes: { objectclass: ['group'] } },
+      ]);
+      client.changeValues.mockRejectedValueOnce(
+        new LdapOperationError(
+          'write',
+          'insufficient access rights (LDAP result 50)',
+          50,
+        ),
+      );
+      await expect(
+        service.writeGroupMembership(alice, 'dev', 'add'),
+      ).rejects.toThrow(/insufficient access/);
+      expect(client.changeValues.mock.calls[0][1]).toEqual([
+        {
+          operation: 'add',
+          attribute: 'member',
+          values: ['uid=alice,ou=people'],
+        },
+      ]);
+    });
+
+    it('leaves READ_ONLY providers alone', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue({
+        ...withGroups({}),
+        editMode: 'READ_ONLY',
+      });
+      await expect(
+        service.writeGroupMembership(alice, 'dev', 'add'),
+      ).resolves.toBe(null);
+      expect(client.findGroups).not.toHaveBeenCalled();
+    });
+  });
+
   it('answers an LDAP failure with 502 in the admin API', () => {
     const err = ldapWriteFailed(new LdapOperationError('write', 'busy'));
     expect(err).toBeInstanceOf(BadGatewayException);
@@ -155,6 +487,96 @@ describe('LdapWriteService', () => {
     );
     const other = new Error('x');
     expect(ldapWriteFailed(other)).toBe(other);
+  });
+});
+
+describe('membershipChanges', () => {
+  const dnA = 'uid=a,ou=people';
+  it('keeps a placeholder in a groupOfNames losing its last member', () => {
+    expect(
+      membershipChanges(
+        { member: ['UID=a, ou=people'], objectclass: ['top', 'groupOfNames'] },
+        'member',
+        dnA,
+        'remove',
+        false,
+      ),
+    ).toEqual([
+      {
+        operation: 'add',
+        attribute: 'member',
+        values: [EMPTY_MEMBERSHIP_PLACEHOLDER],
+      },
+      {
+        operation: 'delete',
+        attribute: 'member',
+        values: ['UID=a, ou=people'],
+      },
+    ]);
+  });
+
+  it('has nothing to do for a member already there or already gone', () => {
+    expect(
+      membershipChanges({ member: [dnA] }, 'member', dnA, 'add', false),
+    ).toEqual([]);
+    expect(membershipChanges({}, 'member', dnA, 'remove', false)).toEqual([]);
+  });
+
+  it('sends the change as is when the members came in ranges (AD)', () => {
+    expect(
+      membershipChanges(
+        { 'member;range=0-1499': ['x'] },
+        'member',
+        dnA,
+        'remove',
+        false,
+      ),
+    ).toEqual([{ operation: 'delete', attribute: 'member', values: [dnA] }]);
+  });
+});
+
+describe('newEntryAttributes', () => {
+  const fed = {
+    userObjectClass: 'inetOrgPerson',
+    searchFilter: '(objectClass=posixAccount)',
+    usernameLdapAttr: 'uid',
+    rdnLdapAttr: 'uid',
+    mappers: DEFAULT_MAPPERS,
+  };
+
+  it('fills what a person needs: cn from the username, sn with the empty value', () => {
+    expect(newEntryAttributes(fed, { username: 'zed' })).toEqual({
+      objectClass: [
+        'top',
+        'person',
+        'organizationalPerson',
+        'inetOrgPerson',
+        'posixAccount',
+      ],
+      uid: ['zed'],
+      cn: ['zed'],
+      sn: [EMPTY_ATTRIBUTE_VALUE],
+    });
+  });
+
+  it('knows the usual object class chains', () => {
+    expect(
+      userObjectClasses({
+        userObjectClass: 'customPerson',
+        searchFilter: null,
+      }),
+    ).toEqual(['top', 'customPerson']);
+  });
+});
+
+describe('DN helpers', () => {
+  it("escapes a DN value and finds an entry's parent", () => {
+    expect(escapeDnValue('a,b+c"d\\e<f>g;h=i')).toBe(
+      'a\\,b\\+c\\"d\\\\e\\<f\\>g\\;h\\=i',
+    );
+    expect(escapeDnValue(' #x ')).toBe('\\ #x\\ ');
+    expect(escapeDnValue('#x')).toBe('\\#x');
+    expect(parentDn('uid=a\\,b,ou=people,dc=x')).toBe('ou=people,dc=x');
   });
 });
 

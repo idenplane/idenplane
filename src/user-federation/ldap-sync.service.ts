@@ -8,6 +8,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { EventsService } from '../events/events.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
+import { AdminWebhookEventType } from '../webhooks/webhook-event-types.js';
+import type { AdminWebhookEvent } from '../webhooks/admin-webhook-events.js';
+import type { OperationTypeValue } from '../events/event-types.js';
 import { federationSecrets } from './federation-secrets.js';
 import {
   LdapClientWrapper,
@@ -62,6 +65,12 @@ export class SyncInProgressError extends Error {
     this.name = 'SyncInProgressError';
   }
 }
+
+/** A webhook event of a sync's change, as the admin API's change sends it. */
+type SyncWebhookEvent = AdminWebhookEvent & {
+  operationType: OperationTypeValue;
+  representation?: Record<string, unknown>;
+};
 
 /** A lock older than this belongs to a process that died mid-sync. */
 const SYNC_LOCK_STALE_MS = 60 * 60 * 1000;
@@ -246,8 +255,12 @@ export class LdapSyncService {
       requested === 'changed' && federation.lastSuccessfulSyncAt
         ? 'changed'
         : 'full';
+    const adminUserId =
+      trigger === 'scheduled'
+        ? 'system:ldap-sync'
+        : (actor.adminUserId ?? 'api-key');
     try {
-      const result = await this.run(federation, mode);
+      const result = await this.run(federation, mode, adminUserId);
       await this.prisma.userFederation.updateMany({
         where: { id: federation.id },
         data: {
@@ -315,8 +328,13 @@ export class LdapSyncService {
   private async run(
     federation: FederationForSync,
     mode: SyncMode,
+    adminUserId: string,
   ): Promise<LdapSyncResult> {
     const client = createLdapClient(this.crypto, federation);
+    // The users and groups it creates, updates and disables are sent as
+    // the admin API's changes are (user.*, group.*), a page at a time.
+    const emit = (events: SyncWebhookEvent[]) =>
+      this.emitWebhooks(federation, adminUserId, events);
     const customIds = await this.customAttributeIds(federation);
     const groupMappers = this.groupMappers(federation);
     const result: LdapSyncResult = {
@@ -356,12 +374,23 @@ export class LdapSyncService {
             });
           }
         }
-        await this.syncPage(federation, users, customIds, result, seen);
+        const events: SyncWebhookEvent[] = [];
+        await this.syncPage(federation, users, customIds, result, seen, events);
+        await emit(events);
       },
     );
 
     if (mode === 'full' && federation.removeMissing === 'disable') {
-      result.disabled = await this.disableMissing(federation, seen, ldapUsers);
+      const disabled = await this.disableMissing(federation, seen, ldapUsers);
+      result.disabled = disabled.length;
+      await emit(
+        disabled.map((u) => ({
+          eventType: AdminWebhookEventType.USER_UPDATED,
+          ids: { userId: u.id },
+          operationType: 'UPDATE',
+          representation: { username: u.username, enabled: false },
+        })),
+      );
     }
 
     if (groupMappers.length) {
@@ -387,7 +416,16 @@ export class LdapSyncService {
         membershipsRemoved: 0,
       };
       for (const config of groupMappers) {
-        await this.syncGroups(federation, client, config, index, result.groups);
+        const events: SyncWebhookEvent[] = [];
+        await this.syncGroups(
+          federation,
+          client,
+          config,
+          index,
+          result.groups,
+          events,
+        );
+        await emit(events);
       }
     }
 
@@ -424,6 +462,25 @@ export class LdapSyncService {
     return configs;
   }
 
+  private async emitWebhooks(
+    federation: FederationForSync,
+    adminUserId: string,
+    events: SyncWebhookEvent[],
+  ): Promise<void> {
+    if (!events.length) return;
+    await this.events
+      .dispatchAdminWebhookEvents(federation.realmId, events, {
+        adminUserId,
+        resourceType: 'USER_FEDERATION',
+        resourcePath: `/admin/realms/${federation.realm.name}/user-federation/${federation.id}/sync`,
+      })
+      .catch((err: Error) =>
+        this.logger.warn(
+          `Provider '${federation.name}': webhook events of the sync not queued: ${err.message}`,
+        ),
+      );
+  }
+
   /** Custom attribute ids by name, for the attribute mappers that use one. */
   private async customAttributeIds(
     federation: UserFederation & { mappers: UserFederationMapper[] },
@@ -456,6 +513,7 @@ export class LdapSyncService {
     customIds: Map<string, string>,
     result: LdapSyncResult,
     seen: Set<string>,
+    events: SyncWebhookEvent[],
   ): Promise<void> {
     if (!entries.length) return;
     const uuids = entries.map((e) => e.uuid).filter((u) => !!u);
@@ -518,6 +576,12 @@ export class LdapSyncService {
           );
           seen.add(created.id);
           result.added++;
+          events.push({
+            eventType: AdminWebhookEventType.USER_CREATED,
+            ids: { userId: created.id },
+            operationType: 'CREATE',
+            representation: { username: entry.uid },
+          });
           continue;
         }
         if (match.kind === 'skip') {
@@ -556,6 +620,12 @@ export class LdapSyncService {
           )
         ) {
           result.updated++;
+          events.push({
+            eventType: AdminWebhookEventType.USER_UPDATED,
+            ids: { userId: local.id },
+            operationType: 'UPDATE',
+            representation: { username: identity.username ?? local.username },
+          });
         }
       } catch (err) {
         result.failed++;
@@ -651,13 +721,13 @@ export class LdapSyncService {
 
   /**
    * Disables the enabled linked users that LDAP did not return (`seen`
-   * holds the ids of the users it did).
+   * holds the ids of the users it did); returns them.
    */
   private async disableMissing(
     federation: FederationForSync,
     seen: Set<string>,
     ldapUsers: number,
-  ): Promise<number> {
+  ): Promise<Array<{ id: string; username: string }>> {
     const linked = await this.prisma.user.findMany({
       where: {
         realmId: federation.realmId,
@@ -667,14 +737,14 @@ export class LdapSyncService {
       select: { id: true, username: true },
     });
     const missing = linked.filter((u) => !seen.has(u.id));
-    if (!missing.length) return 0;
+    if (!missing.length) return [];
     if (ldapUsers === 0) {
       // An empty result from a working directory is far more likely a
       // wrong Users DN or filter than every user being gone.
       this.logger.warn(
         `Provider '${federation.name}': LDAP returned no users; ${missing.length} linked users were not disabled`,
       );
-      return 0;
+      return [];
     }
     const realm = { id: federation.realmId, name: federation.realm.name };
     for (const batch of chunks(missing)) {
@@ -687,7 +757,7 @@ export class LdapSyncService {
         await this.sessions.revokeAllUserSessions(realm, u.id);
       }
     }
-    return missing.length;
+    return missing;
   }
 
   private async syncGroups(
@@ -696,6 +766,7 @@ export class LdapSyncService {
     config: GroupMapperConfig,
     index: Map<string, IndexedUser>,
     counts: NonNullable<LdapSyncResult['groups']>,
+    events: SyncWebhookEvent[],
   ): Promise<void> {
     const ldapGroups: LdapGroup[] = [];
     const nameAttr = config.groupNameLdapAttr.toLowerCase();
@@ -762,7 +833,15 @@ export class LdapSyncService {
           where: { realmId: federation.realmId, name: { in: batch } },
           select: { id: true, name: true },
         });
-        for (const r of rows) existing.set(r.name, r.id);
+        for (const r of rows) {
+          existing.set(r.name, r.id);
+          events.push({
+            eventType: AdminWebhookEventType.GROUP_CREATED,
+            ids: { groupId: r.id },
+            operationType: 'CREATE',
+            representation: { name: r.name },
+          });
+        }
       }
     }
 
@@ -823,12 +902,26 @@ export class LdapSyncService {
         skipDuplicates: true,
       });
       counts.membershipsAdded += count;
+      for (const m of batch) {
+        events.push({
+          eventType: AdminWebhookEventType.GROUP_MEMBER_ADDED,
+          ids: { userId: m.userId, groupId: m.groupId },
+          operationType: 'CREATE',
+        });
+      }
     }
     for (const batch of chunks(toRemove)) {
       const { count } = await this.prisma.userGroup.deleteMany({
         where: { id: { in: batch.map((m) => m.id) } },
       });
       counts.membershipsRemoved += count;
+      for (const m of batch) {
+        events.push({
+          eventType: AdminWebhookEventType.GROUP_MEMBER_REMOVED,
+          ids: { userId: m.userId, groupId: m.groupId },
+          operationType: 'DELETE',
+        });
+      }
     }
   }
 

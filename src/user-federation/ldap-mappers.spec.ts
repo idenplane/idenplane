@@ -26,6 +26,15 @@ describe('LDAP mappers', () => {
       });
     });
 
+    it('maps a value of spaces only (the filler of a required sn) to none', () => {
+      expect(
+        mapUserAttributes(
+          { dn: 'uid=bob,dc=example', attributes: { sn: [' '] } },
+          DEFAULT_MAPPERS,
+        ).fields.lastName,
+      ).toBeNull();
+    });
+
     it('maps to custom attributes, matching LDAP names case-insensitively', () => {
       expect(
         mapUserAttributes(entry, [

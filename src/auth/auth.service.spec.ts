@@ -625,6 +625,42 @@ describe('AuthService', () => {
         ).not.toHaveBeenCalled();
       });
 
+      it('applies to a user renamed in LDAP, signing in with the new name', async () => {
+        setupValidClient();
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([]);
+        type Hooks = {
+          beforePasswordCheck: (u: unknown) => Promise<void> | void;
+          onWrongPassword: (u: unknown) => Promise<unknown>;
+        };
+        const renamed = (authenticated: boolean) =>
+          userFederationService.authenticateViaFederation.mockImplementation(
+            async (_r: string, _u: string, _p: string, hooks: Hooks) => {
+              await hooks.beforePasswordCheck(ldapUser);
+              if (!authenticated) await hooks.onWrongPassword(ldapUser);
+              return { authenticated, userId: ldapUser.id };
+            },
+          );
+
+        bruteForceService.checkLocked.mockReturnValue({ locked: true });
+        renamed(true);
+        await expectOAuthError(
+          passwordGrant('placeholder-right'),
+          'invalid_grant',
+          400,
+        );
+        expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
+
+        bruteForceService.checkLocked.mockReturnValue({ locked: false });
+        renamed(false);
+        await passwordGrant('placeholder-wrong').catch(() => undefined);
+        expect(bruteForceService.recordFailure).toHaveBeenCalledWith(
+          realm,
+          ldapUser.id,
+          expect.anything(),
+        );
+      });
+
       it('is refused before the local password check', async () => {
         setupValidClient();
         prisma.user.findUnique.mockResolvedValue(dbUser);

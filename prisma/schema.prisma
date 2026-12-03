@@ -1654,29 +1654,35 @@ model UserFederation {
   searchFilter     String? @map("search_filter")
 
   // Sync
-  syncMode       String    @default("on_demand") @map("sync_mode")
-  syncPeriod     Int       @default(3600) @map("sync_period")
-  lastSyncAt     DateTime? @map("last_sync_at")
-  lastSyncStatus String?   @map("last_sync_status")
-  importEnabled  Boolean   @default(true) @map("import_enabled")
+  syncMode             String    @default("on_demand") @map("sync_mode")
+  syncPeriod           Int       @default(3600) @map("sync_period")
+  lastSyncAt           DateTime? @map("last_sync_at")
+  lastSyncStatus       String?   @map("last_sync_status")
+  importEnabled        Boolean   @default(true) @map("import_enabled")
   /// READ_ONLY: Idenplane never writes to the directory. WRITABLE: profile
   /// (mapped attributes) and password changes of linked users are written
   /// to LDAP first and not committed locally when that fails; needs
   /// ldaps:// or StartTLS.
-  editMode      String    @default("READ_ONLY") @map("edit_mode")
+  editMode             String    @default("READ_ONLY") @map("edit_mode")
+  /// With editMode WRITABLE: users created here (admin API, registration,
+  /// SCIM) get an entry under usersDn first, deleting a linked user deletes
+  /// their entry, and a username change renames it (Keycloak's "sync
+  /// registrations"). Off by default: Idenplane then never creates, deletes
+  /// or renames directory entries.
+  syncRegistrations    Boolean   @default(false) @map("sync_registrations")
   /// What a full sync does with linked users no longer found in LDAP:
   /// "disable" or "ignore". New providers get "disable" from the admin API;
   /// the column default keeps providers from before 0.21.0 on "ignore".
-  removeMissing  String    @default("ignore") @map("remove_missing")
+  removeMissing        String    @default("ignore") @map("remove_missing")
   /// Page size of the paged results control (RFC 2696) used for searches.
-  pageSize       Int       @default(500) @map("page_size")
+  pageSize             Int       @default(500) @map("page_size")
   /// Whether the last sync succeeded (null: never synced).
-  lastSyncOk     Boolean?  @map("last_sync_ok")
+  lastSyncOk           Boolean?  @map("last_sync_ok")
   /// Start of the last successful sync: a changed-users sync asks LDAP for
   /// the entries created or modified since then.
   lastSuccessfulSyncAt DateTime? @map("last_successful_sync_at")
   /// Set while a sync runs (on any process), so two cannot overlap.
-  syncStartedAt  DateTime? @map("sync_started_at")
+  syncStartedAt        DateTime? @map("sync_started_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")

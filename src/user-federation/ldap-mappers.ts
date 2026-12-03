@@ -161,7 +161,8 @@ export interface MappedUser {
 
 /**
  * The user values an entry maps to. An attribute the entry lacks maps to
- * null, so a value removed in LDAP is removed locally too.
+ * null, so a value removed in LDAP is removed locally too; so does a value
+ * of spaces only (Keycloak's, and Idenplane's, filler for a required sn).
  */
 export function mapUserAttributes(
   entry: LdapEntry,
@@ -170,7 +171,8 @@ export function mapUserAttributes(
   const out: MappedUser = { fields: {}, custom: {} };
   for (const m of mappers) {
     if (m.mapperType !== USER_ATTRIBUTE_MAPPER) continue;
-    const value = entry.attributes[m.ldapAttribute.toLowerCase()]?.[0] ?? null;
+    const raw = entry.attributes[m.ldapAttribute.toLowerCase()]?.[0];
+    const value = raw?.trim() ? raw : null;
     if ((BUILTIN_USER_FIELDS as readonly string[]).includes(m.userAttribute)) {
       out.fields[m.userAttribute as BuiltinUserField] = value;
     } else {

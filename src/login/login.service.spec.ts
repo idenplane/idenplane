@@ -590,7 +590,64 @@ describe('LoginService', () => {
           realm.id,
           'newldapuser',
           'ldap-password',
+          expect.objectContaining({
+            beforePasswordCheck: expect.any(Function),
+            onWrongPassword: expect.any(Function),
+          }),
         );
+        expect(bruteForce.resetFailures).toHaveBeenCalledWith(
+          realm.id,
+          importedUser.id,
+        );
+      });
+
+      it('applies the lockout of a user renamed in LDAP (found under the new name)', async () => {
+        const renamed = {
+          ...dbUser,
+          id: 'renamed-1',
+          username: 'old.name',
+          federationLink: 'federation-1',
+        };
+        prisma.user.findUnique.mockResolvedValue(null);
+        // The federation runs the hooks with the account it found by UUID.
+        federation.authenticateViaFederation.mockImplementation(
+          async (
+            _realmId: string,
+            _username: string,
+            password: string,
+            hooks: {
+              beforePasswordCheck: (u: unknown) => void;
+              onWrongPassword: (u: unknown) => Promise<void>;
+            },
+          ) => {
+            await hooks.beforePasswordCheck(renamed);
+            if (password !== 'right') {
+              await hooks.onWrongPassword(renamed);
+              return { authenticated: false };
+            }
+            return { authenticated: true, userId: renamed.id };
+          },
+        );
+
+        await expect(
+          service.validateCredentials(
+            realm,
+            'new.name',
+            'wrong',
+            '203.0.113.9',
+          ),
+        ).rejects.toThrow(UnauthorizedException);
+        expect(bruteForce.recordFailure).toHaveBeenCalledWith(
+          realm,
+          renamed.id,
+          '203.0.113.9',
+        );
+
+        bruteForce.checkLocked.mockReturnValue({ locked: true });
+        await expect(
+          service.validateCredentials(realm, 'new.name', 'right'),
+        ).rejects.toThrow(/locked/i);
+        expect(bruteForce.checkLocked).toHaveBeenCalledWith(realm, renamed);
       });
 
       it('should throw when LDAP auth succeeds but imported user is not found', async () => {

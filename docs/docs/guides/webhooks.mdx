@@ -233,6 +233,8 @@ An admin event carries who made the change and what was sent, with secrets (pass
 
 `representation` (the redacted request body) is there too for a create or an update, and `adminUserId` is `api-key` for a call made with the admin API key and `scim` for SCIM provisioning.
 
+An LDAP sync sends `user.created`, `user.updated` (also for a user it disables), `group.created`, `group.member_added` and `group.member_removed` for what it changes, with `resourceType` `USER_FEDERATION` and `adminUserId` `system:ldap-sync` for a scheduled sync (see [LDAP](../configuration/options.md#writable-ldap-providers)).
+
 A SCIM request that changes a group's members (`POST`, `PUT` or `PATCH /scim/v2/Groups`) sends one `group.member_added` or `group.member_removed` per user whose membership actually changed, with `userId` and `groupId`, besides the `group.created` or `group.updated` of the group itself. A member listed again, or removed when not a member, sends nothing.
 
 The **Test Webhook** payload is fixed, regardless of which `eventTypes` the webhook subscribes to:

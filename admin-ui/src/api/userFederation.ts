@@ -44,6 +44,7 @@ export interface CreateFederationPayload {
   syncPeriod?: number;
   importEnabled?: boolean;
   editMode?: string;
+  syncRegistrations?: boolean;
   removeMissing?: string;
   pageSize?: number;
 }

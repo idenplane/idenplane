@@ -528,11 +528,27 @@ export class AuthService {
       // case — `authenticateViaFederation` will import-on-first-login when
       // the federation has `importEnabled=true`.
       if (!user || (!user.passwordHash && !user.federationLink)) {
+        // The name may be a new one an LDAP user was renamed to: their
+        // account (found by the entry's UUID) is refused while locked,
+        // before the password is checked, and a wrong one counts.
         const federationResult =
           await this.userFederationService.authenticateViaFederation(
             realm.id,
             username,
             password,
+            {
+              beforePasswordCheck: (linked) => {
+                if (this.bruteForceService.checkLocked(realm, linked).locked) {
+                  throw new OAuthTokenError(
+                    'invalid_grant',
+                    'Account is temporarily locked. Please try again later.',
+                    HttpStatus.BAD_REQUEST,
+                  );
+                }
+              },
+              onWrongPassword: (linked) =>
+                this.bruteForceService.recordFailure(realm, linked.id, ip),
+            },
           );
         if (federationResult.authenticated && federationResult.userId) {
           user = await this.prisma.user.findUnique({

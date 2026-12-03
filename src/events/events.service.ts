@@ -196,6 +196,48 @@ export class EventsService implements OnApplicationBootstrap {
     });
   }
 
+  /**
+   * The admin webhook events (user.*, group.*) of changes made outside the
+   * admin API, such as an LDAP sync's, with the payload an admin API change
+   * has: under the same rule (only while the realm records admin events),
+   * queued in the webhook outbox in batches. Nothing is recorded as an
+   * admin event: the caller audits the operation as a whole.
+   */
+  async dispatchAdminWebhookEvents(
+    realmId: string,
+    events: Array<
+      AdminWebhookEvent & {
+        operationType: RecordAdminEventParams['operationType'];
+        representation?: Record<string, unknown>;
+      }
+    >,
+    source: Pick<
+      RecordAdminEventParams,
+      'adminUserId' | 'resourceType' | 'resourcePath'
+    >,
+  ): Promise<void> {
+    if (!events.length || !this.webhooksService) return;
+    const realm = await this.prisma.realm.findUnique({
+      where: { id: realmId },
+      select: { adminEventsEnabled: true },
+    });
+    if (!realm?.adminEventsEnabled) return;
+    await this.webhooksService.dispatchEvents(
+      realmId,
+      events.map((e) => ({
+        eventType: e.eventType,
+        payload: {
+          ...e.ids,
+          adminUserId: source.adminUserId,
+          operationType: e.operationType,
+          resourceType: source.resourceType,
+          resourcePath: source.resourcePath,
+          ...(e.representation ? { representation: e.representation } : {}),
+        },
+      })),
+    );
+  }
+
   async recordAdminEvent(params: RecordAdminEventParams): Promise<void> {
     const realm = await this.prisma.realm.findUnique({
       where: { id: params.realmId },

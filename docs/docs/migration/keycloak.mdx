@@ -283,6 +283,7 @@ Keycloak's LDAP providers (`components` of type `org.keycloak.storage.UserStorag
 | `uuidLDAPAttribute` (`entryUUID`, `objectGUID`, `nsuniqueid`) | `uuidLdapAttr` |
 | `userObjectClasses` | the first class is `userObjectClass`; the others join `searchFilter` |
 | `editMode` | `READ_ONLY` and `WRITABLE` kept (`WRITABLE` only over `ldaps://` or StartTLS, else `READ_ONLY` with a warning); `UNSYNCED` becomes `READ_ONLY` |
+| `syncRegistrations` | `syncRegistrations`, kept with `WRITABLE` only |
 | `changedSyncPeriod` / `fullSyncPeriod` | `syncMode` `changed` / `full` with that `syncPeriod` (changed wins when both are set) |
 | `batchSizeForSync` (with pagination) | `pageSize` |
 | `user-attribute-ldap-mapper` | an attribute mapper to `email`, `firstName`, `lastName` or an existing custom attribute (others are left out, with a warning) |
