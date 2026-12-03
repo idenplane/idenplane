@@ -1,0 +1,129 @@
+---
+id: token-exchange
+title: Token Exchange
+description: Let a backend trade a user's access token for one meant for another API of the same realm (RFC 8693), with the same or fewer scopes, for the audiences an admin allowed.
+---
+
+# Token Exchange
+
+A user signs in to your web application, which calls your **orders** API with the user's access token. The orders API in turn needs to call the **billing** API for the same user. Forwarding the user's token would not work (billing should only accept tokens meant for it) and would not be safe (orders could then call anything the token is good for). With token exchange, orders asks the realm for a new token for the same user, meant for billing only:
+
+```
+browser ──token (aud: orders)──▶ orders ──token exchange──▶ Idenplane
+                                   │◀──────token (aud: billing, azp: orders)──┘
+                                   └──Bearer──▶ billing (verifies with JWKS, aud = billing)
+```
+
+Idenplane implements [RFC 8693](https://www.rfc-editor.org/rfc/rfc8693) for this case only: **internal to one realm**, an access token for an access token. It does not exchange tokens of other issuers, other realms or identity providers, nor issue ID tokens, refresh tokens or SAML assertions.
+
+## The rules
+
+- Only a **confidential** client can exchange, and only when an admin gave it the grant `urn:ietf:params:oauth:grant-type:token-exchange` **and** a list of audiences (`tokenExchangeAudiences`): the `clientId`s of the realm's clients it may get tokens for. The list is empty by default, so no client can exchange until an admin allows it.
+- The **subject token** must be an access token of the same realm, still valid: signed with a key the realm publishes, not expired, not revoked, and its session (if it has one) not ended. It must have been issued **to** the exchanging client (`azp`) or **for** it (`aud`): a client cannot exchange a token it merely intercepted.
+- The subject must be an enabled user of the realm (a client's service account is one). Tokens from service account API keys are not exchanged.
+- **Downscoping only.** The new token has the subject token's scopes, or the ones the request names in `scope`, each of which the subject token must have. Its roles are those the subject token carried that the user still has, and only when the scopes allow roles. Never more than the subject token.
+- The new token never **outlives** the subject token: its lifetime is the realm's access token lifespan, cut at the subject token's expiry.
+- **No refresh token.** When the new token expires, the client exchanges a fresh subject token again.
+
+## 1. Allow a client to exchange
+
+In the admin console, open the client (orders) and, under **Token exchange**, turn on **Allow token exchange** and tick the clients it may exchange for (billing). Or with the Admin API:
+
+```bash
+curl -s -X PATCH "http://localhost:3000/admin/realms/my-realm/clients/orders" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "grantTypes": ["client_credentials", "urn:ietf:params:oauth:grant-type:token-exchange"],
+    "tokenExchangeAudiences": ["billing"]
+  }'
+```
+
+`tokenExchangeAudiences` must name clients of the realm (at most 50). Clients that dynamic client registration created cannot be given the grant by their registration.
+
+## 2. Exchange
+
+The orders API authenticates as itself, as at any token request (`client_secret_basic`, `client_secret_post`, `private_key_jwt` or mTLS):
+
+```bash
+curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
+  -u "orders:$ORDERS_SECRET" \
+  -d grant_type=urn:ietf:params:oauth:grant-type:token-exchange \
+  -d subject_token="$USER_ACCESS_TOKEN" \
+  -d subject_token_type=urn:ietf:params:oauth:token-type:access_token \
+  -d audience=billing \
+  -d scope="openid invoices:read"
+```
+
+| Parameter | Required | Meaning |
+|---|---|---|
+| `subject_token` | Yes | The user's access token. |
+| `subject_token_type` | Yes | `urn:ietf:params:oauth:token-type:access_token` (the only type accepted). |
+| `audience` | Yes | The `clientId` of the client the new token is for. One of the exchanging client's `tokenExchangeAudiences`. |
+| `scope` | No | Fewer scopes than the subject token. Default: all of its scopes. |
+| `requested_token_type` | No | Only `urn:ietf:params:oauth:token-type:access_token`. |
+| `actor_token`, `actor_token_type` | No | Together: see [Delegation](#delegation). |
+| `resource` | No | Not supported: name the target with `audience`. |
+
+The response (RFC 8693 §2.2.1):
+
+```json
+{
+  "access_token": "eyJhbGciOi…",
+  "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
+  "token_type": "Bearer",
+  "expires_in": 287,
+  "scope": "openid invoices:read"
+}
+```
+
+The new token's claims:
+
+| Claim | Value |
+|---|---|
+| `sub` | The user (as in the subject token). |
+| `aud` | The audience asked for (billing). |
+| `azp` | The exchanging client (orders). |
+| `scope` | The granted scopes. |
+| `sid`, `acr`, `amr`, `auth_time` | As in the subject token: the same session and sign-in. |
+| `realm_access`, `resource_access` | The roles kept (see the rules). |
+| profile and email claims | As the granted scopes allow, from the user's current profile. |
+| `act` | With an actor token: see below. |
+| `cnf` | When the exchanging client's tokens are certificate-bound (mTLS), its certificate. |
+
+Protocol mappers and plugins that add claims at sign-in do not run in an exchange: the new token has the claims above only.
+
+The billing API verifies it like any Idenplane access token, with the realm's JWKS, and checks that `aud` is `billing` (see [Protecting an API](./protecting-an-api.mdx)).
+
+## Delegation
+
+When a different party acts for the user, send its access token (of the same realm) as `actor_token`, with `actor_token_type=urn:ietf:params:oauth:token-type:access_token`. The new token then says who acts, in an `act` claim (RFC 8693 §4.1):
+
+```json
+{
+  "sub": "1d7c…",
+  "aud": "billing",
+  "azp": "orders",
+  "act": { "sub": "6a0e…", "client_id": "batch-job" }
+}
+```
+
+If the subject token already had an `act` claim (it was itself the result of a delegation), it is nested inside the new one, so the chain of actors is kept. Without an actor token the subject token's `act` is carried over as it was.
+
+## Errors
+
+| `error` | When |
+|---|---|
+| `unauthorized_client` | The client does not have the grant, is public, or has no audiences. |
+| `invalid_request` | A parameter is missing or has an unsupported value; the subject or actor token is invalid, expired, revoked, of another realm, not issued to or for the client, or not for an active user. |
+| `invalid_target` | The audience is not in the client's `tokenExchangeAudiences`, is not an enabled client of the realm, or `resource` was sent. |
+| `invalid_scope` | `scope` names a scope the subject token does not have. |
+
+## Audit
+
+Each exchange is a `TOKEN_EXCHANGE` login event (with the audience, scopes and actor), and each refused one a `TOKEN_EXCHANGE_ERROR` (with the reason), when the realm has events on. Webhooks receive them as `user.token_exchange` and `user.token_exchange_error`. The `auth_token_issued_total` metric counts exchanges with `grant_type="token_exchange"`.
+
+## Realm export and Keycloak import
+
+`tokenExchangeAudiences` is part of a client in a realm export; an import checks that each names a client in the file.
+
+The Keycloak importer gives a confidential client with Keycloak's *Standard token exchange* (`standard.token.exchange.enabled`) the grant, with a warning to set its audiences: Keycloak's fine-grained exchange permissions are not imported, so the client cannot exchange until an admin lists them.

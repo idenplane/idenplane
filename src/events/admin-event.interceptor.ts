@@ -37,6 +37,10 @@ const RESOURCE_TYPE_MAP: Array<{ pattern: RegExp; type: ResourceTypeValue }> = [
   { pattern: /\/sessions/, type: ResourceType.SESSION },
   { pattern: /\/plugins/, type: ResourceType.PLUGIN },
   { pattern: /\/migration/, type: ResourceType.MIGRATION },
+  {
+    pattern: /\/clients-initial-access/,
+    type: ResourceType.CLIENT_INITIAL_ACCESS,
+  },
   // Broad single-segment patterns last
   { pattern: /\/users/, type: ResourceType.USER },
   { pattern: /\/clients/, type: ResourceType.CLIENT },

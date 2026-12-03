@@ -12,6 +12,7 @@ import type { Response } from 'express';
 import type { IdentityProvider, Prisma, Realm } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { CachedLookupsService } from '../../cache/cached-lookups.service.js';
+import { CryptoService } from '../../crypto/crypto.service.js';
 import { LeaderService } from '../../cache/leader.service.js';
 import {
   storedSamlConfig,
@@ -45,6 +46,40 @@ import {
   spCertificatePem,
 } from './saml-sp-credentials.js';
 import { externalUserFromAssertion } from './saml-attribute-mapping.js';
+import {
+  ensureSpEncryptionKey,
+  findSpEncryptionKey,
+} from './saml-sp-encryption-key.js';
+
+/**
+ * Records a message ID an identity provider sent (an assertion ID, a
+ * LogoutRequest ID) until `until`; false when it was already recorded and
+ * has not expired (a replay). The insert on the unique (provider, ID)
+ * index is the check, so two copies arriving at once (on any process)
+ * cannot both pass; a row past its time is taken over. SAML IDs are unique
+ * across all of an IdP's messages (core §1.3.4), so one table serves both.
+ */
+export async function claimSamlMessageId(
+  prisma: PrismaService,
+  identityProviderId: string,
+  id: string,
+  until: Date,
+): Promise<boolean> {
+  try {
+    await prisma.samlBrokerAssertionId.create({
+      data: { identityProviderId, assertionId: id, expiresAt: until },
+    });
+    return true;
+  } catch (err) {
+    if ((err as { code?: string }).code !== 'P2002') throw err;
+  }
+  const now = new Date();
+  const { count } = await prisma.samlBrokerAssertionId.updateMany({
+    where: { identityProviderId, assertionId: id, expiresAt: { lte: now } },
+    data: { expiresAt: until, createdAt: now },
+  });
+  return count > 0;
+}
 
 /** The browser-binding cookie of a SAML sign-in in progress. */
 export const SAML_BROKER_COOKIE = 'IDENPLANE_SAML_BROKER';
@@ -52,16 +87,34 @@ export const SAML_BROKER_COOKIE = 'IDENPLANE_SAML_BROKER';
 /** How long a SAML sign-in may take, from the start link to `/complete`. */
 export const SAML_BROKER_TTL_MS = 10 * 60 * 1000;
 
+/**
+ * The IdP session a sign-in joined, as a LogoutRequest names it: kept when
+ * the provider has a Single Logout URL (see SamlBrokerLogoutService).
+ */
+export interface UpstreamSamlSignIn {
+  nameId: string;
+  nameIdFormat: string | null;
+  nameQualifier: string | null;
+  spNameQualifier: string | null;
+  sessionIndex: string | null;
+}
+
 /** What `/complete` hands back: the sign-in's broker state and its outcome. */
 export interface SamlCompletion {
   state: BrokerState;
   /** Null when the IdP answered with a non-Success status. */
   identity: ExternalIdentity | null;
+  /** The IdP session, when the provider has Single Logout. */
+  upstream: UpstreamSamlSignIn | null;
 }
 
 /** What the ACS stores in the row for `/complete`. */
 type StoredResult =
-  | { kind: 'identity'; external: ExternalUserInfo }
+  | {
+      kind: 'identity';
+      external: ExternalUserInfo;
+      upstream?: UpstreamSamlSignIn;
+    }
   | { kind: 'cancelled'; status: string };
 
 const sha256 = (value: string) =>
@@ -100,6 +153,7 @@ export class SamlBrokerService {
     private readonly prisma: PrismaService,
     private readonly lookups: CachedLookupsService,
     private readonly leader: LeaderService,
+    private readonly crypto: CryptoService,
   ) {}
 
   /** The BASE_URL the ACS URL and entity ID are built on. */
@@ -175,15 +229,26 @@ export class SamlBrokerService {
     // can register the SP at the IdP first: defaults fill what is missing.
     const config = storedSamlConfig(idp.samlConfig);
     const key = await this.signingKey(realm);
+    // The encryption key is made the first time the metadata is read, so
+    // the certificate an IdP picks up from it is the one we decrypt with.
+    const encryption = await ensureSpEncryptionKey(
+      this.prisma,
+      this.crypto,
+      idp.id,
+      realm.name,
+    );
     return buildSpMetadata({
       sp: this.endpoints(realm, alias),
       certificatePem: await spCertificatePem(key, realm.name),
+      encryptionCertificatePem: encryption.certificatePem,
       config: {
         signAuthnRequests: config?.signAuthnRequests ?? false,
         wantAssertionsSigned: config?.wantAssertionsSigned ?? true,
         nameIdFormat:
           config?.nameIdFormat ??
           'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        sloUrl: config?.sloUrl ?? null,
+        allowRsa15KeyTransport: config?.allowRsa15KeyTransport ?? false,
       },
     });
   }
@@ -343,6 +408,11 @@ export class SamlBrokerService {
     let replay: { assertionId: string; until: Date } | null = null;
     try {
       const xml = decodeSamlResponse(samlResponse);
+      const encryption = await findSpEncryptionKey(
+        this.prisma,
+        this.crypto,
+        idp.id,
+      );
       const assertion = verifySamlResponse(xml, {
         idpEntityId: config.entityId,
         spEntityId: sp.entityId,
@@ -354,6 +424,14 @@ export class SamlBrokerService {
         allowSha1: config.allowSha1,
         clockSkewSeconds: config.clockSkewSeconds,
         nameIdFormat: config.nameIdFormat,
+        wantAssertionsEncrypted: config.wantAssertionsEncrypted,
+        decryption: encryption
+          ? {
+              privateKeyPem: encryption.privateKeyPem,
+              allowRsa15: config.allowRsa15KeyTransport,
+              recipient: sp.entityId,
+            }
+          : null,
       });
       const external = externalUserFromAssertion(
         assertion,
@@ -361,6 +439,15 @@ export class SamlBrokerService {
         idp.trustEmail,
       );
       result = { kind: 'identity', external };
+      if (config.sloUrl) {
+        result.upstream = {
+          nameId: assertion.nameId,
+          nameIdFormat: assertion.nameIdFormat,
+          nameQualifier: assertion.nameQualifier,
+          spNameQualifier: assertion.spNameQualifier,
+          sessionIndex: assertion.sessionIndex,
+        };
+      }
       replay = {
         assertionId: assertion.assertionId,
         until: new Date(assertion.replayUntil),
@@ -413,24 +500,7 @@ export class SamlBrokerService {
     assertionId: string,
     until: Date,
   ): Promise<void> {
-    try {
-      await this.prisma.samlBrokerAssertionId.create({
-        data: { identityProviderId: idp.id, assertionId, expiresAt: until },
-      });
-      return;
-    } catch (err) {
-      if ((err as { code?: string }).code !== 'P2002') throw err;
-    }
-    const now = new Date();
-    const { count } = await this.prisma.samlBrokerAssertionId.updateMany({
-      where: {
-        identityProviderId: idp.id,
-        assertionId,
-        expiresAt: { lte: now },
-      },
-      data: { expiresAt: until, createdAt: now },
-    });
-    if (count === 0) {
+    if (!(await claimSamlMessageId(this.prisma, idp.id, assertionId, until))) {
       this.logger.warn(
         `SAML assertion ${JSON.stringify(assertionId)} from '${idp.alias}' was replayed`,
       );
@@ -502,6 +572,7 @@ export class SamlBrokerService {
       state,
       identity:
         result.kind === 'identity' ? { idp, external: result.external } : null,
+      upstream: (result.kind === 'identity' && result.upstream) || null,
     };
   }
 
@@ -515,6 +586,11 @@ export class SamlBrokerService {
     });
     const ids = await this.prisma.samlBrokerAssertionId.deleteMany({
       where: { expiresAt: { lt: now } },
+    });
+    // Sign-ins that never became a session (an SSO session's own rows go
+    // with it).
+    await this.prisma.samlBrokerSession.deleteMany({
+      where: { loginSessionId: null, expiresAt: { lt: now } },
     });
     if (requests.count + ids.count > 0) {
       this.logger.debug(

@@ -455,6 +455,62 @@ describe('ClientsService', () => {
     });
   });
 
+  describe('tokenExchangeAudiences', () => {
+    it('stores the audiences once each when they are clients of the realm', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.findMany.mockResolvedValue([
+        { clientId: 'orders-api' },
+        { clientId: 'billing-api' },
+      ]);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', {
+        tokenExchangeAudiences: ['orders-api', 'billing-api', 'orders-api'],
+      });
+
+      expect(prisma.client.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          clientId: { in: ['orders-api', 'billing-api'] },
+        },
+        select: { clientId: true },
+      });
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            tokenExchangeAudiences: ['orders-api', 'billing-api'],
+          }),
+        }),
+      );
+    });
+
+    it('refuses an audience that is not a client of the realm', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.findMany.mockResolvedValue([{ clientId: 'orders-api' }]);
+
+      await expect(
+        service.update(mockRealm, 'my-app', {
+          tokenExchangeAudiences: ['orders-api', 'nope'],
+        }),
+      ).rejects.toThrow("no client 'nope'");
+      expect(prisma.client.update).not.toHaveBeenCalled();
+    });
+
+    it('clears the audiences with an empty list, without a lookup', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.client.update.mockResolvedValue(mockClient);
+
+      await service.update(mockRealm, 'my-app', { tokenExchangeAudiences: [] });
+
+      expect(prisma.client.findMany).not.toHaveBeenCalled();
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ tokenExchangeAudiences: [] }),
+        }),
+      );
+    });
+  });
+
   describe('update', () => {
     it('should update and return the client', async () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);

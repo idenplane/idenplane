@@ -29,6 +29,18 @@ export const LoginEventType = {
   REVOKE_GRANT: 'REVOKE_GRANT',
   /** A user unlinked an identity provider account from theirs. */
   REMOVE_FEDERATED_IDENTITY: 'REMOVE_FEDERATED_IDENTITY',
+  /** A client registered itself (RFC 7591 dynamic client registration). */
+  CLIENT_REGISTER: 'CLIENT_REGISTER',
+  /** A dynamic client registration, update or deletion was refused. */
+  CLIENT_REGISTER_ERROR: 'CLIENT_REGISTER_ERROR',
+  /** A registered client changed its registration (RFC 7592). */
+  CLIENT_UPDATE: 'CLIENT_UPDATE',
+  /** A registered client deleted its registration (RFC 7592). */
+  CLIENT_DELETE: 'CLIENT_DELETE',
+  /** A client exchanged an access token for another (RFC 8693). */
+  TOKEN_EXCHANGE: 'TOKEN_EXCHANGE',
+  /** A token exchange was refused. */
+  TOKEN_EXCHANGE_ERROR: 'TOKEN_EXCHANGE_ERROR',
 } as const;
 
 export type LoginEventTypeValue =
@@ -73,6 +85,8 @@ export const ResourceType = {
   ADMIN_REALM_ASSIGNMENT: 'ADMIN_REALM_ASSIGNMENT',
   /** An admin's console second factors, and the admin MFA requirement. */
   ADMIN_MFA: 'ADMIN_MFA',
+  /** Initial access tokens for dynamic client registration. */
+  CLIENT_INITIAL_ACCESS: 'CLIENT_INITIAL_ACCESS',
 } as const;
 
 export type ResourceTypeValue =

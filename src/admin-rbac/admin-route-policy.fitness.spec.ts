@@ -143,6 +143,9 @@ describe('admin route authorization (fitness)', () => {
       ['DELETE', '/admin/admin-accounts/:userId/mfa'],
       ['GET', '/admin/admin-mfa/policy'],
       ['PUT', '/admin/admin-mfa/policy'],
+      ['GET', '/admin/secrets/keys'],
+      ['POST', '/admin/secrets/reencrypt'],
+      ['GET', '/admin/secrets/reencrypt'],
     ]) {
       expect([method, path, scopeOf(method, path)]).toEqual([
         method,

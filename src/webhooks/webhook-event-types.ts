@@ -47,6 +47,13 @@ const LOGIN_EVENT_DESCRIPTIONS: Record<LoginEventTypeValue, string | null> = {
   SEND_UPDATE_EMAIL: 'A user asked to change their email address',
   REVOKE_GRANT: "A user revoked an application's access",
   REMOVE_FEDERATED_IDENTITY: 'A user unlinked an identity provider account',
+  CLIENT_REGISTER: 'A client registered itself (dynamic client registration)',
+  CLIENT_REGISTER_ERROR:
+    'A dynamic client registration, update or deletion was refused',
+  CLIENT_UPDATE: 'A registered client changed its registration',
+  CLIENT_DELETE: 'A registered client deleted its registration',
+  TOKEN_EXCHANGE: 'A client exchanged an access token (token exchange)',
+  TOKEN_EXCHANGE_ERROR: 'A token exchange was refused',
 };
 
 /** The webhook event type a login event is sent as. */

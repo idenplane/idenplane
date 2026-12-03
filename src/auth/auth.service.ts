@@ -75,6 +75,8 @@ import {
 } from '../service-accounts/api-key-access.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
+import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
+import { TokenExchangeService } from '../token-exchange/token-exchange.service.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -85,6 +87,8 @@ export interface TokenResponse {
   id_token?: string;
   /** OIDC Session Management: the server-side session identifier. */
   session_state?: string;
+  /** Token exchange (RFC 8693 §2.2.1): the type of the issued token. */
+  issued_token_type?: string;
 }
 
 /**
@@ -332,6 +336,7 @@ export class AuthService {
     @Optional() private readonly backchannelLogout?: BackchannelLogoutService,
     @Optional() private readonly sessionRiskEnrollment?: SessionRiskEnrollment,
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
+    @Optional() private readonly tokenExchange?: TokenExchangeService,
   ) {}
 
   /**
@@ -410,6 +415,8 @@ export class AuthService {
         return this.handleDeviceCodeGrant(realm, body, ip, userAgent, ctx);
       case API_KEY_GRANT_TYPE:
         return this.handleApiKeyGrant(realm, body, ip);
+      case TOKEN_EXCHANGE_GRANT_TYPE:
+        return this.handleTokenExchangeGrant(realm, body, ip, ctx);
       default:
         throw new OAuthTokenError(
           'unsupported_grant_type',
@@ -899,6 +906,40 @@ export class AuthService {
       expires_in: realm.accessTokenLifespan,
       scope: grantedScope,
     };
+  }
+
+  /**
+   * Token exchange (RFC 8693, see TokenExchangeService): the client is
+   * authenticated and checked for the grant like any other, then exchanges
+   * its subject token. The new token is bound like the client's other
+   * tokens (its `cnf`).
+   */
+  private async handleTokenExchangeGrant(
+    realm: Realm,
+    body: Record<string, string>,
+    ip?: string,
+    ctx: TokenRequestContext = {},
+  ): Promise<TokenResponse> {
+    if (!this.tokenExchange) {
+      throw new OAuthTokenError(
+        'unsupported_grant_type',
+        `Unsupported grant_type: ${TOKEN_EXCHANGE_GRANT_TYPE}`,
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    const { client, binding } = await this.validateClientForTokens(
+      realm,
+      body,
+      TOKEN_EXCHANGE_GRANT_TYPE,
+      { ctx },
+    );
+    return this.tokenExchange.exchange(
+      realm,
+      client,
+      cnfClaim(binding),
+      body,
+      ip,
+    );
   }
 
   /**

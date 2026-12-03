@@ -15,6 +15,8 @@ import {
   NotContains,
   ValidateIf,
   ValidateNested,
+  ArrayMaxSize,
+  registerDecorator,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
@@ -31,9 +33,35 @@ import {
   MAX_ROTATION_DAYS,
 } from '../signing-key-schedule.js';
 import {
+  DEFAULT_REGISTRATION_AUTH_METHODS,
+  DEFAULT_REGISTRATION_GRANT_TYPES,
+  MAX_POLICY_ENTRIES,
+  REGISTRATION_AUTH_METHODS,
+  REGISTRATION_GRANT_TYPES,
+  isValidRedirectHostPattern,
+} from '../../client-registration/client-registration-policy.js';
+import { CLIENT_SCOPE_NAME_PATTERN } from '../../scopes/scope-names.js';
+import {
   PLACEHOLDER_TYPED_OVER,
   SECRET_PLACEHOLDER,
 } from '../secret-placeholder.js';
+
+/** Every entry a valid redirect host pattern (isValidRedirectHostPattern). */
+function IsRedirectHostPatterns(): PropertyDecorator {
+  return (object: object, propertyName: string | symbol) =>
+    registerDecorator({
+      name: 'isRedirectHostPatterns',
+      target: object.constructor,
+      propertyName: String(propertyName),
+      options: {
+        message: `${String(propertyName)} must be host names, IP addresses or *.domain patterns`,
+      },
+      validator: {
+        validate: (value: unknown) =>
+          Array.isArray(value) && value.every(isValidRedirectHostPattern),
+      },
+    });
+}
 
 export class CreateRealmDto {
   @ApiProperty({ example: 'my-app' })
@@ -881,6 +909,79 @@ export class CreateRealmDto {
   @Min(0)
   @Max(MAX_RETAIN_DAYS)
   signingKeyRetainDays?: number;
+
+  // Dynamic client registration (client-registration/)
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Dynamic client registration (RFC 7591) and client configuration (RFC 7592) at /realms/{realm}/clients-registrations/openid-connect, published as registration_endpoint in discovery. A registration needs an initial access token (/admin/realms/{realm}/clients-initial-access) unless clientRegistrationOpen is also on. Off by default.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  clientRegistrationEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Open registration: anyone may register a client without an initial access token, within the registration policy. Only applies while clientRegistrationEnabled is on.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  clientRegistrationOpen?: boolean;
+
+  @ApiPropertyOptional({
+    type: [String],
+    enum: [...REGISTRATION_GRANT_TYPES],
+    default: DEFAULT_REGISTRATION_GRANT_TYPES,
+    description:
+      'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(REGISTRATION_GRANT_TYPES.length)
+  @IsIn(REGISTRATION_GRANT_TYPES, { each: true })
+  clientRegistrationGrantTypes?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    default: [],
+    example: ['app.example.com', '*.apps.example.com', 'localhost'],
+    description:
+      'Registration policy: the hosts a registered client’s redirect URIs may be on. `*.example.com` matches every subdomain of example.com (not example.com itself). Empty (the default): registered clients may register no redirect URIs, so only grants without one (client_credentials, device). Redirect URIs must be https, or http on a loopback host listed here.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_POLICY_ENTRIES)
+  @IsString({ each: true })
+  @IsRedirectHostPatterns()
+  clientRegistrationRedirectHosts?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    default: [],
+    example: ['orders:read'],
+    description:
+      'Registration policy: the realm client scopes a registered client may ask for in its `scope` (besides the built-in OpenID Connect scopes, which every client has). Empty (the default): none.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(MAX_POLICY_ENTRIES)
+  @IsString({ each: true })
+  @Matches(CLIENT_SCOPE_NAME_PATTERN, { each: true })
+  clientRegistrationScopes?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    enum: [...REGISTRATION_AUTH_METHODS],
+    default: DEFAULT_REGISTRATION_AUTH_METHODS,
+    description:
+      'Registration policy: the token_endpoint_auth_method values a registered client may use. Default private_key_jwt and client_secret_basic; add `none` to let public clients (apps without a secret) register.',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(REGISTRATION_AUTH_METHODS.length)
+  @IsIn(REGISTRATION_AUTH_METHODS, { each: true })
+  clientRegistrationAuthMethods?: string[];
 
   // User lifecycle
   @ApiPropertyOptional({

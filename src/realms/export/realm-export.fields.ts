@@ -158,6 +158,12 @@ export const EXPORT_MODELS = {
       signingKeyRotationDays: 'Int @default',
       signingKeyPrePublishHours: 'Int @default',
       signingKeyRetainDays: 'Int @default',
+      clientRegistrationEnabled: 'Boolean @default',
+      clientRegistrationOpen: 'Boolean @default',
+      clientRegistrationGrantTypes: 'String[] @default',
+      clientRegistrationRedirectHosts: 'String[] @default',
+      clientRegistrationScopes: 'String[] @default',
+      clientRegistrationAuthMethods: 'String[] @default',
       rateLimitEnabled: 'Boolean @default',
       clientRateLimitPerMinute: 'Int @default',
       clientRateLimitPerHour: 'Int @default',
@@ -277,6 +283,9 @@ export const EXPORT_MODELS = {
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
       policyEnforcementMode: 'PolicyEnforcementMode @default',
+      tokenExchangeAudiences: 'String[] @default',
+      dynamicallyRegistered: 'Boolean @default',
+      registrationMetadata: 'Json?',
     },
     secrets: {
       clientSecret: { type: 'String?', kind: 'hash' },
@@ -291,6 +300,8 @@ export const EXPORT_MODELS = {
       realmId: REALM_ID,
       nhiIdentityId:
         'clients of NHI identities are not exported (listed under "omitted"); the identity and its credentials are not exported either',
+      registrationAccessTokenHash:
+        'the credential of the client configuration endpoint (RFC 7592); an imported registered client registers again or is managed in the admin API',
       createdAt: CREATED,
       updatedAt: UPDATED,
     },
@@ -950,6 +961,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   EncryptionKeyCheck:
     'proves which key this instance encrypts secrets with; never leaves the instance',
   MaintenanceTask: 'progress of instance start-up data tasks, not realm data',
+  EncryptionDataKey:
+    'KMS-wrapped data keys that encrypt this instance secrets at rest; never leave the instance',
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',
@@ -973,6 +986,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   RecoveryCode: 'MFA recovery codes; ' + SECRET,
   WebAuthnCredential: 'passkeys; ' + SECRET,
   ApiKey: 'service account API keys (hashes); ' + SECRET,
+  ClientInitialAccessToken:
+    'initial access tokens for dynamic client registration (hashes); ' + SECRET,
   ScimProvisioningToken: 'SCIM bearer tokens (hashes); ' + SECRET,
   NhiCredential: 'NHI keys and certificates; ' + SECRET,
   PasswordHistory: 'old password hashes; ' + SECRET,
@@ -994,6 +1009,11 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
+  SamlBrokerSession:
+    'the SAML identity provider session (NameID, SessionIndex) of a browser SSO session, for Single Logout; ' +
+    RUNTIME,
+  SamlBrokerEncryptionKey:
+    'SP encryption keys of SAML identity providers (encrypted at rest) never leave the instance, like signing keys; the target makes a new key pair on first use, so an IdP that encrypts must get the SP metadata again',
   ClientAssertionJti:
     'private_key_jwt client assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,

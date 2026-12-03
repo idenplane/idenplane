@@ -1,6 +1,7 @@
 import { DOMParser, XMLSerializer } from '@xmldom/xmldom';
 import { SignedXml } from 'xml-crypto';
 import {
+  ENCRYPTED_ASSERTION_FAILED,
   SamlResponseError,
   SamlStatusError,
   decodeSamlResponse,
@@ -8,13 +9,16 @@ import {
   type SamlResponseExpectations,
 } from './saml-response-verifier.js';
 import {
+  ENC,
   PERSISTENT,
   assertionXml,
+  encryptAssertion,
   encodeResponse,
   makeFakeIdp,
   newId,
   responseXml,
   signElement,
+  type FakeEncryptOptions,
   type FakeIdp,
   type FakeResponseOptions,
 } from './__mocks__/fake-saml-idp.js';
@@ -491,22 +495,309 @@ describe('verifySamlResponse', () => {
     });
   });
 
-  describe('other refusals', () => {
-    it('refuses an encrypted assertion with a clear message', () => {
-      const xml = response().replace(
-        /<saml:Assertion [\s\S]*<\/saml:Assertion>/,
-        '<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion"><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedAssertion>',
-      );
-      try {
-        verifySamlResponse(xml, expect_());
-        throw new Error('accepted');
-      } catch (err) {
-        expect((err as SamlResponseError).publicMessage).toMatch(
-          /does not support encrypted assertions/,
-        );
-      }
+  describe('encrypted assertions', () => {
+    let spKey: FakeIdp;
+    let otherSpKey: FakeIdp;
+    beforeAll(async () => {
+      spKey = await makeFakeIdp('sp-encryption');
+      otherSpKey = await makeFakeIdp('other-sp-encryption');
     });
 
+    const decrypting = (
+      over: Partial<SamlResponseExpectations> = {},
+    ): SamlResponseExpectations =>
+      expect_({
+        decryption: {
+          privateKeyPem: spKey.privateKeyPem,
+          allowRsa15: false,
+          recipient: SP_ENTITY,
+        },
+        ...over,
+      });
+    const toSp = (over: Partial<FakeEncryptOptions> = {}) => ({
+      certificatePem: spKey.certificatePem,
+      ...over,
+    });
+    /** The error for a refused response. */
+    function failure(xml: string, exp: SamlResponseExpectations) {
+      try {
+        verifySamlResponse(xml, exp);
+      } catch (err) {
+        expect(err).toBeInstanceOf(SamlResponseError);
+        return err as SamlResponseError;
+      }
+      throw new Error('the response was accepted');
+    }
+    const ASSERTION = /<saml:Assertion [\s\S]*<\/saml:Assertion>/;
+    /** A response whose assertion is replaced by `plaintext`, encrypted. */
+    const carrying = (
+      plaintext: string,
+      over: Partial<FakeEncryptOptions> = {},
+    ) =>
+      response().replace(ASSERTION, () =>
+        encryptAssertion(plaintext, toSp(over)),
+      );
+    const signedAssertion = (over: Partial<FakeResponseOptions> = {}) =>
+      ASSERTION.exec(response(over))![0];
+
+    it('accepts a signed assertion, encrypted, in an unsigned response', () => {
+      const result = verifySamlResponse(
+        response({ encrypt: toSp(), nameId: 'jane' }),
+        decrypting(),
+      );
+      expect(result).toMatchObject({
+        nameId: 'jane',
+        encrypted: true,
+        signed: { response: false, assertion: true },
+      });
+      expect(result.attributes.email).toEqual(['jane@example.com']);
+    });
+
+    it('accepts an unsigned assertion, encrypted, in a signed response', () => {
+      const result = verifySamlResponse(
+        response({ encrypt: toSp(), signAssertion: false, signResponse: true }),
+        decrypting({ wantAssertionsSigned: false }),
+      );
+      expect(result).toMatchObject({
+        encrypted: true,
+        signed: { response: true, assertion: false },
+      });
+    });
+
+    it('accepts AES-CBC with xmlenc11 rsa-oaep (SHA-256), the key next to the data', () => {
+      const result = verifySamlResponse(
+        response({
+          encrypt: toSp({
+            dataAlgorithm: ENC.aes128cbc,
+            keyAlgorithm: ENC.rsaOaep,
+            digest: 'sha256',
+            mgf: 'sha256',
+            keyPlacement: 'sibling',
+          }),
+        }),
+        decrypting(),
+      );
+      expect(result.encrypted).toBe(true);
+    });
+
+    it('accepts RSA 1.5 key transport only when the provider allows it', () => {
+      const xml = response({ encrypt: toSp({ keyAlgorithm: ENC.rsa15 }) });
+      expect(failure(xml, decrypting()).reason).toMatch(
+        /rsa-1_5\) is not allowed/,
+      );
+      const allowed = decrypting();
+      allowed.decryption!.allowRsa15 = true;
+      expect(verifySamlResponse(xml, allowed).encrypted).toBe(true);
+    });
+
+    it('accepts an EncryptedAssertion whose prefixes are declared on the Response', () => {
+      const xml = response({ encrypt: toSp() })
+        .replace(
+          '<samlp:Response ',
+          '<samlp:Response xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ',
+        )
+        .replace(
+          '<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">',
+          '<saml:EncryptedAssertion>',
+        );
+      expect(verifySamlResponse(xml, decrypting()).encrypted).toBe(true);
+    });
+
+    it('never accepts an unsigned assertion because it was encrypted', () => {
+      // Anyone can encrypt to the SP's public key.
+      const xml = response({ encrypt: toSp(), signAssertion: false });
+      const err = failure(xml, decrypting({ wantAssertionsSigned: false }));
+      expect(err.reason).toMatch(
+        /neither the Response nor the decrypted Assertion/,
+      );
+      expect(err.publicMessage).toBe(ENCRYPTED_ASSERTION_FAILED);
+    });
+
+    it('gives one message for every failure before the plaintext is authenticated', () => {
+      const tampered = response({
+        encrypt: toSp({ keyPlacement: 'sibling' }),
+      }).replace(
+        /(<xenc:CipherData><xenc:CipherValue>)([^<]{40})/,
+        (_m, open: string, body: string) =>
+          open +
+          (body[30] === 'A'
+            ? body.slice(0, 30) + 'B'
+            : body.slice(0, 30) + 'A') +
+          body.slice(31),
+      );
+      const wrongKey = response({
+        encrypt: { certificatePem: otherSpKey.certificatePem },
+      });
+      const notSigned = response({ encrypt: toSp(), signAssertion: false });
+      const badSignature = response({
+        encrypt: toSp(),
+        signingKeyPem: otherIdp.privateKeyPem,
+      });
+      const twoAssertions = carrying(signedAssertion() + signedAssertion());
+      const messages = [
+        tampered,
+        wrongKey,
+        notSigned,
+        badSignature,
+        twoAssertions,
+      ].map((xml) => failure(xml, decrypting({ wantAssertionsSigned: false })));
+      expect(new Set(messages.map((e) => e.publicMessage))).toEqual(
+        new Set([ENCRYPTED_ASSERTION_FAILED]),
+      );
+      // The logged reasons still tell them apart.
+      expect(new Set(messages.map((e) => e.reason)).size).toBe(messages.length);
+    });
+
+    it('says why a ciphertext does not decrypt once the Response signature is checked', () => {
+      const xml = response({
+        encrypt: { certificatePem: otherSpKey.certificatePem },
+        signAssertion: false,
+        signResponse: true,
+      });
+      const err = failure(xml, decrypting({ wantAssertionsSigned: false }));
+      expect(err.publicMessage).toMatch(
+        /could not be decrypted\. Check that it encrypts/,
+      );
+    });
+
+    it('checks the Response signature before decrypting anything', () => {
+      const xml = response({
+        encrypt: toSp(),
+        signAssertion: false,
+        signResponse: true,
+        signingKeyPem: otherIdp.privateKeyPem,
+      });
+      // With an SP key that cannot decrypt anything, the refusal is still
+      // the signature's.
+      const exp = decrypting({ wantAssertionsSigned: false });
+      exp.decryption!.privateKeyPem = otherSpKey.privateKeyPem;
+      expect(failure(xml, exp).publicMessage).toMatch(/signature is not valid/);
+    });
+
+    it('refuses an EncryptedAssertion swapped into a signed Response', () => {
+      const xml = response({
+        encrypt: toSp(),
+        signAssertion: false,
+        signResponse: true,
+      });
+      const forged = encryptAssertion(
+        ASSERTION.exec(response({ signAssertion: false, nameId: 'admin' }))![0],
+        toSp(),
+      );
+      const swapped = xml.replace(
+        /<saml:EncryptedAssertion[\s\S]*<\/saml:EncryptedAssertion>/,
+        () => forged,
+      );
+      expect(
+        failure(swapped, decrypting({ wantAssertionsSigned: false }))
+          .publicMessage,
+      ).toMatch(/signature is not valid/);
+    });
+
+    it('refuses the signed EncryptedAssertion moved aside and a forged one put in its place (XSW)', () => {
+      const xml = response({
+        encrypt: toSp(),
+        signAssertion: false,
+        signResponse: true,
+      });
+      const original =
+        /<saml:EncryptedAssertion[\s\S]*<\/saml:EncryptedAssertion>/.exec(
+          xml,
+        )![0];
+      const forged = encryptAssertion(
+        ASSERTION.exec(response({ signAssertion: false, nameId: 'admin' }))![0],
+        toSp(),
+      );
+      const wrapped = xml.replace(
+        original,
+        () => `<samlp:Extensions>${original}</samlp:Extensions>${forged}`,
+      );
+      expect(
+        failure(wrapped, decrypting({ wantAssertionsSigned: false })).reason,
+      ).toMatch(
+        /EncryptedAssertion is not a child of the Response|out of order|Extensions/,
+      );
+    });
+
+    it('refuses a plaintext holding more than one Assertion', () => {
+      const xml = carrying(
+        signedAssertion() +
+          ASSERTION.exec(
+            response({ signAssertion: false, nameId: 'admin' }),
+          )![0],
+      );
+      expect(failure(xml, decrypting()).reason).toMatch(
+        /does not hold exactly one Assertion/,
+      );
+    });
+
+    it('refuses a forged Assertion wrapping a validly signed one in its plaintext', () => {
+      const genuine = signedAssertion();
+      const forged = ASSERTION.exec(
+        response({ signAssertion: false, nameId: 'admin' }),
+      )![0].replace('</saml:Issuer>', () => `</saml:Issuer>${genuine}`);
+      const err = failure(carrying(forged), decrypting());
+      expect(err.reason).toMatch(
+        /signature on an element other than the Assertion|out of order|unexpected/i,
+      );
+      expect(err.publicMessage).toBe(ENCRYPTED_ASSERTION_FAILED);
+    });
+
+    it('refuses an EncryptedAssertion nested in the plaintext', () => {
+      const inner = encryptAssertion(signedAssertion(), toSp());
+      const err = failure(carrying(inner), decrypting());
+      expect(err.reason).toMatch(
+        /EncryptedAssertion is not a child of the Response/,
+      );
+      expect(err.publicMessage).toBe(ENCRYPTED_ASSERTION_FAILED);
+    });
+
+    it('refuses a DTD inside the plaintext', () => {
+      const err = failure(
+        carrying(`<!DOCTYPE x [<!ENTITY e "boom">]>${signedAssertion()}`),
+        decrypting(),
+      );
+      expect(err.publicMessage).toBe(ENCRYPTED_ASSERTION_FAILED);
+    });
+
+    it('refuses a response with both an Assertion and an EncryptedAssertion', () => {
+      const plain = signedAssertion();
+      const xml = response({ encrypt: toSp() }).replace(
+        '</samlp:Response>',
+        () => `${plain}</samlp:Response>`,
+      );
+      expect(failure(xml, decrypting()).reason).toMatch(
+        /both an Assertion and an EncryptedAssertion|repeated|out of order/,
+      );
+    });
+
+    it('refuses an encrypted assertion when no SP key is set up, saying what to do', () => {
+      const err = failure(response({ encrypt: toSp() }), expect_());
+      expect(err.publicMessage).toMatch(
+        /Download Idenplane’s SP metadata again/,
+      );
+    });
+
+    it('refuses a plain assertion when encrypted assertions are required', () => {
+      const err = failure(
+        response(),
+        decrypting({ wantAssertionsEncrypted: true }),
+      );
+      expect(err.publicMessage).toMatch(/requires encrypted assertions/);
+    });
+
+    it('still refuses an EncryptedID', () => {
+      const xml = response().replace(
+        /<saml:NameID[^>]*>[^<]*<\/saml:NameID>/,
+        '<saml:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedID>',
+      );
+      expect(failure(xml, decrypting()).publicMessage).toMatch(
+        /encrypted the NameID or attributes on their own/,
+      );
+    });
+  });
+
+  describe('other refusals', () => {
     it('reports a non-Success status as a status error', () => {
       const xml = response({
         status: 'urn:oasis:names:tc:SAML:2.0:status:Responder',

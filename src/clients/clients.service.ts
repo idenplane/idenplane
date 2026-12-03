@@ -50,6 +50,8 @@ const CLIENT_SELECT = {
   nhiIdentityId: true,
   resourceIdentifier: true,
   policyEnforcementMode: true,
+  tokenExchangeAudiences: true,
+  dynamicallyRegistered: true,
   createdAt: true,
   updatedAt: true,
 } as const;
@@ -209,6 +211,10 @@ export class ClientsService {
       realm,
       dto.resourceIdentifier,
     );
+    const tokenExchangeAudiences = await this.tokenExchangeAudiencesFor(
+      realm,
+      dto.tokenExchangeAudiences,
+    );
 
     // Create service account user if client_credentials grant is enabled
     let serviceAccountUserId: string | undefined;
@@ -247,6 +253,7 @@ export class ClientsService {
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
         policyEnforcementMode: dto.policyEnforcementMode,
+        tokenExchangeAudiences,
         serviceAccountUserId,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
@@ -463,6 +470,10 @@ export class ClientsService {
       dto.resourceIdentifier,
       existing.id,
     );
+    const tokenExchangeAudiences = await this.tokenExchangeAudiencesFor(
+      realm,
+      dto.tokenExchangeAudiences,
+    );
 
     const updated = await this.prisma.client.update({
       where: {
@@ -484,6 +495,7 @@ export class ClientsService {
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
         policyEnforcementMode: dto.policyEnforcementMode,
+        tokenExchangeAudiences,
         requiredAcr: dto.requiredAcr,
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
@@ -627,6 +639,32 @@ export class ClientsService {
       );
     }
     return value;
+  }
+
+  /**
+   * The token exchange audiences a create or update stores (undefined when
+   * the request leaves them out), without repeats. Each must be a client of
+   * the realm: a 400 names the ones that are not.
+   */
+  private async tokenExchangeAudiencesFor(
+    realm: Realm,
+    audiences: string[] | undefined,
+  ): Promise<string[] | undefined> {
+    if (audiences === undefined) return undefined;
+    const unique = [...new Set(audiences)];
+    if (unique.length === 0) return [];
+    const found = await this.prisma.client.findMany({
+      where: { realmId: realm.id, clientId: { in: unique } },
+      select: { clientId: true },
+    });
+    const known = new Set(found.map((c) => c.clientId));
+    const unknown = unique.filter((a) => !known.has(a));
+    if (unknown.length > 0) {
+      throw new BadRequestException(
+        `tokenExchangeAudiences: no client '${unknown.join("', '")}' in realm '${realm.name}'`,
+      );
+    }
+    return unique;
   }
 
   private async assignBuiltInScopes(realmId: string, clientDbId: string) {

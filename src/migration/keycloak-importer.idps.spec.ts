@@ -140,6 +140,9 @@ describe('KeycloakImporterService identity providers', () => {
             wantAssertionsSigned: 'true',
             validateSignature: 'true',
             wantAssertionsEncrypted: 'true',
+            encryptionAlgorithm: 'RSA1_5',
+            postBindingLogout: 'true',
+            backchannelSupported: 'true',
             allowedClockSkew: '30',
             principalType: 'ATTRIBUTE',
             principalAttribute: 'uid',
@@ -186,9 +189,12 @@ describe('KeycloakImporterService identity providers', () => {
       ssoUrl: 'https://sso.corp.example/sso',
       ssoBinding: 'post',
       sloUrl: 'https://sso.corp.example/slo',
+      sloBinding: 'post',
       nameIdFormat: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
       signAuthnRequests: true,
       wantAssertionsSigned: true,
+      wantAssertionsEncrypted: true,
+      allowRsa15KeyTransport: true,
       clockSkewSeconds: 30,
       subjectAttribute: 'uid',
       attributes: { email: 'mail', firstName: 'givenName' },
@@ -197,10 +203,15 @@ describe('KeycloakImporterService identity providers', () => {
     expect(warningFor(report, 'okta-saml')).toMatch(
       /imported as a SAML identity provider.*register Idenplane's SP metadata/,
     );
+    const warnings = report.warnings.map((w: { message: string }) => w.message);
+    // Encryption is supported now: the IdP only needs Idenplane's certificate.
     expect(
-      report.warnings.some((w: { message: string }) =>
-        /expected encrypted assertions/.test(w.message),
+      warnings.some((m: string) =>
+        /encrypts assertions: register Idenplane.s SP metadata/.test(m),
       ),
+    ).toBe(true);
+    expect(
+      warnings.some((m: string) => /back-channel \(SOAP\) logout/.test(m)),
     ).toBe(true);
   });
 

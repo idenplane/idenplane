@@ -168,6 +168,14 @@ export class RealmsService {
         eventsExpiration: dto.eventsExpiration,
         adminEventsEnabled: dto.adminEventsEnabled ?? SECURE.adminEventsEnabled,
         ...signingKeyRotation,
+        // Dynamic client registration: off (the column default) until an
+        // admin turns it on.
+        clientRegistrationEnabled: dto.clientRegistrationEnabled,
+        clientRegistrationOpen: dto.clientRegistrationOpen,
+        clientRegistrationGrantTypes: dto.clientRegistrationGrantTypes,
+        clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
+        clientRegistrationScopes: dto.clientRegistrationScopes,
+        clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
         // Rate limiting
         rateLimitEnabled: dto.rateLimitEnabled,
         clientRateLimitPerMinute: dto.clientRateLimitPerMinute,
@@ -504,6 +512,13 @@ export class RealmsService {
       signingKeyRotationDays: dto.signingKeyRotationDays,
       signingKeyPrePublishHours: dto.signingKeyPrePublishHours,
       signingKeyRetainDays: dto.signingKeyRetainDays,
+      // Dynamic client registration and its policy
+      clientRegistrationEnabled: dto.clientRegistrationEnabled,
+      clientRegistrationOpen: dto.clientRegistrationOpen,
+      clientRegistrationGrantTypes: dto.clientRegistrationGrantTypes,
+      clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
+      clientRegistrationScopes: dto.clientRegistrationScopes,
+      clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
       // User lifecycle
       deletionGracePeriodDays: dto.deletionGracePeriodDays,
       // RFC 8705 certificate client authentication

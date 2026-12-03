@@ -23,6 +23,7 @@ import {
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
 import { loginSessionLifetime } from '../sessions/session-lifetime.js';
 import { I18nService } from '../theme/i18n.service.js';
+import { SamlBrokerLogoutService } from '../broker/saml/saml-broker-logout.service.js';
 
 /**
  * The one place an SSO session is created and its cookie set. Every sign-in
@@ -45,6 +46,7 @@ export class SessionIssuer {
     private readonly flowBinding: FlowBindingResolver,
     private readonly usage: UsageActivityRecorder,
     @Optional() private readonly i18n?: I18nService,
+    @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
   /**
@@ -88,6 +90,17 @@ export class SessionIssuer {
     );
     // The same rule createLoginSession used for the session's expiry.
     const lifetime = loginSessionLifetime(realm, options.rememberMe ?? false);
+
+    // A SAML identity provider sign-in just finished in this browser: its
+    // IdP session (NameID, SessionIndex) joins this session, for Single
+    // Logout. Never throws.
+    await this.samlBrokerLogout?.attachToSession(
+      realm,
+      user.id,
+      sessionToken,
+      req,
+      res,
+    );
 
     // Every interactive sign-in ends here: the user is active this month.
     // At most one write per user per month; never throws.

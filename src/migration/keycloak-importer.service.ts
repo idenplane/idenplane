@@ -25,6 +25,10 @@ import {
   isValidClientScopeName,
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
+import {
+  keycloakRegistrationPolicy,
+  keycloakTokenExchange,
+} from './keycloak-client-registration.js';
 import { keycloakSamlServiceProvider } from './keycloak-saml-clients.js';
 import { normalizeLocaleTag } from '../theme/i18n.service.js';
 import { wouldCreateCycle } from '../roles/effective-roles.js';
@@ -320,9 +324,17 @@ export class KeycloakImporterService {
           message: `Locales not available in Idenplane were left out: ${locales.dropped.join(', ')}`,
         });
       }
+      const registration = keycloakRegistrationPolicy(data);
+      if (registration.warning) {
+        report.warnings.push({
+          entity: 'realm',
+          message: registration.warning,
+        });
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
+          ...registration.settings,
           displayName: data.displayName,
           enabled: data.enabled ?? true,
           registrationAllowed: data.registrationAllowed ?? false,
@@ -808,8 +820,15 @@ export class KeycloakImporterService {
         if (auth.warning) {
           report.warnings.push({ entity: 'client', message: auth.warning });
         }
+        const exchange = keycloakTokenExchange(client);
+        if (exchange.warning) {
+          report.warnings.push({ entity: 'client', message: exchange.warning });
+        }
         if (!dryRun) {
-          const grantTypes = this.mapKeycloakGrantTypes(client);
+          const grantTypes = [
+            ...this.mapKeycloakGrantTypes(client),
+            ...(exchange.grantType ? [exchange.grantType] : []),
+          ];
           const secretHash =
             client.secret && auth.keepSecret
               ? await this.crypto.hashSecret(client.secret)
@@ -1091,15 +1110,6 @@ export class KeycloakImporterService {
         report.warnings.push({
           entity: 'identity_provider',
           message: `Identity provider '${idp.alias}': ${note}`,
-        });
-      }
-      if (
-        plan.providerType === 'saml' &&
-        config['wantAssertionsEncrypted'] === 'true'
-      ) {
-        report.warnings.push({
-          entity: 'identity_provider',
-          message: `Identity provider '${idp.alias}' expected encrypted assertions in Keycloak. Idenplane does not decrypt assertions: turn assertion encryption off for this application at the IdP.`,
         });
       }
       try {
@@ -1413,6 +1423,21 @@ export function keycloakSamlConfig(
   } else if (principalType !== 'SUBJECT' && principalType !== 'ATTRIBUTE') {
     unsupported = `Keycloak principalType '${principalType}' is not supported.`;
   }
+  // Logout: Keycloak sends LogoutRequests over HTTP-POST when
+  // postBindingLogout is on; back-channel (SOAP) logout has no equivalent.
+  if (config['backchannelSupported'] === 'true') {
+    notes.push(
+      'Keycloak supported back-channel (SOAP) logout with it; Idenplane does Single Logout through the browser (HTTP-Redirect and HTTP-POST) only.',
+    );
+  }
+  if (
+    config['wantAssertionsEncrypted'] === 'true' ||
+    config['encryptionAlgorithm']
+  ) {
+    notes.push(
+      'It encrypts assertions: register Idenplane’s SP metadata (with its encryption certificate) at the identity provider, since Keycloak’s encryption key is not carried over.',
+    );
+  }
   const saml: Record<string, unknown> = {
     entityId: str('idpEntityId'),
     ssoUrl: str('singleSignOnServiceUrl'),
@@ -1422,7 +1447,16 @@ export function keycloakSamlConfig(
     nameIdFormat: str('nameIDPolicyFormat'),
     signAuthnRequests: flag('wantAuthnRequestsSigned'),
     wantAssertionsSigned: flag('wantAssertionsSigned'),
+    wantAssertionsEncrypted: flag('wantAssertionsEncrypted'),
+    // Keycloak's SP key transport choice: RSA1_5 needs the opt-in.
+    allowRsa15KeyTransport:
+      str('encryptionAlgorithm') === 'RSA1_5' ? true : undefined,
     sloUrl: str('singleLogoutServiceUrl'),
+    sloBinding: str('singleLogoutServiceUrl')
+      ? config['postBindingLogout'] === 'true'
+        ? 'post'
+        : 'redirect'
+      : undefined,
     clockSkewSeconds:
       Number.isInteger(skew) && skew >= 0 ? Math.min(skew, 600) : undefined,
     subjectAttribute:

@@ -68,6 +68,24 @@ model EncryptionKeyCheck {
   @@map("encryption_key_check")
 }
 
+/// A data key that encrypts secrets at rest, wrapped by an external KMS
+/// (SECRETS_KMS_PROVIDER): only the KMS can unwrap it. The newest row of the
+/// configured provider and KMS key encrypts; the others only decrypt.
+model EncryptionDataKey {
+  id         String   @id @default(uuid())
+  /// The key id written in each envelope (key-ring.ts keyIdOf).
+  keyId      String   @map("key_id")
+  /// aws-kms or vault-transit.
+  provider   String
+  /// The KMS key it is wrapped with, as configured (SECRETS_KMS_KEY_ID).
+  kmsKeyRef  String   @map("kms_key_ref")
+  wrappedKey String   @map("wrapped_key")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  @@index([provider, kmsKeyRef, createdAt])
+  @@map("encryption_data_keys")
+}
+
 /// Progress of a one-off data task run at start-up, one row per task
 /// (e.g. AdminEventPurgeService): lets it resume, and skip once done.
 model MaintenanceTask {
@@ -237,6 +255,23 @@ model Realm {
   signingKeyPrePublishHours Int @default(24) @map("signing_key_pre_publish_hours")
   signingKeyRetainDays      Int @default(0) @map("signing_key_retain_days")
 
+  /// Dynamic client registration (RFC 7591) and client configuration
+  /// (RFC 7592) at /realms/{realm}/clients-registrations/openid-connect
+  /// (src/client-registration/). Off for every realm until an admin turns it
+  /// on. With it on, a registration needs an initial access token
+  /// (ClientInitialAccessToken) unless `clientRegistrationOpen` also allows
+  /// anonymous registration. The policy below limits every registered
+  /// client, however it registered: the grant types it may list, the hosts
+  /// of its redirect URIs (empty: none; `*.example.com` matches
+  /// subdomains), the realm client scopes it may be given besides the
+  /// built-in OpenID Connect ones, and its token endpoint auth methods.
+  clientRegistrationEnabled       Boolean  @default(false) @map("client_registration_enabled")
+  clientRegistrationOpen          Boolean  @default(false) @map("client_registration_open")
+  clientRegistrationGrantTypes    String[] @default(["authorization_code", "refresh_token"]) @map("client_registration_grant_types")
+  clientRegistrationRedirectHosts String[] @default([]) @map("client_registration_redirect_hosts")
+  clientRegistrationScopes        String[] @default([]) @map("client_registration_scopes")
+  clientRegistrationAuthMethods   String[] @default(["private_key_jwt", "client_secret_basic"]) @map("client_registration_auth_methods")
+
   // Rate limiting
   rateLimitEnabled         Boolean @default(false) @map("rate_limit_enabled")
   clientRateLimitPerMinute Int     @default(60) @map("client_rate_limit_per_minute")
@@ -312,6 +347,7 @@ model Realm {
   loginEvents                 LoginEvent[]
   adminEvents                 AdminEvent[]
   adminEventChain             AdminEventChain?
+  clientInitialAccessTokens   ClientInitialAccessToken[]
   userFederations             UserFederation[]
   samlServiceProviders        SamlServiceProvider[]
   webhooks                    Webhook[]
@@ -520,6 +556,23 @@ model Client {
   /// get tokens (and authorization codes) for a user. DISABLED for every
   /// existing and new client until an admin turns it on.
   policyEnforcementMode PolicyEnforcementMode @default(DISABLED) @map("policy_enforcement_mode")
+
+  /// Token exchange (RFC 8693): the client_ids of the clients of the realm
+  /// this client may exchange an access token for a token to. Empty (the
+  /// default): it may not exchange. It also needs the token exchange grant
+  /// in `grantTypes` and must be CONFIDENTIAL.
+  tokenExchangeAudiences String[] @default([]) @map("token_exchange_audiences")
+
+  /// Registered through dynamic client registration (RFC 7591), so it can be
+  /// read, updated and deleted at its client configuration endpoint
+  /// (RFC 7592) with its registration access token, whose SHA-256 is
+  /// `registrationAccessTokenHash`. Every update replaces the token.
+  dynamicallyRegistered       Boolean @default(false) @map("dynamically_registered")
+  registrationAccessTokenHash String? @unique @map("registration_access_token_hash")
+  /// The registered metadata Idenplane keeps but does not use itself
+  /// (client_uri, logo_uri, tos_uri, policy_uri, contacts, software_id,
+  /// software_version, scope), returned by the configuration endpoint.
+  registrationMetadata        Json?   @map("registration_metadata")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -838,6 +891,7 @@ model LoginSession {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   samlParticipants SamlSessionParticipant[]
+  samlBrokerSessions SamlBrokerSession[]
 
   @@map("login_sessions")
 }
@@ -1155,6 +1209,8 @@ model IdentityProvider {
   federatedIdentities FederatedIdentity[]
   samlRequests        SamlBrokerRequest[]
   samlAssertionIds    SamlBrokerAssertionId[]
+  samlEncryptionKey   SamlBrokerEncryptionKey?
+  samlSessions        SamlBrokerSession[]
   mappers             IdentityProviderMapper[]
 
   @@unique([realmId, alias])
@@ -1263,6 +1319,58 @@ model SamlBrokerAssertionId {
   @@unique([identityProviderId, assertionId])
   @@index([expiresAt])
   @@map("saml_broker_assertion_ids")
+}
+
+/// The SP encryption key pair of a `saml` identity provider: the IdP encrypts
+/// assertions to its certificate (published in the provider's SP metadata as
+/// a KeyDescriptor use="encryption"); the broker decrypts with the private key.
+/// One per provider, made on first use, kept apart from the realm's signing
+/// keys. `privateKey` is a PEM encrypted at rest (CryptoService.encrypt);
+/// `certificate` a self-signed X.509 certificate (PEM) of its public key.
+model SamlBrokerEncryptionKey {
+  id                 String @id @default(uuid())
+  identityProviderId String @unique @map("identity_provider_id")
+  privateKey         String @map("private_key")
+  certificate        String
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  identityProvider IdentityProvider @relation(fields: [identityProviderId], references: [id], onDelete: Cascade)
+
+  @@map("saml_broker_encryption_keys")
+}
+
+/// A sign-in through a `saml` identity provider that has Single Logout, with
+/// what a LogoutRequest to or from that IdP names: the NameID (with its
+/// Format and qualifiers) and the SessionIndex of the assertion.
+///
+/// Recorded when the browser finishes the SAML sign-in, bound to it by a
+/// cookie (`bindingHash`, SHA-256 of its value) until the SSO session is
+/// created, then attached to that session (`loginSessionId`) and deleted
+/// with it. `externalUserId` is the identity the IdP vouched for: the row
+/// attaches only to a session of the user linked to it.
+model SamlBrokerSession {
+  id                 String  @id @default(uuid())
+  identityProviderId String  @map("identity_provider_id")
+  loginSessionId     String? @map("login_session_id")
+  bindingHash        String? @unique @map("binding_hash")
+  externalUserId     String  @map("external_user_id")
+  nameId             String  @map("name_id")
+  nameIdFormat       String? @map("name_id_format")
+  nameQualifier      String? @map("name_qualifier")
+  spNameQualifier    String? @map("sp_name_qualifier")
+  sessionIndex       String? @map("session_index")
+  expiresAt          DateTime @map("expires_at")
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  identityProvider IdentityProvider @relation(fields: [identityProviderId], references: [id], onDelete: Cascade)
+  loginSession     LoginSession?    @relation(fields: [loginSessionId], references: [id], onDelete: Cascade)
+
+  @@index([identityProviderId, nameId])
+  @@index([loginSessionId])
+  @@index([expiresAt])
+  @@map("saml_broker_sessions")
 }
 
 // ─── FEDERATED IDENTITIES ────────────────────────────────
@@ -1696,6 +1804,28 @@ model AdminEventChain {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   @@map("admin_event_chains")
+}
+
+// ─── DYNAMIC CLIENT REGISTRATION ─────────────────────────
+
+/// An initial access token for dynamic client registration (RFC 7591 §3):
+/// created by an admin, good for `maxUses` registrations until `expiresAt`.
+/// Only its SHA-256 is stored; the token itself is shown once.
+model ClientInitialAccessToken {
+  id        String   @id @default(uuid())
+  realmId   String   @map("realm_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  maxUses   Int      @map("max_uses")
+  uses      Int      @default(0)
+  /// The admin who created it ("api-key" for the static admin API key).
+  createdBy String?  @map("created_by")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
+
+  @@index([realmId])
+  @@map("client_initial_access_tokens")
 }
 
 // ─── IMPERSONATION SESSIONS ──────────────────────────────

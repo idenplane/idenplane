@@ -54,6 +54,7 @@ import {
   MAX_ROTATION_DAYS,
 } from '../signing-key-schedule.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
 import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
 import {
@@ -402,6 +403,14 @@ export function validateV2Import(payload: Item): ValidatedImport {
       'must be shorter than the rotation period (signingKeyRotationDays)',
     );
   }
+  // Dynamic client registration policy, as the realm admin API checks it.
+  const policyProblem = registrationPolicyProblem({
+    clientRegistrationGrantTypes: realm['clientRegistrationGrantTypes'],
+    clientRegistrationRedirectHosts: realm['clientRegistrationRedirectHosts'],
+    clientRegistrationScopes: realm['clientRegistrationScopes'],
+    clientRegistrationAuthMethods: realm['clientRegistrationAuthMethods'],
+  } as Parameters<typeof registrationPolicyProblem>[0]);
+  if (policyProblem) fail('realm', policyProblem);
   const browserFlow = realm['browserFlow'] ?? null;
   if (browserFlow !== null && typeof browserFlow !== 'string') {
     fail('realm.browserFlow', 'must be a flow name or null');
@@ -550,6 +559,19 @@ export function validateV2Import(payload: Item): ValidatedImport {
         allowWildcard,
       );
       if (problem) fail(`${path}.${field}`, problem);
+    }
+
+    // Token exchange audiences must be clients of the imported realm.
+    const audiences = c['tokenExchangeAudiences'];
+    if (Array.isArray(audiences)) {
+      audiences.forEach((a, j) => {
+        if (typeof a === 'string' && !clientIds.has(a)) {
+          fail(
+            `${path}.tokenExchangeAudiences[${j}]`,
+            `no client '${a}' in clients`,
+          );
+        }
+      });
     }
 
     if (Array.isArray(c['webOrigins']) && c['webOrigins'].includes('*')) {

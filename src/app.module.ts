@@ -16,6 +16,7 @@ import { SetupWizardModule } from './setup-wizard/setup-wizard.module.js';
 import { InstanceBootstrapModule } from './bootstrap/instance-bootstrap.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ClientsModule } from './clients/clients.module.js';
+import { ClientRegistrationModule } from './client-registration/client-registration.module.js';
 import { MtlsAdminModule } from './mtls-admin/mtls-admin.module.js';
 import { RolesModule } from './roles/roles.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -26,6 +27,7 @@ import { ScopesModule } from './scopes/scopes.module.js';
 import { LoginModule } from './login/login.module.js';
 import { IdentityProvidersModule } from './identity-providers/identity-providers.module.js';
 import { BrokerModule } from './broker/broker.module.js';
+import { SamlBrokerLogoutModule } from './broker/saml/saml-broker-logout.module.js';
 import { ConsentModule } from './consent/consent.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
@@ -125,6 +127,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     InstanceBootstrapModule,
     UsersModule,
     ClientsModule,
+    ClientRegistrationModule,
     MtlsAdminModule,
     RolesModule,
     ScopesModule,
@@ -133,6 +136,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     SessionsModule,
     IdentityProvidersModule,
     BrokerModule,
+    SamlBrokerLogoutModule,
     AccountModule,
     ClientScopesModule,
     DeviceModule,

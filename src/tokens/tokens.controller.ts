@@ -11,6 +11,7 @@ import {
   HttpStatus,
   UnauthorizedException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
@@ -18,6 +19,7 @@ import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Realm } from '@prisma/client';
 import { TokensService } from './tokens.service.js';
+import { SamlBrokerLogoutService } from '../broker/saml/saml-broker-logout.service.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
@@ -134,6 +136,7 @@ export class TokensController {
     private readonly tokensService: TokensService,
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
+    @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
   @Post('token/introspect')
@@ -304,14 +307,35 @@ export class TokensController {
       resolveClientIp(req),
       idTokenHint,
     );
+    // The SAML identity provider the SSO session came from, if it has
+    // Single Logout: read before the session ends, told after.
+    const upstream = await this.samlBrokerLogout?.upstreamOf(
+      realm,
+      (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE],
+    );
     await this.clearBrowserSsoSession(realm, req, res);
 
+    let redirectTo: string | null = null;
     if (postLogoutRedirectUri) {
       const redirectUrl = new URL(postLogoutRedirectUri);
       if (state) {
         redirectUrl.searchParams.set('state', state);
       }
-      res.redirect(redirectUrl.toString());
+      redirectTo = redirectUrl.toString();
+    }
+    if (
+      upstream &&
+      (await this.samlBrokerLogout?.startLogout(
+        realm,
+        upstream,
+        redirectTo ?? `/realms/${realm.name}/login?signedOut=1`,
+        res,
+      ))
+    ) {
+      return;
+    }
+    if (redirectTo) {
+      res.redirect(redirectTo);
     } else {
       res.status(HttpStatus.NO_CONTENT).send();
     }

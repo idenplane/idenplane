@@ -232,6 +232,16 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/token-exchange',
+          label: 'Token Exchange',
+        },
+        {
+          type: 'doc',
+          id: 'guides/dynamic-client-registration',
+          label: 'Dynamic Client Registration',
+        },
+        {
+          type: 'doc',
           id: 'guides/registration-captcha',
           label: 'Self-Registration and CAPTCHA',
         },
@@ -347,6 +357,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'deployment/production',
           label: 'Production Checklist',
+        },
+        {
+          type: 'doc',
+          id: 'deployment/secrets-encryption-keys',
+          label: 'Secrets Encryption Keys',
         },
         {
           type: 'doc',

@@ -3,6 +3,7 @@ import {
   Controller,
   ForbiddenException,
   Get,
+  Optional,
   Post,
   Query,
   Req,
@@ -30,6 +31,7 @@ import { serverText } from '../theme/server-messages.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
+import { SamlBrokerLogoutService } from '../broker/saml/saml-broker-logout.service.js';
 import {
   AccountPortalService,
   type RequestContext,
@@ -63,6 +65,7 @@ export class AccountPortalController {
     private readonly csrfService: CsrfService,
     private readonly themeRender: ThemeRenderService,
     private readonly portal: AccountPortalService,
+    @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
   // ─── Shared ───────────────────────────────────────────────
@@ -223,6 +226,12 @@ export class AccountPortalController {
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
+    // Read before the session can end: the SAML identity provider it came
+    // from, to log out of too when this is the browser's own session.
+    const upstream = await this.samlBrokerLogout?.upstreamOf(
+      realm,
+      req.cookies?.[SESSION_COOKIE] as string | undefined,
+    );
     const outcome = await this.portal.signOutSession(
       realm,
       user.id,
@@ -239,7 +248,19 @@ export class AccountPortalController {
         sameSite: 'strict',
         path: `/realms/${realm.name}`,
       });
-      return res.redirect(`/realms/${realm.name}/login?signedOut=1`);
+      const signedOut = `/realms/${realm.name}/login?signedOut=1`;
+      if (
+        upstream &&
+        (await this.samlBrokerLogout?.startLogout(
+          realm,
+          upstream,
+          signedOut,
+          res,
+        ))
+      ) {
+        return;
+      }
+      return res.redirect(signedOut);
     }
     if (outcome === 'not_found') {
       return this.back(

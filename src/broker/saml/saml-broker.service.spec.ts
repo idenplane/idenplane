@@ -41,6 +41,7 @@ type Row = Record<string, any>;
 function memoryPrisma(idp: IdentityProvider) {
   const requests: Row[] = [];
   const assertionIds: Row[] = [];
+  const encryptionKeys: Row[] = [];
   const matches = (row: Row, where: Row): boolean =>
     Object.entries(where).every(([k, v]) => {
       if (v && typeof v === 'object' && !(v instanceof Date)) {
@@ -59,6 +60,27 @@ function memoryPrisma(idp: IdentityProvider) {
   return {
     requests,
     assertionIds,
+    encryptionKeys,
+    samlBrokerEncryptionKey: {
+      findUnique: jest.fn(
+        async ({ where }: { where: Row }) =>
+          encryptionKeys.find((k) => matches(k, where)) ?? null,
+      ),
+      create: jest.fn(async ({ data }: { data: Row }) => {
+        if (
+          encryptionKeys.some(
+            (k) => k['identityProviderId'] === data['identityProviderId'],
+          )
+        ) {
+          throw Object.assign(new Error('unique'), { code: 'P2002' });
+        }
+        encryptionKeys.push({ id: randomUUID(), ...data });
+        return data;
+      }),
+    },
+    samlBrokerSession: {
+      deleteMany: jest.fn(async () => ({ count: 0 })),
+    },
     identityProvider: {
       findUnique: jest.fn(async () => idp),
     },
@@ -202,6 +224,10 @@ describe('SamlBrokerService', () => {
         })),
       } as any,
       { isLeader: () => true } as any,
+      {
+        encrypt: (v: string) => `sealed:${v}`,
+        decrypt: (v: string) => v.replace(/^sealed:/, ''),
+      } as any,
     );
   };
 
@@ -420,6 +446,75 @@ describe('SamlBrokerService', () => {
       expect(done.identity).toBeNull();
     });
 
+    it('decrypts an assertion encrypted to the key in its SP metadata, kept sealed at rest', async () => {
+      setup({ wantAssertionsEncrypted: true });
+      const metadata = await service.metadata(REALM, 'okta');
+      const certificate =
+        /<md:KeyDescriptor use="encryption">[\s\S]*?<ds:X509Certificate>([^<]+)</.exec(
+          metadata,
+        )![1];
+      const certificatePem = `-----BEGIN CERTIFICATE-----\n${certificate}\n-----END CERTIFICATE-----\n`;
+      expect(prisma.encryptionKeys).toHaveLength(1);
+      expect(prisma.encryptionKeys[0]['privateKey']).toMatch(
+        /^sealed:-----BEGIN PRIVATE KEY-----/,
+      );
+      // Read again: the same key, not a new one.
+      await service.metadata(REALM, 'okta');
+      expect(prisma.encryptionKeys).toHaveLength(1);
+
+      const b = await begin();
+      const next = await service.acs(
+        REALM,
+        'okta',
+        idpResponse(b.requestId, { encrypt: { certificatePem } }),
+        b.relayState,
+      );
+      const id = new URL(next, BASE_URL).searchParams.get('id');
+      const done = await service.complete(REALM, 'okta', id, b.cookie);
+      expect(done.identity?.external.sub).toBe('user-123');
+    });
+
+    it('refuses a plain assertion when the provider requires encryption', async () => {
+      setup({ wantAssertionsEncrypted: true });
+      const b = await begin();
+      await expect(
+        service.acs(REALM, 'okta', idpResponse(b.requestId), b.relayState),
+      ).rejects.toThrow(UnauthorizedException);
+    });
+
+    it('keeps the NameID and SessionIndex for logout when the IdP has an SLO URL', async () => {
+      setup({ sloUrl: 'https://idp.example.test/slo' });
+      const b = await begin();
+      const next = await service.acs(
+        REALM,
+        'okta',
+        idpResponse(b.requestId, { assertionId: '_sess-1' }),
+        b.relayState,
+      );
+      const id = new URL(next, BASE_URL).searchParams.get('id');
+      const done = await service.complete(REALM, 'okta', id, b.cookie);
+      expect(done.upstream).toEqual({
+        nameId: 'user-123',
+        nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        nameQualifier: null,
+        spNameQualifier: null,
+        sessionIndex: '_sess-1',
+      });
+    });
+
+    it('keeps nothing for logout without an SLO URL', async () => {
+      const b = await begin();
+      const next = await service.acs(
+        REALM,
+        'okta',
+        idpResponse(b.requestId),
+        b.relayState,
+      );
+      const id = new URL(next, BASE_URL).searchParams.get('id');
+      const done = await service.complete(REALM, 'okta', id, b.cookie);
+      expect(done.upstream).toBeNull();
+    });
+
     it('an expired sign-in cannot be completed at the ACS', async () => {
       const b = await begin();
       prisma.requests[0]['expiresAt'] = new Date(Date.now() - 1);
@@ -460,6 +555,9 @@ describe('externalUserFromAssertion', () => {
     },
     replayUntil: 0,
     signed: { response: false, assertion: true },
+    nameQualifier: null,
+    spNameQualifier: null,
+    encrypted: false,
     ...over,
   });
 
