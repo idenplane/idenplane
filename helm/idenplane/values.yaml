@@ -33,7 +33,7 @@ terminationGracePeriodSeconds: 40
 image:
   repository: islamawad/idenplane
   # Overrides the image tag. Defaults to Chart.appVersion when empty.
-  tag: ""
+  tag: ''
   pullPolicy: IfNotPresent
 
 # List of references to secrets in the same namespace to use for pulling the
@@ -41,8 +41,8 @@ image:
 imagePullSecrets: []
 
 # Override the chart name used in resource labels and names.
-nameOverride: ""
-fullnameOverride: ""
+nameOverride: ''
+fullnameOverride: ''
 
 # ── Service Account ───────────────────────────────────────────────────────────
 serviceAccount:
@@ -54,7 +54,7 @@ serviceAccount:
   # Extra annotations to add to the ServiceAccount resource.
   annotations: {}
   # Override the generated ServiceAccount name.
-  name: ""
+  name: ''
 
 # ── Pod Annotations & Labels ──────────────────────────────────────────────────
 podAnnotations: {}
@@ -81,14 +81,14 @@ service:
   type: ClusterIP
   port: 3000
   # Override the target container port (defaults to service.port).
-  targetPort: ""
+  targetPort: ''
   annotations: {}
 
 # ── Ingress ───────────────────────────────────────────────────────────────────
 ingress:
   enabled: false
   # Ingress class name (e.g., "nginx", "traefik").
-  className: ""
+  className: ''
   annotations: {}
     # kubernetes.io/ingress.class: nginx
     # cert-manager.io/cluster-issuer: letsencrypt-prod
@@ -231,7 +231,7 @@ persistence:
   accessModes:
     - ReadWriteOnce
   # StorageClass name. Leave empty to use the cluster's default StorageClass.
-  storageClass: ""
+  storageClass: ''
   # Annotations to add to the PVC metadata.
   annotations: {}
   # Label selector for pre-existing PVs (use either storageClassName or selector,
@@ -252,7 +252,7 @@ backups:
   size: 10Gi
   accessModes:
     - ReadWriteOnce
-  storageClass: ""
+  storageClass: ''
   annotations: {}
   selector: {}
 
@@ -260,32 +260,32 @@ backups:
 env:
   # ── Server ────────────────────────────────────────────────────────────────
   # TCP port the Idenplane process listens on inside the container.
-  PORT: "3000"
+  PORT: '3000'
 
   # Node environment. Use "production" in live deployments.
-  NODE_ENV: "production"
+  NODE_ENV: 'production'
 
   # Public URL of the Idenplane instance (used for redirect URIs, emails, etc.).
-  BASE_URL: "http://idenplane.example.com"
+  BASE_URL: 'http://idenplane.example.com'
 
   # ── Rate Limiting ─────────────────────────────────────────────────────────
   # Time-to-live window for the throttle limiter in milliseconds.
-  THROTTLE_TTL: "60000"
+  THROTTLE_TTL: '60000'
 
   # Maximum number of requests allowed within THROTTLE_TTL.
-  THROTTLE_LIMIT: "100"
+  THROTTLE_LIMIT: '100'
 
   # ── Session Store ─────────────────────────────────────────────────────────
   # Ignored: sessions are always stored in PostgreSQL. Kept so values files
   # that set it still validate.
-  SESSION_STORE: "database"
+  SESSION_STORE: 'database'
 
   # ── Instance usage ────────────────────────────────────────────────────────
   # Whole months of monthly-active-user records (month, realm id, user id)
   # kept before the current month, for GET /admin/system/usage. Older months
   # are deleted; "off" keeps every month. 1 to 1200: the current and the
   # previous month are never deleted. An invalid value stops the server.
-  USAGE_ACTIVITY_RETENTION_MONTHS: "13"
+  USAGE_ACTIVITY_RETENTION_MONTHS: '13'
 
 # ── Sensitive / Secret Environment Variables ─────────────────────────────────
 # Values in this section are stored in a Kubernetes Secret.
@@ -295,42 +295,94 @@ secrets:
   # Use it with GitOps tools (Argo CD, Flux) or `helm template`: they cannot
   # read the stored Secret back, so generated keys would change on every render
   # and stored webhook secrets would become unreadable.
-  existingSecret: ""
+  existingSecret: ''
 
   # Leave the four values below empty to have the chart generate them on first
   # install and keep them on upgrades (stored in the "<release>-keys" Secret).
   # Admin API key for administrative endpoints (at least 32 characters).
-  ADMIN_API_KEY: ""
+  ADMIN_API_KEY: ''
   # Password of the initial `admin` user, used only on the first start.
-  ADMIN_PASSWORD: ""
+  ADMIN_PASSWORD: ''
   # Encrypts every stored secret at rest (not only webhook secrets). Change it
   # only by rotating: set the new values here and the old ones below.
-  WEBHOOK_SECRET_KEY: ""
-  WEBHOOK_ENCRYPTION_SALT: ""
+  WEBHOOK_SECRET_KEY: ''
+  WEBHOOK_ENCRYPTION_SALT: ''
   # Only while rotating the encryption key: the old WEBHOOK_SECRET_KEY and
   # WEBHOOK_ENCRYPTION_SALT (either may stay empty if unchanged). On start,
   # every stored secret is re-encrypted with the new key. Remove both once
   # the log reports "Key rotation complete". Never generated. With
   # existingSecret, add these keys to that Secret instead.
-  WEBHOOK_SECRET_KEY_PREVIOUS: ""
-  WEBHOOK_ENCRYPTION_SALT_PREVIOUS: ""
+  WEBHOOK_SECRET_KEY_PREVIOUS: ''
+  WEBHOOK_ENCRYPTION_SALT_PREVIOUS: ''
+  # Decrypt-only keys, for rotating the encryption key without downtime:
+  # each a former (or, before the swap, the next) WEBHOOK_SECRET_KEY, with
+  # its salt when that differs from WEBHOOK_ENCRYPTION_SALT. Secrets stored
+  # under them stay readable and are moved to the active key only by the
+  # re-encryption job (POST /admin/secrets/reencrypt); remove a key once the
+  # job reports nothing left under it. Rendered as SECRETS_DECRYPT_KEY_<n>
+  # and SECRETS_DECRYPT_SALT_<n> (n from 1). Never generated. With
+  # existingSecret, add those keys to that Secret instead.
+  decryptKeys: []
+  #  - key: "<the old WEBHOOK_SECRET_KEY>"
+  #    salt: "<the old WEBHOOK_ENCRYPTION_SALT, if it changed>"
+  # Vault token for secretsKms.provider vault-transit, unless
+  # secretsKms.vault.tokenFile is used. With existingSecret, put
+  # SECRETS_KMS_VAULT_TOKEN in that Secret instead.
+  SECRETS_KMS_VAULT_TOKEN: ''
 
   # Database connection string. When postgresql.enabled is true the chart
   # auto-constructs this from the postgresql sub-chart credentials; set an
   # explicit value only when connecting to an external database.
-  DATABASE_URL: ""
+  DATABASE_URL: ''
 
   # Redis connection string, set for you when redis.enabled is true. Shares
   # the cache, revoked tokens, rate limits and the global request throttle
   # (THROTTLE_LIMIT) between replicas. Leave empty to run without Redis:
   # each replica then throttles on its own.
-  REDIS_URL: ""
+  REDIS_URL: ''
 
   # Redis Sentinel — comma-separated host:port pairs.
-  REDIS_SENTINEL_HOSTS: ""
+  REDIS_SENTINEL_HOSTS: ''
 
   # Redis Sentinel master name.
-  REDIS_SENTINEL_NAME: ""
+  REDIS_SENTINEL_NAME: ''
+
+# ── Secrets at rest: external KMS (optional) ───────────────────────────────────
+# Envelope encryption: stored secrets are encrypted with a data key that the
+# KMS key wraps; the database keeps the data key only wrapped, and each pod
+# keeps it unwrapped in memory for cacheTtlSeconds at most. Empty provider:
+# WEBHOOK_SECRET_KEY encrypts (the default). WEBHOOK_SECRET_KEY stays
+# required either way: it decrypts what was stored before, and keys the
+# hashes of one-time codes. Allow egress to the KMS when
+# networkPolicy.enabled. See "Secrets Encryption Keys" in the docs.
+secretsKms:
+  # aws-kms or vault-transit.
+  provider: ''
+  # aws-kms: key id, ARN or alias/<name>. vault-transit: transit key name.
+  keyId: ''
+  # false: the data key is created and decrypts but does not encrypt yet.
+  # Roll out false first, then true, so that no pod meets a value it cannot
+  # read; or set false to move back off the KMS with the re-encryption job.
+  active: true
+  # How long an unwrapped data key may be used (60 to 604800 seconds); it is
+  # unwrapped again every half of this.
+  cacheTtlSeconds: 3600
+  aws:
+    # Region of the key. Credentials come from the default AWS chain: IRSA
+    # (annotate serviceAccount with eks.amazonaws.com/role-arn), or AWS_*
+    # variables in secrets.existingSecret. Needs kms:GenerateDataKey and
+    # kms:Decrypt on the key.
+    region: ''
+    # Optional: a VPC endpoint.
+    endpoint: ''
+  vault:
+    # https://vault.example.com:8200
+    address: ''
+    mount: 'transit'
+    namespace: ''
+    # A token file kept fresh by Vault Agent (mounted with volumes and
+    # volumeMounts), read on every call; or set secrets.SECRETS_KMS_VAULT_TOKEN.
+    tokenFile: ''
 
 # ── Unattended bootstrap ──────────────────────────────────────────────────────
 # Sets up a fresh instance from configuration at its first start, so nobody
@@ -368,7 +420,7 @@ bootstrap:
   # An existing Secret holding the whole bootstrap file under `existingSecretKey`
   # ({"version": 1, "realms": [...]}), for GitOps tools that render it
   # themselves. When set, `realms` is ignored and the chart creates no Secret.
-  existingSecret: ""
+  existingSecret: ''
   existingSecretKey: bootstrap.json
   # Where the file is mounted (read-only); BOOTSTRAP_FILE points at it.
   mountPath: /etc/idenplane/bootstrap
@@ -383,20 +435,20 @@ postgresql:
   image:
     repository: postgres
     # Keep the major version of an existing volume (0.2.x installs used 17).
-    tag: "17-bookworm"
+    tag: '17-bookworm'
     pullPolicy: IfNotPresent
   auth:
     username: idenplane
     # Empty: generated on first install and kept on upgrades.
-    password: ""
+    password: ''
     database: idenplane
     # Existing Secret with the password under the key "password".
-    existingSecret: ""
+    existingSecret: ''
   primary:
     persistence:
       enabled: true
       size: 8Gi
-      storageClass: ""
+      storageClass: ''
   resources:
     requests:
       cpu: 100m
@@ -411,14 +463,14 @@ redis:
   enabled: false
   image:
     repository: redis
-    tag: "7-alpine"
+    tag: '7-alpine'
     pullPolicy: IfNotPresent
   auth:
     enabled: true
     # Empty: generated on first install and kept on upgrades.
-    password: ""
+    password: ''
     # Existing Secret with the password under the key "redis-password".
-    existingSecret: ""
+    existingSecret: ''
   master:
     persistence:
       enabled: true

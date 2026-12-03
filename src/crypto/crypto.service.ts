@@ -26,8 +26,11 @@ import {
   seal,
   tryOpen,
   UnreadableSecretError,
+  composeRing,
+  ringSlots,
   type KeyRing,
   type KeySlot,
+  type RingKey,
 } from './key-ring.js';
 
 /** Maximum password length accepted by hashPassword / verifyPassword.
@@ -71,17 +74,27 @@ export class CryptoService implements OnModuleInit {
   private readonly logger = new Logger(CryptoService.name);
 
   /**
-   * The keys that encrypt secrets at rest (see key-ring.ts): the current
+   * The keys configured in the environment (see key-ring.ts): the current
    * one, derived with scrypt from WEBHOOK_SECRET_KEY and
-   * WEBHOOK_ENCRYPTION_SALT, and during a rotation the previous one, from
-   * WEBHOOK_SECRET_KEY_PREVIOUS / WEBHOOK_ENCRYPTION_SALT_PREVIOUS. Falls
-   * back to a deterministic development key when the variable is absent;
-   * production refuses to start without one.
+   * WEBHOOK_ENCRYPTION_SALT, during a rotation the previous one, from
+   * WEBHOOK_SECRET_KEY_PREVIOUS / WEBHOOK_ENCRYPTION_SALT_PREVIOUS, and the
+   * decrypt-only SECRETS_DECRYPT_KEY_<n>. Falls back to a deterministic
+   * development key when the variable is absent; production refuses to
+   * start without one.
    */
-  private readonly keyRing: KeyRing = keyRingFromEnv(process.env);
+  private readonly envRing: KeyRing = keyRingFromEnv(process.env);
 
-  /** The current key: it encrypts, and keys {@link hmac}. */
-  private readonly encryptionKey: Buffer = this.keyRing.current.key;
+  /**
+   * The ring in use: the environment's, with the KMS data keys
+   * DataKeysService installs at start (and again before they expire).
+   */
+  private keyRing: KeyRing = this.envRing;
+
+  /**
+   * WEBHOOK_SECRET_KEY's key: it keys {@link hmac}, also when a KMS data key
+   * encrypts, so that hashed values never depend on the KMS.
+   */
+  private readonly encryptionKey: Buffer = this.envRing.current.key;
 
   /** Bounds concurrent Argon2 hash/verify calls; see DEFAULT_ARGON2_MAX_CONCURRENCY. */
   private readonly limitArgon2Concurrency = createConcurrencyLimiter(
@@ -122,10 +135,51 @@ export class CryptoService implements OnModuleInit {
     return this.keyRing.previous !== undefined;
   }
 
+  /**
+   * Install the KMS data keys (DataKeysService): `active`, if any, encrypts
+   * from now on, and WEBHOOK_SECRET_KEY decrypts only; the others decrypt
+   * only. Replaces the data keys installed before.
+   */
+  installDataKeys(
+    active: RingKey | undefined,
+    decryptOnly: readonly RingKey[],
+  ): void {
+    this.keyRing = composeRing(this.envRing, active, decryptOnly);
+  }
+
+  /** Every configured key and what it does; never key material. */
+  describeKeys(): Array<{
+    id: string;
+    role: 'active' | 'previous' | 'decrypt-only';
+    source: 'env' | 'kms';
+    label: string;
+    expiresAt?: string;
+  }> {
+    return ringSlots(this.keyRing).map(([slot, key]) => ({
+      id: key.id,
+      role:
+        slot === 'current'
+          ? 'active'
+          : slot === 'previous'
+            ? 'previous'
+            : 'decrypt-only',
+      source: key.source ?? 'env',
+      label: key.label ?? key.id,
+      ...(key.expiresAt !== undefined
+        ? { expiresAt: new Date(key.expiresAt).toISOString() }
+        : {}),
+    }));
+  }
+
   onModuleInit(): void {
     if (this.keyRing.previousIsCurrent) {
       this.logger.warn(
         'WEBHOOK_SECRET_KEY_PREVIOUS / WEBHOOK_ENCRYPTION_SALT_PREVIOUS derive the same key as the current ones and are ignored; remove them.',
+      );
+    }
+    for (const name of this.envRing.duplicates ?? []) {
+      this.logger.warn(
+        `${name} derives a key that is already configured and is ignored; remove it.`,
       );
     }
     const key = process.env['WEBHOOK_SECRET_KEY'];
@@ -294,7 +348,8 @@ export class CryptoService implements OnModuleInit {
    * service and is derived with HKDF under `purpose`, so a hash made for one
    * purpose can't be replayed as another. Hex output, fixed length.
    *
-   * Always keyed by the current key. After a key rotation, values hashed
+   * Always keyed by WEBHOOK_SECRET_KEY (never by a KMS data key). After
+   * that key is rotated, values hashed
    * before it (pending one-time codes, flow sign-in links, the SMS per-phone
    * and per-IP rate-limit windows) no longer match: codes and links fail
    * closed and must be requested again. All of them are short-lived.
@@ -329,7 +384,7 @@ export class CryptoService implements OnModuleInit {
 
   /**
    * Decrypt a value produced by {@link encrypt}, or by an older version (no
-   * key id), with the current or the previous key. Throws if no configured
+   * key id), with any configured key. Throws if no configured
    * key opens it (another key, plaintext, or tampering).
    */
   decrypt(ciphertext: string): string {
@@ -342,9 +397,11 @@ export class CryptoService implements OnModuleInit {
 
   /**
    * Decrypt with whichever configured key `value` belongs to and say which
-   * ('current' or 'previous'), or undefined if neither opens it.
+   * (its slot and id), or undefined if none opens it.
    */
-  open(value: string): { plaintext: string; slot: KeySlot } | undefined {
+  open(
+    value: string,
+  ): { plaintext: string; slot: KeySlot; keyId: string } | undefined {
     return tryOpen(this.keyRing, value);
   }
 
