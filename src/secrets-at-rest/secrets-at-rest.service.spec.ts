@@ -77,7 +77,11 @@ function fakeDb(opts: {
     },
     samlBrokerEncryptionKey: {
       findMany: jest.fn(() => Promise.resolve(opts.samlKeys ?? [])),
-      updateMany: record('samlBrokerEncryptionKey.updateMany', { count: 1 }),
+      updateMany: record(
+        'samlBrokerEncryptionKey.updateMany',
+        { count: 1 },
+        applyTo(opts.samlKeys),
+      ),
     },
     nhiCredential: { findMany: jest.fn(empty) },
     realm: {
@@ -289,6 +293,7 @@ describe('SecretsAtRestService key rotation', () => {
     expect(rotating.open(moved.privateKey)).toEqual({
       plaintext: 'pem',
       slot: 'current',
+      keyId: rotating.currentKeyId,
     });
   });
 
@@ -532,6 +537,39 @@ describe('SecretsAtRestService with decrypt-only keys and the re-encryption job'
     // Nothing else depends on the old key: the key check moves too.
     expect(result.keyCheckOnActiveKey).toBe(true);
     expect(writes).toEqual(['webhook.updateMany', 'encryptionKeyCheck.update']);
+  });
+
+  it('moves SAML SP encryption keys under a decrypt-only key, and reports them until moved', async () => {
+    const { prisma, writes, updates } = fakeDb({
+      keyCheck: {
+        keyCheck: oldKey.encrypt(KEY_CHECK_PLAINTEXT),
+        sweepVersion: 1,
+      },
+      samlKeys: [{ id: 'k', privateKey: oldKey.encrypt('pem') }],
+    });
+    const service = new SecretsAtRestService(prisma as any, ring);
+    const dry = await service.reencrypt({ dryRun: true });
+    expect(dry.remaining).toEqual({
+      saml_broker_encryption_keys: { [oldKey.currentKeyId]: 1 },
+    });
+    expect(writes).toEqual([]);
+
+    const result = await service.reencrypt();
+    expect(writes).toEqual([
+      'samlBrokerEncryptionKey.updateMany',
+      'encryptionKeyCheck.update',
+    ]);
+    expect(result.rewritten).toEqual({ saml_broker_encryption_keys: 1 });
+    expect(result.remaining).toEqual({});
+    expect(result.values).toEqual({
+      saml_broker_encryption_keys: { active: 1 },
+    });
+    expect(result.keyCheckOnActiveKey).toBe(true);
+    expect(
+      ring.open(
+        updates['samlBrokerEncryptionKey.updateMany'][0].data.privateKey,
+      ),
+    ).toMatchObject({ plaintext: 'pem', slot: 'current' });
   });
 
   it('refuses to run before the start-up check has written the key check', async () => {
