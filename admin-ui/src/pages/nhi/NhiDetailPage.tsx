@@ -78,6 +78,9 @@ function canRotate(cred: NhiCredential): boolean {
   return !cred.supersededById && cred.status !== 'expired';
 }
 
+/** Where a JWT credential's public keys come from. */
+type JwtKeySource = 'publicKeyPem' | 'jwksUri' | 'jwksFromIssuer';
+
 /** The empty create-credential form. */
 const EMPTY_CREDENTIAL_FORM = {
   credentialType: 'API_KEY' as NhiCredentialType,
@@ -88,12 +91,14 @@ const EMPTY_CREDENTIAL_FORM = {
   certificatePem: '',
   ruleField: 'tlsClientAuthSanDns' as NhiPkiRuleField,
   ruleValue: '',
-  jwtKeySource: 'publicKeyPem' as 'publicKeyPem' | 'jwksUri',
+  jwtKeySource: 'publicKeyPem' as JwtKeySource,
   jwtPublicKeyPem: '',
   jwtJwksUri: '',
   jwtIssuer: '',
+  jwtSubject: '',
   jwtAudience: '',
   jwtSigningAlgorithm: '',
+  jwtMaxAssertionLifetime: '',
 };
 
 /** What a JWT credential sends: its public keys and the optional claim rules. */
@@ -101,10 +106,16 @@ function jwtFields(form: typeof EMPTY_CREDENTIAL_FORM) {
   return {
     ...(form.jwtKeySource === 'publicKeyPem'
       ? { publicKeyPem: form.jwtPublicKeyPem }
-      : { jwksUri: form.jwtJwksUri }),
+      : form.jwtKeySource === 'jwksUri'
+        ? { jwksUri: form.jwtJwksUri }
+        : { jwksFromIssuer: true }),
     ...(form.jwtIssuer ? { jwtIssuer: form.jwtIssuer } : {}),
+    ...(form.jwtSubject ? { jwtSubject: form.jwtSubject } : {}),
     ...(form.jwtAudience ? { jwtAudience: form.jwtAudience } : {}),
     ...(form.jwtSigningAlgorithm ? { jwtSigningAlgorithm: form.jwtSigningAlgorithm } : {}),
+    ...(form.jwtMaxAssertionLifetime
+      ? { jwtMaxAssertionLifetime: Number(form.jwtMaxAssertionLifetime) }
+      : {}),
   };
 }
 
@@ -874,16 +885,23 @@ export default function NhiDetailPage() {
                       onChange={(e) =>
                         setCredForm({
                           ...credForm,
-                          jwtKeySource: e.target.value as 'publicKeyPem' | 'jwksUri',
+                          jwtKeySource: e.target.value as JwtKeySource,
                         })
                       }
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     >
                       <option value="publicKeyPem">A public key (PEM)</option>
                       <option value="jwksUri">A JWK Set URL</option>
+                      <option value="jwksFromIssuer">Discovered from the issuer (OpenID Connect)</option>
                     </select>
                   </div>
-                  {credForm.jwtKeySource === 'publicKeyPem' ? (
+                  {credForm.jwtKeySource === 'jwksFromIssuer' ? (
+                    <p className="text-xs text-subtle">
+                      The issuer&apos;s /.well-known/openid-configuration is read once, when the credential is
+                      created, and its jwks_uri kept: for a Kubernetes cluster with a published service account
+                      issuer. Enter the issuer below.
+                    </p>
+                  ) : credForm.jwtKeySource === 'publicKeyPem' ? (
                     <div>
                       <label htmlFor="field-cred-jwt-pem" className="mb-1.5 block text-sm font-medium text-muted">
                         Public key (PEM)
@@ -940,6 +958,7 @@ export default function NhiDetailPage() {
                     <input
                       id="field-cred-jwt-iss"
                       type="text"
+                      required={credForm.jwtKeySource === 'jwksFromIssuer' || credForm.jwtSubject !== ''}
                       value={credForm.jwtIssuer}
                       onChange={(e) => setCredForm({ ...credForm, jwtIssuer: e.target.value })}
                       placeholder="Default: the identity's id"
@@ -958,6 +977,41 @@ export default function NhiDetailPage() {
                       placeholder="Default: the realm's issuer or token endpoint"
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     />
+                  </div>
+                  <div>
+                    <label htmlFor="field-cred-jwt-sub" className="mb-1.5 block text-sm font-medium text-muted">
+                      Subject (sub, optional)
+                    </label>
+                    <input
+                      id="field-cred-jwt-sub"
+                      type="text"
+                      value={credForm.jwtSubject}
+                      onChange={(e) => setCredForm({ ...credForm, jwtSubject: e.target.value })}
+                      placeholder="Default: the identity's id. e.g. system:serviceaccount:<namespace>:<name>"
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    />
+                    <p className="mt-1 text-xs text-subtle">
+                      For a token issued elsewhere, such as a Kubernetes service account token. Needs an issuer.
+                    </p>
+                  </div>
+                  <div>
+                    <label htmlFor="field-cred-jwt-lifetime" className="mb-1.5 block text-sm font-medium text-muted">
+                      Longest assertion lifetime (seconds, optional)
+                    </label>
+                    <input
+                      id="field-cred-jwt-lifetime"
+                      type="number"
+                      min={60}
+                      max={86400}
+                      value={credForm.jwtMaxAssertionLifetime}
+                      onChange={(e) => setCredForm({ ...credForm, jwtMaxAssertionLifetime: e.target.value })}
+                      placeholder="300"
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    />
+                    <p className="mt-1 text-xs text-subtle">
+                      How far ahead the exp may be: 60 to 86400 (a Kubernetes token lives 3600 by default). Each
+                      assertion is still accepted once.
+                    </p>
                   </div>
                 </>
               )}

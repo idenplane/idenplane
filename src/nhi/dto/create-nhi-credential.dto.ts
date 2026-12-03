@@ -6,6 +6,9 @@ import {
   IsArray,
   IsDateString,
   IsObject,
+  IsInt,
+  Min,
+  Max,
   MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
@@ -81,7 +84,38 @@ export class CreateNhiCredentialDto extends TlsClientAuthRuleFieldsDto {
 
   @ApiPropertyOptional({
     description:
-      "JWT credentials: the public keys the identity's assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri and publicKeyPem.",
+      "JWT credentials: the `sub` the identity's assertions carry, for a workload identity issued elsewhere (a Kubernetes service account token: `system:serviceaccount:<namespace>:<name>`). Needs jwtIssuer; no other identity of the realm may expect the same jwtIssuer and jwtSubject. Default: the identity's id.",
+    example: 'system:serviceaccount:payments:billing-bot',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2048)
+  jwtSubject?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'JWT credentials: how far ahead, in seconds, the `exp` of an assertion may be (60 to 86400). Each `jti` is still accepted once, until the assertion expires. Default: 300 (five minutes).',
+    minimum: 60,
+    maximum: 86400,
+    example: 3600,
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(60)
+  @Max(86400)
+  jwtMaxAssertionLifetime?: number;
+
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: find the keys through OpenID Connect discovery of jwtIssuer (an https URL): its `/.well-known/openid-configuration` is fetched when the credential is created, and its `jwks_uri` stored as the credential's jwksUri. For a Kubernetes cluster whose service account issuer is published (EKS, GKE, AKS, or the API server's discovery endpoint). Instead of jwks, jwksUri and publicKeyPem.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  jwksFromIssuer?: boolean;
+
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: the public keys the identity's assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri, publicKeyPem and jwksFromIssuer.",
     example: { keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] },
   })
   @IsOptional()

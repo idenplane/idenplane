@@ -105,6 +105,37 @@ describe('NhiDetailPage credentials', () => {
     );
   });
 
+  it('registers a Kubernetes service account token: issuer discovery, subject and a longer lifetime', async () => {
+    const sent = onCreate({ credentialType: 'JWT' });
+    await openCreateDialog();
+    fireEvent.change(screen.getByLabelText('Credential Type'), { target: { value: 'JWT' } });
+    fireEvent.change(credentialName(), { target: { value: 'k8s' } });
+    fireEvent.change(screen.getByLabelText('Public keys'), { target: { value: 'jwksFromIssuer' } });
+    expect(screen.queryByLabelText('Public key (PEM)')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('JWK Set URL')).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/Issuer/)).toBeRequired();
+    fireEvent.change(screen.getByLabelText(/Issuer/), {
+      target: { value: 'https://oidc.k8s.example.com' },
+    });
+    fireEvent.change(screen.getByLabelText(/Subject/), {
+      target: { value: 'system:serviceaccount:payments:billing' },
+    });
+    fireEvent.change(screen.getByLabelText(/Longest assertion lifetime/), { target: { value: '3600' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() =>
+      expect(sent.body).toEqual({
+        credentialType: 'JWT',
+        name: 'k8s',
+        rotationRequired: false,
+        jwksFromIssuer: true,
+        jwtIssuer: 'https://oidc.k8s.example.com',
+        jwtSubject: 'system:serviceaccount:payments:billing',
+        jwtMaxAssertionLifetime: 3600,
+      }),
+    );
+  });
+
   it('shows the OAUTH secret once, not its prefix', async () => {
     const sent = onCreate({ credentialType: 'OAUTH', keyPrefix: 'nhi_abcd', plainKey: 'nhi_abcd-secret-value' });
     await openCreateDialog();

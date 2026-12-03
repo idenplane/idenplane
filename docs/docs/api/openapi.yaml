@@ -38,7 +38,13 @@ paths:
   /realms/{realmName}/.well-known/openid-configuration:
     get:
       operationId: WellKnownController_discovery
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: OpenID Connect discovery document
@@ -50,7 +56,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/certs:
     get:
       operationId: WellKnownController_certs
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: JSON Web Key Set
@@ -62,7 +74,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/token/introspect:
     post:
       operationId: TokensController_introspect
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Token introspection result (active true/false)
@@ -76,7 +94,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/revoke:
     post:
       operationId: TokensController_revoke
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Token successfully revoked (or was already invalid)
@@ -90,7 +114,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/logout:
     post:
       operationId: TokensController_logout
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '204':
           description: Session ended successfully
@@ -101,7 +131,13 @@ paths:
         - Tokens
     get:
       operationId: TokensController_logoutGet
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '204':
           description: Session ended; no post_logout_redirect_uri provided
@@ -115,7 +151,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/userinfo:
     get:
       operationId: TokensController_userinfo
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: User claims from the access token
@@ -126,7 +168,13 @@ paths:
         - Tokens
     post:
       operationId: TokensController_userinfoPost
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: User claims from the access token
@@ -138,7 +186,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/logout/backchannel:
     post:
       operationId: TokensController_backchannelLogout
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Logout token processed successfully
@@ -152,7 +206,13 @@ paths:
   /admin/realms/{realmName}/custom-attributes:
     post:
       operationId: CustomAttributesController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -173,7 +233,13 @@ paths:
         - Custom Attributes
     get:
       operationId: CustomAttributesController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of custom attribute definitions
@@ -188,6 +254,12 @@ paths:
     get:
       operationId: CustomAttributesController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: attributeId
           required: true
           in: path
@@ -208,6 +280,12 @@ paths:
     put:
       operationId: CustomAttributesController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: attributeId
           required: true
           in: path
@@ -234,6 +312,12 @@ paths:
     delete:
       operationId: CustomAttributesController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: attributeId
           required: true
           in: path
@@ -255,6 +339,12 @@ paths:
     get:
       operationId: UserAttributesController_getAttributes
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -275,6 +365,12 @@ paths:
     put:
       operationId: UserAttributesController_setAttributes
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -303,7 +399,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/token:
     post:
       operationId: AuthController_token
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -326,7 +428,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/mfa/sms:
     post:
       operationId: AuthController_mfaSms
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Code sent
@@ -670,7 +778,13 @@ paths:
   /admin/realms/{realmName}/sessions:
     get:
       operationId: SessionsController_getRealmSessions
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of active sessions
@@ -685,6 +799,12 @@ paths:
     get:
       operationId: SessionsController_getUserSessions
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -705,6 +825,12 @@ paths:
     delete:
       operationId: SessionsController_revokeAllUserSessions
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -726,6 +852,12 @@ paths:
     delete:
       operationId: SessionsController_revokeSession
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: sessionId
           required: true
           in: path
@@ -751,7 +883,13 @@ paths:
   /admin/realms/{realmName}/service-accounts:
     post:
       operationId: ServiceAccountsController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -772,7 +910,13 @@ paths:
         - Service Accounts
     get:
       operationId: ServiceAccountsController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of service accounts
@@ -787,6 +931,12 @@ paths:
     get:
       operationId: ServiceAccountsController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -807,6 +957,12 @@ paths:
     put:
       operationId: ServiceAccountsController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -835,6 +991,12 @@ paths:
     delete:
       operationId: ServiceAccountsController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -856,6 +1018,12 @@ paths:
     post:
       operationId: ServiceAccountsController_createApiKey
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -884,6 +1052,12 @@ paths:
     get:
       operationId: ServiceAccountsController_listApiKeys
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -906,6 +1080,12 @@ paths:
       description: Fields left out keep their value; null clears one. The secret does not change.
       operationId: ServiceAccountsController_updateApiKey
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -940,6 +1120,12 @@ paths:
     post:
       operationId: ServiceAccountsController_revokeApiKey
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -966,6 +1152,12 @@ paths:
     post:
       operationId: ServiceAccountsController_rotateApiKey
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -992,6 +1184,12 @@ paths:
     get:
       operationId: ServiceAccountsController_getUsageMetrics
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1012,7 +1210,13 @@ paths:
   /admin/realms/{realmName}/nhi:
     post:
       operationId: NhiController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1035,7 +1239,13 @@ paths:
         - NHI Identities
     get:
       operationId: NhiController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of NHI identities
@@ -1049,7 +1259,13 @@ paths:
   /admin/realms/{realmName}/nhi/devices/bulk-register:
     post:
       operationId: NhiController_bulkRegistration
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1071,7 +1287,13 @@ paths:
   /admin/realms/{realmName}/nhi/device-certificates:
     post:
       operationId: NhiController_generateDeviceCertificate
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1093,7 +1315,13 @@ paths:
   /admin/realms/{realmName}/nhi/credential-policies:
     post:
       operationId: NhiController_createPolicy
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1116,7 +1344,13 @@ paths:
         - NHI Identities
     get:
       operationId: NhiController_listPolicies
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of credential policies
@@ -1131,6 +1365,12 @@ paths:
     get:
       operationId: NhiController_getPolicy
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: policyId
           required: true
           in: path
@@ -1151,6 +1391,12 @@ paths:
     put:
       operationId: NhiController_updatePolicy
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: policyId
           required: true
           in: path
@@ -1181,6 +1427,12 @@ paths:
     delete:
       operationId: NhiController_deletePolicy
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: policyId
           required: true
           in: path
@@ -1202,6 +1454,12 @@ paths:
     get:
       operationId: NhiController_getPolicyRotationStatus
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: policyId
           required: true
           in: path
@@ -1222,7 +1480,13 @@ paths:
   /admin/realms/{realmName}/nhi/rotation-status:
     get:
       operationId: NhiController_getRotationStatusSummary
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Credentials requiring rotation summary
@@ -1237,6 +1501,12 @@ paths:
     get:
       operationId: NhiController_queryAuditLogs
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: nhiIdentityId
           required: true
           in: query
@@ -1285,6 +1555,12 @@ paths:
     delete:
       operationId: NhiController_clearAuditLogs
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: nhiIdentityId
           required: true
           in: query
@@ -1304,6 +1580,12 @@ paths:
     get:
       operationId: NhiController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1324,6 +1606,12 @@ paths:
     put:
       operationId: NhiController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1354,6 +1642,12 @@ paths:
     delete:
       operationId: NhiController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1375,6 +1669,12 @@ paths:
     post:
       operationId: NhiController_suspend
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1396,6 +1696,12 @@ paths:
     post:
       operationId: NhiController_reactivate
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1419,6 +1725,12 @@ paths:
     post:
       operationId: NhiController_decommission
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1440,6 +1752,12 @@ paths:
     post:
       operationId: NhiController_createCredential
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1468,6 +1786,12 @@ paths:
     get:
       operationId: NhiController_listCredentials
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1489,6 +1813,12 @@ paths:
     post:
       operationId: NhiController_revokeCredential
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1515,6 +1845,12 @@ paths:
     post:
       operationId: NhiController_rotateCredential
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1551,6 +1887,12 @@ paths:
     post:
       operationId: NhiController_ensureOAuthClient
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1583,6 +1925,12 @@ paths:
     get:
       operationId: NhiController_getOAuthClient
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1603,6 +1951,12 @@ paths:
     delete:
       operationId: NhiController_removeOAuthClient
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1624,6 +1978,12 @@ paths:
     post:
       operationId: NhiController_setCertificate
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1651,6 +2011,12 @@ paths:
     get:
       operationId: NhiController_getUsageStats
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1671,7 +2037,13 @@ paths:
   /admin/realms/{realmName}/webhooks:
     post:
       operationId: WebhooksController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1692,7 +2064,13 @@ paths:
         - Webhooks
     get:
       operationId: WebhooksController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of webhooks
@@ -1707,7 +2085,13 @@ paths:
     get:
       description: Each entry has the event `type`, its `category` (login, registration, admin, nhi) and a `description`. A webhook's `eventTypes` can also hold a wildcard such as `user.*`, or `*`.
       operationId: WebhooksController_eventTypes
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of event types
@@ -1722,6 +2106,12 @@ paths:
     get:
       operationId: WebhooksController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1742,6 +2132,12 @@ paths:
     put:
       operationId: WebhooksController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1770,6 +2166,12 @@ paths:
     patch:
       operationId: WebhooksController_partialUpdate
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1798,6 +2200,12 @@ paths:
     delete:
       operationId: WebhooksController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1819,6 +2227,12 @@ paths:
     post:
       operationId: WebhooksController_test
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1840,6 +2254,12 @@ paths:
     get:
       operationId: WebhooksController_deliveries
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -1860,7 +2280,13 @@ paths:
   /admin/realms/{realmName}/clients:
     post:
       operationId: ClientsController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -1881,7 +2307,13 @@ paths:
         - Clients
     get:
       operationId: ClientsController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of clients
@@ -1896,6 +2328,12 @@ paths:
     get:
       operationId: ClientsController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -1916,6 +2354,12 @@ paths:
     put:
       operationId: ClientsController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -1944,6 +2388,12 @@ paths:
     patch:
       operationId: ClientsController_partialUpdate
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -1972,6 +2422,12 @@ paths:
     delete:
       operationId: ClientsController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -1993,6 +2449,12 @@ paths:
     post:
       operationId: ClientsController_regenerateSecret
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -2014,6 +2476,12 @@ paths:
     get:
       operationId: ClientsController_getServiceAccount
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -2035,6 +2503,12 @@ paths:
     get:
       operationId: StepUpController_challenge
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: acr
           required: true
           in: query
@@ -2060,7 +2534,13 @@ paths:
   /realms/{realmName}/step-up/sms:
     post:
       operationId: StepUpController_sendSms
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '201':
           description: Code sent; returns the masked number
@@ -2074,7 +2554,13 @@ paths:
   /realms/{realmName}/step-up/verify:
     post:
       operationId: StepUpController_verify
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '201':
           description: Step-up verified; returns new ACR level and AMR
@@ -2404,7 +2890,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/auth:
     get:
       operationId: OAuthController_authorize
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '302':
           description: Redirect to login page or redirect_uri with authorization code
@@ -2415,7 +2907,13 @@ paths:
         - OAuth
     post:
       operationId: OAuthController_authorizePost
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '302':
           description: Redirect to login page or redirect_uri with authorization code
@@ -2525,7 +3023,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/magic-link/request:
     post:
       operationId: MagicLinkController_requestMagicLink
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2544,6 +3048,12 @@ paths:
     get:
       operationId: MagicLinkController_verifyMagicLink
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: token
           required: true
           in: query
@@ -2562,7 +3072,13 @@ paths:
   /admin/realms/{realmName}/identity-providers:
     post:
       operationId: IdentityProvidersController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2583,7 +3099,13 @@ paths:
         - Identity Providers
     get:
       operationId: IdentityProvidersController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of identity providers
@@ -2597,7 +3119,13 @@ paths:
   /admin/realms/{realmName}/identity-providers/saml-metadata:
     post:
       operationId: IdentityProvidersController_readSamlMetadata
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2620,6 +3148,12 @@ paths:
     get:
       operationId: IdentityProvidersController_findByAlias
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2640,6 +3174,12 @@ paths:
     put:
       operationId: IdentityProvidersController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2666,6 +3206,12 @@ paths:
     delete:
       operationId: IdentityProvidersController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2687,6 +3233,12 @@ paths:
     get:
       operationId: IdpMappersController_list
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2708,6 +3260,12 @@ paths:
       description: A claim (OIDC) or attribute (SAML) to a role, a group membership or a user attribute, applied at sign-in through the provider.
       operationId: IdpMappersController_create
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2739,6 +3297,12 @@ paths:
     get:
       operationId: IdpMappersController_get
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2764,6 +3328,12 @@ paths:
     put:
       operationId: IdpMappersController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2800,6 +3370,12 @@ paths:
       description: What the mapper gave (roles, groups, attribute values) stays; it is no longer taken back.
       operationId: IdpMappersController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -2825,7 +3401,13 @@ paths:
   /admin/realms/{realmName}/roles:
     post:
       operationId: RolesController_createRealmRole
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -2846,7 +3428,13 @@ paths:
         - Roles
     get:
       operationId: RolesController_findRealmRoles
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of realm roles
@@ -2861,6 +3449,12 @@ paths:
     get:
       operationId: RolesController_findRealmRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -2881,6 +3475,12 @@ paths:
     put:
       operationId: RolesController_updateRealmRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -2909,6 +3509,12 @@ paths:
     patch:
       operationId: RolesController_patchRealmRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -2937,6 +3543,12 @@ paths:
     delete:
       operationId: RolesController_deleteRealmRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -2959,6 +3571,12 @@ paths:
       description: Direct members only, realm and client roles (a client role has `client.clientId`). The role is composite when the list is not empty.
       operationId: RolesController_getRealmRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -2980,6 +3598,12 @@ paths:
       description: Whoever holds the role also holds every role it contains, transitively, in tokens, userinfo, introspection and authorization policies. Refused (400) when the change would create a cycle.
       operationId: RolesController_addRealmRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -3008,6 +3632,12 @@ paths:
     delete:
       operationId: RolesController_removeRealmRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: roleName
           required: true
           in: path
@@ -3035,6 +3665,12 @@ paths:
     post:
       operationId: RolesController_createClientRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3063,6 +3699,12 @@ paths:
     get:
       operationId: RolesController_findClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3084,6 +3726,12 @@ paths:
     get:
       operationId: RolesController_findClientRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3109,6 +3757,12 @@ paths:
     put:
       operationId: RolesController_updateClientRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3142,6 +3796,12 @@ paths:
     patch:
       operationId: RolesController_patchClientRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3175,6 +3835,12 @@ paths:
     delete:
       operationId: RolesController_deleteClientRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3201,6 +3867,12 @@ paths:
     get:
       operationId: RolesController_getClientRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3227,6 +3899,12 @@ paths:
       description: Refused (400) when the change would create a cycle.
       operationId: RolesController_addClientRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3260,6 +3938,12 @@ paths:
     delete:
       operationId: RolesController_removeClientRoleComposites
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -3293,6 +3977,12 @@ paths:
       description: 'Every realm and client role the user holds: assigned directly, through their groups (and those groups'' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`.'
       operationId: RolesController_getUserEffectiveRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3314,6 +4004,12 @@ paths:
     post:
       operationId: RolesController_assignRealmRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3342,6 +4038,12 @@ paths:
     get:
       operationId: RolesController_getUserRealmRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3362,6 +4064,12 @@ paths:
     delete:
       operationId: RolesController_removeUserRealmRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3389,6 +4097,12 @@ paths:
     post:
       operationId: RolesController_assignClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3422,6 +4136,12 @@ paths:
     get:
       operationId: RolesController_getUserClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3447,6 +4167,12 @@ paths:
     delete:
       operationId: RolesController_removeUserClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3478,7 +4204,13 @@ paths:
   /admin/realms/{realmName}/groups:
     post:
       operationId: GroupsController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -3499,7 +4231,13 @@ paths:
         - Groups
     get:
       operationId: GroupsController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of groups
@@ -3514,6 +4252,12 @@ paths:
     get:
       operationId: GroupsController_findById
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3534,6 +4278,12 @@ paths:
     put:
       operationId: GroupsController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3562,6 +4312,12 @@ paths:
     delete:
       operationId: GroupsController_delete
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3583,6 +4339,12 @@ paths:
     get:
       operationId: GroupsController_getMembers
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3604,6 +4366,12 @@ paths:
     post:
       operationId: GroupsController_addUserToGroupPost
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3629,6 +4397,12 @@ paths:
     put:
       operationId: GroupsController_addUserToGroupPut
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3654,6 +4428,12 @@ paths:
     delete:
       operationId: GroupsController_removeUserFromGroup
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3680,6 +4460,12 @@ paths:
     get:
       operationId: GroupsController_getUserGroups
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -3701,6 +4487,12 @@ paths:
     get:
       operationId: GroupsController_getGroupRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3721,6 +4513,12 @@ paths:
     post:
       operationId: GroupsController_assignRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3749,6 +4547,12 @@ paths:
     delete:
       operationId: GroupsController_removeRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3776,6 +4580,12 @@ paths:
     get:
       operationId: GroupsController_getGroupClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3802,6 +4612,12 @@ paths:
       description: Every member of the group (and of its sub-groups) gets these roles in the client's `resource_access` entry.
       operationId: GroupsController_assignClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3835,6 +4651,12 @@ paths:
     delete:
       operationId: GroupsController_removeClientRoles
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: groupId
           required: true
           in: path
@@ -3867,6 +4689,12 @@ paths:
     get:
       operationId: ConsentCategoriesController_findAll
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: includeDisabled
           required: true
           in: query
@@ -3884,7 +4712,13 @@ paths:
         - Consent Categories
     post:
       operationId: ConsentCategoriesController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -3909,6 +4743,12 @@ paths:
     get:
       operationId: ConsentCategoriesController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: categoryId
           required: true
           in: path
@@ -3929,6 +4769,12 @@ paths:
     put:
       operationId: ConsentCategoriesController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: categoryId
           required: true
           in: path
@@ -3955,6 +4801,12 @@ paths:
     delete:
       operationId: ConsentCategoriesController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: categoryId
           required: true
           in: path
@@ -3976,6 +4828,12 @@ paths:
     get:
       operationId: ConsentCategoriesController_stats
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: categoryId
           required: true
           in: path
@@ -3996,7 +4854,13 @@ paths:
   /admin/realms/{realmName}/consent-categories/portal/active:
     get:
       operationId: ConsentCategoriesController_getPortalCategories
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of portal categories
@@ -4070,7 +4934,13 @@ paths:
   /admin/realms/{realmName}/brute-force/locked-users:
     get:
       operationId: BruteForceController_getLockedUsers
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of locked users
@@ -4085,6 +4955,12 @@ paths:
     post:
       operationId: BruteForceController_unlockUser
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4105,7 +4981,13 @@ paths:
   /admin/realms/{realmName}/brute-force/blocked-ips:
     get:
       operationId: BruteForceController_getBlockedIps
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of blocked IPs
@@ -4120,6 +5002,12 @@ paths:
     post:
       operationId: BruteForceController_unblockIp
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: ip
           required: true
           in: path
@@ -4141,6 +5029,12 @@ paths:
     post:
       operationId: BruteForceAttackDetectionController_unlockUser
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4162,6 +5056,12 @@ paths:
     get:
       operationId: MfaController_getMfaStatus
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4183,6 +5083,12 @@ paths:
     delete:
       operationId: MfaController_resetMfa
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4212,6 +5118,12 @@ paths:
     get:
       operationId: MfaController_listPasskeys
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4233,6 +5145,12 @@ paths:
     delete:
       operationId: MfaController_removePasskey
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4259,6 +5177,12 @@ paths:
     delete:
       operationId: MfaController_resetTotp
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -4280,6 +5204,12 @@ paths:
     delete:
       operationId: MfaController_resetSms
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -5761,8 +6691,6 @@ paths:
                           type: boolean
                         editMode:
                           type: string
-                        syncRegistrations:
-                          type: boolean
                         removeMissing:
                           type: string
                         pageSize:
@@ -7080,8 +8008,6 @@ paths:
                           type: boolean
                         editMode:
                           type: string
-                        syncRegistrations:
-                          type: boolean
                         removeMissing:
                           type: string
                         pageSize:
@@ -8404,8 +9330,6 @@ paths:
                         type: boolean
                       editMode:
                         type: string
-                      syncRegistrations:
-                        type: boolean
                       removeMissing:
                         type: string
                       pageSize:
@@ -9449,7 +10373,13 @@ paths:
   /admin/realms/{realmName}/users:
     post:
       operationId: UsersController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -9471,6 +10401,12 @@ paths:
     get:
       operationId: UsersController_findAll
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: exact
           required: false
           in: query
@@ -9539,6 +10475,12 @@ paths:
     get:
       operationId: UsersController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9559,6 +10501,12 @@ paths:
     put:
       operationId: UsersController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9587,6 +10535,12 @@ paths:
     patch:
       operationId: UsersController_partialUpdate
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9615,6 +10569,12 @@ paths:
     delete:
       operationId: UsersController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9636,6 +10596,12 @@ paths:
     put:
       operationId: UsersController_resetPassword
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9665,6 +10631,12 @@ paths:
     post:
       operationId: UsersController_sendVerificationEmail
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9686,6 +10658,12 @@ paths:
     get:
       operationId: UsersController_getOfflineSessions
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9707,6 +10685,12 @@ paths:
     delete:
       operationId: UsersController_revokeOfflineSession
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9733,6 +10717,12 @@ paths:
     get:
       operationId: UsersController_getUserConsents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9753,6 +10743,12 @@ paths:
     delete:
       operationId: UsersController_revokeAllUserConsents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9774,6 +10770,12 @@ paths:
     get:
       operationId: UsersController_getUserConsentHistory
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9805,6 +10807,12 @@ paths:
     delete:
       operationId: UsersController_revokeUserConsentForClient
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -9831,7 +10839,13 @@ paths:
     post:
       description: 'Needs an initial access token (`Authorization: Bearer`) unless the realm allows open registration. The realm’s registration policy limits the grant types, redirect URI hosts, scopes and token endpoint auth methods. The response carries the client secret (secret methods) and a registration access token, both shown only once.'
       operationId: ClientRegistrationController_register
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '201':
           description: Client registered
@@ -9853,6 +10867,12 @@ paths:
       description: Needs the client’s registration access token.
       operationId: ClientRegistrationController_read
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -9872,6 +10892,12 @@ paths:
       description: 'Replaces the registration with the request’s metadata (with `client_id`); left-out fields return to their defaults. Answers with a new registration access token: the one sent stops working.'
       operationId: ClientRegistrationController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -9892,6 +10918,12 @@ paths:
     delete:
       operationId: ClientRegistrationController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -9911,7 +10943,13 @@ paths:
     post:
       description: 'The response carries the token itself (`token`), the only time it is shown: only its SHA-256 is stored. Send it as `Authorization: Bearer <token>` to the registration endpoint. Each registration uses one of its `count` uses.'
       operationId: InitialAccessTokensController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -9928,7 +10966,13 @@ paths:
         - Client Registration
     get:
       operationId: InitialAccessTokensController_list
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Initial access tokens
@@ -9941,6 +10985,12 @@ paths:
     delete:
       operationId: InitialAccessTokensController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -9960,6 +11010,12 @@ paths:
     get:
       operationId: ClientTlsCertificatesController_list
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -9979,6 +11035,12 @@ paths:
       description: Returns the certificate x5tS256 (RFC 8705 x5t#S256). Refuses a private key, several certificates and an expired certificate.
       operationId: ClientTlsCertificatesController_add
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -10006,6 +11068,12 @@ paths:
     get:
       operationId: ClientTlsCertificatesController_get
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -10027,6 +11095,12 @@ paths:
     delete:
       operationId: ClientTlsCertificatesController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -10048,7 +11122,13 @@ paths:
   /admin/realms/{realmName}/tls-trust-anchors:
     get:
       operationId: RealmTlsTrustAnchorsController_list
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: ''
@@ -10060,7 +11140,13 @@ paths:
     post:
       description: Must be a CA certificate (basicConstraints cA, keyCertSign) without nameConstraints or unsupported critical extensions.
       operationId: RealmTlsTrustAnchorsController_add
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -10083,6 +11169,12 @@ paths:
     get:
       operationId: RealmTlsTrustAnchorsController_get
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -10099,6 +11191,12 @@ paths:
     delete:
       operationId: RealmTlsTrustAnchorsController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -10115,7 +11213,13 @@ paths:
   /admin/realms/{realmName}/tls-revoked-certificates:
     get:
       operationId: TlsRevokedCertificatesController_list
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: ''
@@ -10127,7 +11231,13 @@ paths:
     post:
       description: By certificatePem, by x5tS256, or by issuerDn with serialNumber. Applies to both certificate methods and to every certificate in a tls_client_auth path. Takes effect on the next request.
       operationId: TlsRevokedCertificatesController_add
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -10148,6 +11258,12 @@ paths:
     get:
       operationId: TlsRevokedCertificatesController_get
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -10164,6 +11280,12 @@ paths:
     delete:
       operationId: TlsRevokedCertificatesController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -10181,6 +11303,12 @@ paths:
     get:
       operationId: BrokerController_login
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10233,6 +11361,12 @@ paths:
     get:
       operationId: BrokerController_callback
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10260,6 +11394,12 @@ paths:
     get:
       operationId: BrokerController_samlMetadata
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10277,6 +11417,12 @@ paths:
     get:
       operationId: BrokerController_samlStart
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10294,6 +11440,12 @@ paths:
     post:
       operationId: BrokerController_samlAcs
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10311,6 +11463,12 @@ paths:
     get:
       operationId: BrokerController_samlComplete
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: alias
           required: true
           in: path
@@ -10325,7 +11483,13 @@ paths:
   /admin/realms/{realmName}/organizations:
     post:
       operationId: OrganizationsController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -10346,7 +11510,13 @@ paths:
         - Organizations
     get:
       operationId: OrganizationsController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of organizations
@@ -10361,6 +11531,12 @@ paths:
     get:
       operationId: OrganizationsController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10381,6 +11557,12 @@ paths:
     put:
       operationId: OrganizationsController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10407,6 +11589,12 @@ paths:
     delete:
       operationId: OrganizationsController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10428,6 +11616,12 @@ paths:
     get:
       operationId: OrganizationsController_listMembers
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10448,6 +11642,12 @@ paths:
     post:
       operationId: OrganizationsController_addMember
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10477,6 +11677,12 @@ paths:
     put:
       operationId: OrganizationsController_updateMemberRole
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10508,6 +11714,12 @@ paths:
     delete:
       operationId: OrganizationsController_removeMember
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10534,6 +11746,12 @@ paths:
     get:
       operationId: OrganizationsController_listInvitations
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10555,6 +11773,12 @@ paths:
       description: 'Emails the invited address a link to accept (when the realm has email set up: `emailSent`). The response carries the token and the link once; only a hash of the token is stored.'
       operationId: OrganizationsController_createInvitation
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10585,6 +11809,12 @@ paths:
       description: 'Deletes an invitation that has not been accepted: its link stops working.'
       operationId: OrganizationsController_revokeInvitation
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10614,6 +11844,12 @@ paths:
       description: Invited users accept invitations themselves from the link in the invitation email (the account console); this is for an application that accepts on their behalf.
       operationId: OrganizationsController_acceptInvitation
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10640,6 +11876,12 @@ paths:
     post:
       operationId: OrganizationsController_initiateDomainVerification
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10669,6 +11911,12 @@ paths:
     post:
       operationId: OrganizationsController_verifyDomain
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10698,6 +11946,12 @@ paths:
     get:
       operationId: OrganizationsController_listSsoConnections
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10718,6 +11972,12 @@ paths:
     post:
       operationId: OrganizationsController_createSsoConnection
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10747,6 +12007,12 @@ paths:
     get:
       operationId: OrganizationsController_getSsoConnection
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10772,6 +12038,12 @@ paths:
     put:
       operationId: OrganizationsController_updateSsoConnection
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10803,6 +12075,12 @@ paths:
     delete:
       operationId: OrganizationsController_deleteSsoConnection
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -10828,7 +12106,13 @@ paths:
   /admin/realms/{realmName}/client-scopes:
     get:
       operationId: ClientScopesController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of client scopes
@@ -10841,7 +12125,13 @@ paths:
         - Client Scopes
     post:
       operationId: ClientScopesController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -10864,6 +12154,12 @@ paths:
     get:
       operationId: ClientScopesController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10884,6 +12180,12 @@ paths:
     put:
       operationId: ClientScopesController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10910,6 +12212,12 @@ paths:
     delete:
       operationId: ClientScopesController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10931,6 +12239,12 @@ paths:
     get:
       operationId: ClientScopesController_getMappers
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10951,6 +12265,12 @@ paths:
     post:
       operationId: ClientScopesController_addMapper
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10974,6 +12294,12 @@ paths:
     put:
       operationId: ClientScopesController_updateMapper
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -10999,6 +12325,12 @@ paths:
     delete:
       operationId: ClientScopesController_removeMapper
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: scopeId
           required: true
           in: path
@@ -11025,6 +12357,12 @@ paths:
     get:
       operationId: ClientScopesController_getDefaultScopes
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11045,6 +12383,12 @@ paths:
     post:
       operationId: ClientScopesController_assignDefaultScope
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11074,6 +12418,12 @@ paths:
     delete:
       operationId: ClientScopesController_removeDefaultScope
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11100,6 +12450,12 @@ paths:
     get:
       operationId: ClientScopesController_getOptionalScopes
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11120,6 +12476,12 @@ paths:
     post:
       operationId: ClientScopesController_assignOptionalScope
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11149,6 +12511,12 @@ paths:
     delete:
       operationId: ClientScopesController_removeOptionalScope
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: clientId
           required: true
           in: path
@@ -11174,7 +12542,13 @@ paths:
   /realms/{realmName}/protocol/openid-connect/auth/device:
     post:
       operationId: DeviceController_initiateDevice
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Device authorization response with device_code and user_code
@@ -11186,7 +12560,13 @@ paths:
   /realms/{realmName}/device:
     get:
       operationId: DeviceController_devicePage
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: HTML page where the user enters the code shown on the device
@@ -11197,7 +12577,13 @@ paths:
         - Device Authorization
     post:
       operationId: DeviceController_submitCode
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: 'Code invalid, expired or already used: the page again'
@@ -11394,6 +12780,12 @@ paths:
     get:
       operationId: EventsController_getLoginEvents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: type
           required: true
           in: query
@@ -11441,7 +12833,13 @@ paths:
         - Events
     delete:
       operationId: EventsController_clearLoginEvents
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '204':
           description: Login events cleared
@@ -11456,6 +12854,12 @@ paths:
     get:
       operationId: EventsController_exportLoginEvents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: format
           required: false
           in: query
@@ -11530,6 +12934,12 @@ paths:
     get:
       operationId: EventsController_getAdminEvents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: operationType
           required: true
           in: query
@@ -11574,7 +12984,13 @@ paths:
     get:
       description: Every admin event is chained to the one before it by a SHA-256 hash. This walks the chain from its anchor (where retention or a clear cut it) to its head and reports the first row that was changed (modified), deleted, inserted or reordered (linkage), and rows missing at the end (truncated). pending counts events not hashed yet (the backfill of events recorded before 0.23.0). Keep head.hash somewhere else to catch a rewrite of the whole chain.
       operationId: EventsController_verifyAdminEvents
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: The verification result (ok, checked, firstBreak, head)
@@ -11589,6 +13005,12 @@ paths:
     get:
       operationId: EventsController_exportAdminEvents
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: format
           required: false
           in: query
@@ -11662,7 +13084,13 @@ paths:
   /admin/realms/{realmName}/audit-streams:
     post:
       operationId: EventsController_createStream
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -11683,7 +13111,13 @@ paths:
         - Events
     get:
       operationId: EventsController_listStreams
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of audit streams
@@ -11698,6 +13132,12 @@ paths:
     get:
       operationId: EventsController_getStream
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11718,6 +13158,12 @@ paths:
     put:
       operationId: EventsController_updateStream
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11746,6 +13192,12 @@ paths:
     delete:
       operationId: EventsController_removeStream
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11797,7 +13249,13 @@ paths:
   /admin/realms/{realmName}/saml-service-providers:
     post:
       operationId: SamlSpAdminController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -11818,7 +13276,13 @@ paths:
         - SAML Service Providers
     get:
       operationId: SamlSpAdminController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Array of SAML service providers in the realm
@@ -11832,7 +13296,13 @@ paths:
   /admin/realms/{realmName}/saml-service-providers/metadata:
     post:
       operationId: SamlSpAdminController_readMetadata
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -11855,6 +13325,12 @@ paths:
     get:
       operationId: SamlSpAdminController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11875,6 +13351,12 @@ paths:
     put:
       operationId: SamlSpAdminController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11903,6 +13385,12 @@ paths:
     delete:
       operationId: SamlSpAdminController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -11925,6 +13413,12 @@ paths:
       description: 'Generates access/refresh tokens for the target user with impersonation claims. The resulting tokens carry an `act.sub` claim (RFC 8693) identifying the admin, and an `impersonated: true` claim. Requires impersonation to be enabled on the realm. The admin identity is derived from the authenticated session, not the request body.'
       operationId: ImpersonationController_startImpersonation
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -11946,7 +13440,13 @@ paths:
     post:
       description: Revokes the impersonation session tokens and marks the session as ended. Logs an IMPERSONATION_END event. The admin identity is derived from the authenticated session.
       operationId: ImpersonationController_endImpersonation
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -11968,7 +13468,13 @@ paths:
   /admin/realms/{realmName}/stats:
     get:
       operationId: StatsController_getStats
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Realm dashboard statistics
@@ -11982,7 +13488,13 @@ paths:
   /admin/realms/{realmName}/stats/consents:
     get:
       operationId: StatsController_getConsentStats
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Realm consent statistics
@@ -11996,7 +13508,13 @@ paths:
   /admin/realms/{realmName}/stats/failed-login-heatmap:
     get:
       operationId: StatsController_getFailedLoginHeatmap
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Failed-login heatmap
@@ -12041,7 +13559,13 @@ paths:
   /admin/realms/{realmName}/policies:
     post:
       operationId: AuthorizationController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12062,7 +13586,13 @@ paths:
         - Authorization (ABAC Policies)
     get:
       operationId: AuthorizationController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Array of ABAC policies
@@ -12077,6 +13607,12 @@ paths:
     get:
       operationId: AuthorizationController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -12097,6 +13633,12 @@ paths:
     put:
       operationId: AuthorizationController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -12125,6 +13667,12 @@ paths:
     delete:
       operationId: AuthorizationController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -12146,7 +13694,13 @@ paths:
     post:
       description: 'Evaluates all enabled policies in the realm and returns a final ALLOW/DENY decision together with reasoning (which policies matched and why). A testing tool: the caller supplies the whole subject, so it can try a policy against any attributes. Applications ask `POST /realms/{realm}/authz/decision` instead, where the server builds the subject from the user; `decide` here does the same for a stored user.'
       operationId: AuthorizationController_evaluate
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12169,7 +13723,13 @@ paths:
     post:
       description: 'Builds the subject from the user (attributes, roles, groups, organizations) exactly as the application decision API (`POST /realms/{realm}/authz/decision`) does, without token claims, and returns the decision (PERMIT, DENY or NOT_APPLICABLE), the deciding policy ids and the subject that was evaluated. With `clientId`, that client''s scoped policies apply too. Unlike `evaluate`, the subject cannot be made up: use `evaluate` to try a policy against any attributes.'
       operationId: AuthorizationController_decide
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12193,6 +13753,12 @@ paths:
       description: Evaluates only the specified policy and returns detailed condition results. Useful for debugging policy logic without considering other realm policies.
       operationId: AuthorizationController_test
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -12222,7 +13788,13 @@ paths:
     post:
       description: 'The calling client authenticates as at the token endpoint (client_secret_basic, client_secret_post, private_key_jwt or a certificate; public clients cannot ask). `subject_token` is the user''s access token: active, of this realm, and issued to the calling client or meant for it (`aud`). The server builds the subject from the user and the token; the body has the action, the resource and the environment, or a batch of them in `requests`. The answer is `{ decision, policies }`, or `{ results: [...] }` for a batch, where `decision` is PERMIT, DENY or NOT_APPLICABLE (no policy matched).'
       operationId: AuthzDecisionController_decision
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12749,7 +14321,13 @@ paths:
   /realms/{realmName}/registration/register:
     post:
       operationId: RegistrationController_register
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12773,7 +14351,13 @@ paths:
   /realms/{realmName}/registration/verify-email:
     post:
       operationId: RegistrationController_verifyEmail
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12791,7 +14375,13 @@ paths:
   /realms/{realmName}/registration/resend-verification:
     post:
       operationId: RegistrationController_resendVerification
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12807,7 +14397,13 @@ paths:
   /realms/{realmName}/registration/fields:
     get:
       operationId: RegistrationController_getPublicRegistrationFields
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of enabled registration fields
@@ -12818,6 +14414,12 @@ paths:
     get:
       operationId: RegistrationController_getPendingRegistrations
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: skip
           required: false
           in: query
@@ -12840,6 +14442,12 @@ paths:
     post:
       operationId: RegistrationController_approveRegistration
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -12865,6 +14473,12 @@ paths:
     post:
       operationId: RegistrationController_rejectRegistration
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: userId
           required: true
           in: path
@@ -12889,7 +14503,13 @@ paths:
   /realms/{realmName}/registration/admin/fields:
     get:
       operationId: RegistrationController_getAllRegistrationFields
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of all registration fields
@@ -12900,7 +14520,13 @@ paths:
         - Registration
     post:
       operationId: RegistrationController_createRegistrationField
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -12919,6 +14545,12 @@ paths:
     put:
       operationId: RegistrationController_updateRegistrationField
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: fieldId
           required: true
           in: path
@@ -12943,6 +14575,12 @@ paths:
     delete:
       operationId: RegistrationController_deleteRegistrationField
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: fieldId
           required: true
           in: path
@@ -12961,12 +14599,7 @@ paths:
   /scim/v2/ServiceProviderConfig:
     get:
       operationId: ScimController_getServiceProviderConfig
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name (on the realm-scoped routes)
-          schema: {}
+      parameters: []
       responses:
         '200':
           description: Service provider configuration
@@ -12976,12 +14609,7 @@ paths:
   /scim/v2/Schemas:
     get:
       operationId: ScimController_getSchemas
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name (on the realm-scoped routes)
-          schema: {}
+      parameters: []
       responses:
         '200':
           description: List of all schemas
@@ -12997,11 +14625,6 @@ paths:
           in: path
           schema:
             type: string
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name (on the realm-scoped routes)
-          schema: {}
       responses:
         '200':
           description: Schema details
@@ -13011,12 +14634,7 @@ paths:
   /scim/v2/ResourceTypes:
     get:
       operationId: ScimController_getResourceTypes
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name (on the realm-scoped routes)
-          schema: {}
+      parameters: []
       responses:
         '200':
           description: List of all resource types
@@ -13032,11 +14650,6 @@ paths:
           in: path
           schema:
             type: string
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name (on the realm-scoped routes)
-          schema: {}
       responses:
         '200':
           description: Resource type details
@@ -13524,7 +15137,13 @@ paths:
   /admin/realms/{realmName}/scim/tokens:
     post:
       operationId: ScimProvisioningController_createToken
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -13543,7 +15162,13 @@ paths:
         - SCIM Provisioning (Admin)
     get:
       operationId: ScimProvisioningController_getTokens
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of SCIM tokens
@@ -13556,6 +15181,12 @@ paths:
     get:
       operationId: ScimProvisioningController_getToken
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: tokenId
           required: true
           in: path
@@ -13574,6 +15205,12 @@ paths:
     delete:
       operationId: ScimProvisioningController_deleteToken
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: tokenId
           required: true
           in: path
@@ -13593,6 +15230,12 @@ paths:
     put:
       operationId: ScimProvisioningController_revokeToken
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: tokenId
           required: true
           in: path
@@ -13612,6 +15255,12 @@ paths:
     put:
       operationId: ScimProvisioningController_enableToken
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: tokenId
           required: true
           in: path
@@ -13631,6 +15280,12 @@ paths:
     put:
       operationId: ScimProvisioningController_disableToken
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: tokenId
           required: true
           in: path
@@ -13649,7 +15304,13 @@ paths:
   /admin/realms/{realmName}/scim/attribute-mappings:
     get:
       operationId: ScimProvisioningController_getAttributeMappings
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of attribute mappings
@@ -13660,7 +15321,13 @@ paths:
         - SCIM Provisioning (Admin)
     post:
       operationId: ScimProvisioningController_createAttributeMapping
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '201':
           description: Mapping created
@@ -13673,6 +15340,12 @@ paths:
     delete:
       operationId: ScimProvisioningController_deleteAttributeMapping
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: mappingId
           required: true
           in: path
@@ -13689,7 +15362,13 @@ paths:
   /admin/realms/{realmName}/scim/status:
     get:
       operationId: ScimProvisioningController_getStatus
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: SCIM configuration status
@@ -14193,7 +15872,13 @@ paths:
   /admin/realms/{realmName}/risk-policies:
     post:
       operationId: RiskPolicyController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '201':
           description: Policy created
@@ -14210,7 +15895,13 @@ paths:
         - Continuous Verification (Risk Policies)
     get:
       operationId: RiskPolicyController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: Array of continuous risk policies
@@ -14225,6 +15916,12 @@ paths:
     get:
       operationId: RiskPolicyController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -14245,6 +15942,12 @@ paths:
     put:
       operationId: RiskPolicyController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -14267,6 +15970,12 @@ paths:
     delete:
       operationId: RiskPolicyController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -14289,6 +15998,12 @@ paths:
       description: Toggles the enabled state of the specified policy.
       operationId: RiskPolicyController_toggle
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -14311,6 +16026,12 @@ paths:
       description: Updates the priority value of the specified policy.
       operationId: RiskPolicyController_reorder
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: id
           required: true
           in: path
@@ -14651,7 +16372,13 @@ paths:
     post:
       description: Returns the callback URL to register on the OAuth client, and whether it already is.
       operationId: ProxyApplicationsController_create
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -14676,7 +16403,13 @@ paths:
         - Proxy Applications
     get:
       operationId: ProxyApplicationsController_findAll
-      parameters: []
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
       responses:
         '200':
           description: List of proxy applications
@@ -14691,6 +16424,12 @@ paths:
     get:
       operationId: ProxyApplicationsController_findOne
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -14712,6 +16451,12 @@ paths:
       description: The slug is immutable — it is baked into the reverse proxy config, so renaming it here would silently break a working deployment. Delete and recreate instead.
       operationId: ProxyApplicationsController_update
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -14741,6 +16486,12 @@ paths:
       description: Its live proxy sessions are deleted with it.
       operationId: ProxyApplicationsController_remove
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -14763,6 +16514,12 @@ paths:
       description: Forces all users back through login on their next request, without deleting the application.
       operationId: ProxyApplicationsController_revokeSessions
       parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
         - name: slug
           required: true
           in: path
@@ -15027,10 +16784,6 @@ components:
             - READ_ONLY
             - WRITABLE
           description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
         removeMissing:
           type: string
           default: disable
@@ -15120,10 +16873,6 @@ components:
             - READ_ONLY
             - WRITABLE
           description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
         removeMissing:
           type: string
           default: disable
@@ -15715,9 +17464,22 @@ components:
         jwtAudience:
           type: string
           description: 'JWT credentials: the `aud` the identity''s assertions must carry. Default: the realm''s issuer or token endpoint URL.'
+        jwtSubject:
+          type: string
+          description: 'JWT credentials: the `sub` the identity''s assertions carry, for a workload identity issued elsewhere (a Kubernetes service account token: `system:serviceaccount:<namespace>:<name>`). Needs jwtIssuer; no other identity of the realm may expect the same jwtIssuer and jwtSubject. Default: the identity''s id.'
+          example: system:serviceaccount:payments:billing-bot
+        jwtMaxAssertionLifetime:
+          type: number
+          description: 'JWT credentials: how far ahead, in seconds, the `exp` of an assertion may be (60 to 86400). Each `jti` is still accepted once, until the assertion expires. Default: 300 (five minutes).'
+          minimum: 60
+          maximum: 86400
+          example: 3600
+        jwksFromIssuer:
+          type: boolean
+          description: 'JWT credentials: find the keys through OpenID Connect discovery of jwtIssuer (an https URL): its `/.well-known/openid-configuration` is fetched when the credential is created, and its `jwks_uri` stored as the credential''s jwksUri. For a Kubernetes cluster whose service account issuer is published (EKS, GKE, AKS, or the API server''s discovery endpoint). Instead of jwks, jwksUri and publicKeyPem.'
         jwks:
           type: object
-          description: 'JWT credentials: the public keys the identity''s assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri and publicKeyPem.'
+          description: 'JWT credentials: the public keys the identity''s assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri, publicKeyPem and jwksFromIssuer.'
           example:
             keys:
               - kty: EC

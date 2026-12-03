@@ -2865,6 +2865,13 @@ model NhiCredential {
   jwtSigningAlgorithm String?           @map("jwt_signing_algorithm")
   jwtIssuer           String?           @map("jwt_issuer")
   jwtAudience         String?           @map("jwt_audience")
+  /// JWT credentials: the `sub` the assertions carry when it is not the
+  /// identity's id (a workload identity issued elsewhere, e.g. a Kubernetes
+  /// service account token); needs jwtIssuer.
+  jwtSubject          String?           @map("jwt_subject")
+  /// JWT credentials: the latest `exp` accepted, in seconds from now
+  /// (60 to 86400). Null: 300.
+  jwtMaxAssertionLifetime Int?          @map("jwt_max_assertion_lifetime")
   /// JWT credentials: the public keys the identity's assertions are signed
   /// with, an inline JWK Set or a URL to fetch one from (exactly one).
   jwks                Json?
@@ -2911,6 +2918,7 @@ model NhiCredential {
   @@unique([nhiIdentityId, name])
   @@index([nhiIdentityId])
   @@index([realmId, certThumbprintS256])
+  @@index([realmId, jwtSubject])
   @@index([keyPrefix])
   @@index([expiresAt])
   @@map("nhi_credentials")

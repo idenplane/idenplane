@@ -439,6 +439,57 @@ describe('NhiService', () => {
       );
     });
 
+    it('creates a JWT credential for a workload token issued elsewhere: jwtSubject and a longer assertion lifetime', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiCredential.findFirst.mockResolvedValue(null);
+      prisma.nhiCredential.create.mockImplementation(async (args: any) => ({
+        ...mockCredential,
+        ...args.data,
+      }));
+
+      await service.createCredential(mockRealm, 'nhi-uuid-1', {
+        credentialType: 'JWT',
+        name: 'k8s',
+        jwtIssuer: 'https://kubernetes.default.svc',
+        jwtSubject: 'system:serviceaccount:payments:billing',
+        jwtMaxAssertionLifetime: 3600,
+        jwksUri: 'https://k8s.example.com/openid/v1/jwks',
+      });
+
+      expect(prisma.nhiCredential.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          credentialType: 'JWT',
+          jwtIssuer: 'https://kubernetes.default.svc',
+          jwtSubject: 'system:serviceaccount:payments:billing',
+          nhiIdentityId: { not: 'nhi-uuid-1' },
+        },
+        select: { id: true },
+      });
+      expect(prisma.nhiCredential.create.mock.calls[0][0].data).toMatchObject({
+        jwtSubject: 'system:serviceaccount:payments:billing',
+        jwtMaxAssertionLifetime: 3600,
+      });
+      expect(prisma.nhiCredential.create.mock.calls[0][0].select).toMatchObject(
+        { jwtSubject: true, jwtMaxAssertionLifetime: true },
+      );
+    });
+
+    it("refuses a jwtIssuer and jwtSubject another identity's credential already expects", async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiCredential.findFirst.mockResolvedValue({ id: 'other' });
+      await expect(
+        service.createCredential(mockRealm, 'nhi-uuid-1', {
+          credentialType: 'JWT',
+          name: 'k8s',
+          jwtIssuer: 'https://kubernetes.default.svc',
+          jwtSubject: 'system:serviceaccount:payments:billing',
+          jwksUri: 'https://k8s.example.com/openid/v1/jwks',
+        }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.nhiCredential.create).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['a JWT credential without keys', { credentialType: 'JWT' }],
       [
@@ -448,6 +499,22 @@ describe('NhiService', () => {
       [
         'an allowedIpRanges entry that is no address or block',
         { credentialType: 'API_KEY', allowedIpRanges: ['office'] },
+      ],
+      [
+        'a jwtSubject without a jwtIssuer',
+        {
+          credentialType: 'JWT',
+          jwtSubject: 'system:serviceaccount:ns:app',
+          jwksUri: 'https://x.example.com/jwks',
+        },
+      ],
+      [
+        'a JWT assertion lifetime on an API_KEY credential',
+        { credentialType: 'API_KEY', jwtMaxAssertionLifetime: 3600 },
+      ],
+      [
+        'JWT fields on a certificate credential',
+        { credentialType: 'CERTIFICATE', jwtSubject: 'x' },
       ],
     ])('refuses %s', async (_n, dto) => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
