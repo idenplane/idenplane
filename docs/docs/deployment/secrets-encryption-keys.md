@@ -26,7 +26,7 @@ Every encrypted value starts with `ek1.` and the 8-character id of its key (deri
 
 A start with decrypt-only keys does not move anything: it checks that some configured key opens the `encryption_key_check` row (or refuses to start, writing nothing) and encrypts any secret still stored in plaintext. Values under a decrypt-only key stay where they are until you run the re-encryption job.
 
-To see what is configured, as a super-admin of the master realm or with the admin API key:
+To see what is configured, as a super-admin of the master realm, with the admin API key, or with a [scoped admin API key](../security/scoped-admin-api-keys.md) for all realms with `admin-accounts:read` (starting the job below needs `admin-accounts:write`):
 
 ```bash
 curl https://idp.example.com/admin/secrets/keys -H "x-admin-api-key: $ADMIN_API_KEY"
