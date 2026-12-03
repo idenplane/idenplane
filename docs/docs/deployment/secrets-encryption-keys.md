@@ -7,7 +7,7 @@ description: Rotate the key that encrypts stored secrets without downtime, re-en
 
 # Secrets Encryption Keys
 
-Idenplane encrypts every secret it must read back later (signing keys, identity provider and LDAP secrets, SMTP and provider credentials, audit stream headers, SSO connection secrets, webhook secrets, TOTP seeds, SMS phone numbers, NHI private keys) with AES-256-GCM. [Production → Encryption at rest](production.md#encryption-at-rest) lists them all. This page covers the keys:
+Idenplane encrypts every secret it must read back later (signing keys, SAML identity providers' SP encryption keys, identity provider and LDAP secrets, SMTP and provider credentials, audit stream headers, SSO connection secrets, webhook secrets, TOTP seeds, SMS phone numbers, NHI private keys) with AES-256-GCM. [Production → Encryption at rest](production.md#encryption-at-rest) lists them all. This page covers the keys:
 
 - **the key ring**: one _active_ key encrypts; any number of _decrypt-only_ keys still read what they encrypted, so a key is replaced without downtime;
 - **the re-encryption job**: an admin moves every stored secret to the active key, in batches, while the server runs;

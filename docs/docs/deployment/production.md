@@ -59,6 +59,7 @@ Keep them in a secret manager, not in a file on the server:
 - audit log stream HTTP header values;
 - secret-named keys of organization SSO connection configs (`clientSecret`, `password`, `privateKey`, `…Token`, `apiKey` and the like);
 - realm signing keys (the private key that signs tokens and SAML assertions);
+- the SP encryption private keys of SAML identity providers (they decrypt encrypted assertions);
 - TOTP seeds, SMS factor phone numbers, NHI private keys and webhook signing secrets;
 - the SMTP password entered in the setup wizard.
 
