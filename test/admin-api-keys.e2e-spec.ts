@@ -261,6 +261,82 @@ describe('Scoped admin API keys (e2e)', () => {
     });
   });
 
+  describe('routes of the other 0.24.0 features', () => {
+    it('reaches the secrets encryption keys only for all realms with admin-accounts', async () => {
+      const adminsRead = await createKey({
+        name: `${PREFIX}secrets-read`,
+        permissions: ['admin-accounts:read'],
+        allRealms: true,
+      });
+      const adminsWrite = await createKey({
+        name: `${PREFIX}secrets-write`,
+        permissions: ['admin-accounts:write'],
+        allRealms: true,
+      });
+      // A key limited to realms, or without admin-accounts, never.
+      const limited = await as(readerA.key).get('/admin/secrets/keys');
+      expect([limited.status, limited.body.code]).toEqual([
+        403,
+        'admin_api_key_scope',
+      ]);
+      const other = await as(everywhere.key).get('/admin/secrets/keys');
+      expect([other.status, other.body.message]).toEqual([
+        403,
+        'This API key does not allow this action: requires admin-accounts:read',
+      ]);
+      await as(everywhere.key)
+        .post('/admin/secrets/reencrypt', { dryRun: true })
+        .expect(403);
+
+      const listed = await as(adminsRead.key)
+        .get('/admin/secrets/keys')
+        .expect(200);
+      expect(listed.body.activeKeyId).toEqual(expect.any(String));
+      await as(adminsRead.key).get('/admin/secrets/reencrypt').expect(200);
+      const readOnly = await as(adminsRead.key).post(
+        '/admin/secrets/reencrypt',
+        { dryRun: true },
+      );
+      expect([readOnly.status, readOnly.body.message]).toEqual([
+        403,
+        'This API key does not allow this action: requires admin-accounts:write',
+      ]);
+      // Past authorization, the job refuses a batch size out of bounds: no
+      // job starts here.
+      await as(adminsWrite.key)
+        .post('/admin/secrets/reencrypt', { dryRun: true, batchSize: 1 })
+        .expect(400);
+    });
+
+    it('manages initial access tokens for dynamic client registration with clients:write', async () => {
+      const reader = await createKey({
+        name: `${PREFIX}iat-read`,
+        permissions: ['clients:read'],
+        realms: [REALM_A],
+      });
+      const writer = await createKey({
+        name: `${PREFIX}iat-write`,
+        permissions: ['clients:write'],
+        realms: [REALM_A],
+      });
+      const path = `/admin/realms/${REALM_A}/clients-initial-access`;
+      await as(reader.key).get(path).expect(200);
+      const refused = await as(reader.key).post(path, { count: 1 });
+      expect([refused.status, refused.body.message]).toEqual([
+        403,
+        'This API key does not allow this action: requires clients:write',
+      ]);
+      const created = await as(writer.key).post(path, { count: 1 }).expect(201);
+      expect(created.body.token).toEqual(expect.any(String));
+      // Another realm stays out of reach.
+      await as(writer.key)
+        .post(`/admin/realms/${REALM_B}/clients-initial-access`, { count: 1 })
+        .expect(403);
+      await as(reader.key).del(`${path}/${created.body.id}`).expect(403);
+      await as(writer.key).del(`${path}/${created.body.id}`).expect(204);
+    });
+  });
+
   describe('keys made by a key', () => {
     it('creates a key with less power, never more', async () => {
       const k = as(keyMaker.key);

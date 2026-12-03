@@ -100,6 +100,10 @@ describe('admin permissions', () => {
       ['/admin/api-keys', 'api-keys'],
       ['/admin/api-keys/:id/revoke', 'api-keys'],
       ['/setup-wizard/state', 'system'],
+      ['/admin/secrets/keys', 'admin-accounts'],
+      ['/admin/secrets/reencrypt', 'admin-accounts'],
+      ['/admin/realms/:realmName/clients-initial-access', 'clients'],
+      ['/admin/realms/:realmName/clients-initial-access/:id', 'clients'],
     ])('%s is %s', (path, resource) => {
       expect(resourceOfPath(path)).toBe(resource);
     });

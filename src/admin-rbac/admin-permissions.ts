@@ -143,6 +143,9 @@ export const ADMIN_ROUTE_RESOURCES: ReadonlyArray<
   // Server-wide.
   ['/admin/admin-accounts/**', 'admin-accounts'],
   ['/admin/admin-mfa/**', 'admin-accounts'],
+  // The keys that encrypt every stored secret, and the job that re-encrypts
+  // them: the strongest permission, and server-wide (a key for all realms).
+  ['/admin/secrets/**', 'admin-accounts'],
   ['/admin/api-keys/**', 'api-keys'],
   ['/admin/metrics/**', 'system'],
   ['/admin/migration/**', 'system'],
@@ -184,6 +187,9 @@ export const ADMIN_ROUTE_RESOURCES: ReadonlyArray<
   // Clients and other machine access.
   ['/admin/realms/:realmName/clients/**', 'clients'],
   ['/admin/realms/:realmName/client-scopes/**', 'clients'],
+  // Initial access tokens for dynamic client registration: creating one
+  // lets its holder register clients, so it is a clients write.
+  ['/admin/realms/:realmName/clients-initial-access/**', 'clients'],
   ['/admin/realms/:realmName/saml-service-providers/**', 'clients'],
   ['/admin/realms/:realmName/service-accounts/**', 'clients'],
   ['/admin/realms/:realmName/nhi/**', 'clients'],

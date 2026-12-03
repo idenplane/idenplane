@@ -31,7 +31,7 @@ A permission is `<resource>:read` or `<resource>:write`. A write includes the re
 | `users` | users, their credentials, MFA, consents, attributes, groups and role mappings; pending registrations |
 | `groups` | groups and their role mappings |
 | `roles` | realm and client roles and their composites |
-| `clients` | clients, client scopes, SAML service providers, service accounts, non-human identities, proxy applications, SCIM |
+| `clients` | clients, client scopes, SAML service providers, service accounts, non-human identities, proxy applications, SCIM, initial access tokens for dynamic client registration (creating one is a `clients:write`) |
 | `sessions` | sessions (realm and per user), session risk, continuous verification |
 | `events` | login and admin events, audit streams, risk assessments, statistics |
 | `identity-providers` | identity providers, their mappers, user federation |
@@ -40,7 +40,7 @@ A permission is `<resource>:read` or `<resource>:write`. A write includes the re
 | `organizations` | organizations, members, invitations, SSO connections |
 | `impersonation` | signing in as a user (API keys are refused by the handler anyway: impersonation needs an admin user) |
 | `system` | server-wide: plugins, upgrades, metrics, usage, version, migrations, setup wizard |
-| `admin-accounts` | admin accounts, their realms and MFA, the admin MFA policy. **This amounts to full access**: whoever manages admin accounts can make an admin. |
+| `admin-accounts` | admin accounts, their realms and MFA, the admin MFA policy, and the keys that encrypt stored secrets (`/admin/secrets/*`: listing them needs `admin-accounts:read`, starting the re-encryption job `admin-accounts:write`, both with a key for all realms). **This amounts to full access**: whoever manages admin accounts can make an admin. |
 | `api-keys` | scoped admin API keys themselves (list, create, revoke) |
 
 The mapping from every admin route to its permission is in `src/admin-rbac/admin-permissions.ts`. It is **deny by default**: a route with no mapping is refused to every scoped key, and a test fails when a new admin route has none. The access matrix the RBAC fitness test can write (`ADMIN_RBAC_MATRIX_OUT=matrix.md`) has a column with the permission each route needs.

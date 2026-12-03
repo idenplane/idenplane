@@ -282,6 +282,26 @@ describe('admin route authorization (fitness)', () => {
       ['POST', '/realms/:realmName/registration/admin/fields', 'realms:write'],
       ['GET', '/admin/admin-accounts', 'admin-accounts:read'],
       ['PUT', '/admin/admin-mfa/policy', 'admin-accounts:write'],
+      // The secrets encryption keys and their re-encryption job.
+      ['GET', '/admin/secrets/keys', 'admin-accounts:read'],
+      ['GET', '/admin/secrets/reencrypt', 'admin-accounts:read'],
+      ['POST', '/admin/secrets/reencrypt', 'admin-accounts:write'],
+      // Initial access tokens for dynamic client registration.
+      [
+        'GET',
+        '/admin/realms/:realmName/clients-initial-access',
+        'clients:read',
+      ],
+      [
+        'POST',
+        '/admin/realms/:realmName/clients-initial-access',
+        'clients:write',
+      ],
+      [
+        'DELETE',
+        '/admin/realms/:realmName/clients-initial-access/:id',
+        'clients:write',
+      ],
       ['GET', '/admin/api-keys', 'api-keys:read'],
       ['POST', '/admin/api-keys', 'api-keys:write'],
       ['POST', '/admin/upgrade', 'system:write'],
