@@ -9,6 +9,7 @@ import { LoginCoreModule } from '../login/login-core.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 import { DataExportService } from './data-export.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
@@ -19,6 +20,7 @@ import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
     ThemeModule,
     WebAuthnCoreModule,
     SessionsModule,
+    LdapWriteModule,
     OrganizationsModule,
   ],
   controllers: [

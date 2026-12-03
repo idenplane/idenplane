@@ -5,6 +5,7 @@ import { ThemeModule } from '../theme/theme.module.js';
 import { ConsentModule } from '../consent/consent.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 
 @Module({
   imports: [
@@ -12,6 +13,7 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
     ConsentModule,
     SessionsModule,
     OrganizationsCoreModule,
+    LdapWriteModule,
   ],
   controllers: [UsersController],
   providers: [UsersService],

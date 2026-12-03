@@ -46,6 +46,8 @@ export interface KeycloakUser {
   groups?: string[];
   attributes?: Record<string, string[]>;
   federatedIdentities?: KeycloakFederatedIdentity[];
+  /** The id of the user storage (LDAP) component the user comes from. */
+  federationLink?: string;
 }
 
 export interface KeycloakClient {
@@ -136,11 +138,14 @@ export interface KeycloakSmtpServer {
 
 /** A Keycloak component (`components` of a realm export), e.g. a client registration policy. */
 export interface KeycloakComponent {
+  id?: string;
   name?: string;
   providerId?: string;
   /** For client registration policies: `anonymous` or `authenticated`. */
   subType?: string;
   config?: Record<string, string[]>;
+  /** E.g. an LDAP provider's mappers, by their provider type. */
+  subComponents?: Record<string, KeycloakComponent[]>;
 }
 
 export interface KeycloakRealmExport {

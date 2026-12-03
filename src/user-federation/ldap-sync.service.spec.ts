@@ -4,6 +4,9 @@ import type { LdapEntry, LdapUserEntry } from './ldap.client.js';
 const directory: {
   users: Array<LdapUserEntry & { changedAt?: Date }>;
   groups: LdapEntry[];
+  /** Serve as Active Directory (root DSE), with these chain members. */
+  activeDirectory?: boolean;
+  chainMembers?: Record<string, string[]>;
   failWith?: Error;
   userSearches: Array<{ modifiedSince?: Date; attributes?: string[] }>;
 } = { users: [], groups: [], userSearches: [] };
@@ -32,6 +35,19 @@ jest.mock('./ldap.client.js', () => {
           }
         },
       ),
+      serverInfo: jest.fn(async () => {
+        await Promise.resolve();
+        return {
+          activeDirectory: !!directory.activeDirectory,
+          passwordModify: false,
+        };
+      }),
+      searchUsersInGroupChain: jest.fn(
+        async (groupDn: string, onPage: (u: LdapUserEntry[]) => unknown) => {
+          const uids = directory.chainMembers?.[groupDn] ?? [];
+          await onPage(directory.users.filter((u) => uids.includes(u.uid)));
+        },
+      ),
       searchGroups: jest.fn(
         async (_search: unknown, onPage: (g: LdapEntry[]) => unknown) => {
           await onPage(directory.groups);
@@ -41,7 +57,12 @@ jest.mock('./ldap.client.js', () => {
   };
 });
 
-import { LdapSyncService, SyncInProgressError } from './ldap-sync.service.js';
+import {
+  LdapSyncService,
+  SyncInProgressError,
+  ancestorGroups,
+  matchLocalUser,
+} from './ldap-sync.service.js';
 import { LdapOperationError } from './ldap.client.js';
 import { DEFAULT_MAPPERS, GROUP_MAPPER } from './ldap-mappers.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -58,6 +79,7 @@ interface UserRow {
   lastName: string | null;
   enabled: boolean;
   federationLink: string | null;
+  federationExternalId: string | null;
 }
 
 function inList(value: unknown, cond: unknown): boolean {
@@ -87,7 +109,12 @@ function fakePrisma() {
     groups: [] as Array<{ id: string; realmId: string; name: string }>,
     userGroups: [] as Array<{ id: string; userId: string; groupId: string }>,
   };
-  const matchUser = (u: UserRow, w: Record<string, unknown>) =>
+  const matchUser = (u: UserRow, w: Record<string, unknown>): boolean =>
+    (!w['OR'] ||
+      (w['OR'] as Array<Record<string, unknown>>).some((c) =>
+        matchUser(u, c),
+      )) &&
+    inList(u.federationExternalId, w['federationExternalId']) &&
     inList(u.id, w['id']) &&
     inList(u.realmId, w['realmId']) &&
     inList(u.username, w['username']) &&
@@ -339,6 +366,7 @@ describe('LdapSyncService', () => {
       lastName: null,
       enabled: true,
       federationLink: 'fed-1',
+      federationExternalId: `uuid-${u.username}`,
       ...u,
     };
     db.users.push(row);
@@ -351,6 +379,8 @@ describe('LdapSyncService', () => {
     directory.users = [];
     directory.groups = [];
     directory.failWith = undefined;
+    directory.activeDirectory = false;
+    directory.chainMembers = undefined;
     directory.userSearches = [];
     events = { recordAdminEvent: jest.fn().mockResolvedValue(undefined) };
     sessions = {
@@ -588,6 +618,78 @@ describe('LdapSyncService', () => {
     });
   });
 
+  describe('entry UUIDs', () => {
+    it('stores the UUID of a created user', async () => {
+      directory.users = [entry('alice')];
+      await service.sync(federation(), 'full', 'manual');
+      expect(db.users[0]).toMatchObject({
+        username: 'alice',
+        federationExternalId: 'uuid-alice',
+      });
+    });
+
+    it('keeps the user of a renamed entry, and renames it', async () => {
+      localUser({ username: 'alice', firstName: 'Alice' });
+      directory.users = [
+        {
+          ...entry('alice.smith', { givenname: ['Alice'] }),
+          uuid: 'uuid-alice',
+        },
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 0, updated: 1, disabled: 0 });
+      expect(db.users).toHaveLength(1);
+      expect(db.users[0]).toMatchObject({
+        id: 'local-alice',
+        username: 'alice.smith',
+        enabled: true,
+      });
+    });
+
+    it('keeps the old username when the new one is taken', async () => {
+      localUser({ username: 'alice' });
+      localUser({ username: 'alice.smith', federationLink: null });
+      directory.users = [{ ...entry('alice.smith'), uuid: 'uuid-alice' }];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 0, disabled: 0 });
+      expect(db.users.find((u) => u.id === 'local-alice')).toMatchObject({
+        username: 'alice',
+        enabled: true,
+      });
+    });
+
+    it('never gives a user to a new entry with a former user’s username', async () => {
+      localUser({ username: 'alice', firstName: 'Old Alice' });
+      directory.users = [
+        { ...entry('alice', { givenname: ['New Alice'] }), uuid: 'uuid-new' },
+        entry('bob'),
+      ];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 1, skipped: 1, disabled: 1 });
+      expect(db.users.find((u) => u.id === 'local-alice')).toMatchObject({
+        firstName: 'Old Alice',
+        federationExternalId: 'uuid-alice',
+        enabled: false,
+      });
+    });
+
+    it('stores the UUID of a user linked before UUIDs were kept, without counting an update', async () => {
+      localUser({ username: 'alice', federationExternalId: null });
+      directory.users = [entry('alice')];
+
+      const result = await service.sync(federation(), 'full', 'manual');
+
+      expect(result).toMatchObject({ added: 0, updated: 0 });
+      expect(db.users[0].federationExternalId).toBe('uuid-alice');
+    });
+  });
+
   describe('changed-users sync', () => {
     it('reads only the entries changed since the last successful sync and disables no one', async () => {
       const since = new Date('2026-12-01T00:00:00Z');
@@ -822,6 +924,93 @@ describe('LdapSyncService', () => {
       expect(memberships()).toEqual(['alice:Dev']);
     });
 
+    it('resolves nested groups from member DNs, ignoring a cycle', async () => {
+      directory.users = [entry('alice'), entry('bob')];
+      const g = (cn: string) => `cn=${cn},ou=groups,dc=example,dc=test`;
+      directory.groups = [
+        {
+          dn: g('eng'),
+          attributes: { cn: ['eng'], member: [dn('alice'), g('all')] },
+        },
+        {
+          dn: g('backend'),
+          attributes: { cn: ['backend'], member: [g('eng')] },
+        },
+        {
+          dn: g('all'),
+          attributes: { cn: ['all'], member: [g('backend'), dn('bob')] },
+        },
+      ];
+
+      const flat = await service.sync(
+        withMapper(groupMapper({})),
+        'full',
+        'manual',
+      );
+      expect(flat.groups).toMatchObject({ membershipsAdded: 2 });
+      expect(memberships()).toEqual(['alice:eng', 'bob:all']);
+
+      await service.sync(
+        withMapper(groupMapper({ nestedGroups: true })),
+        'full',
+        'manual',
+      );
+      // eng is in backend, backend in all, all in eng: a cycle.
+      expect(memberships()).toEqual([
+        'alice:all',
+        'alice:backend',
+        'alice:eng',
+        'bob:all',
+        'bob:backend',
+        'bob:eng',
+      ]);
+    });
+
+    it('resolves nested groups from the groups’ own memberOf', async () => {
+      const g = (cn: string) => `cn=${cn},ou=groups,dc=example,dc=test`;
+      directory.users = [entry('alice', { memberof: [g('eng')] })];
+      directory.groups = [
+        { dn: g('eng'), attributes: { cn: ['eng'], memberof: [g('staff')] } },
+        { dn: g('staff'), attributes: { cn: ['staff'] } },
+      ];
+
+      await service.sync(
+        withMapper(
+          groupMapper({ retrieveStrategy: 'memberOf', nestedGroups: true }),
+        ),
+        'full',
+        'manual',
+      );
+      expect(memberships()).toEqual(['alice:eng', 'alice:staff']);
+    });
+
+    it('asks Active Directory for nested members with LDAP_MATCHING_RULE_IN_CHAIN', async () => {
+      const g = (cn: string) => `CN=${cn},OU=Groups,DC=example,DC=test`;
+      directory.activeDirectory = true;
+      directory.users = [
+        entry('alice', { memberof: [g('eng')] }),
+        entry('bob'),
+      ];
+      directory.groups = [
+        { dn: g('eng'), attributes: { cn: ['eng'] } },
+        { dn: g('staff'), attributes: { cn: ['staff'] } },
+      ];
+      // The chain search also finds members through groups outside groupsDn.
+      directory.chainMembers = {
+        [g('eng')]: ['alice'],
+        [g('staff')]: ['alice', 'bob'],
+      };
+
+      await service.sync(
+        withMapper(
+          groupMapper({ retrieveStrategy: 'memberOf', nestedGroups: true }),
+        ),
+        'full',
+        'manual',
+      );
+      expect(memberships()).toEqual(['alice:eng', 'alice:staff', 'bob:staff']);
+    });
+
     it('reads posixGroup memberUid values as usernames', async () => {
       directory.users = [entry('alice'), entry('bob')];
       directory.groups = [
@@ -896,5 +1085,63 @@ describe('LdapSyncService', () => {
         federationLink: 'fed-1',
       }),
     ]);
+  });
+});
+
+describe('ancestorGroups', () => {
+  it('follows at most MAX_GROUP_NESTING levels', () => {
+    const parents = new Map<string, Set<string>>();
+    for (let i = 0; i < 30; i++) parents.set(`g${i}`, new Set([`g${i + 1}`]));
+    const found = ancestorGroups(['g0'], parents);
+    expect(found.size).toBe(20);
+    expect(found.has('g20')).toBe(true);
+    expect(found.has('g21')).toBe(false);
+  });
+});
+
+describe('matchLocalUser', () => {
+  const user = (over: Record<string, unknown> = {}) => ({
+    username: 'alice',
+    federationLink: 'fed-1',
+    federationExternalId: 'u-1' as string | null,
+    ...over,
+  });
+  it('prefers the UUID, then a linked user of the username', () => {
+    const byUuid = new Map([['u-1', user({ username: 'old' })]]);
+    expect(
+      matchLocalUser('fed-1', { uid: 'alice', uuid: 'u-1' }, byUuid, new Map()),
+    ).toMatchObject({ kind: 'linked', user: { username: 'old' } });
+    expect(
+      matchLocalUser(
+        'fed-1',
+        { uid: 'alice', uuid: '' },
+        new Map(),
+        new Map([['alice', user()]]),
+      ),
+    ).toMatchObject({ kind: 'linked' });
+    expect(
+      matchLocalUser(
+        'fed-1',
+        { uid: 'alice', uuid: 'u-2' },
+        new Map(),
+        new Map(),
+      ),
+    ).toEqual({ kind: 'new' });
+  });
+  it('skips a local user, another provider’s, or another entry’s', () => {
+    for (const over of [
+      { federationLink: null },
+      { federationLink: 'fed-2' },
+      { federationExternalId: 'u-9' },
+    ]) {
+      expect(
+        matchLocalUser(
+          'fed-1',
+          { uid: 'alice', uuid: 'u-1' },
+          new Map(),
+          new Map([['alice', user(over)]]),
+        ).kind,
+      ).toBe('skip');
+    }
   });
 });

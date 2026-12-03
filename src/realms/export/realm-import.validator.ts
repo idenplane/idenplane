@@ -867,8 +867,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const federations = list(payload, 'userFederations', 'userFederations');
   federations.forEach((f, i) => {
     const path = `userFederations[${i}]`;
-    // editMode: always READ_ONLY, still accepted from older exports.
-    row('UserFederation', f, path, ['mappers', 'editMode']);
+    row('UserFederation', f, path, ['mappers']);
     checkSecrets('UserFederation', f, path);
     const oneOf = (key: string, allowed: readonly string[]) => {
       if (f[key] !== undefined && !allowed.includes(f[key] as string)) {

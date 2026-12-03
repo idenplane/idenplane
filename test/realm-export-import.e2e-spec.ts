@@ -440,6 +440,9 @@ describe('Realm export/import, format 2 (e2e)', () => {
         // Checked on import: the non-default one of each allowed value.
         syncMode: 'full',
         removeMissing: 'disable',
+        // WRITABLE needs an encrypted connection to be kept on import.
+        editMode: 'WRITABLE',
+        connectionUrl: 'ldaps://directory.example.test',
         bindCredential: 'bind-secret',
         realmId,
         mappers: {

@@ -537,7 +537,7 @@ export interface UserFederation {
   lastSyncOk?: boolean | null;
   lastSuccessfulSyncAt?: string | null;
   importEnabled: boolean;
-  /** Always READ_ONLY: Idenplane does not write to LDAP. */
+  /** READ_ONLY | WRITABLE (writes profile and password changes to LDAP). */
   editMode: string;
   /** disable | ignore: what a full sync does with users gone from LDAP. */
   removeMissing?: string;

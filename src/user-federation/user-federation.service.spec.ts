@@ -658,19 +658,32 @@ describe('UserFederationService', () => {
       id: 'user-1',
       username: 'alice',
       realmId: 'realm-1',
+      enabled: true,
       federationLink: 'fed-1',
+      federationExternalId: 'uuid-alice',
     };
-    const ldapClient = (authenticate: boolean, ldapUser: unknown = null) => ({
+    const entry = (uid = 'alice', uuid = 'uuid-alice') => ({
+      dn: `uid=${uid},ou=users,dc=example,dc=com`,
+      uid,
+      uuid,
+      attributes: { mail: [`${uid}@example.com`] },
+    });
+    const ldapClient = (verified: ReturnType<typeof entry> | null) => ({
       testConnection: jest.fn(),
-      authenticate: jest.fn().mockResolvedValue(authenticate),
-      searchUser: jest.fn().mockResolvedValue(ldapUser),
+      authenticateEntry: jest.fn().mockResolvedValue(verified),
+      searchUser: jest.fn(),
       searchUsers: jest.fn(),
+    });
+
+    beforeEach(() => {
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.update.mockResolvedValue({});
     });
 
     it('signs in the linked user the directory verified', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(true) as never,
+        () => ldapClient(entry()) as never,
       );
       prisma.user.findUnique.mockResolvedValue(linkedUser);
 
@@ -686,13 +699,88 @@ describe('UserFederationService', () => {
         orderBy: { priority: 'asc' },
         include: { mappers: true },
       });
+      // Nothing to record: same UUID, same username.
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('finds a user renamed in LDAP by the entry UUID, and renames it', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(entry('alice.smith')) as never,
+      );
+      prisma.user.findFirst.mockResolvedValue(linkedUser);
+      prisma.user.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice.smith', 'pw'),
+      ).resolves.toEqual({ authenticated: true, userId: 'user-1' });
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          federationLink: 'fed-1',
+          federationExternalId: 'uuid-alice',
+        },
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { username: 'alice.smith' },
+      });
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
+    });
+
+    it('stores the UUID of a user linked before UUIDs were kept', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(entry()) as never,
+      );
+      prisma.user.findUnique.mockResolvedValue({
+        ...linkedUser,
+        federationExternalId: null,
+      });
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice', 'pw'),
+      ).resolves.toEqual({ authenticated: true, userId: 'user-1' });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { federationExternalId: 'uuid-alice' },
+      });
+    });
+
+    it('never signs in the user of another entry that had the same username', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(entry('alice', 'uuid-new-alice')) as never,
+      );
+      prisma.user.findUnique.mockResolvedValue(linkedUser);
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice', 'pw'),
+      ).resolves.toEqual({ authenticated: false });
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('refuses a disabled linked user', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(entry('alice.smith')) as never,
+      );
+      prisma.user.findFirst.mockResolvedValue({
+        ...linkedUser,
+        enabled: false,
+      });
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice.smith', 'pw'),
+      ).resolves.toEqual({ authenticated: false });
     });
 
     it('never signs in a local user, or another provider’s, on a directory password', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       for (const federationLink of [null, 'fed-2']) {
         MockLdapClientWrapper.mockImplementationOnce(
-          () => ldapClient(true) as never,
+          () => ldapClient(entry()) as never,
         );
         prisma.user.findUnique.mockResolvedValue({
           ...linkedUser,
@@ -708,14 +796,9 @@ describe('UserFederationService', () => {
 
     it('imports the user with the mappers when not found locally', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
-      const ldapUser = {
-        dn: 'uid=alice,ou=users,dc=example,dc=com',
-        uid: 'alice',
-        uuid: 'ldap-uuid-1',
-        attributes: { mail: ['alice@example.com'] },
-      };
+      const ldapUser = entry('alice', 'ldap-uuid-1');
       MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(true, ldapUser) as never,
+        () => ldapClient(ldapUser) as never,
       );
       prisma.user.findUnique.mockResolvedValue(null);
       ldapSync.importUser.mockResolvedValue({ id: 'user-new' });
@@ -736,12 +819,7 @@ describe('UserFederationService', () => {
     it('finds the linked user when the directory matched another letter case', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       MockLdapClientWrapper.mockImplementationOnce(
-        () =>
-          ldapClient(true, {
-            dn: 'uid=alice',
-            uid: 'alice',
-            attributes: {},
-          }) as never,
+        () => ldapClient(entry()) as never,
       );
       prisma.user.findUnique
         .mockResolvedValueOnce(null)
@@ -768,7 +846,7 @@ describe('UserFederationService', () => {
     it('should return not authenticated when LDAP auth fails', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(false) as never,
+        () => ldapClient(null) as never,
       );
 
       const result = await service.authenticateViaFederation(
@@ -778,6 +856,7 @@ describe('UserFederationService', () => {
       );
 
       expect(result).toEqual({ authenticated: false });
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });
 
     it('should return not authenticated when user not found locally and import disabled', async () => {
@@ -785,7 +864,7 @@ describe('UserFederationService', () => {
         { ...mockFederation, importEnabled: false },
       ]);
       MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(true) as never,
+        () => ldapClient(entry()) as never,
       );
       prisma.user.findUnique.mockResolvedValue(null);
 
@@ -803,8 +882,8 @@ describe('UserFederationService', () => {
       const fed2 = { ...mockFederation, id: 'fed-2', priority: 1 };
       prisma.userFederation.findMany.mockResolvedValue([mockFederation, fed2]);
       MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(false) as never,
-      ).mockImplementationOnce(() => ldapClient(true) as never);
+        () => ldapClient(null) as never,
+      ).mockImplementationOnce(() => ldapClient(entry()) as never);
       prisma.user.findUnique.mockResolvedValue({
         ...linkedUser,
         federationLink: 'fed-2',
@@ -819,21 +898,62 @@ describe('UserFederationService', () => {
       expect(MockLdapClientWrapper).toHaveBeenCalledTimes(2);
       expect(result).toEqual({ authenticated: true, userId: 'user-1' });
     });
+  });
 
-    it('should return not authenticated when LDAP auth succeeds but searchUser returns null', async () => {
-      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
-      MockLdapClientWrapper.mockImplementationOnce(
-        () => ldapClient(true, null) as never,
+  describe('editMode WRITABLE', () => {
+    it('is refused over plain ldap:// without StartTLS', async () => {
+      prisma.realm.findUnique.mockResolvedValue(mockRealm);
+      prisma.userFederation.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create('test-realm', {
+          name: 'w',
+          connectionUrl: 'ldap://directory.example.test',
+          bindDn: 'cn=admin',
+          bindCredential: 'pw',
+          usersDn: 'ou=users',
+          editMode: 'WRITABLE',
+        }),
+      ).rejects.toThrow(
+        /editMode WRITABLE: writing to LDAP needs an encrypted connection/,
       );
-      prisma.user.findUnique.mockResolvedValue(null);
+      expect(prisma.userFederation.create).not.toHaveBeenCalled();
+    });
 
-      const result = await service.authenticateViaFederation(
-        'realm-1',
-        'alice',
-        'password123',
-      );
+    it('is accepted over ldaps:// or with StartTLS', async () => {
+      prisma.realm.findUnique.mockResolvedValue(mockRealm);
+      prisma.userFederation.findUnique.mockResolvedValue(null);
+      prisma.userFederation.create.mockResolvedValue({});
+      for (const extra of [
+        { connectionUrl: 'ldaps://directory.example.test' },
+        { connectionUrl: 'ldap://directory.example.test', startTls: true },
+      ]) {
+        await service.create('test-realm', {
+          name: 'w',
+          bindDn: 'cn=admin',
+          bindCredential: 'pw',
+          usersDn: 'ou=users',
+          editMode: 'WRITABLE',
+          ...extra,
+        });
+      }
+      expect(prisma.userFederation.create).toHaveBeenCalledTimes(2);
+      expect(prisma.userFederation.create.mock.calls[0][0].data).toMatchObject({
+        editMode: 'WRITABLE',
+      });
+    });
 
-      expect(result).toEqual({ authenticated: false });
+    it('an update turning StartTLS off on a writable provider is refused', async () => {
+      prisma.userFederation.findUnique.mockResolvedValue({
+        ...mockFederation,
+        editMode: 'WRITABLE',
+        startTls: true,
+        realm: { name: 'test-realm' },
+        mappers: [],
+      });
+      await expect(
+        service.update('test-realm', 'fed-1', { startTls: false }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.userFederation.update).not.toHaveBeenCalled();
     });
   });
 });

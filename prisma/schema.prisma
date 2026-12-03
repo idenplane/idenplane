@@ -401,6 +401,11 @@ model User {
   passwordAlgorithm String  @default("argon2") @map("password_algorithm")
 
   federationLink String? @map("federation_link")
+  /// The stable id of the linked LDAP entry (the provider's uuidLdapAttr:
+  /// entryUUID, objectGUID, nsuniqueid...), so a renamed DN or username
+  /// keeps the same user. Null for users linked before 0.25.0 until the
+  /// next sync or sign-in stores it.
+  federationExternalId String? @map("federation_external_id")
 
   /// type "sms" only: the verified number, encrypted at rest.
   phoneNumber String? @map("phone_number")
@@ -455,6 +460,7 @@ model User {
   @@unique([realmId, email])
   @@index([realmId])
   @@index([realmId, scimExternalId])
+  @@unique([federationLink, federationExternalId])
   @@map("users")
 }
 
@@ -1627,8 +1633,11 @@ model UserFederation {
   lastSyncAt     DateTime? @map("last_sync_at")
   lastSyncStatus String?   @map("last_sync_status")
   importEnabled  Boolean   @default(true) @map("import_enabled")
-  /// Only READ_ONLY: Idenplane never writes to the directory.
-  editMode       String    @default("READ_ONLY") @map("edit_mode")
+  /// READ_ONLY: Idenplane never writes to the directory. WRITABLE: profile
+  /// (mapped attributes) and password changes of linked users are written
+  /// to LDAP first and not committed locally when that fails; needs
+  /// ldaps:// or StartTLS.
+  editMode      String    @default("READ_ONLY") @map("edit_mode")
   /// What a full sync does with linked users no longer found in LDAP:
   /// "disable" or "ignore". New providers get "disable" from the admin API;
   /// the column default keeps providers from before 0.21.0 on "ignore".
