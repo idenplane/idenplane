@@ -370,6 +370,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'deployment/observability',
+          label: 'Observability',
+        },
+        {
+          type: 'doc',
           id: 'deployment/upgrading',
           label: 'Upgrading',
         },
