@@ -44,6 +44,7 @@ import { DeviceModule } from './device/device.module.js';
 import { HealthModule } from './health/health.module.js';
 import { EventsModule } from './events/events.module.js';
 import { MetricsModule } from './metrics/metrics.module.js';
+import { TracingModule } from './tracing/tracing.module.js';
 import { UserFederationModule } from './user-federation/user-federation.module.js';
 import { SamlModule } from './saml/saml.module.js';
 import { ThemeModule } from './theme/theme.module.js';
@@ -145,6 +146,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     HealthModule,
     EventsModule,
     MetricsModule,
+    TracingModule,
     UserFederationModule,
     SamlModule,
     ThemeModule,
