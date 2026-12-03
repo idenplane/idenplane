@@ -12,12 +12,14 @@ describe('ThemeTemplateService', () => {
   let themeService: {
     getInheritanceChain: jest.Mock;
     getThemesDir: jest.Mock;
+    getThemeRoot: jest.Mock;
   };
 
   beforeEach(() => {
     themeService = {
       getInheritanceChain: jest.fn(),
       getThemesDir: jest.fn().mockReturnValue('/app/themes'),
+      getThemeRoot: jest.fn().mockReturnValue('/app/themes'),
     };
     service = new ThemeTemplateService(themeService as any);
     jest.clearAllMocks();

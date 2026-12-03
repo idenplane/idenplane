@@ -65,6 +65,7 @@ export const FLOW_ERROR_CODES = [
   'config_invalid_value',
   'config_missing_key',
   'provider_not_found',
+  'plugin_not_found',
 ] as const;
 export type FlowValidationErrorCode = (typeof FLOW_ERROR_CODES)[number];
 
@@ -87,6 +88,7 @@ export const SUPPORTED_STEP_TYPES = [
   'email_otp',
   'magic_link',
   'social',
+  'plugin',
 ] as const satisfies readonly FlowStepType[];
 export type SupportedStepType = (typeof SUPPORTED_STEP_TYPES)[number];
 
@@ -201,6 +203,8 @@ export const STEP_CONFIG_RULES: Record<
     ),
   },
   social: { providerAlias: nonEmptyString(100) },
+  // The name of an enabled auth-provider plugin.
+  plugin: { plugin: nonEmptyString(100) },
 };
 
 /** Config keys a step type cannot do without. */
@@ -208,6 +212,7 @@ export const STEP_REQUIRED_CONFIG_KEYS: Partial<
   Record<SupportedStepType, readonly string[]>
 > = {
   social: ['providerAlias'],
+  plugin: ['plugin'],
 };
 
 /**
@@ -219,6 +224,11 @@ export const STEP_REQUIRED_CONFIG_KEYS: Partial<
 export interface FlowValidationContext {
   /** Aliases of the realm's *enabled* identity providers. */
   identityProviderAliases: ReadonlySet<string>;
+  /**
+   * Names of the *enabled* auth-provider plugins a `plugin` step may name.
+   * Absent: none is (a `plugin` step is refused).
+   */
+  authProviderPlugins?: ReadonlySet<string>;
 }
 
 // ─── Helpers ───────────────────────────────────────────────
@@ -679,6 +689,21 @@ function validateConfig(
       `${path}.providerAlias`,
       'provider_not_found',
       `No enabled identity provider '${alias}' in this realm`,
+    );
+  }
+
+  // The plugin must be an installed, enabled auth-provider plugin.
+  const plugin = type === 'plugin' ? config['plugin'] : undefined;
+  if (
+    context &&
+    typeof plugin === 'string' &&
+    plugin.trim() &&
+    !context.authProviderPlugins?.has(plugin)
+  ) {
+    err(
+      `${path}.plugin`,
+      'plugin_not_found',
+      `No enabled auth-provider plugin '${plugin}'`,
     );
   }
 }

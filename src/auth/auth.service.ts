@@ -528,11 +528,27 @@ export class AuthService {
       // case — `authenticateViaFederation` will import-on-first-login when
       // the federation has `importEnabled=true`.
       if (!user || (!user.passwordHash && !user.federationLink)) {
+        // The name may be a new one an LDAP user was renamed to: their
+        // account (found by the entry's UUID) is refused while locked,
+        // before the password is checked, and a wrong one counts.
         const federationResult =
           await this.userFederationService.authenticateViaFederation(
             realm.id,
             username,
             password,
+            {
+              beforePasswordCheck: (linked) => {
+                if (this.bruteForceService.checkLocked(realm, linked).locked) {
+                  throw new OAuthTokenError(
+                    'invalid_grant',
+                    'Account is temporarily locked. Please try again later.',
+                    HttpStatus.BAD_REQUEST,
+                  );
+                }
+              },
+              onWrongPassword: (linked) =>
+                this.bruteForceService.recordFailure(realm, linked.id, ip),
+            },
           );
         if (federationResult.authenticated && federationResult.userId) {
           user = await this.prisma.user.findUnique({
@@ -850,6 +866,11 @@ export class AuthService {
       'client_credentials',
       { ctx },
     );
+    // The OAuth client of an NHI identity, authenticated with one of its
+    // certificate credentials (its secret credentials answered above).
+    if (client.nhiIdentityId) {
+      return this.handleNhiCertificateGrant(realm, client, binding, body, ip);
+    }
     const resources = await this.checkTokenRequest(realm, client, body);
 
     // If client has a service account user, issue tokens through that user
@@ -923,6 +944,66 @@ export class AuthService {
   }
 
   /**
+   * `client_credentials` for the OAuth client of an NHI identity that
+   * authenticated with a certificate credential (RFC 8705): the identity's
+   * credential policy, IP ranges and permissionScopes decide, as for its
+   * other credential types (NhiTokenService.certificateGrant), and the
+   * token is bound to the certificate and names the credential (`nhi_cid`)
+   * like every token of such a client. Its `scope` is what the identity is
+   * granted, not the client's client scopes.
+   */
+  private async handleNhiCertificateGrant(
+    realm: Realm,
+    client: Client,
+    binding: CertificateBinding | null,
+    body: Record<string, string>,
+    ip?: string,
+  ): Promise<TokenResponse> {
+    if (!this.nhiTokens || !binding) {
+      // Without the NHI module nothing can check the identity's policy, and
+      // without a certificate nothing authenticated it: fail closed.
+      throw new OAuthTokenError(
+        'unauthorized_client',
+        'The client cannot use this grant',
+      );
+    }
+    const decision = await this.nhiTokens.certificateGrant(
+      realm,
+      client,
+      binding.claims?.nhi_cid,
+      body,
+      ip,
+    );
+    const signingKey = await this.getActiveSigningKey(realm.id);
+    const grantedScope = decision.scopes.join(' ');
+    const accessToken = await this.jwkService.signJwt(
+      {
+        iss: this.getIssuer(realm),
+        sub: client.id,
+        aud: accessTokenAudience(client.clientId, decision.resources, []),
+        ...(grantedScope ? { scope: grantedScope } : {}),
+        typ: 'Bearer',
+        azp: client.clientId,
+        ...cnfClaim(binding),
+      },
+      signingKey.privateKey,
+      signingKey.kid,
+      realm.accessTokenLifespan,
+    );
+    decision.granted();
+    this.metricsService.authTokenIssuedTotal.inc({
+      realm: realm.name,
+      grant_type: 'client_credentials',
+    });
+    return {
+      access_token: accessToken,
+      token_type: 'Bearer',
+      expires_in: realm.accessTokenLifespan,
+      ...(grantedScope ? { scope: grantedScope } : {}),
+    };
+  }
+
+  /**
    * Token exchange (RFC 8693, see TokenExchangeService): the client is
    * authenticated and checked for the grant like any other, then exchanges
    * its subject token. The new token is bound like the client's other
@@ -987,7 +1068,8 @@ export class AuthService {
    * for a client_credentials token, RFC 9068 §2.2). No refresh token and no
    * ID token: the service account asks for a new token instead, and there is
    * no end-user. The token's lifetime is the realm's access token lifespan,
-   * cut short so it never outlives the key.
+   * cut short so it never outlives the key. A `resource` (RFC 8707) makes
+   * the resource server the token's `aud`, so it may introspect the token.
    */
   private async handleApiKeyGrant(
     realm: Realm,
@@ -1048,6 +1130,9 @@ export class AuthService {
       scopes = requested;
     }
     const grantedScope = scopes.join(' ');
+    // RFC 8707: the resource servers the token is for become its `aud`, so
+    // they can introspect it.
+    const resources = await this.grantResources(realm, [], body);
 
     const expiresIn = apiKey.expiresAt
       ? Math.min(
@@ -1066,7 +1151,7 @@ export class AuthService {
       {
         iss: this.getIssuer(realm),
         sub: subject,
-        aud: subject,
+        aud: accessTokenAudience(subject, resources, []),
         azp: subject,
         client_id: subject,
         typ: ACCESS_TOKEN_TYP,

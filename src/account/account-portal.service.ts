@@ -24,6 +24,7 @@ import { geoLookup } from '../common/geoip/geo-lookup.js';
 import { geoIpProvider } from '../common/geoip/ip-api.js';
 import { describeUserAgent } from './user-agent.util.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
+import { LdapWriteService } from '../user-federation/ldap-write.service.js';
 
 /** The `PendingAction` type of an email change waiting for its link. */
 export const EMAIL_CHANGE_ACTION = 'email_change';
@@ -112,6 +113,7 @@ export class AccountPortalService {
     private readonly config: ConfigService,
     @Optional() private readonly themeEmail?: ThemeEmailService,
     @Optional() private readonly homeRealm?: OrganizationHomeRealmService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   // ─── Sessions ─────────────────────────────────────────────
@@ -395,15 +397,42 @@ export class AccountPortalService {
 
   /**
    * Why the user cannot change their email address here, or null. A user
-   * federated from LDAP gets their address from the directory (it would be
-   * overwritten and is not written back); a user without a password has
-   * nothing to confirm the change with, and a session alone must not be
-   * enough to move the account's recovery address.
+   * federated from a READ_ONLY LDAP provider gets their address from the
+   * directory (it would be overwritten); one of a WRITABLE provider may,
+   * confirming with their directory password, and the confirmed address
+   * is written to LDAP. A user without a password has nothing to confirm
+   * the change with, and a session alone must not be enough to move the
+   * account's recovery address.
    */
-  emailChangeBlocked(user: User): string | null {
-    if (user.federationLink) return serverText('msgEmailChangeFederated');
+  async emailChangeBlocked(user: User): Promise<string | null> {
+    if (user.federationLink) {
+      return (await this.directoryManaged(user))
+        ? null
+        : serverText('msgEmailChangeFederated');
+    }
     if (!user.passwordHash) return serverText('msgEmailChangeAdminOnly');
     return null;
+  }
+
+  /** Whether the user's profile and password live in a WRITABLE provider. */
+  async directoryManaged(user: User): Promise<boolean> {
+    return (
+      !!user.federationLink &&
+      !!this.ldapWrite &&
+      !!(await this.ldapWrite.writableProvider(user))
+    );
+  }
+
+  /**
+   * Checks the password of a user of a WRITABLE provider with a bind as
+   * them (they have no local one); false for anyone else.
+   */
+  async verifyDirectoryPassword(
+    user: User,
+    password: string,
+  ): Promise<boolean> {
+    if (!(await this.directoryManaged(user))) return false;
+    return this.ldapWrite!.verifyPassword(user, password);
   }
 
   /**
@@ -632,7 +661,7 @@ export class AccountPortalService {
     });
     if (!user || !user.enabled) return invalid;
     if ((user.email ?? null) !== (data.previousEmail ?? null)) return invalid;
-    if (user.federationLink) {
+    if (user.federationLink && !(await this.directoryManaged(user))) {
       return { ok: false, error: serverText('msgEmailChangeFederated') };
     }
     if (!this.domainAllowed(realm, data.email)) {
@@ -650,8 +679,25 @@ export class AccountPortalService {
     };
     if (await this.addressTaken(realm.id, user.id, data.email)) return taken;
 
+    // A federated user keeps the directory's username.
     const usernameFollows =
-      !!user.email && user.username.toLowerCase() === user.email.toLowerCase();
+      !user.federationLink &&
+      !!user.email &&
+      user.username.toLowerCase() === user.email.toLowerCase();
+    // A user of a WRITABLE provider: the address goes to LDAP first (when
+    // a mapper maps it); if LDAP refuses, it does not change here.
+    if (user.federationLink) {
+      try {
+        await this.ldapWrite!.writeProfile(user, {
+          fields: { email: data.email },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Email change of user ${user.id} not written to LDAP: ${(err as Error).message}`,
+        );
+        return { ok: false, error: serverText('msgDirectoryUpdateFailed') };
+      }
+    }
     try {
       await this.prisma.user.update({
         where: { id: user.id },

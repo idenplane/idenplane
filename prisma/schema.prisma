@@ -398,6 +398,7 @@ model Realm {
   nhiAuditLogs                NhiAuditLog[]
   consentCategories           ConsentCategory[]
   themes                      Theme[]
+  themeAssets                 ThemeAsset[]
   proxyApplications           ProxyApplication[]
   clientTlsCertificates       ClientTlsCertificate[]
   tlsTrustAnchors             RealmTlsTrustAnchor[]
@@ -1656,29 +1657,35 @@ model UserFederation {
   searchFilter     String? @map("search_filter")
 
   // Sync
-  syncMode       String    @default("on_demand") @map("sync_mode")
-  syncPeriod     Int       @default(3600) @map("sync_period")
-  lastSyncAt     DateTime? @map("last_sync_at")
-  lastSyncStatus String?   @map("last_sync_status")
-  importEnabled  Boolean   @default(true) @map("import_enabled")
+  syncMode             String    @default("on_demand") @map("sync_mode")
+  syncPeriod           Int       @default(3600) @map("sync_period")
+  lastSyncAt           DateTime? @map("last_sync_at")
+  lastSyncStatus       String?   @map("last_sync_status")
+  importEnabled        Boolean   @default(true) @map("import_enabled")
   /// READ_ONLY: Idenplane never writes to the directory. WRITABLE: profile
   /// (mapped attributes) and password changes of linked users are written
   /// to LDAP first and not committed locally when that fails; needs
   /// ldaps:// or StartTLS.
-  editMode      String    @default("READ_ONLY") @map("edit_mode")
+  editMode             String    @default("READ_ONLY") @map("edit_mode")
+  /// With editMode WRITABLE: users created here (admin API, registration,
+  /// SCIM) get an entry under usersDn first, deleting a linked user deletes
+  /// their entry, and a username change renames it (Keycloak's "sync
+  /// registrations"). Off by default: Idenplane then never creates, deletes
+  /// or renames directory entries.
+  syncRegistrations    Boolean   @default(false) @map("sync_registrations")
   /// What a full sync does with linked users no longer found in LDAP:
   /// "disable" or "ignore". New providers get "disable" from the admin API;
   /// the column default keeps providers from before 0.21.0 on "ignore".
-  removeMissing  String    @default("ignore") @map("remove_missing")
+  removeMissing        String    @default("ignore") @map("remove_missing")
   /// Page size of the paged results control (RFC 2696) used for searches.
-  pageSize       Int       @default(500) @map("page_size")
+  pageSize             Int       @default(500) @map("page_size")
   /// Whether the last sync succeeded (null: never synced).
-  lastSyncOk     Boolean?  @map("last_sync_ok")
+  lastSyncOk           Boolean?  @map("last_sync_ok")
   /// Start of the last successful sync: a changed-users sync asks LDAP for
   /// the entries created or modified since then.
   lastSuccessfulSyncAt DateTime? @map("last_successful_sync_at")
   /// Set while a sync runs (on any process), so two cannot overlap.
-  syncStartedAt  DateTime? @map("sync_started_at")
+  syncStartedAt        DateTime? @map("sync_started_at")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -2861,6 +2868,13 @@ model NhiCredential {
   jwtSigningAlgorithm String?           @map("jwt_signing_algorithm")
   jwtIssuer           String?           @map("jwt_issuer")
   jwtAudience         String?           @map("jwt_audience")
+  /// JWT credentials: the `sub` the assertions carry when it is not the
+  /// identity's id (a workload identity issued elsewhere, e.g. a Kubernetes
+  /// service account token); needs jwtIssuer.
+  jwtSubject          String?           @map("jwt_subject")
+  /// JWT credentials: the latest `exp` accepted, in seconds from now
+  /// (60 to 86400). Null: 300.
+  jwtMaxAssertionLifetime Int?          @map("jwt_max_assertion_lifetime")
   /// JWT credentials: the public keys the identity's assertions are signed
   /// with, an inline JWK Set or a URL to fetch one from (exactly one).
   jwks                Json?
@@ -2907,6 +2921,7 @@ model NhiCredential {
   @@unique([nhiIdentityId, name])
   @@index([nhiIdentityId])
   @@index([realmId, certThumbprintS256])
+  @@index([realmId, jwtSubject])
   @@index([keyPrefix])
   @@index([expiresAt])
   @@map("nhi_credentials")
@@ -3121,6 +3136,25 @@ model Theme {
   @@unique([realmId, name])
   @@index([realmId])
   @@map("themes")
+}
+
+/// A theme asset uploaded through the Admin API (a logo, a favicon...),
+/// served at /themes/uploads/{realmId}/{filename}. Kept in the database so
+/// every instance serves the same file; names are unique per upload and
+/// never change.
+model ThemeAsset {
+  id        String   @id @default(uuid())
+  realmId   String   @map("realm_id")
+  filename  String
+  mimeType  String   @map("mime_type")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
+
+  @@unique([realmId, filename])
+  @@map("theme_assets")
 }
 
 model ThemeVersion {

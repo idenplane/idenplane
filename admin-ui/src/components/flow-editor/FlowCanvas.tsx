@@ -33,13 +33,14 @@ function validateSteps(steps: FlowStep[]): ValidationWarning[] {
       s.type === 'webauthn' ||
       s.type === 'social' ||
       s.type === 'ldap' ||
-      s.type === 'magic_link',
+      s.type === 'magic_link' ||
+      s.type === 'plugin',
   );
   if (steps.length > 0 && !hasCredentialStep) {
     warnings.push({
       type: 'missing_required',
       message:
-        'The flow has no credential step (password, WebAuthn, social, LDAP or magic link). Users may not be able to authenticate.',
+        'The flow has no credential step (password, WebAuthn, social, LDAP, magic link or plugin). Users may not be able to authenticate.',
     });
   }
 
@@ -78,7 +79,11 @@ interface FlowCanvasProps {
   isPreview?: boolean;
 }
 
-export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowCanvasProps) {
+export default function FlowCanvas({
+  steps,
+  onChange,
+  isPreview = false,
+}: FlowCanvasProps) {
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -96,7 +101,10 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
   }
 
   function addStep(type: StepType) {
-    const id = makeStepId(type, steps.map((s) => s.id));
+    const id = makeStepId(
+      type,
+      steps.map((s) => s.id),
+    );
     const newStep: FlowStep = {
       id,
       type,
@@ -186,7 +194,8 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
 
   // ── SVG connection lines ──────────────────────────────────
 
-  const svgHeight = sorted.length * (NODE_HEIGHT + NODE_GAP) + CANVAS_PADDING * 2;
+  const svgHeight =
+    sorted.length * (NODE_HEIGHT + NODE_GAP) + CANVAS_PADDING * 2;
   const svgWidth = NODE_WIDTH + CANVAS_PADDING * 2;
 
   function nodeCentreX() {
@@ -264,8 +273,18 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
 
         {sorted.length === 0 ? (
           <div className="flex h-full min-h-[240px] flex-col items-center justify-center text-subtle">
-            <svg className="mb-3 h-12 w-12 opacity-40" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
+            <svg
+              className="mb-3 h-12 w-12 opacity-40"
+              fill="none"
+              viewBox="0 0 24 24"
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth={1.5}
+                d="M12 4v16m8-8H4"
+              />
             </svg>
             <p className="text-sm">
               {isPreview
@@ -274,7 +293,10 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
             </p>
           </div>
         ) : (
-          <div className="relative" style={{ width: svgWidth, minHeight: svgHeight }}>
+          <div
+            className="relative"
+            style={{ width: svgWidth, minHeight: svgHeight }}
+          >
             {/* SVG arrows */}
             <svg
               className="pointer-events-none absolute inset-0"
@@ -307,7 +329,9 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
                     step={step}
                     isSelected={selectedStepId === step.id}
                     isPreview={isPreview}
-                    onSelect={(s) => setSelectedStepId(s.id === selectedStepId ? null : s.id)}
+                    onSelect={(s) =>
+                      setSelectedStepId(s.id === selectedStepId ? null : s.id)
+                    }
                     onMoveUp={() => moveStep(index, -1)}
                     onMoveDown={() => moveStep(index, 1)}
                     onDelete={() => removeStep(step.id)}
@@ -325,8 +349,16 @@ export default function FlowCanvas({ steps, onChange, isPreview = false }: FlowC
                   style={{ width: NODE_WIDTH }}
                   title="Drag a step from the palette or click a type on the left"
                 >
-                  <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
-                    <path fillRule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" clipRule="evenodd" />
+                  <svg
+                    className="h-4 w-4"
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                  >
+                    <path
+                      fillRule="evenodd"
+                      d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z"
+                      clipRule="evenodd"
+                    />
                   </svg>
                   Add step from palette
                 </button>

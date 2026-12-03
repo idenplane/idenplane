@@ -603,4 +603,240 @@ describe('NHI credentials at the token endpoint (e2e)', () => {
       expect(claims(res.body.access_token).sub).not.toMatch(/^nhi:/);
     });
   });
+  describe('introspection by a resource server (RFC 8707 resource)', () => {
+    const API = 'https://orders.e2e-nhi.example.com';
+    const secrets: Record<string, string> = {};
+
+    const createClient = async (body: Record<string, unknown>) => {
+      const res = await http()
+        .post(`/admin/realms/${REALM}/clients`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ clientType: 'CONFIDENTIAL', ...body })
+        .expect(201);
+      secrets[body['clientId'] as string] = (
+        res.body as { clientSecret: string }
+      ).clientSecret;
+    };
+    const introspectAs = async (clientId: string, accessToken: string) =>
+      (
+        await http()
+          .post(`/realms/${REALM}/protocol/openid-connect/token/introspect`)
+          .type('form')
+          .send({
+            token: accessToken,
+            client_id: clientId,
+            client_secret: secrets[clientId],
+          })
+          .expect(200)
+      ).body as Record<string, unknown>;
+
+    beforeAll(async () => {
+      await createClient({
+        clientId: 'nhi-orders-api',
+        grantTypes: ['client_credentials'],
+        resourceIdentifier: API,
+      });
+      await createClient({
+        clientId: 'nhi-third-party',
+        grantTypes: ['client_credentials'],
+      });
+    });
+
+    it('lets the API an NHI token names in aud introspect it, and no one else', async () => {
+      const identityId = await createIdentity();
+      const key = await createCredential(identityId, {
+        credentialType: 'API_KEY',
+      });
+      const res = await token({
+        grant_type: API_KEY_GRANT,
+        api_key: key.plainKey!,
+        resource: API,
+      }).expect(200);
+      expect(claims(res.body.access_token)).toMatchObject({
+        aud: API,
+        azp: `nhi:${identityId}`,
+      });
+
+      await expect(
+        introspectAs('nhi-orders-api', res.body.access_token),
+      ).resolves.toMatchObject({
+        active: true,
+        sub: `nhi:${identityId}`,
+        aud: API,
+        scope: 'orders:read orders:write',
+      });
+      await expect(
+        introspectAs('nhi-third-party', res.body.access_token),
+      ).resolves.toEqual({ active: false });
+
+      // Revoked: inactive for the API too.
+      await admin()
+        .post(`/${identityId}/credentials/${key.id}/revoke`)
+        .expect(200);
+      await expect(
+        introspectAs('nhi-orders-api', res.body.access_token),
+      ).resolves.toEqual({ active: false });
+    });
+
+    it('a token without a resource can be introspected by no client', async () => {
+      const identityId = await createIdentity();
+      const key = await createCredential(identityId, {
+        credentialType: 'API_KEY',
+      });
+      const res = await token({
+        grant_type: API_KEY_GRANT,
+        api_key: key.plainKey!,
+      }).expect(200);
+      for (const client of ['nhi-orders-api', 'nhi-third-party']) {
+        await expect(
+          introspectAs(client, res.body.access_token),
+        ).resolves.toEqual({ active: false });
+      }
+    });
+
+    it('refuses a resource that is no resource server of the realm', async () => {
+      const identityId = await createIdentity();
+      const key = await createCredential(identityId, {
+        credentialType: 'API_KEY',
+      });
+      const res = await token({
+        grant_type: API_KEY_GRANT,
+        api_key: key.plainKey!,
+        resource: 'https://unknown.example.com',
+      }).expect(400);
+      expect(res.body.error).toBe('invalid_target');
+    });
+  });
+
+  describe('JWT credentials for workload tokens issued elsewhere (Kubernetes)', () => {
+    const K8S_ISSUER = 'https://oidc.k8s.e2e.example.com';
+    const realmIssuer = () =>
+      `${process.env['BASE_URL'] ?? 'http://localhost:3000'}/realms/${REALM}`;
+    let n = 0;
+    const k8sToken = (
+      key: CryptoKey,
+      sub: string,
+      lifetimeSeconds: number,
+      jti: string | undefined = `k8s-${Date.now()}-${++n}`,
+    ) => {
+      const now = Math.floor(Date.now() / 1000);
+      return new SignJWT({
+        iss: K8S_ISSUER,
+        sub,
+        aud: realmIssuer(),
+        iat: now,
+        nbf: now,
+        exp: now + lifetimeSeconds,
+        ...(jti ? { jti } : {}),
+        kubernetes: { namespace: 'payments', serviceaccount: { name: 'x' } },
+      })
+        .setProtectedHeader({ alg: 'ES256', kid: 'k8s-1' })
+        .sign(key);
+    };
+
+    it('exchanges an hour-long service account token once, for the identity that expects its issuer and subject', async () => {
+      const identityId = await createIdentity();
+      const { privateKey, publicKey } = await generateKeyPair('ES256');
+      const sub = `system:serviceaccount:payments:billing-${++counter}`;
+      const credential = await createCredential(identityId, {
+        credentialType: 'JWT',
+        jwtIssuer: K8S_ISSUER,
+        jwtSubject: sub,
+        jwtMaxAssertionLifetime: 3600,
+        jwks: { keys: [{ ...(await exportJWK(publicKey)), kid: 'k8s-1' }] },
+      });
+      expect(credential).toMatchObject({
+        jwtSubject: sub,
+        jwtMaxAssertionLifetime: 3600,
+      });
+
+      const jwt = await k8sToken(privateKey, sub, 3600);
+      const res = await token({ grant_type: JWT_GRANT, assertion: jwt }).expect(
+        200,
+      );
+      expect(claims(res.body.access_token)).toMatchObject({
+        sub: `nhi:${identityId}`,
+        nhi_cid: credential.id,
+      });
+      // Used once, however long it lives.
+      await token({ grant_type: JWT_GRANT, assertion: jwt }).expect(400);
+      // Not longer than the credential allows, and never without a jti.
+      await token({
+        grant_type: JWT_GRANT,
+        assertion: await k8sToken(privateKey, sub, 7200),
+      }).expect(400);
+      await token({
+        grant_type: JWT_GRANT,
+        assertion: await k8sToken(privateKey, sub, 600, ''),
+      }).expect(400);
+      const denied = await auditActions(identityId, 'ACCESS_DENIED');
+      expect(denied.map((a) => a.errorCode)).toEqual(
+        expect.arrayContaining([
+          'assertion_replayed',
+          'assertion_exp_too_far',
+          'assertion_missing_jti',
+        ]),
+      );
+    });
+
+    it('keeps the five-minute limit for a credential without jwtMaxAssertionLifetime', async () => {
+      const identityId = await createIdentity();
+      const { privateKey, publicKey } = await generateKeyPair('ES256');
+      const sub = `system:serviceaccount:payments:short-${++counter}`;
+      await createCredential(identityId, {
+        credentialType: 'JWT',
+        jwtIssuer: K8S_ISSUER,
+        jwtSubject: sub,
+        jwks: { keys: [{ ...(await exportJWK(publicKey)), kid: 'k8s-1' }] },
+      });
+      await token({
+        grant_type: JWT_GRANT,
+        assertion: await k8sToken(privateKey, sub, 3600),
+      }).expect(400);
+      await token({
+        grant_type: JWT_GRANT,
+        assertion: await k8sToken(privateKey, sub, 240),
+      }).expect(200);
+    });
+
+    it('validates the new fields', async () => {
+      const identityId = await createIdentity();
+      const { publicKey } = await generateKeyPair('ES256');
+      const jwks = { keys: [{ ...(await exportJWK(publicKey)), kid: 'k' }] };
+      const create = (body: Record<string, unknown>) =>
+        admin()
+          .post(`/${identityId}/credentials`)
+          .send({
+            name: `v-${++counter}`,
+            credentialType: 'JWT',
+            jwks,
+            ...body,
+          });
+
+      await create({ jwtMaxAssertionLifetime: 86_401 }).expect(400);
+      await create({ jwtMaxAssertionLifetime: 30 }).expect(400);
+      await create({ jwtSubject: 'system:serviceaccount:a:b' }).expect(400);
+      await create({
+        jwks: undefined,
+        jwksFromIssuer: true,
+        jwtIssuer: 'http://oidc.example.com',
+      }).expect(400);
+
+      // One workload, one identity.
+      const sub = `system:serviceaccount:shared:app-${++counter}`;
+      await create({ jwtIssuer: K8S_ISSUER, jwtSubject: sub }).expect(201);
+      await create({ jwtIssuer: K8S_ISSUER, jwtSubject: sub }).expect(201);
+      const other = await createIdentity();
+      await admin()
+        .post(`/${other}/credentials`)
+        .send({
+          name: `v-${++counter}`,
+          credentialType: 'JWT',
+          jwks,
+          jwtIssuer: K8S_ISSUER,
+          jwtSubject: sub,
+        })
+        .expect(409);
+    });
+  });
 });

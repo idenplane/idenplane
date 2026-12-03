@@ -25,6 +25,8 @@ describe('AccountPortalService', () => {
     renderEmail: jest.Mock;
     getSubject: jest.Mock;
   };
+  let crypto: { generateSecret: jest.Mock; sha256: jest.Mock };
+  let config: { get: jest.Mock };
   let service: AccountPortalService;
 
   const realm = {
@@ -82,11 +84,11 @@ describe('AccountPortalService', () => {
       renderEmail: jest.fn().mockReturnValue('<p>html</p>'),
       getSubject: jest.fn((_realm, key: string) => `subject:${key}`),
     };
-    const crypto = {
+    crypto = {
       generateSecret: jest.fn().mockReturnValue('raw-token'),
       sha256: jest.fn((v: string) => `sha(${v})`),
     };
-    const config = {
+    config = {
       get: jest.fn((_key: string, fallback: string) => fallback),
     };
     service = new AccountPortalService(
@@ -100,6 +102,21 @@ describe('AccountPortalService', () => {
       themeEmail as never,
     );
   });
+
+  /** The service with an LDAP write-back (WRITABLE providers). */
+  const withLdap = (ldapWrite: unknown) =>
+    new AccountPortalService(
+      prisma as never,
+      crypto as never,
+      sessions as never,
+      consents as never,
+      events as never,
+      emailService as never,
+      config as never,
+      themeEmail as never,
+      undefined,
+      ldapWrite as never,
+    );
 
   // ─── Sessions ─────────────────────────────────────────────
 
@@ -446,20 +463,51 @@ describe('AccountPortalService', () => {
   // ─── Email address ────────────────────────────────────────
 
   describe('emailChangeBlocked', () => {
-    it('refuses an LDAP user, whose address the directory manages', () => {
-      expect(
+    it('refuses a user of a READ_ONLY LDAP provider, whose address the directory manages', async () => {
+      await expect(
         service.emailChangeBlocked({ ...user, federationLink: 'ldap-1' }),
-      ).toBe(serverText('msgEmailChangeFederated'));
+      ).resolves.toBe(serverText('msgEmailChangeFederated'));
+      const ldapWrite = { writableProvider: jest.fn().mockResolvedValue(null) };
+      await expect(
+        withLdap(ldapWrite).emailChangeBlocked({
+          ...user,
+          passwordHash: null,
+          federationLink: 'ldap-1',
+        }),
+      ).resolves.toBe(serverText('msgEmailChangeFederated'));
     });
 
-    it('refuses a user with no password to confirm the change with', () => {
-      expect(service.emailChangeBlocked({ ...user, passwordHash: null })).toBe(
-        serverText('msgEmailChangeAdminOnly'),
+    it('lets a user of a WRITABLE LDAP provider change it, with their directory password', async () => {
+      const ldapWrite = {
+        writableProvider: jest.fn().mockResolvedValue({ id: 'ldap-1' }),
+        verifyPassword: jest.fn().mockResolvedValue(true),
+      };
+      const ldapUser = {
+        ...user,
+        passwordHash: null,
+        federationLink: 'ldap-1',
+      };
+      const portal = withLdap(ldapWrite);
+      await expect(portal.emailChangeBlocked(ldapUser)).resolves.toBeNull();
+      await expect(
+        portal.verifyDirectoryPassword(ldapUser, 'pw'),
+      ).resolves.toBe(true);
+      expect(ldapWrite.verifyPassword).toHaveBeenCalledWith(ldapUser, 'pw');
+      // Never for a local user.
+      ldapWrite.writableProvider.mockResolvedValue(null);
+      await expect(portal.verifyDirectoryPassword(user, 'pw')).resolves.toBe(
+        false,
       );
     });
 
-    it('lets a local user with a password change it', () => {
-      expect(service.emailChangeBlocked(user)).toBeNull();
+    it('refuses a user with no password to confirm the change with', async () => {
+      await expect(
+        service.emailChangeBlocked({ ...user, passwordHash: null }),
+      ).resolves.toBe(serverText('msgEmailChangeAdminOnly'));
+    });
+
+    it('lets a local user with a password change it', async () => {
+      await expect(service.emailChangeBlocked(user)).resolves.toBeNull();
     });
   });
 
@@ -623,6 +671,67 @@ describe('AccountPortalService', () => {
       expect(prisma.pendingAction.deleteMany).toHaveBeenLastCalledWith({
         where: { id: 'action-1' },
       });
+    });
+  });
+
+  describe('confirmEmailChange of a WRITABLE LDAP user', () => {
+    const ldapUser = {
+      ...user,
+      passwordHash: null,
+      federationLink: 'ldap-1',
+      // A username that looks like the address stays the directory's.
+      username: 'jdoe@example.com',
+    };
+    let ldapWrite: {
+      writableProvider: jest.Mock;
+      writeProfile: jest.Mock;
+    };
+
+    beforeEach(() => {
+      ldapWrite = {
+        writableProvider: jest.fn().mockResolvedValue({ id: 'ldap-1' }),
+        writeProfile: jest.fn().mockResolvedValue(true),
+      };
+      prisma.pendingAction.findUnique.mockResolvedValue({
+        id: 'action-1',
+        type: EMAIL_CHANGE_ACTION,
+        expiresAt: new Date(Date.now() + 600_000),
+        data: {
+          userId: 'user-1',
+          realmId: 'realm-1',
+          email: 'new@example.com',
+          previousEmail: 'jdoe@example.com',
+        },
+      });
+      prisma.user.findFirst
+        .mockResolvedValueOnce(ldapUser)
+        .mockResolvedValueOnce(null);
+      prisma.user.update.mockResolvedValue({});
+      prisma.verificationToken.deleteMany.mockResolvedValue({ count: 0 });
+    });
+
+    it('writes the confirmed address to LDAP first', async () => {
+      await expect(
+        withLdap(ldapWrite).confirmEmailChange(realm, 'raw-token', context),
+      ).resolves.toMatchObject({ ok: true, email: 'new@example.com' });
+      expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ldapUser, {
+        fields: { email: 'new@example.com' },
+      });
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: { email: 'new@example.com', emailVerified: true },
+      });
+    });
+
+    it('changes nothing when LDAP refuses', async () => {
+      ldapWrite.writeProfile.mockRejectedValue(new Error('LDAP write failed'));
+      await expect(
+        withLdap(ldapWrite).confirmEmailChange(realm, 'raw-token', context),
+      ).resolves.toEqual({
+        ok: false,
+        error: serverText('msgDirectoryUpdateFailed'),
+      });
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
   });
 

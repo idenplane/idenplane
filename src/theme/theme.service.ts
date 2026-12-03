@@ -38,6 +38,12 @@ export class ThemeService implements OnModuleInit {
   /** Template warnings per theme, found when the themes are loaded. */
   private warnings = new Map<string, string[]>();
   private readonly themesDir = join(process.cwd(), 'themes');
+  /**
+   * Themes that enabled theme plugins provide, and the directory each one
+   * was written to (see PluginThemeService). Every other theme is in
+   * themesDir.
+   */
+  private readonly pluginThemeRoots = new Map<string, string>();
 
   constructor(private readonly prisma: PrismaService) {}
 
@@ -58,6 +64,51 @@ export class ThemeService implements OnModuleInit {
 
   getThemesDir(): string {
     return this.themesDir;
+  }
+
+  /**
+   * The directory that holds the theme `name` (its `<type>/templates`,
+   * `<type>/messages` and `<type>/resources`): themesDir, or the directory
+   * a theme plugin's theme was written to.
+   */
+  getThemeRoot(name: string): string {
+    return this.pluginThemeRoots.get(name) ?? this.themesDir;
+  }
+
+  /** Whether `name` is a theme an enabled theme plugin provides. */
+  isPluginTheme(name: string): boolean {
+    return this.pluginThemeRoots.has(name);
+  }
+
+  /**
+   * Adds the theme a theme plugin provides, already validated and written
+   * under `root` (PluginThemeService). A plugin never replaces a theme of
+   * the themes directory or of another plugin.
+   */
+  async registerPluginTheme(
+    definition: ThemeDefinition,
+    root: string,
+  ): Promise<void> {
+    const existing = this.themes.get(definition.name);
+    if (existing && !this.pluginThemeRoots.has(definition.name)) {
+      throw new Error(
+        `A theme named "${definition.name}" already exists; a plugin cannot replace it`,
+      );
+    }
+    this.themes.set(definition.name, definition);
+    this.pluginThemeRoots.set(definition.name, root);
+    this.logger.log(
+      `Loaded plugin theme: ${definition.name} (${definition.displayName})`,
+    );
+    await this.lintThemes();
+  }
+
+  /** Removes a plugin's theme (the plugin was disabled or uninstalled). */
+  async unregisterPluginTheme(name: string): Promise<void> {
+    if (!this.pluginThemeRoots.delete(name)) return;
+    this.themes.delete(name);
+    this.logger.log(`Removed plugin theme: ${name}`);
+    await this.lintThemes();
   }
 
   private async loadThemes(): Promise<void> {
@@ -109,7 +160,13 @@ export class ThemeService implements OnModuleInit {
       let source: unknown;
       try {
         source = await readFile(
-          join(this.themesDir, name, 'login', 'templates', 'login.hbs'),
+          join(
+            this.getThemeRoot(name),
+            name,
+            'login',
+            'templates',
+            'login.hbs',
+          ),
           'utf-8',
         );
       } catch {
@@ -272,16 +329,24 @@ export class ThemeService implements OnModuleInit {
    * Get the realm's theme name for a given type.
    */
   getRealmThemeName(realm: Realm, themeType: ThemeType): string {
+    let name: string;
     switch (themeType) {
       case 'login':
-        return realm.loginTheme ?? realm.themeName ?? 'idenplane';
+        name = realm.loginTheme ?? realm.themeName ?? 'idenplane';
+        break;
       case 'account':
-        return realm.accountTheme ?? realm.themeName ?? 'idenplane';
+        name = realm.accountTheme ?? realm.themeName ?? 'idenplane';
+        break;
       case 'email':
-        return realm.emailTheme ?? realm.themeName ?? 'idenplane';
+        name = realm.emailTheme ?? realm.themeName ?? 'idenplane';
+        break;
       default:
-        return realm.themeName ?? 'idenplane';
+        name = realm.themeName ?? 'idenplane';
     }
+    // A theme that is not loaded (a theme plugin that was disabled or is
+    // not installed on this instance): the default theme, whole, rather
+    // than its templates with no messages or stylesheets.
+    return this.themes.size === 0 || this.themes.has(name) ? name : 'idenplane';
   }
 
   // ── DB-backed theme CRUD ───────────────────────────────────────────────────

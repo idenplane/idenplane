@@ -303,6 +303,8 @@ curl --cert sensor-17.crt --key sensor-17.key \
 
 The responses are those of [the token request](#the-token-request). It needs `MTLS_ENABLED` and the realm's `mtlsClientAuthEnabled`, like every certificate client.
 
+Once the certificate is accepted, the token request is checked like those of the identity's other credential types (see [What every credential type checks](nhi-credentials.mdx#what-every-credential-type-checks)): the credential's `allowedIpRanges`, the realm's credential policy for its type (`CERTIFICATE` or `MTLS`: `maxCredentialAgeDays`, `requireIpRestriction`, and the per-identity `rateLimitPerMinute`, `maxRequestsPerDay` and `maxRequestsPerMonth`; `requireCertificate` is met), and the `scope` against the identity's `permissionScopes`. The token's `scope` is the identity's `permissionScopes` (or the requested subset of them), and a `resource` (RFC 8707) puts that resource server in its `aud`. A policy or IP refusal is `400 unauthorized_client`, a used-up limit `429`, a scope the identity is not granted `invalid_scope`.
+
 ### Credential status
 
 Each certificate credential shows a computed `status`. Only `active` and `grace` authenticate.
@@ -341,7 +343,7 @@ Introspecting such a token does not look up a user. It is active while the clien
 - for SELF_SIGNED, its thumbprint is the token's `cnf`;
 - the certificate is not on the realm's deny-list, by thumbprint or by issuer and serial number.
 
-Each certificate authentication updates the credential's `lastUsedAt` and `requestCount` and writes an NHI audit entry (`ACCESS_GRANTED`, or `ACCESS_DENIED` with the reason as `errorCode`; see `GET …/nhi/audit-logs`). These writes never delay the token response.
+Each token issued updates the credential's `lastUsedAt` and `requestCount` and the identity's usage statistics, and writes an NHI audit entry (`ACCESS_GRANTED`) and a `CLIENT_LOGIN` event with the identity. A refused certificate, or a request the checks above refuse, writes `ACCESS_DENIED` with the reason as `errorCode` (see `GET …/nhi/audit-logs`), and the latter also a `CLIENT_LOGIN_ERROR` event. These writes never delay the token response.
 
 ## Discovery
 

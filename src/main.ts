@@ -21,6 +21,7 @@ import { AppModule } from './app.module.js';
 import { GlobalExceptionFilter } from './common/filters/http-exception.filter.js';
 import { registerHandlebarsHelpers } from './theme/handlebars-helpers.js';
 import { createThemeViewEngine } from './theme/theme-view-engine.js';
+import { pluginThemesRoot } from './theme/plugin-themes-dir.js';
 import { CorsOriginService } from './cors/cors-origin.service.js';
 import { NormalizeRoleBodyPipe } from './roles/pipes/normalize-role-body.pipe.js';
 import { SessionEventsGateway } from './realtime/session-events.gateway.js';
@@ -347,9 +348,17 @@ async function bootstrap() {
     },
   );
 
-  // Handlebars template engine — templates live in themes/ and are resolved by ThemeRenderService
+  // Handlebars template engine — templates live in themes/ and are resolved
+  // by ThemeRenderService; the themes of enabled theme plugins are written
+  // to this process's plugin-themes directory (PluginThemeService).
   app.setBaseViewsDir(join(__dirname, '..', 'themes'));
-  app.engine('hbs', createThemeViewEngine(join(__dirname, '..', 'themes')));
+  app.engine(
+    'hbs',
+    createThemeViewEngine([
+      join(__dirname, '..', 'themes'),
+      pluginThemesRoot(),
+    ]),
+  );
   app.setViewEngine('hbs');
 
   // Block access to template sources, config files, and message bundles
@@ -372,12 +381,14 @@ async function bootstrap() {
     },
   );
 
-  // Theme assets uploaded through the Admin API (ThemeUploadService). SVG is
-  // allowed, so a file opened directly could carry script; the sandbox CSP
-  // and nosniff keep it inert, while <img> and CSS url() still render it.
-  // Names are unique per upload, so they never change and can be cached.
-  app.useStaticAssets(join(process.cwd(), 'uploads', 'themes'), {
-    prefix: '/themes/uploads',
+  // Theme assets uploaded through the Admin API are served from the database
+  // by ThemeAssetsController (/themes/uploads/...), the same on every
+  // instance.
+  app.useStaticAssets(join(__dirname, '..', 'themes'), { prefix: '/themes' });
+  // Resources (stylesheets, images) of enabled theme plugins' themes, after
+  // the built-in ones. Images may be SVG: served inert, as uploaded assets.
+  app.useStaticAssets(pluginThemesRoot(), {
+    prefix: '/themes',
     index: false,
     setHeaders: (res: { setHeader: (k: string, v: string) => void }) => {
       res.setHeader(
@@ -385,10 +396,9 @@ async function bootstrap() {
         "default-src 'none'; style-src 'unsafe-inline'; sandbox",
       );
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.setHeader('Cache-Control', 'public, max-age=300');
     },
   });
-  app.useStaticAssets(join(__dirname, '..', 'themes'), { prefix: '/themes' });
 
   // Register theme engine Handlebars helpers ({{msg}}, {{msgArgs}})
   registerHandlebarsHelpers();

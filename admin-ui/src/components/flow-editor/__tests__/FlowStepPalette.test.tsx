@@ -4,9 +4,9 @@ import { render } from '../../../test/utils';
 import FlowStepPalette from '../FlowStepPalette';
 
 describe('FlowStepPalette', () => {
-  it('offers the email, magic-link and social steps as supported', () => {
+  it('offers the email, magic-link, social and plugin steps as supported', () => {
     render(<FlowStepPalette onAddStep={() => {}} />);
-    for (const type of ['email_otp', 'magic_link', 'social']) {
+    for (const type of ['email_otp', 'magic_link', 'social', 'plugin']) {
       const button = screen.getByTestId(`palette-step-${type}`);
       expect(within(button).queryByText('coming')).not.toBeInTheDocument();
     }

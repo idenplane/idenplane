@@ -101,12 +101,20 @@ export class LoginService {
       return user;
     }
 
-    // User not found locally — try LDAP federation (import on first login)
+    // User not found locally — try LDAP federation (import on first login).
+    // The name may be a new one an LDAP user was renamed to: their account
+    // is found by the entry's UUID, and its lockout applies as above.
     if (!user && this.federationService) {
       const result = await this.federationService.authenticateViaFederation(
         realm.id,
         username,
         password,
+        {
+          beforePasswordCheck: (linked) =>
+            this.assertAccountNotLocked(realm, linked),
+          onWrongPassword: (linked) =>
+            this.bruteForceService.recordFailure(realm, linked.id, ip),
+        },
       );
 
       if (result.authenticated && result.userId) {
@@ -114,6 +122,7 @@ export class LoginService {
           where: { id: result.userId },
         });
         if (importedUser) {
+          await this.bruteForceService.resetFailures(realm.id, importedUser.id);
           return importedUser;
         }
       }

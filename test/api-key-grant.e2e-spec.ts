@@ -267,4 +267,91 @@ describe('API key grant (e2e)', () => {
     const res = await exchange({}).expect(400);
     expect(res.body.error).toBe('invalid_request');
   });
+  describe('introspection by a resource server (RFC 8707 resource)', () => {
+    const API = 'https://orders.e2e-api-key.example.com';
+    const secrets: Record<string, string> = {};
+    const createClient = async (body: Record<string, unknown>) => {
+      const res = await http()
+        .post(`/admin/realms/${REALM}/clients`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ clientType: 'CONFIDENTIAL', ...body })
+        .expect(201);
+      secrets[body['clientId'] as string] = (
+        res.body as { clientSecret: string }
+      ).clientSecret;
+    };
+    const introspectAs = async (clientId: string, token: string) =>
+      (
+        await http()
+          .post(`${OIDC}/token/introspect`)
+          .type('form')
+          .send({
+            token,
+            client_id: clientId,
+            client_secret: secrets[clientId],
+          })
+          .expect(200)
+      ).body as Record<string, unknown>;
+
+    beforeAll(async () => {
+      await createClient({
+        clientId: 'sa-orders-api',
+        grantTypes: ['client_credentials'],
+        resourceIdentifier: API,
+      });
+      await createClient({
+        clientId: 'sa-third-party',
+        grantTypes: ['client_credentials'],
+      });
+    });
+
+    it('the API the token names in aud can introspect it while the key works; no one else can', async () => {
+      const key = await createKey();
+      const res = await exchange({
+        api_key: key.plainKey,
+        resource: API,
+      }).expect(200);
+      const token = res.body.access_token as string;
+
+      await expect(introspectAs('sa-orders-api', token)).resolves.toMatchObject(
+        {
+          active: true,
+          sub: `service-account:${serviceAccountId}`,
+          client_id: `service-account:${serviceAccountId}`,
+          aud: API,
+          scope: 'orders:read orders:write',
+        },
+      );
+      await expect(introspectAs('sa-third-party', token)).resolves.toEqual({
+        active: false,
+      });
+
+      await http()
+        .post(`${ADMIN}/${serviceAccountId}/api-keys/${key.id}/revoke`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .expect(200);
+      await expect(introspectAs('sa-orders-api', token)).resolves.toEqual({
+        active: false,
+      });
+    });
+
+    it('a token without a resource can be introspected by no client', async () => {
+      const key = await createKey();
+      const res = await exchange({ api_key: key.plainKey }).expect(200);
+      for (const client of ['sa-orders-api', 'sa-third-party']) {
+        await expect(
+          introspectAs(client, res.body.access_token as string),
+        ).resolves.toEqual({ active: false });
+      }
+    });
+
+    it('refuses a resource that is no resource server of the realm', async () => {
+      const key = await createKey();
+      const res = await exchange({
+        api_key: key.plainKey,
+        resource: 'https://unknown.example.com',
+      }).expect(400);
+      expect(res.body.error).toBe('invalid_target');
+    });
+  });
 });

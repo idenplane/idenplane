@@ -20,18 +20,24 @@ A flow is a `name`, an optional `description`, a `version`, and an ordered array
 
 ```typescript
 interface FlowStep {
-  id: string;                       // unique within the flow, max 100 characters
+  id: string; // unique within the flow, max 100 characters
   type:
-    | 'password' | 'ldap' | 'webauthn' | 'magic_link' | 'social' // identify the user
-    | 'totp' | 'email_otp';                                      // second factors
+    | 'password'
+    | 'ldap'
+    | 'webauthn'
+    | 'magic_link'
+    | 'social' // identify the user
+    | 'plugin' // an auth-provider plugin
+    | 'totp'
+    | 'email_otp'; // second factors
   required: boolean;
-  order: number;                    // integer >= 1, unique; lower runs first
+  order: number; // integer >= 1, unique; lower runs first
   condition?: {
-    field: string;                  // one of the whitelisted fields below
+    field: string; // one of the whitelisted fields below
     operator: 'eq' | 'neq' | 'in' | 'not_in' | 'exists' | 'not_exists';
     value?: unknown;
   } | null;
-  fallbackStepId?: string | null;   // step to run instead if this one fails
+  fallbackStepId?: string | null; // step to run instead if this one fails
   config?: Record<string, unknown>; // step-type-specific settings
 }
 ```
@@ -42,15 +48,16 @@ interface FlowStep {
 
 ### Step Types
 
-| Type | Identifies the user | Config keys |
-|---|---|---|
-| `password` | Yes | none |
-| `ldap` | Yes | `federationProviderId` (string) |
-| `webauthn` | Yes (passwordless) or second factor | `rpName` (string), `userVerification` (`required`, `preferred`, `discouraged`) |
-| `magic_link` | Yes (a sign-in link sent to the account's email) | `expirySeconds` (integer, 60–600) |
-| `social` | Yes (a sign-in at a realm identity provider) | `providerAlias` (**required**: an enabled identity provider of the realm) |
-| `totp` | No (second factor) | `issuer` (string), `digits` (`6` or `8`), `algorithm` (`SHA1`, `SHA256`, `SHA512`) |
-| `email_otp` | No (second factor: a code sent to the account's email) | `otpLength` (`6` or `8`), `expirySeconds` (integer, 60–600) |
+| Type         | Identifies the user                                                                           | Config keys                                                                        |
+| ------------ | --------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `password`   | Yes                                                                                           | none                                                                               |
+| `ldap`       | Yes                                                                                           | `federationProviderId` (string)                                                    |
+| `webauthn`   | Yes (passwordless) or second factor                                                           | `rpName` (string), `userVerification` (`required`, `preferred`, `discouraged`)     |
+| `magic_link` | Yes (a sign-in link sent to the account's email)                                              | `expirySeconds` (integer, 60–600)                                                  |
+| `social`     | Yes (a sign-in at a realm identity provider)                                                  | `providerAlias` (**required**: an enabled identity provider of the realm)          |
+| `plugin`     | Yes (the account an [auth-provider plugin](./plugins.mdx#auth-provider-plugins) answers with) | `plugin` (**required**: the name of an enabled `auth-provider` plugin)             |
+| `totp`       | No (second factor)                                                                            | `issuer` (string), `digits` (`6` or `8`), `algorithm` (`SHA1`, `SHA256`, `SHA512`) |
+| `email_otp`  | No (second factor: a code sent to the account's email)                                        | `otpLength` (`6` or `8`), `expirySeconds` (integer, 60–600)                        |
 
 `consent` is recognised but is not a flow step: a flow that uses it is rejected with `unsupported_type`. Consent is handled after the flow, as for every sign-in.
 
@@ -81,7 +88,11 @@ Every create and update runs the same strict validator; a failing flow is reject
   "statusCode": 400,
   "message": "Authentication flow is invalid",
   "errors": [
-    { "path": "steps[0].type", "code": "first_step_not_identifying", "message": "The first step must identify the user (password, ldap, webauthn, magic_link, social); 'totp' does not" }
+    {
+      "path": "steps[0].type",
+      "code": "first_step_not_identifying",
+      "message": "The first step must identify the user (password, ldap, webauthn, magic_link, social); 'totp' does not"
+    }
   ]
 }
 ```
@@ -90,12 +101,13 @@ The rules:
 
 - 1 to 20 steps; step `id`s unique and non-empty; `order`s unique integers ≥ 1.
 - Supported step types only (see above).
-- The first step identifies the user (`password`, `ldap`, `webauthn`, `magic_link` or `social`), is required, and has no condition. So `email_otp`, like `totp`, only runs after the user is identified.
+- The first step identifies the user (`password`, `ldap`, `webauthn`, `magic_link`, `social` or `plugin`), is required, and has no condition. So `email_otp`, like `totp`, only runs after the user is identified.
 - Every `fallbackStepId` points at another existing step of the flow, not at the first step; the fallback graph has no cycles; and no step is unreachable.
 - Identifying steps may only fall back to identifying steps.
 - Conditions use only the whitelisted fields, a known operator, and a value of the right shape.
 - Each step's `config` contains only the keys listed for its type, with valid values, and the required ones (`config_missing_key`).
 - A `social` step names an identity provider that exists in the realm and is enabled (`provider_not_found`). This is checked again at every login: deleting or disabling the provider makes the binding fail closed (`503`), never fall back.
+- A `plugin` step names an installed, **enabled** plugin of type `auth-provider` (`plugin_not_found`). This is checked again at every login too: disabling or uninstalling the plugin makes the binding fail closed (`503`).
 
 Flows saved before these rules may not pass them. `POST …/auth-flows/{id}/validate` checks a stored flow without changing it, and a flow that fails validation cannot be bound.
 
@@ -105,12 +117,12 @@ Flows saved before these rules may not pass them. `POST …/auth-flows/{id}/vali
 
 Bindings are explicit and opt-in at every level:
 
-| Setting | Where | Meaning |
-|---|---|---|
+| Setting                     | Where              | Meaning                                                                               |
+| --------------------------- | ------------------ | ------------------------------------------------------------------------------------- |
 | `AUTH_FLOW_RUNTIME_ENABLED` | server environment | Operator switch. Unset (or anything but `true`): every realm uses the built-in login. |
-| `authFlowsEnabled` | realm | Per-realm switch, off by default. Off: built-in login, even with flows bound. |
-| `browserFlowId` | realm | The realm's browser flow. |
-| `authFlowId` | client | Per-client override of the realm's browser flow. |
+| `authFlowsEnabled`          | realm              | Per-realm switch, off by default. Off: built-in login, even with flows bound.         |
+| `browserFlowId`             | realm              | The realm's browser flow.                                                             |
+| `authFlowId`                | client             | Per-client override of the realm's browser flow.                                      |
 
 A login resolves its flow in this order:
 
@@ -134,7 +146,12 @@ curl http://localhost:3000/admin/realms/my-realm/auth-flows/bindings \
   "authFlowsEnabled": false,
   "browserFlowId": null,
   "clients": [
-    { "id": "6f1c…", "clientId": "my-web-app", "name": "Web App", "authFlowId": null }
+    {
+      "id": "6f1c…",
+      "clientId": "my-web-app",
+      "name": "Web App",
+      "authFlowId": null
+    }
   ]
 }
 ```
@@ -181,11 +198,11 @@ To remove the assignment, send `DELETE` to the same path.
 
 `POST .../auth-flows/seed-defaults` seeds three built-in flows for a realm, skipping any that already exist by name. All three pass validation. Seeding binds nothing.
 
-| Name | Steps |
-|---|---|
-| Simple Login | `password` |
+| Name         | Steps               |
+| ------------ | ------------------- |
+| Simple Login | `password`          |
 | MFA Required | `password` → `totp` |
-| Passwordless | `webauthn` |
+| Passwordless | `webauthn`          |
 
 ---
 
@@ -207,14 +224,14 @@ To switch back to the built-in login, turn `authFlowsEnabled` off for the realm,
 
 The flow drives the same hosted pages and endpoints as the built-in login, so themes keep working:
 
-| Step type | Page | Endpoint |
-|---|---|---|
-| `password`, `ldap` | login page | `POST /realms/{realm}/login` |
-| `totp` | second-factor page (authenticator, texted or recovery code) | `POST /realms/{realm}/totp` |
-| `webauthn` | login page, *Sign in with a passkey* | `POST /realms/{realm}/webauthn/authenticate/verify` |
-| `email_otp` | email-code page (`email-otp`) | `POST /realms/{realm}/login/email-otp/send`, then `POST /realms/{realm}/login/email-otp` |
-| `magic_link` | sign-in-link page (`magic-link`) | `POST /realms/{realm}/login/magic-link/send`, then the link: `GET /realms/{realm}/login/magic-link?token=…` |
-| `social` | login page, *Sign in with* the provider's name | `GET /realms/{realm}/broker/{alias}/login`, back at `GET /realms/{realm}/broker/{alias}/callback` |
+| Step type          | Page                                                        | Endpoint                                                                                                    |
+| ------------------ | ----------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `password`, `ldap` | login page                                                  | `POST /realms/{realm}/login`                                                                                |
+| `totp`             | second-factor page (authenticator, texted or recovery code) | `POST /realms/{realm}/totp`                                                                                 |
+| `webauthn`         | login page, _Sign in with a passkey_                        | `POST /realms/{realm}/webauthn/authenticate/verify`                                                         |
+| `email_otp`        | email-code page (`email-otp`)                               | `POST /realms/{realm}/login/email-otp/send`, then `POST /realms/{realm}/login/email-otp`                    |
+| `magic_link`       | sign-in-link page (`magic-link`)                            | `POST /realms/{realm}/login/magic-link/send`, then the link: `GET /realms/{realm}/login/magic-link?token=…` |
+| `social`           | login page, _Sign in with_ the provider's name              | `GET /realms/{realm}/broker/{alias}/login`, back at `GET /realms/{realm}/broker/{alias}/callback`           |
 
 - **A server-side login transaction.** `/auth` validates the request, starts a transaction and points the browser at it with the `IDENPLANE_AUTHN_TXN` cookie. The transaction lasts 10 minutes. It pins the flow's id and `version`, holds the OAuth request, the identified user, the current step and a receipt for each step passed. OAuth parameters posted in forms are ignored. The cookie value changes once the user is identified.
 - **Steps.** A step passes, or it fails and its fallback runs, or, with no fallback, the page shows an error. After five failed answers the login starts over. A locked account, a rate-limited second factor or an unexpected error ends the login; it never moves to the fallback.
@@ -227,28 +244,29 @@ The flow drives the same hosted pages and endpoints as the built-in login, so th
 
 ### Email, link and social steps
 
-- **`email_otp`.** The page offers *Send a code*; nothing is sent when the page is only viewed. The code goes to the identified user's address, which must be verified, and only if the realm can send email (otherwise the user cannot do the step: an optional one is skipped, a required one runs its fallback). Only a keyed hash of the code is stored, bound to this login transaction. Each guess is counted before the code is compared (in constant time), and a correct code works once. A code expires after `expirySeconds` (default 300), never after the transaction. Limits: 5 guesses and 5 codes per transaction, 30 seconds between two codes, and per user 10 codes and 10 wrong guesses in 15 minutes across transactions. Running out of guesses ends the login (it never runs a fallback).
+- **`email_otp`.** The page offers _Send a code_; nothing is sent when the page is only viewed. The code goes to the identified user's address, which must be verified, and only if the realm can send email (otherwise the user cannot do the step: an optional one is skipped, a required one runs its fallback). Only a keyed hash of the code is stored, bound to this login transaction. Each guess is counted before the code is compared (in constant time), and a correct code works once. A code expires after `expirySeconds` (default 300), never after the transaction. Limits: 5 guesses and 5 codes per transaction, 30 seconds between two codes, and per user 10 codes and 10 wrong guesses in 15 minutes across transactions. Running out of guesses ends the login (it never runs a fallback).
 - **`magic_link`.** The page asks for an email address, or, after identification, offers to send the link to the user's own. The answer is the same whether or not an account has that address, and nothing is sent to an unverified address. The link points at this server and works **only in the browser that asked for it**, while that login is in progress: the link's token is checked against the transaction the browser's `IDENPLANE_AUTHN_TXN` cookie points to. Opened anywhere else (another browser, a mail client's preview, a security scanner), it shows an error page and changes nothing, so it still works in the right browser. A link works once, expires after `expirySeconds` (default: the realm's magic-link expiry, at most 10 minutes), and a newer link replaces it. Per transaction, 3 links at most, 30 seconds apart; the realm's per-address limit (`magicLinkRateLimitPerEmail`) and IP limit apply. The token is stored only as a keyed hash, and the standalone `/magic-link/verify` API never accepts a flow link.
 - **`social`.** The login page offers the step's provider. The redirect to the provider carries a signed state naming this transaction, the step and a single-use nonce kept in the transaction; the callback finishes the step only in the browser holding that transaction, once. The client's `state`, `nonce` and PKCE challenge stay in the transaction. As the first step, the provider's account signs in as its linked account (or, as for the built-in federated sign-in, an account matched by a verified email of a provider trusted for email, or a new one unless the provider is link-only). After identification, the provider's account must already be linked to the user (or be linkable through such a verified email); no account is created, and an account linked to someone else ends the login. A cancelled or failed sign-in at the provider is a failed step, so its fallback can run.
-- **Declining.** A password step whose fallback is a sign-in link shows *Email me a sign-in link instead*, a link step whose fallback is a password shows *Use your password instead*, and a step whose fallback is a social step shows that provider: using the alternative counts as failing the current step, as for a passkey step.
+- **`plugin`.** The page (`plugin-step`) shows the fields the [auth-provider plugin](./plugins.mdx#auth-provider-plugins) declares and posts them to `POST /realms/{realm}/login/plugin` (CSRF-protected, rate-limited per IP, only within this browser's login transaction). The plugin gets only its declared fields, the realm, the user an earlier step identified (if any), the IP and its own configuration, and answers with an account id. The account must be in the realm and enabled; after identification it must be the identified user, or the login ends. A blocked IP is refused before the plugin is called, and a locked account after it answered, as on a passkey step. A refusal is a failed step (its fallback can run; the user sees _Invalid credentials_, the plugin's `error` is only logged); a refusal with `locked: true` ends the login. A plugin that throws, does not answer within 10 seconds, answers with something malformed, or is no longer enabled ends the login (fail closed), never a fallback.
+- **Declining.** A password step whose fallback is a sign-in link shows _Email me a sign-in link instead_, a link step whose fallback is a password shows _Use your password instead_, and a step whose fallback is a social step shows that provider: using the alternative counts as failing the current step, as for a passkey step.
 
 #### Strength (`acr`) and methods (`amr`)
 
 How strong a flow sign-in is depends on the kind of each step passed, never on the `amr` values:
 
-| Steps passed | `acr` | `amr` |
-|---|---|---|
-| a passkey (alone or with others) | WebAuthn | `hwk`, … |
-| an identifying step and a second factor (`totp`, `email_otp`, MFA enrolment) | MFA | e.g. `pwd`, `otp` |
-| a sign-in link and an emailed code (one mailbox) | password | `otp` |
-| two identifying steps (password and social, password and sign-in link) | password | e.g. `pwd` |
-| an identifying step alone | password | `pwd` (password, LDAP), `otp` (sign-in link), none (social) |
+| Steps passed                                                                 | `acr`    | `amr`                                                               |
+| ---------------------------------------------------------------------------- | -------- | ------------------------------------------------------------------- |
+| a passkey (alone or with others)                                             | WebAuthn | `hwk`, …                                                            |
+| an identifying step and a second factor (`totp`, `email_otp`, MFA enrolment) | MFA      | e.g. `pwd`, `otp`                                                   |
+| a sign-in link and an emailed code (one mailbox)                             | password | `otp`                                                               |
+| two identifying steps (password and social, password and sign-in link)       | password | e.g. `pwd`                                                          |
+| an identifying step alone                                                    | password | `pwd` (password, LDAP), `otp` (sign-in link), none (social, plugin) |
 
 :::caution Email codes are a weaker second factor
 A flow with `email_otp` as its second factor meets an MFA requirement, including a client's `requiredAcr` and a user who has an authenticator app enrolled. Whoever controls the user's mailbox holds that factor, and NIST SP 800-63B does not accept email as an authenticator at AAL2. Use `email_otp` where reach matters more than strength. For clients that need strong assurance, bind a flow that uses `totp` or `webauthn` instead.
 :::
 
-`email_otp` records `otp` (RFC 8176). A sign-in link records `otp` too: RFC 8176 has no value for it, and a link carries a single-use secret delivered out of band. A social step records no method, as the built-in federated sign-in does (the provider's methods are not known), so its tokens carry no `amr` claim.
+`email_otp` records `otp` (RFC 8176). A sign-in link records `otp` too: RFC 8176 has no value for it, and a link carries a single-use secret delivered out of band. A social step records no method, as the built-in federated sign-in does (the provider's methods are not known), so its tokens carry no `amr` claim. A `plugin` step records none either, and counts as an identifying step of its own kind, never as a second factor: the server does not know what the plugin checks. A flow that must reach MFA needs a `totp`, `email_otp` or `webauthn` step besides it.
 
 ### Single sign-on
 
@@ -257,7 +275,7 @@ An existing SSO session serves a client bound to a flow only if it is at least a
 - A required step counts when its condition holds (or it has none). An optional step counts when the user has the credential for it, since it would run at login.
 - A condition on a field that is only known during a login (`risk.level`) counts as holding, so the user signs in again rather than skipping the step.
 
-A weaker session signs in again through the flow; with `prompt=none` the response is `interaction_required`. For example, with *password, then TOTP for group `G`*, a password-level session serves a user outside `G` silently, while a member of `G` signs in again and passes the TOTP step.
+A weaker session signs in again through the flow; with `prompt=none` the response is `interaction_required`. For example, with _password, then TOTP for group `G`_, a password-level session serves a user outside `G` silently, while a member of `G` signs in again and passes the TOTP step.
 
 ### Failing closed
 
@@ -273,7 +291,7 @@ A weaker session signs in again through the flow; with `prompt=none` the respons
 - On a passkey step without a password fallback, the built-in themes hide the password form (the template gets `passkeyOnly` and `passwordFormHidden`). A custom theme that checks neither still shows it; submitting it there brings the user back to the passkey step with a message, and the server logs a warning about the theme when it starts. See [Custom Themes](./custom-themes.mdx).
 - On bound logins, the login page offers only the identity providers of the current step (or its fallback), never the realm's other providers.
 - The same applies to a social step without a password fallback: the built-in themes hide the password form (`passwordFormHidden`); a custom theme that does not check it still shows it, and submitting it brings the user back to the step with a message.
-- `email-otp` and `magic-link` are new pages. A custom theme without them uses the built-in theme's.
+- `email-otp`, `magic-link` and `plugin-step` are new pages. A custom theme without them uses the built-in theme's.
 
 ---
 
@@ -281,19 +299,19 @@ A weaker session signs in again through the flow; with `prompt=none` the respons
 
 Base path: `/admin/realms/{realm}/auth-flows`, protected by admin credentials (the admin API key or an admin bearer token). `{realm}` accepts either the realm's UUID or its name. Every write is recorded as an admin event (resource type `AUTH_FLOW`) when the realm has admin events enabled.
 
-| Method | Path | Purpose |
-|---|---|---|
-| `POST` | `/admin/realms/{realm}/auth-flows` | Create a flow (validated) |
-| `GET` | `/admin/realms/{realm}/auth-flows` | List flows |
-| `GET` | `/admin/realms/{realm}/auth-flows/bindings` | Get the realm's bindings |
-| `PUT` | `/admin/realms/{realm}/auth-flows/bindings` | Update the realm's bindings (validated) |
-| `GET` | `/admin/realms/{realm}/auth-flows/{id}` | Get one flow |
-| `POST` | `/admin/realms/{realm}/auth-flows/{id}/validate` | Validate a stored flow: `{ valid, errors }` |
-| `PUT` | `/admin/realms/{realm}/auth-flows/{id}` | Update a flow (validated; increments `version`) |
-| `DELETE` | `/admin/realms/{realm}/auth-flows/{id}` | Delete a flow (`409` with `bindings` while bound) |
-| `PUT` | `/admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}` | Bind the flow to one client |
-| `DELETE` | `/admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}` | Remove that client's binding |
-| `POST` | `/admin/realms/{realm}/auth-flows/seed-defaults` | Seed the three built-in flows |
+| Method   | Path                                                             | Purpose                                           |
+| -------- | ---------------------------------------------------------------- | ------------------------------------------------- |
+| `POST`   | `/admin/realms/{realm}/auth-flows`                               | Create a flow (validated)                         |
+| `GET`    | `/admin/realms/{realm}/auth-flows`                               | List flows                                        |
+| `GET`    | `/admin/realms/{realm}/auth-flows/bindings`                      | Get the realm's bindings                          |
+| `PUT`    | `/admin/realms/{realm}/auth-flows/bindings`                      | Update the realm's bindings (validated)           |
+| `GET`    | `/admin/realms/{realm}/auth-flows/{id}`                          | Get one flow                                      |
+| `POST`   | `/admin/realms/{realm}/auth-flows/{id}/validate`                 | Validate a stored flow: `{ valid, errors }`       |
+| `PUT`    | `/admin/realms/{realm}/auth-flows/{id}`                          | Update a flow (validated; increments `version`)   |
+| `DELETE` | `/admin/realms/{realm}/auth-flows/{id}`                          | Delete a flow (`409` with `bindings` while bound) |
+| `PUT`    | `/admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}` | Bind the flow to one client                       |
+| `DELETE` | `/admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}` | Remove that client's binding                      |
+| `POST`   | `/admin/realms/{realm}/auth-flows/seed-defaults`                 | Seed the three built-in flows                     |
 
 ### Create a Flow
 
@@ -339,19 +357,19 @@ Here `step-webauthn` is a fallback step. It runs only when `step-totp` fails, no
 
 ## Admin Console
 
-**Auth Flows**, under the realm's *Sign-in behaviour* section, lists the realm's flows under a **Flow bindings** panel.
+**Auth Flows**, under the realm's _Sign-in behaviour_ section, lists the realm's flows under a **Flow bindings** panel.
 
 The **Flow bindings** panel has:
 
 - the realm browser flow;
-- the *Use custom flows in this realm* switch;
+- the _Use custom flows in this realm_ switch;
 - a per-client override for each client.
 
 While the server runs without `AUTH_FLOW_RUNTIME_ENABLED`, the panel shows a note that login ignores the bindings. Validation errors from the server appear next to the field they concern.
 
 Opening a flow opens a canvas-based editor:
 
-- **Step palette.** Drag a step onto the canvas, or click it to append it. *Consent*, which is not a flow step, is marked *coming*.
+- **Step palette.** Drag a step onto the canvas, or click it to append it. _Consent_, which is not a flow step, is marked _coming_.
 - **Fallback connections.** These render as dashed lines between steps.
 - **Preview mode.** Walks the flow top to bottom.
 - **Validation errors on save.** Errors are listed per step.

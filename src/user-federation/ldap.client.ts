@@ -65,6 +65,8 @@ export class LdapOperationError extends Error {
   constructor(
     readonly stage: LdapFailureStage,
     detail: string,
+    /** The LDAP result code, when the server answered with one. */
+    readonly code?: number,
   ) {
     super(`${STAGE_MESSAGES[stage]}: ${detail}`);
     this.name = 'LdapOperationError';
@@ -171,6 +173,19 @@ export function passwordModifyRequestValue(
   );
 }
 
+/** RFC 4511 result codes the write-back acts on. */
+export const LDAP_NO_SUCH_ATTRIBUTE = 16;
+export const LDAP_ATTRIBUTE_OR_VALUE_EXISTS = 20;
+export const LDAP_NO_SUCH_OBJECT = 32;
+export const LDAP_ENTRY_ALREADY_EXISTS = 68;
+
+/**
+ * The value a groupOfNames or groupOfUniqueNames keeps when its last member
+ * leaves: those classes need at least one member. Keycloak uses the same
+ * value, so a group either of them emptied reads the same.
+ */
+export const EMPTY_MEMBERSHIP_PLACEHOLDER = 'cn=empty-membership-placeholder';
+
 /** LDAP result codes (RFC 4511 §4.1.9) an admin is likely to meet. */
 const RESULT_NAMES: Record<number, string> = {
   1: 'operations error',
@@ -193,7 +208,9 @@ const RESULT_NAMES: Record<number, string> = {
   51: 'busy',
   52: 'unavailable',
   53: 'unwilling to perform',
+  64: 'naming violation',
   65: 'object class violation',
+  68: 'entry already exists',
 };
 
 /**
@@ -209,6 +226,45 @@ function errorDetail(err: unknown): string {
     return `${name} (LDAP result ${code})${text ? `: ${text}` : ''}`;
   }
   return err.message || 'unknown error';
+}
+
+/** A write the server refused, with its result code. */
+function writeFailure(err: unknown): LdapOperationError {
+  const code = (err as { code?: unknown } | null)?.code;
+  return new LdapOperationError(
+    'write',
+    errorDetail(err),
+    typeof code === 'number' ? code : undefined,
+  );
+}
+
+/**
+ * An attribute value as it goes into a DN (RFC 4514 §2.4): the special
+ * characters escaped, and a leading space or "#" and a trailing space.
+ */
+export function escapeDnValue(value: string): string {
+  return value.replace(/[\\,+"<>;=\0]|^[ #]| $/g, (c) =>
+    c === '\0' ? '\\00' : `\\${c}`,
+  );
+}
+
+/** The DN an entry is under: everything after its first RDN. */
+export function parentDn(dn: string): string {
+  for (let i = 0; i < dn.length; i++) {
+    if (dn[i] === '\\') {
+      i++;
+      continue;
+    }
+    if (dn[i] === ',') return dn.slice(i + 1).trim();
+  }
+  return '';
+}
+
+/** One change of an entry's attribute: values added, deleted or replaced. */
+export interface LdapValueChange {
+  operation: 'add' | 'delete' | 'replace';
+  attribute: string;
+  values: string[];
 }
 
 /**
@@ -495,7 +551,7 @@ export class LdapClientWrapper {
           ),
         );
       } catch (err) {
-        throw new LdapOperationError('write', errorDetail(err));
+        throw writeFailure(err);
       }
     });
   }
@@ -541,9 +597,121 @@ export class LdapClientWrapper {
           );
         }
       } catch (err) {
-        throw new LdapOperationError('write', errorDetail(err));
+        throw writeFailure(err);
       }
     });
+  }
+
+  /**
+   * Adds an entry, as the service account. Throws LdapOperationError
+   * ('write'; `code` 68 when the DN is taken).
+   */
+  async addEntry(
+    dn: string,
+    attributes: Record<string, string[]>,
+  ): Promise<void> {
+    this.assertWritable();
+    await this.withServiceClient(async (client) => {
+      try {
+        await client.add(
+          dn,
+          Object.entries(attributes).map(
+            ([type, values]) => new Attribute({ type, values }),
+          ),
+        );
+      } catch (err) {
+        throw writeFailure(err);
+      }
+    });
+  }
+
+  /** Deletes an entry, as the service account; a missing one is no error. */
+  async deleteEntry(dn: string): Promise<void> {
+    this.assertWritable();
+    await this.withServiceClient(async (client) => {
+      try {
+        await client.del(dn);
+      } catch (err) {
+        const failure = writeFailure(err);
+        if (failure.code !== LDAP_NO_SUCH_OBJECT) throw failure;
+      }
+    });
+  }
+
+  /**
+   * Renames an entry (modify DN) to `newDn`, its whole new DN under the
+   * same parent; the old RDN value leaves the entry.
+   */
+  async renameEntry(dn: string, newDn: string): Promise<void> {
+    this.assertWritable();
+    await this.withServiceClient(async (client) => {
+      try {
+        await client.modifyDN(dn, newDn);
+      } catch (err) {
+        throw writeFailure(err);
+      }
+    });
+  }
+
+  /**
+   * Adds, deletes or replaces values of an entry in one modify, as the
+   * service account. A result code in `tolerate` (a value already there,
+   * or already gone) counts as done.
+   */
+  async changeValues(
+    dn: string,
+    changes: LdapValueChange[],
+    tolerate: number[] = [],
+  ): Promise<void> {
+    this.assertWritable();
+    if (!changes.length) return;
+    await this.withServiceClient(async (client) => {
+      try {
+        await client.modify(
+          dn,
+          changes.map(
+            (c) =>
+              new Change({
+                operation: c.operation,
+                modification: new Attribute({
+                  type: c.attribute,
+                  values: c.values,
+                }),
+              }),
+          ),
+        );
+      } catch (err) {
+        const failure = writeFailure(err);
+        if (failure.code === undefined || !tolerate.includes(failure.code)) {
+          throw failure;
+        }
+      }
+    });
+  }
+
+  /**
+   * The groups under `groupsDn` whose name attribute is `name`, with
+   * `attributes`. Throws LdapOperationError on failure.
+   */
+  async findGroups(
+    search: LdapGroupSearch & { nameAttr: string; name: string },
+  ): Promise<LdapEntry[]> {
+    const byName = `(${search.nameAttr}=${escapeLdapFilterValue(search.name)})`;
+    const found: LdapEntry[] = [];
+    await this.searchGroups(
+      {
+        groupsDn: search.groupsDn,
+        groupObjectClass: search.groupObjectClass,
+        groupsFilter: search.groupsFilter
+          ? `(&${search.groupsFilter}${byName})`
+          : byName,
+        attributes: search.attributes,
+      },
+      (entries) => {
+        found.push(...entries);
+      },
+    );
+    return found;
   }
 
   private assertWritable(): void {

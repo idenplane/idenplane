@@ -6,7 +6,11 @@ description: Write a Handlebars theme for the hosted login pages and emails, inh
 
 # Custom Themes
 
-The hosted pages (login, registration, second factor, consent, account and email) are Handlebars templates from a **theme**. Idenplane ships two, `idenplane` and `midnight`. A custom theme is a directory next to them, under `themes/` in the server's working directory, read when the server starts.
+The hosted pages (login, registration, second factor, consent, account and email) are Handlebars templates from a **theme**. Idenplane ships two, `idenplane` and `midnight`. A custom theme is a directory next to them, under `themes/` in the server's working directory, read when the server starts, or is provided by a [theme plugin](#themes-from-plugins).
+
+:::note Several instances
+A theme directory is part of the deployment: every instance must have the same `themes/` (bake it into your image, or mount the same volume). Assets uploaded through the admin API (logos, favicons) are not: since 0.26.0 they are stored in the database, so every instance serves them. See [Uploaded assets](#uploaded-assets).
+:::
 
 A realm picks its theme per page type with `loginTheme`, `accountTheme` and `emailTheme` (or `themeName` for all three), in the admin console on the realm's **Theme** tab, or with the admin API.
 
@@ -39,6 +43,23 @@ themes/
 ```
 
 The directory name must match `name`. A template is looked up in the theme first and then along its `parent` chain, so a theme overrides only the templates it contains and **inherits every other one** from its parent: a theme without `login.hbs` uses its parent's, flags included. If no theme in the chain has a template, the `idenplane` one is used. CSS files load parent first, child last, and `colors` set only what the theme changes: the others come from the parent chain, then the defaults.
+
+## Themes from plugins
+
+A plugin of type `theme` provides a whole theme from code: its templates, message bundles, stylesheets and images. Once an admin enables the plugin, realms can select the theme by its name, like any other (`loginTheme`, `accountTheme`, `emailTheme`, or the realm's **Theme** tab). See [Plugins](./plugins.mdx#theme-plugins) for the interface and an example.
+
+- The theme is checked when the plugin is enabled, like an uploaded asset and more: only theme paths (`<type>/templates/<name>.hbs`, `<type>/messages/messages_<locale>.properties`, `<type>/resources/<file>`), resources that are stylesheets or images of the upload types (PNG, JPEG, GIF, SVG, WebP), at most 5 MB a file, 20 MB and 200 files in all, templates that parse, and colours that are colours. A theme that fails any check is not loaded, and the server logs every reason.
+- It is then rendered exactly like a theme of the themes directory: the same lookup along the `parent` chain (default parent: `idenplane`), the same template sandbox (the view engine's fixed Handlebars options, no prototype access), the same message bundles and the same `/themes/{name}/{type}/resources/...` URLs (images served with the same inert headers as uploaded assets).
+- It cannot replace a theme of the themes directory or another plugin's theme.
+- While the plugin is disabled, uninstalled, or not installed on an instance, realms that selected its theme get `idenplane` there.
+
+Each instance writes the theme to a private temporary directory (under the OS temp directory) and serves it from there. With a read-only root filesystem, make sure the temp directory (`/tmp`) is writable.
+
+## Uploaded assets
+
+`POST /admin/realms/{realm}/themes/assets/upload` takes PNG, JPEG, GIF, SVG or WebP images of up to 5 MB and answers with their URL, `/themes/uploads/{realmId}/{filename}`. The files are stored in the database (`theme_assets`), so every instance serves the same file, and are served with a sandbox CSP and `nosniff` (an SVG opened directly runs nothing) and cached for a year (a name is never reused). They are deleted with their realm.
+
+Before 0.26.0, uploads were written to `uploads/themes/` on the disk of the instance that received them. On its first start on 0.26.0, each instance copies the files it finds there into the database and writes `uploads/themes/.imported-to-database`, so it does not copy them again; their URLs do not change. Start every instance that took uploads once (or copy their `uploads/themes/` directories onto one instance before it starts). The directory is no longer written to, and can be removed after that.
 
 ## The login template and the password form
 
@@ -249,20 +270,20 @@ Every page gets `locale`, `dir` (`rtl` for Arabic, else `ltr`) and `isRtl`; the 
 
 Every email is written in the recipient's saved language, else the realm's `defaultLocale`, else English. The subject comes from the theme's message bundle (`verifyEmailSubject`, `resetPasswordSubject`, ...), and the body from a template of the email theme, rendered with `locale`, `dir` and `isRtl` and wrapped in an element that carries `lang` and `dir` (and an inline `direction` style, for mail clients that drop the attributes).
 
-| Template                  | Sent when                                                                              |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| `verify-email`            | An address must be verified (registration, an admin creates a user)                    |
-| `welcome`                 | A user registered and needs no verification                                            |
-| `reset-password`          | A password reset was requested                                                         |
-| `magic-link`              | A sign-in link was requested (a realm's `magicLinkEmailTemplate` replaces it)          |
-| `email-otp`               | A custom flow's email code step, or a passwordless code (`passwordless` is set)        |
-| `organization-invitation` | A user is invited to an organization                                                   |
-| `account-locked`          | Brute-force protection locked the account (`permanent` tells which lock)               |
-| `password-changed`        | The user changed their password in the account console (`time`, `ipAddress`, `device`) |
+| Template                  | Sent when                                                                                   |
+| ------------------------- | ------------------------------------------------------------------------------------------- |
+| `verify-email`            | An address must be verified (registration, an admin creates a user)                         |
+| `welcome`                 | A user registered and needs no verification                                                 |
+| `reset-password`          | A password reset was requested                                                              |
+| `magic-link`              | A sign-in link was requested (a realm's `magicLinkEmailTemplate` replaces it)               |
+| `email-otp`               | A custom flow's email code step, or a passwordless code (`passwordless` is set)             |
+| `organization-invitation` | A user is invited to an organization                                                        |
+| `account-locked`          | Brute-force protection locked the account (`permanent` tells which lock)                    |
+| `password-changed`        | The user changed their password in the account console (`time`, `ipAddress`, `device`)      |
 | `email-change`            | The user asked to change their email address; sent to the new one (`confirmUrl`, `minutes`) |
-| `email-changed`           | The user's email address changed; sent to the old one (`newEmail`)                     |
-| `suspicious-login`        | Adaptive authentication blocked a sign-in (`time`, `ipAddress`, `location`, `device`)  |
-| `session-terminated`      | Continuous verification ended one of the user's sessions (`username`, `time`, `reason`) |
-| `test-email`              | An admin sends a test email                                                            |
+| `email-changed`           | The user's email address changed; sent to the old one (`newEmail`)                          |
+| `suspicious-login`        | Adaptive authentication blocked a sign-in (`time`, `ipAddress`, `location`, `device`)       |
+| `session-terminated`      | Continuous verification ended one of the user's sessions (`username`, `time`, `reason`)     |
+| `test-email`              | An admin sends a test email                                                                 |
 
 Use `{{msg "key"}}` for a string and `{{msgArgs "key" arg0 arg1}}` for one with `{0}`, `{1}` placeholders. A custom email theme overrides any of these by having a template of the same name; the others come from the default theme.

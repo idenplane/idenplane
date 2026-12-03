@@ -12,6 +12,12 @@ export const JWT_BEARER_ASSERTION_TYPE =
 
 /** Latest `exp` accepted, counted from now (before the clock skew). */
 export const MAX_ASSERTION_LIFETIME_SECONDS = 300;
+/**
+ * The longest {@link ClientAssertionInput.maxLifetimeSeconds} a caller may
+ * allow: a day, for workload tokens issued elsewhere (a Kubernetes projected
+ * service account token lives an hour by default).
+ */
+export const MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS = 86_400;
 /** Tolerance for the client's clock, on `exp`, `nbf` and `iat`. */
 export const ASSERTION_CLOCK_SKEW_SECONDS = 60;
 /** Longest assertion read at all. */
@@ -72,6 +78,13 @@ export interface ClientAssertionInput {
   issuer?: string;
   /** Accepted `aud` values: the token endpoint URL and the issuer. */
   audiences: readonly string[];
+  /**
+   * Latest `exp` accepted, in seconds from now: default
+   * {@link MAX_ASSERTION_LIFETIME_SECONDS}, never more than
+   * {@link MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS}. The `jti` is remembered
+   * until `exp` whatever it is, so a longer lifetime keeps the single use.
+   */
+  maxLifetimeSeconds?: number;
   keys: ClientKeyResolver;
   /** Now, in seconds (for tests). */
   now?: number;
@@ -161,7 +174,11 @@ export function checkAssertionClaims(
   const exp = claims['exp'];
   if (!isNumericDate(exp)) throw new ClientAssertionError('missing_exp');
   if (exp <= now - skew) throw new ClientAssertionError('expired');
-  if (exp > now + MAX_ASSERTION_LIFETIME_SECONDS + skew) {
+  const maxLifetime = Math.min(
+    input.maxLifetimeSeconds ?? MAX_ASSERTION_LIFETIME_SECONDS,
+    MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS,
+  );
+  if (exp > now + maxLifetime + skew) {
     throw new ClientAssertionError('exp_too_far');
   }
   const nbf = claims['nbf'];
@@ -212,7 +229,8 @@ async function verifySignature(
 /**
  * Verifies a private_key_jwt client assertion (RFC 7523 §3, OIDC Core §9):
  * the assertion type; `iss` and `sub` both the client; an `aud` this server
- * accepts; `exp` present, not past and at most five minutes ahead; `nbf` and
+ * accepts; `exp` present, not past and at most five minutes ahead (or the
+ * caller's `maxLifetimeSeconds`); `nbf` and
  * `iat` not in the future; a `jti`; and a signature by one of the client's
  * keys with RS256, PS256 or ES256. A key the cached key set does not have
  * makes the resolver fetch it again once. The single use of the `jti` is

@@ -1,0 +1,25 @@
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+{{#if info}}
+<div class="auth-success">{{info}}</div>
+{{/if}}
+
+{{!-- A plugin step of a custom sign-in flow: the fields an auth-provider plugin asks for --}}
+<h2 class="auth-subtitle">{{stepTitle}}</h2>
+
+{{#if username}}
+<p class="consent-description">{{username}}</p>
+{{/if}}
+
+<form method="POST" action="/realms/{{realmName}}/login/plugin" class="auth-form" id="pluginStepForm">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  {{#each fields}}
+  <div class="form-group">
+    <label for="plugin-field-{{name}}">{{label}}</label>
+    <input type="{{type}}" id="plugin-field-{{name}}" name="fields[{{name}}]" maxlength="2048"{{#if autocomplete}} autocomplete="{{autocomplete}}"{{/if}} required{{#if @first}} autofocus{{/if}}>
+  </div>
+  {{/each}}
+
+  <button type="submit" class="btn-primary">{{msg "pluginStepContinue"}}</button>
+</form>

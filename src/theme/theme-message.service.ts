@@ -38,13 +38,12 @@ export class ThemeMessageService implements OnModuleInit {
     if (cached) return cached;
 
     const chain = this.themeService.getInheritanceChain(themeName);
-    const themesDir = this.themeService.getThemesDir();
     const merged: Record<string, string> = {};
 
     // Walk chain in reverse (base first) so child overrides parent
     for (const theme of [...chain].reverse()) {
       const filePath = join(
-        themesDir,
+        this.themeService.getThemeRoot(theme),
         theme,
         themeType,
         'messages',

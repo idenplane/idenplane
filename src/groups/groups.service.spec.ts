@@ -1,5 +1,10 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { GroupsService } from './groups.service.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 import {
   createMockPrismaService,
   MockPrismaService,
@@ -312,19 +317,107 @@ describe('GroupsService', () => {
 
   describe('removeUserFromGroup', () => {
     it('should remove a user from a group', async () => {
+      prisma.userGroup.findFirst.mockResolvedValue({
+        id: 'ug-1',
+        user: { ...mockUser, federationLink: null },
+        group: { name: 'developers' },
+      });
       prisma.userGroup.deleteMany.mockResolvedValue({ count: 1 });
 
       await service.removeUserFromGroup(mockRealm, 'user-1', 'group-1');
 
       // Both ids are tied to the path realm.
+      expect(prisma.userGroup.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            userId: 'user-1',
+            groupId: 'group-1',
+            user: { realmId: mockRealm.id },
+            group: { realmId: mockRealm.id },
+          },
+        }),
+      );
       expect(prisma.userGroup.deleteMany).toHaveBeenCalledWith({
-        where: {
-          userId: 'user-1',
-          groupId: 'group-1',
-          user: { realmId: mockRealm.id },
-          group: { realmId: mockRealm.id },
-        },
+        where: { id: 'ug-1' },
       });
+    });
+
+    it('does nothing for a membership of another realm, or none', async () => {
+      prisma.userGroup.findFirst.mockResolvedValue(null);
+      await service.removeUserFromGroup(mockRealm, 'user-1', 'group-9');
+      expect(prisma.userGroup.deleteMany).not.toHaveBeenCalled();
+    });
+  });
+
+  // ─── LDAP write-back of memberships ────────────────────
+
+  describe('LDAP write-back (WRITABLE providers)', () => {
+    let ldapWrite: { writeGroupMembership: jest.Mock };
+    const ldapUser = {
+      ...mockUser,
+      federationLink: 'fed-1',
+      federationExternalId: 'uuid-1',
+    };
+    const undo = jest.fn().mockResolvedValue(undefined);
+
+    beforeEach(() => {
+      ldapWrite = {
+        writeGroupMembership: jest.fn().mockResolvedValue({ undo }),
+      };
+      service = new GroupsService(prisma as any, ldapWrite as any);
+      undo.mockClear();
+    });
+
+    it('writes the membership to LDAP before saving it', async () => {
+      prisma.user.findFirst.mockResolvedValue(ldapUser);
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      await service.addUserToGroup(mockRealm, 'user-1', 'group-1');
+      expect(ldapWrite.writeGroupMembership).toHaveBeenCalledWith(
+        ldapUser,
+        'developers',
+        'add',
+      );
+      expect(prisma.userGroup.upsert).toHaveBeenCalled();
+    });
+
+    it('saves nothing when LDAP refuses (502)', async () => {
+      prisma.user.findFirst.mockResolvedValue(ldapUser);
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      ldapWrite.writeGroupMembership.mockRejectedValue(
+        new LdapOperationError('write', 'insufficient access rights'),
+      );
+      await expect(
+        service.addUserToGroup(mockRealm, 'user-1', 'group-1'),
+      ).rejects.toBeInstanceOf(BadGatewayException);
+      expect(prisma.userGroup.upsert).not.toHaveBeenCalled();
+    });
+
+    it('takes the LDAP change back when the local one fails', async () => {
+      prisma.userGroup.findFirst.mockResolvedValue({
+        id: 'ug-1',
+        user: ldapUser,
+        group: { name: 'developers' },
+      });
+      prisma.userGroup.deleteMany.mockRejectedValue(new Error('db down'));
+      await expect(
+        service.removeUserFromGroup(mockRealm, 'user-1', 'group-1'),
+      ).rejects.toThrow('db down');
+      expect(ldapWrite.writeGroupMembership).toHaveBeenCalledWith(
+        ldapUser,
+        'developers',
+        'remove',
+      );
+      expect(undo).toHaveBeenCalled();
+    });
+
+    it('leaves a local user to the database alone', async () => {
+      prisma.user.findFirst.mockResolvedValue({
+        ...mockUser,
+        federationLink: null,
+      });
+      prisma.group.findFirst.mockResolvedValue(mockGroup);
+      await service.addUserToGroup(mockRealm, 'user-1', 'group-1');
+      expect(ldapWrite.writeGroupMembership).not.toHaveBeenCalled();
     });
   });
 
