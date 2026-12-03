@@ -20993,6 +20993,8 @@ components:
             - social
             - ldap
             - email_otp
+            - magic_link
+            - plugin
             - consent
         required:
           type: boolean
