@@ -18,6 +18,23 @@ data:
   {{- end }}
   SESSION_STORE: {{ .Values.env.SESSION_STORE | quote }}
   USAGE_ACTIVITY_RETENTION_MONTHS: {{ .Values.env.USAGE_ACTIVITY_RETENTION_MONTHS | default "13" | quote }}
+  {{- with .Values.tracing }}
+  {{- if .enabled }}
+  # OpenTelemetry tracing to an OTLP/HTTP collector.
+  TRACING_ENABLED: "true"
+  {{- with .endpoint }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ . | quote }}
+  {{- end }}
+  OTEL_SERVICE_NAME: {{ .serviceName | default "idenplane" | quote }}
+  OTEL_TRACES_SAMPLER: {{ .sampler | default "parentbased_always_on" | quote }}
+  {{- with .samplerArg }}
+  OTEL_TRACES_SAMPLER_ARG: {{ . | toString | quote }}
+  {{- end }}
+  {{- with .resourceAttributes }}
+  OTEL_RESOURCE_ATTRIBUTES: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
   {{- with .Values.secretsKms }}
   {{- if .provider }}
   # Envelope encryption of stored secrets with an external KMS.
