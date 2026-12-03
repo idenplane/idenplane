@@ -9,19 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.24.0] - 2026-12-03
 
-- **A database migration runs at startup.** `20270105090000_encryption_data_keys` adds the empty `encryption_data_keys` table, used only with a KMS. No secret is rewritten and no key setting changes.
-- **`WEBHOOK_SECRET_KEY_PREVIOUS` works as before:** every start moves all values from it before serving. For a rotation without downtime, use `SECRETS_DECRYPT_KEY_1` and the re-encryption job instead.
-- **`WEBHOOK_SECRET_KEY` stays required with a KMS:** it decrypts what was stored before, and keys the hashes of one-time codes.
-- **A database migration runs at startup.** `20270101090000_saml_broker_encryption_slo` adds the `saml_broker_encryption_keys` and `saml_broker_sessions` tables, and clears the `sloUrl` of existing SAML identity providers: it was stored only (IdP metadata import filled it in), and the IdP may not know Idenplane’s logout endpoint yet. Sign-out stays as it was until an admin sets the URL again (**Update from metadata** fills it in) and registers the SP Single Logout URL at the IdP. Encryption is not required for existing providers.
-- **SAML identity providers' SP metadata changes.** It now has an encryption certificate, and, for a provider with an `sloUrl`, an SP Single Logout endpoint. IdPs that read the metadata from its URL pick them up by themselves; nothing changes for one that does not encrypt.
-- **SP encryption keys are not in realm exports**, like signing keys: after importing a realm elsewhere, give each IdP that encrypts the new SP metadata.
-- **A database migration runs at startup.** `20270102090000_dcr_token_exchange` adds six registration settings to `realms` (registration stays off in every realm), four columns to `clients` (`token_exchange_audiences`, empty, so no client can exchange tokens until an admin allows it) and the `client_initial_access_tokens` table.
-- **Discovery lists one more grant type.** `grant_types_supported` now includes `urn:ietf:params:oauth:grant-type:token-exchange`. A client gets it only when an admin adds it to the client's grant types and audiences.
-- **The organization admin portal is off for existing realms.** The migration adds `orgAdminPortalEnabled` as `false` to every realm that exists, so no organization admin gets new powers on upgrade; turn it on per realm in the admin console or with `PUT /admin/realms/{realm}` `{"orgAdminPortalEnabled": true}`. Realms created after the upgrade have it on. The migration also adds `managed_identity_provider` (default `false`) to `organization_sso_connections`.
-- **A database migration runs at startup.** `20270103090000_admin_api_keys` adds the `admin_api_keys` table. Nothing else changes: `ADMIN_API_KEY` is not a scoped key and keeps full access, and admin users keep their roles.
-- **Update `idenplane-mcp` together with the server, and give it a scoped key.** The new MCP server asks the server for its key's permissions at start-up and does not start if the key is refused; with `ADMIN_API_KEY` it still offers every tool. Create a key with the read-only preset in **Admin API Keys** and set it as `IDENPLANE_ADMIN_TOKEN`.
+Idenplane as a SAML service provider accepts encrypted assertions and does Single Logout with the identity provider in both directions. Applications can register themselves (RFC 7591 and 7592) under a realm policy, off by default, and confidential clients can exchange a user's access token for a narrower one for another client of the realm (RFC 8693). Admin API keys can be scoped to permissions, realms, an expiry and addresses, and the MCP server offers only the tools its key allows. Organization owners and admins get their own portal for members, invitations, domains, MFA and their own identity provider, without an admin key. The secrets encryption key can rotate without downtime through a key ring and a re-encryption job, with optional envelope encryption under AWS KMS or HashiCorp Vault Transit. Database migrations run at startup: read _Before you upgrade_.
 
 ### Added
 
@@ -44,6 +34,21 @@ The new settings are in the admin API, the admin console (**Identity Providers �
 - **Logout messages from an IdP must be signed.** A `LogoutRequest` or `LogoutResponse` at the SP Single Logout URL is checked with the provider's certificates (RSA-SHA256 or RSA-SHA512), its `Issuer` and `Destination`; a `LogoutRequest` must also be fresh (5 minutes) and is accepted once.
 - **An organization's own identity provider is trusted for its verified domains only.** The provider the portal creates (alias `org-{slug}`) does not trust email addresses realm-wide: a sign-in through it is treated as having a verified address, linked to an existing account by email, or added to the organization only when the address is in one of the organization's verified domains, so an organization admin cannot take over accounts in other domains. It does not sync profiles, has no button on the sign-in page (users reach it by home-realm discovery or `kc_idp_hint`), and is deleted with its connection or organization. The portal never changes an identity provider it did not create. Discovery documents and metadata are fetched over the SSRF-safe client, `https` only, and never from a private address.
 - **An AI agent no longer needs the full-power admin key.** The MCP server, scripts and CI jobs had to use `ADMIN_API_KEY`, which can do everything in every realm, including making admins. Give them a scoped admin API key with only the permissions and realms they need instead; the server enforces it on every admin route.
+
+### Before you upgrade
+
+- **Five database migrations run at startup:** `20270101090000_saml_broker_encryption_slo`, `20270102090000_dcr_token_exchange`, `20270103090000_admin_api_keys`, `20270104090000_org_admin_portal` and `20270105090000_encryption_data_keys`. Each is described below. Dynamic client registration and token exchange stay off in every realm, and the organization admin portal stays off in existing realms.
+- **`20270105090000_encryption_data_keys`** adds the empty `encryption_data_keys` table, used only with a KMS. No secret is rewritten and no key setting changes.
+- **`WEBHOOK_SECRET_KEY_PREVIOUS` works as before:** every start moves all values from it before serving. For a rotation without downtime, use `SECRETS_DECRYPT_KEY_1` and the re-encryption job instead.
+- **`WEBHOOK_SECRET_KEY` stays required with a KMS:** it decrypts what was stored before, and keys the hashes of one-time codes.
+- **`20270101090000_saml_broker_encryption_slo`** adds the `saml_broker_encryption_keys` and `saml_broker_sessions` tables, and clears the `sloUrl` of existing SAML identity providers: it was stored only (IdP metadata import filled it in), and the IdP may not know Idenplane’s logout endpoint yet. Sign-out stays as it was until an admin sets the URL again (**Update from metadata** fills it in) and registers the SP Single Logout URL at the IdP. Encryption is not required for existing providers.
+- **SAML identity providers' SP metadata changes.** It now has an encryption certificate, and, for a provider with an `sloUrl`, an SP Single Logout endpoint. IdPs that read the metadata from its URL pick them up by themselves; nothing changes for one that does not encrypt.
+- **SP encryption keys are not in realm exports**, like signing keys: after importing a realm elsewhere, give each IdP that encrypts the new SP metadata.
+- **`20270102090000_dcr_token_exchange`** adds six registration settings to `realms` (registration stays off in every realm), four columns to `clients` (`token_exchange_audiences`, empty, so no client can exchange tokens until an admin allows it) and the `client_initial_access_tokens` table.
+- **Discovery lists one more grant type.** `grant_types_supported` now includes `urn:ietf:params:oauth:grant-type:token-exchange`. A client gets it only when an admin adds it to the client's grant types and audiences.
+- **The organization admin portal is off for existing realms.** The migration adds `orgAdminPortalEnabled` as `false` to every realm that exists, so no organization admin gets new powers on upgrade; turn it on per realm in the admin console or with `PUT /admin/realms/{realm}` `{"orgAdminPortalEnabled": true}`. Realms created after the upgrade have it on. The migration also adds `managed_identity_provider` (default `false`) to `organization_sso_connections`.
+- **`20270103090000_admin_api_keys`** adds the `admin_api_keys` table. Nothing else changes: `ADMIN_API_KEY` is not a scoped key and keeps full access, and admin users keep their roles.
+- **Update `idenplane-mcp` together with the server, and give it a scoped key.** The new MCP server asks the server for its key's permissions at start-up and does not start if the key is refused; with `ADMIN_API_KEY` it still offers every tool. Create a key with the read-only preset in **Admin API Keys** and set it as `IDENPLANE_ADMIN_TOKEN`.
 
 ## [0.23.0] - 2026-12-02
 
@@ -1600,7 +1605,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.23.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.24.0...HEAD
+[0.24.0]: https://github.com/idenplane/idenplane/releases/tag/v0.24.0
 [0.23.0]: https://github.com/idenplane/idenplane/releases/tag/v0.23.0
 [0.22.0]: https://github.com/idenplane/idenplane/releases/tag/v0.22.0
 [0.21.0]: https://github.com/idenplane/idenplane/releases/tag/v0.21.0
