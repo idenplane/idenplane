@@ -1,6 +1,7 @@
 /**
- * Decryption of a SAML `EncryptedAssertion` (XML Encryption 1.1) for the
- * broker, with Node's crypto only: no XML encryption library, so only what
+ * Decryption of a SAML `EncryptedAssertion`, `EncryptedID` or
+ * `EncryptedAttribute` (XML Encryption 1.1; all three are
+ * `saml:EncryptedElementType`) for the broker, with Node's crypto only: no XML encryption library, so only what
  * is listed here is ever run.
  *
  * - Key transport: RSA-OAEP (`xmlenc#rsa-oaep-mgf1p`, and `xmlenc11#rsa-oaep`
@@ -13,7 +14,7 @@
  *   specifies). Nothing else (no 3DES, no key wrap, no CipherReference).
  * - Shape: one EncryptedData of Type Element (or none named) with its
  *   EncryptionMethod and inline CipherValue; the EncryptedKey inside its
- *   KeyInfo or next to it in the EncryptedAssertion (at most
+ *   KeyInfo or next to it in the encrypted element (at most
  *   {@link MAX_ENCRYPTED_KEYS}). Anything else is refused.
  *
  * Every failure is a {@link SamlDecryptionError}; the caller turns all of
@@ -407,7 +408,7 @@ function decryptContent(
 // ─── ENTRY POINT ────────────────────────────────────────
 
 /**
- * The EncryptedKeys of an EncryptedAssertion: in EncryptedData/KeyInfo (as
+ * The EncryptedKeys of an encrypted element: in EncryptedData/KeyInfo (as
  * ADFS, Shibboleth and Keycloak place it) and next to EncryptedData (with
  * a RetrievalMethod or none).
  */
@@ -415,6 +416,7 @@ function encryptedKeysOf(
   encryptedAssertion: Element,
   encryptedData: Element,
 ): Element[] {
+  const name = encryptedAssertion.localName;
   const keys: Element[] = [];
   const keyInfos = childElements(encryptedData).filter((c) =>
     is(c, XMLDSIG_NS, 'KeyInfo'),
@@ -437,36 +439,35 @@ function encryptedKeysOf(
     if (is(child, XMLENC_NS, 'EncryptedKey')) keys.push(child);
   }
   if (!keys.length) {
-    throw new SamlDecryptionError('the EncryptedAssertion has no EncryptedKey');
+    throw new SamlDecryptionError(`the ${name} has no EncryptedKey`);
   }
   if (keys.length > MAX_ENCRYPTED_KEYS) {
-    throw new SamlDecryptionError('the EncryptedAssertion has too many keys');
+    throw new SamlDecryptionError(`the ${name} has too many keys`);
   }
   return keys;
 }
 
-/** Checks the children of an EncryptedAssertion and returns EncryptedData. */
+/** Checks the children of an encrypted element and returns EncryptedData. */
 function encryptedDataOf(encryptedAssertion: Element): Element {
+  const name = encryptedAssertion.localName;
   let data: Element | null = null;
   for (const child of childElements(encryptedAssertion)) {
     if (is(child, XMLENC_NS, 'EncryptedData')) {
       if (data) {
         throw new SamlDecryptionError(
-          'the EncryptedAssertion has more than one EncryptedData',
+          `the ${name} has more than one EncryptedData`,
         );
       }
       data = child;
     } else if (!is(child, XMLENC_NS, 'EncryptedKey') || !data) {
       // Schema: EncryptedData, then EncryptedKey*.
       throw new SamlDecryptionError(
-        `unexpected element ${q(child.localName)} in EncryptedAssertion`,
+        `unexpected element ${q(child.localName)} in ${name}`,
       );
     }
   }
   if (!data) {
-    throw new SamlDecryptionError(
-      'the EncryptedAssertion has no EncryptedData',
-    );
+    throw new SamlDecryptionError(`the ${name} has no EncryptedData`);
   }
   const type = attr(data, 'Type');
   if (type !== null && type !== TYPE_ELEMENT) {
@@ -502,6 +503,34 @@ export function decryptEncryptedAssertion(
   if (!is(encryptedAssertion, SAML_ASSERTION_NS, 'EncryptedAssertion')) {
     throw new SamlDecryptionError('not an EncryptedAssertion');
   }
+  return decryptEncryptedElement(encryptedAssertion, key);
+}
+
+/** The SAML elements of type EncryptedElementType this module decrypts. */
+export const ENCRYPTED_ELEMENTS = [
+  'EncryptedAssertion',
+  'EncryptedID',
+  'EncryptedAttribute',
+] as const;
+
+/**
+ * The plaintext of any of {@link ENCRYPTED_ELEMENTS}, as a UTF-8 string,
+ * with the same rules as an EncryptedAssertion. Its authenticity is the
+ * caller's business: an EncryptedID or EncryptedAttribute is decrypted
+ * only from an assertion whose signature was already checked.
+ */
+export function decryptEncryptedElement(
+  encryptedAssertion: Element,
+  key: SamlDecryptionKey,
+): string {
+  if (
+    !ENCRYPTED_ELEMENTS.some((name) =>
+      is(encryptedAssertion, SAML_ASSERTION_NS, name),
+    )
+  ) {
+    throw new SamlDecryptionError('not a SAML encrypted element');
+  }
+  const name = encryptedAssertion.localName;
   let privateKey: KeyObject;
   try {
     privateKey = createPrivateKey(key.privateKeyPem);
@@ -550,7 +579,7 @@ export function decryptEncryptedAssertion(
     }
   }
   throw new SamlDecryptionError(
-    `no EncryptedKey decrypts the assertion (${reasons.join('; ')})`,
+    `no EncryptedKey decrypts the ${name} (${reasons.join('; ')})`,
   );
 }
 

@@ -15,6 +15,7 @@ import { generateCertificate, parseCertificateInfo } from './certificate.js';
 import { configuredRules } from '../client-auth/certificate-checks.js';
 import {
   isCertificateCredentialType,
+  isSecretCredentialType,
   liveCertificateCredentialFilter,
   MAX_LIVE_CERTIFICATE_CREDENTIALS,
   nhiCredentialStatus,
@@ -27,6 +28,8 @@ import {
   withStatus,
 } from './nhi-certificate-credential.js';
 import { RotateNhiCredentialDto } from './dto/rotate-nhi-credential.dto.js';
+import { assertNoJwtKeys, jwtCredentialKeys } from './nhi-jwt-credential.js';
+import { isIpRange } from '../service-accounts/api-key-access.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { CreateNhiIdentityDto } from './dto/create-nhi.dto.js';
@@ -83,6 +86,8 @@ const NHI_CREDENTIAL_SELECT = {
   jwtSigningAlgorithm: true,
   jwtIssuer: true,
   jwtAudience: true,
+  jwks: true,
+  jwksUri: true,
   expiresAt: true,
   rotatedAt: true,
   rotationRequired: true,
@@ -302,16 +307,25 @@ export class NhiService {
       );
     }
     assertNoTlsFields(dto);
+    if (dto.allowedIpRanges?.some((range) => !isIpRange(range))) {
+      throw new BadRequestException(
+        'allowedIpRanges must hold IPv4 or IPv6 addresses or CIDR blocks',
+      );
+    }
+    const jwtKeys =
+      dto.credentialType === 'JWT' ? jwtCredentialKeys(dto) : undefined;
+    if (dto.credentialType !== 'JWT') assertNoJwtKeys(dto);
 
-    // Generate API key if type is API_KEY
+    // API_KEY and OAUTH credentials hold a generated secret (the API key, or
+    // the client secret of the identity's OAuth client), shown once.
     let keyPrefix: string | undefined;
     let keyHash: string | undefined;
     let plainKey: string | undefined;
 
-    if (dto.credentialType === 'API_KEY') {
+    if (dto.credentialType && isSecretCredentialType(dto.credentialType)) {
       const rawKey = this.crypto.generateSecret(32); // 64 hex chars
       keyPrefix = rawKey.slice(0, 8);
-      keyHash = await this.crypto.hashPassword(rawKey);
+      keyHash = await this.crypto.hashSecret(rawKey);
       plainKey = rawKey;
     }
 
@@ -332,6 +346,7 @@ export class NhiService {
         jwtSigningAlgorithm: dto.jwtSigningAlgorithm,
         jwtIssuer: dto.jwtIssuer,
         jwtAudience: dto.jwtAudience,
+        ...jwtKeys,
         expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
         rotationRequired: dto.rotationRequired ?? false,
         enabled: dto.enabled ?? true,
@@ -569,7 +584,7 @@ export class NhiService {
       throw new NotFoundException(`Credential '${credentialId}' not found`);
     }
 
-    if (oldCredential.credentialType === 'API_KEY') {
+    if (isSecretCredentialType(oldCredential.credentialType)) {
       return this.rotateApiKey(realm, oldCredential);
     }
     if (
@@ -579,10 +594,11 @@ export class NhiService {
       return this.rotateCertificate(realm, identity, oldCredential, dto);
     }
     throw new ConflictException(
-      'Only API_KEY credentials and certificate credentials with a tlsAuthMode can be rotated',
+      'Only API_KEY and OAUTH credentials and certificate credentials with a tlsAuthMode can be rotated; replace a JWT credential by adding one with the new key and revoking the old one',
     );
   }
 
+  /** API_KEY and OAUTH: a new secret replaces the old one, which stops working now. */
   private async rotateApiKey(realm: Realm, oldCredential: NhiCredential) {
     // A rotated key was revoked and replaced; its replacement is the one to
     // rotate. (Rotating it again would also collide on the "(rotated)" name.)
@@ -594,7 +610,7 @@ export class NhiService {
     // Generate new key
     const newRaw = this.crypto.generateSecret(32);
     const newPrefix = newRaw.slice(0, 8);
-    const newHash = await this.crypto.hashPassword(newRaw);
+    const newHash = await this.crypto.hashSecret(newRaw);
 
     const newCredential = await this.createUniqueName(() =>
       this.prisma.$transaction(async (tx) => {
@@ -602,7 +618,7 @@ export class NhiService {
           data: {
             realmId: realm.id,
             nhiIdentityId: oldCredential.nhiIdentityId,
-            credentialType: 'API_KEY',
+            credentialType: oldCredential.credentialType,
             name: oldCredential.name
               ? `${oldCredential.name} (rotated)`
               : 'rotated credential',

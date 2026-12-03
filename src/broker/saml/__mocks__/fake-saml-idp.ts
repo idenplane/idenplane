@@ -91,6 +91,10 @@ export interface FakeResponseOptions {
   extraStatements?: string;
   /** Encrypt the (signed) assertion to this SP encryption certificate. */
   encrypt?: FakeEncryptOptions;
+  /** Send the NameID as an EncryptedID, encrypted so. */
+  encryptNameId?: FakeEncryptOptions;
+  /** Send every attribute as an EncryptedAttribute, encrypted so. */
+  encryptAttributes?: FakeEncryptOptions;
 }
 
 const esc = (s: string) =>
@@ -116,20 +120,34 @@ export function assertionXml(
       ? ''
       : ` Format="${esc(o.nameIdFormat ?? PERSISTENT)}"`;
   const attrs = Object.entries(o.attributes ?? {})
-    .map(
-      ([name, values]) =>
-        `<saml:Attribute Name="${esc(name)}">${values
-          .map(
-            (v) =>
-              `<saml:AttributeValue xsi:type="xs:string">${esc(v)}</saml:AttributeValue>`,
+    .map(([name, values]) => {
+      const attribute = `<saml:Attribute Name="${esc(name)}">${values
+        .map(
+          (v) =>
+            `<saml:AttributeValue xsi:type="xs:string">${esc(v)}</saml:AttributeValue>`,
+        )
+        .join('')}</saml:Attribute>`;
+      // Encrypted, the Attribute declares the namespaces it uses, as
+      // OpenSAML serializes it: the signed (exclusive C14N) assertion no
+      // longer declares xs and xsi once nothing outside the ciphertext
+      // uses them.
+      return o.encryptAttributes
+        ? encryptElement(
+            attribute.replace(
+              '<saml:Attribute ',
+              `<saml:Attribute xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" `,
+            ),
+            o.encryptAttributes,
+            'EncryptedAttribute',
           )
-          .join('')}</saml:Attribute>`,
-    )
+        : attribute;
+    })
     .join('');
+  const nameId = `<saml:NameID${format}>${esc(o.nameId ?? 'user-123')}</saml:NameID>`;
   return (
     `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" ID="${o.assertionId}" Version="2.0" IssueInstant="${now.toISOString()}">` +
     `<saml:Issuer>${esc(o.issuer ?? o.idp.entityId)}</saml:Issuer>` +
-    `<saml:Subject><saml:NameID${format}>${esc(o.nameId ?? 'user-123')}</saml:NameID>` +
+    `<saml:Subject>${o.encryptNameId ? encryptElement(nameId, o.encryptNameId, 'EncryptedID') : nameId}` +
     `<saml:SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer">` +
     `<saml:SubjectConfirmationData InResponseTo="${esc(o.confirmationInResponseTo ?? o.requestId)}" NotOnOrAfter="${scdNotOnOrAfter.toISOString()}" Recipient="${esc(o.recipient ?? o.acsUrl)}"/>` +
     `</saml:SubjectConfirmation></saml:Subject>` +
@@ -363,6 +381,18 @@ export function encryptAssertion(
   plaintext: string,
   o: FakeEncryptOptions,
 ): string {
+  return encryptElement(plaintext, o, 'EncryptedAssertion');
+}
+
+/**
+ * `saml:<element>` (EncryptedAssertion, EncryptedID or EncryptedAttribute)
+ * holding `plaintext`, encrypted to the SP's certificate as the options say.
+ */
+export function encryptElement(
+  plaintext: string,
+  o: FakeEncryptOptions,
+  element: 'EncryptedAssertion' | 'EncryptedID' | 'EncryptedAttribute',
+): string {
   const dataAlgorithm = o.dataAlgorithm ?? ENC.aes256gcm;
   const cek = o.contentKey ?? randomBytes(CIPHERS[dataAlgorithm]?.key ?? 32);
   const content = CIPHERS[dataAlgorithm]
@@ -371,13 +401,13 @@ export function encryptAssertion(
   const key = encryptedKeyXml(cek, o);
   const inline = (o.keyPlacement ?? 'keyinfo') === 'keyinfo';
   return (
-    `<saml:EncryptedAssertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">` +
+    `<saml:${element} xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">` +
     `<xenc:EncryptedData xmlns:xenc="${XENC}" Type="${XENC}Element">` +
     `<xenc:EncryptionMethod Algorithm="${dataAlgorithm}"/>` +
     (inline ? `<ds:KeyInfo xmlns:ds="${DSIG}">${key}</ds:KeyInfo>` : '') +
     `<xenc:CipherData><xenc:CipherValue>${content}</xenc:CipherValue></xenc:CipherData>` +
     `</xenc:EncryptedData>` +
     (inline ? '' : key) +
-    `</saml:EncryptedAssertion>`
+    `</saml:${element}>`
   );
 }

@@ -2,6 +2,8 @@ import { Injectable } from '@nestjs/common';
 import type { Request } from 'express';
 import {
   DEVICE_REQUEST_COOKIE,
+  ORG_REAUTH_COOKIE,
+  isOrgPortalPath,
   SAML_REQUEST_COOKIE,
 } from '../authn-core/cookies.js';
 import type { Client, Realm, User } from '@prisma/client';
@@ -71,6 +73,10 @@ export class PostAuthService {
       if (cookies?.[DEVICE_REQUEST_COOKIE]) {
         return `/realms/${realm.name}/device/continue`;
       }
+      // The organization admin portal asked the user to sign in again
+      // before a sensitive change: back to its page.
+      const orgReturn = cookies?.[ORG_REAUTH_COOKIE];
+      if (isOrgPortalPath(realm.name, orgReturn)) return orgReturn as string;
       return `/realms/${realm.name}/account`;
     }
 

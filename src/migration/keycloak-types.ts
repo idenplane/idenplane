@@ -46,6 +46,8 @@ export interface KeycloakUser {
   groups?: string[];
   attributes?: Record<string, string[]>;
   federatedIdentities?: KeycloakFederatedIdentity[];
+  /** The id of the user storage (LDAP) component the user comes from. */
+  federationLink?: string;
 }
 
 export interface KeycloakClient {
@@ -62,6 +64,10 @@ export interface KeycloakClient {
   serviceAccountsEnabled?: boolean;
   consentRequired?: boolean;
   protocol?: string;
+  /** "Root URL": what a relative `baseUrl` is resolved against. */
+  rootUrl?: string;
+  /** "Home URL": the application's home page, absolute or relative to `rootUrl`. */
+  baseUrl?: string;
   /** A SAML client's "Master SAML Processing URL". */
   adminUrl?: string;
   /** A SAML client's front-channel (browser) logout; Keycloak's default is true. */
@@ -136,11 +142,14 @@ export interface KeycloakSmtpServer {
 
 /** A Keycloak component (`components` of a realm export), e.g. a client registration policy. */
 export interface KeycloakComponent {
+  id?: string;
   name?: string;
   providerId?: string;
   /** For client registration policies: `anonymous` or `authenticated`. */
   subType?: string;
   config?: Record<string, string[]>;
+  /** E.g. an LDAP provider's mappers, by their provider type. */
+  subComponents?: Record<string, KeycloakComponent[]>;
 }
 
 export interface KeycloakRealmExport {

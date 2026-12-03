@@ -1818,4 +1818,195 @@ describe('BrokerService', () => {
       expect(mappers.apply).not.toHaveBeenCalled();
     });
   });
+
+  // ─── Account linking (account console) ─────────────────────
+
+  describe('account linking', () => {
+    const crypto = new CryptoService();
+    const link = {
+      userId: 'user-1',
+      session: crypto.sha256('session-token'),
+      nonce: crypto.sha256('link-nonce'),
+    };
+    const state: BrokerState = {
+      realmId: 'realm-1',
+      realmName: 'test-realm',
+      alias: 'google',
+      link,
+    };
+    const identity = {
+      idp: mockIdp as never,
+      external: {
+        sub: 'google-sub-1',
+        email: 'other@gmail.example',
+        preferredUsername: 'jdoe',
+      },
+    };
+    const activeSession = () => ({
+      realmId: 'realm-1',
+      userId: 'user-1',
+      expiresAt: new Date(Date.now() + 3_600_000),
+      lastActivityAt: new Date(),
+      rememberMe: false,
+      user: mockUser,
+    });
+
+    beforeEach(() => {
+      prisma.loginSession.findUnique.mockResolvedValue(activeSession());
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.federatedIdentity.create.mockResolvedValue({});
+    });
+
+    it('starts at the provider with the link in the signed state', async () => {
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.signJwt.mockResolvedValue('signed-state-jwt');
+
+      const url = new URL(
+        await service.initiateAccountLink(mockRealm, 'google', link),
+      );
+      expect(url.searchParams.get('state')).toBe('signed-state-jwt');
+      const payload = jwkService.signJwt.mock.calls[0][0];
+      expect(payload).toMatchObject({ alias: 'google', link });
+      expect(payload.clientId).toBeUndefined();
+      expect(payload.noClient).toBeUndefined();
+    });
+
+    it('refuses a disabled provider', async () => {
+      idpService.findByAlias.mockResolvedValue({ ...mockIdp, enabled: false });
+      await expect(
+        service.initiateAccountLink(mockRealm, 'google', link),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('links the account to the user and records it', async () => {
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+        { ipAddress: '203.0.113.7' },
+      );
+      expect(result).toEqual({
+        ok: true,
+        provider: 'Google',
+        alreadyLinked: false,
+      });
+      expect(prisma.federatedIdentity.create).toHaveBeenCalledWith({
+        data: {
+          userId: 'user-1',
+          identityProviderId: 'idp-1',
+          externalUserId: 'google-sub-1',
+          externalUsername: 'jdoe',
+          externalEmail: 'other@gmail.example',
+        },
+      });
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'FEDERATED_IDENTITY_LINK',
+          userId: 'user-1',
+          ipAddress: '203.0.113.7',
+        }),
+      );
+    });
+
+    it.each([
+      ['no link cookie', undefined],
+      ['another link cookie', 'other-nonce'],
+    ])('refuses with %s (another browser)', async (_label, cookie) => {
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        cookie,
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'browser' });
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['gone', null],
+      [
+        'expired',
+        { ...activeSession(), expiresAt: new Date(Date.now() - 1000) },
+      ],
+      ["another user's", { ...activeSession(), userId: 'user-2' }],
+      ['of another realm', { ...activeSession(), realmId: 'realm-2' }],
+      [
+        'of a disabled user',
+        { ...activeSession(), user: { ...mockUser, enabled: false } },
+      ],
+    ])('refuses when the session is %s', async (_label, session) => {
+      prisma.loginSession.findUnique.mockResolvedValue(session);
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'session' });
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it('never takes an account linked to another user', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValueOnce({
+        userId: 'user-2',
+      });
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'other_user' });
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it('says when the account is already linked to this user', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValueOnce({
+        userId: 'user-1',
+      });
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+      );
+      expect(result).toEqual({
+        ok: true,
+        provider: 'Google',
+        alreadyLinked: true,
+      });
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it("never replaces the user's link to the same provider", async () => {
+      prisma.federatedIdentity.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'link-old' });
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'provider_linked' });
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it('reports a concurrent link of the same account to someone else', async () => {
+      prisma.federatedIdentity.create.mockRejectedValue({ code: 'P2002' });
+      prisma.federatedIdentity.findUnique
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ userId: 'user-2' });
+      const result = await service.completeAccountLink(
+        mockRealm,
+        state,
+        identity,
+        'link-nonce',
+      );
+      expect(result).toMatchObject({ ok: false, reason: 'other_user' });
+    });
+  });
 });

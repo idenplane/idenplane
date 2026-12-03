@@ -1,3 +1,4 @@
+import * as tls from 'node:tls';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types';
@@ -18,6 +19,8 @@ import {
 } from './helpers/slapd';
 import { LdapSyncScheduler } from '../src/user-federation/ldap-sync.scheduler';
 import { UserFederationService } from '../src/user-federation/user-federation.service';
+import { VerificationService } from '../src/verification/verification.service';
+import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 
 /**
  * LDAP user federation against a real OpenLDAP server (slapd): full and
@@ -151,7 +154,7 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
     await client.unbind();
   });
 
-  it('refuses WRITABLE with a clear 400', async () => {
+  it('refuses WRITABLE over plain ldap:// with a clear 400', async () => {
     const res = await api()
       .post(admin('/user-federation'))
       .set('x-admin-api-key', TEST_ADMIN_API_KEY)
@@ -165,7 +168,7 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
       })
       .expect(400);
     expect(JSON.stringify(res.body.message)).toContain(
-      'writing changes back to LDAP (WRITABLE) is not supported',
+      'editMode WRITABLE: writing to LDAP needs an encrypted connection',
     );
   });
 
@@ -265,6 +268,15 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
       ['department', 'D0'],
     ]);
     expect(alice.userGroups.map((g) => g.group.name)).toEqual(['dev']);
+    // The entry's entryUUID is kept on the user.
+    const [aliceEntry] = (
+      await ldap.search(dn('alice'), {
+        scope: 'base',
+        attributes: ['entryUUID'],
+      })
+    ).searchEntries;
+    expect(alice.federationExternalId).toBe(aliceEntry['entryUUID']);
+    expect(alice.federationExternalId).toMatch(/^[0-9a-f-]{36}$/);
     expect(users.get('carol')!.userGroups.map((g) => g.group.name)).toEqual([
       'ops',
     ]);
@@ -519,8 +531,11 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
     const fed = exported.userFederations.find(
       (f: { name: string }) => f.name === 'corp',
     );
-    expect(fed).not.toHaveProperty('editMode');
-    expect(fed).toMatchObject({ removeMissing: 'disable', pageSize: 2 });
+    expect(fed).toMatchObject({
+      editMode: 'READ_ONLY',
+      removeMissing: 'disable',
+      pageSize: 2,
+    });
     expect(fed.mappers.map((m: { name: string }) => m.name)).toEqual([
       'department',
       'email',
@@ -545,7 +560,9 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
       .expect(201);
     expect(res.body.warnings).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('editMode "WRITABLE" is not supported'),
+        expect.stringContaining(
+          'editMode WRITABLE refused (writing to LDAP needs an encrypted connection',
+        ),
       ]),
     );
     const copy = await ctx.prisma.userFederation.findFirstOrThrow({
@@ -562,5 +579,298 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
       'first name',
       'last name',
     ]);
+  });
+});
+
+/**
+ * WRITABLE providers and entry UUIDs against OpenLDAP with StartTLS (a test
+ * CA the Node process is made to trust): renamed and recycled entries,
+ * nested groups, and profile and password changes written to LDAP first.
+ */
+describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
+  const W_REALM = 'e2e-ldap-writable';
+  const PEOPLE_W = `ou=staff,${SUFFIX}`;
+  const GROUPS_W = `ou=teams,${SUFFIX}`;
+  const wdn = (uid: string) => `uid=${uid},${PEOPLE_W}`;
+  const gdn = (cn: string) => `cn=${cn},${GROUPS_W}`;
+  let ctx: TestContext;
+  let app: INestApplication<App>;
+  let seeded: SeededRealm;
+  let slapd: Slapd;
+  let ldap: Client;
+  let fedId: string;
+  let defaultCas: string[];
+  const admin = (path: string) => `/admin/realms/${W_REALM}${path}`;
+  const api = () => request(app.getHttpServer());
+  const key = (r: request.Test) => r.set('x-admin-api-key', TEST_ADMIN_API_KEY);
+  const sync = () => key(api().post(admin(`/user-federation/${fedId}/sync`)));
+  const user = (username: string) =>
+    ctx.prisma.user.findUniqueOrThrow({
+      where: { realmId_username: { realmId: seeded.realm.id, username } },
+      include: { userGroups: { include: { group: true } } },
+    });
+  const entryOf = async (uid: string) =>
+    (
+      await ldap.search(wdn(uid), {
+        scope: 'base',
+        attributes: ['*', 'entryUUID'],
+      })
+    ).searchEntries[0];
+  const canBind = async (uid: string, password: string) => {
+    const { Client: LdapClient } = await import('ldapts');
+    const c = new LdapClient({ url: slapd.url });
+    try {
+      await c.bind(wdn(uid), password);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      await c.unbind().catch(() => {});
+    }
+  };
+  const person = (uid: string, sn: string) => ({
+    objectClass: ['top', 'person', 'organizationalPerson', 'inetOrgPerson'],
+    uid,
+    cn: uid,
+    sn,
+    mail: `${uid}@staff.example.test`,
+    userPassword: `${uid}-pw`,
+  });
+
+  beforeAll(async () => {
+    slapd = await startSlapd(slapdBinary!, { tls: true });
+    // Trust the test CA, as an operator would add the directory's CA.
+    defaultCas = tls.getCACertificates('default');
+    tls.setDefaultCACertificates([...defaultCas, slapd.caPem!]);
+    ldap = await slapd.admin();
+    await ldap.add(SUFFIX, {
+      objectClass: ['top', 'dcObject', 'organization'],
+      o: 'Example',
+      dc: 'example',
+    });
+    for (const ou of ['staff', 'teams']) {
+      await ldap.add(`ou=${ou},${SUFFIX}`, {
+        objectClass: ['top', 'organizationalUnit'],
+        ou,
+      });
+    }
+    for (const uid of ['ivan', 'judy', 'kim']) {
+      await ldap.add(wdn(uid), person(uid, uid.toUpperCase()));
+    }
+    // backend ⊂ eng ⊂ all, and all ⊂ backend: a cycle.
+    await ldap.add(gdn('backend'), {
+      objectClass: ['top', 'groupOfNames'],
+      cn: 'backend',
+      member: [wdn('ivan'), gdn('all')],
+    });
+    await ldap.add(gdn('eng'), {
+      objectClass: ['top', 'groupOfNames'],
+      cn: 'eng',
+      member: [gdn('backend')],
+    });
+    await ldap.add(gdn('all'), {
+      objectClass: ['top', 'groupOfNames'],
+      cn: 'all',
+      member: [gdn('eng'), wdn('kim')],
+    });
+
+    ctx = await createTestApp();
+    app = ctx.app;
+    useThemeViews(app);
+    await ctx.prisma.realm.delete({ where: { name: W_REALM } }).catch(() => {});
+    seeded = await ctx.seedTestRealm(W_REALM);
+  }, 60_000);
+
+  afterAll(async () => {
+    await ctx?.prisma.realm
+      .delete({ where: { name: W_REALM } })
+      .catch(() => {});
+    await ldap?.unbind().catch(() => {});
+    await ctx?.cleanup();
+    await slapd?.stop();
+    if (defaultCas) tls.setDefaultCACertificates(defaultCas);
+  });
+
+  it('creates a WRITABLE provider over StartTLS', async () => {
+    const body = {
+      name: 'staff',
+      connectionUrl: slapd.url,
+      bindDn: `cn=admin,${SUFFIX}`,
+      bindCredential: 'root-test-pw',
+      usersDn: PEOPLE_W,
+      editMode: 'WRITABLE',
+    };
+    await key(api().post(admin('/user-federation')))
+      .send(body)
+      .expect(400);
+    const created = await key(api().post(admin('/user-federation')))
+      .send({ ...body, startTls: true })
+      .expect(201);
+    fedId = created.body.id;
+    expect(created.body).toMatchObject({
+      editMode: 'WRITABLE',
+      startTls: true,
+    });
+    await key(
+      api().post(admin(`/user-federation/${fedId}/test-connection`)),
+    ).expect((res) => expect(res.body).toEqual({ success: true }));
+    await key(api().post(admin(`/user-federation/${fedId}/mappers`)))
+      .send({
+        name: 'teams',
+        mapperType: 'group-ldap-mapper',
+        config: { groupsDn: GROUPS_W, nestedGroups: true },
+      })
+      .expect(201);
+  });
+
+  it('syncs the users with their entryUUID and nested group memberships', async () => {
+    const res = await sync().expect(201);
+    expect(res.body).toMatchObject({ added: 3, failed: 0 });
+    const ivan = await user('ivan');
+    expect(ivan.federationExternalId).toBe(
+      (await entryOf('ivan'))['entryUUID'],
+    );
+    // ivan is in backend, backend in eng, eng in all (and all in backend).
+    expect(ivan.userGroups.map((g) => g.group.name).sort()).toEqual([
+      'all',
+      'backend',
+      'eng',
+    ]);
+    expect(
+      (await user('kim')).userGroups.map((g) => g.group.name).sort(),
+    ).toEqual(['all', 'backend', 'eng']);
+    expect((await user('judy')).userGroups).toEqual([]);
+  });
+
+  it('keeps the user of an entry renamed in LDAP, at sync and at sign-in', async () => {
+    const before = await user('ivan');
+    await ldap.modifyDN(wdn('ivan'), 'uid=ivan.petrov');
+    expect((await entryOf('ivan.petrov'))['entryUUID']).toBe(
+      before.federationExternalId,
+    );
+
+    // Sign-in with the new name, before any sync: the same account.
+    const federation = app.get(UserFederationService);
+    await expect(
+      federation.authenticateViaFederation(
+        seeded.realm.id,
+        'ivan.petrov',
+        'ivan-pw',
+      ),
+    ).resolves.toEqual({ authenticated: true, userId: before.id });
+    expect((await user('ivan.petrov')).id).toBe(before.id);
+
+    const res = await sync().expect(201);
+    expect(res.body).toMatchObject({ added: 0, disabled: 0 });
+    expect((await user('ivan.petrov')).enabled).toBe(true);
+  });
+
+  it('never gives a former user’s account to a new entry with the same username', async () => {
+    const old = await user('judy');
+    await ldap.del(wdn('judy'));
+    await ldap.add(wdn('judy'), person('judy', 'NEW'));
+
+    const federation = app.get(UserFederationService);
+    await expect(
+      federation.authenticateViaFederation(seeded.realm.id, 'judy', 'judy-pw'),
+    ).resolves.toEqual({ authenticated: false });
+
+    const res = await sync().expect(201);
+    expect(res.body).toMatchObject({ added: 0, skipped: 1, disabled: 1 });
+    expect(await user('judy')).toMatchObject({
+      id: old.id,
+      lastName: 'JUDY',
+      enabled: false,
+    });
+  });
+
+  it('writes a profile change to LDAP before saving it', async () => {
+    const kim = await user('kim');
+    await key(api().put(admin(`/users/${kim.id}`)))
+      .send({ lastName: 'Written', firstName: 'Kim' })
+      .expect(200);
+    expect(await entryOf('kim')).toMatchObject({
+      sn: 'Written',
+      givenName: 'Kim',
+    });
+    expect((await user('kim')).lastName).toBe('Written');
+  });
+
+  it('saves nothing locally when LDAP refuses the change (502)', async () => {
+    const kim = await user('kim');
+    // sn is required by inetOrgPerson: LDAP refuses to remove it.
+    const res = await key(api().put(admin(`/users/${kim.id}`)))
+      .send({ lastName: '' })
+      .expect(502);
+    expect(res.body.message).toMatch(
+      /^LDAP write failed: object class violation/,
+    );
+    expect((await user('kim')).lastName).toBe('Written');
+    expect((await entryOf('kim'))['sn']).toBe('Written');
+  });
+
+  it('sets an admin reset password in LDAP only', async () => {
+    const kim = await user('kim');
+    await key(api().put(admin(`/users/${kim.id}/reset-password`)))
+      .send({ password: 'Kim-new-Passw0rd!' })
+      .expect((res) => expect(res.status).toBeLessThan(300));
+    expect(await canBind('kim', 'Kim-new-Passw0rd!')).toBe(true);
+    expect(await canBind('kim', 'kim-pw')).toBe(false);
+    expect((await user('kim')).passwordHash).toBeNull();
+    // The password the directory holds signs the user in.
+    await expect(
+      app
+        .get(UserFederationService)
+        .authenticateViaFederation(seeded.realm.id, 'kim', 'Kim-new-Passw0rd!'),
+    ).resolves.toEqual({ authenticated: true, userId: kim.id });
+  });
+
+  it('sets a password reset by email link in LDAP', async () => {
+    const ivan = await user('ivan.petrov');
+    const token = await app
+      .get(VerificationService)
+      .createToken(ivan.id, 'password_reset', 3600);
+    const browser = new Browser(app);
+    const form = await browser.get(
+      `/realms/${W_REALM}/reset-password?token=${token}`,
+    );
+    expect(form.status).toBe(200);
+    const res = await browser.post(`/realms/${W_REALM}/reset-password`, {
+      token,
+      password: 'Ivan-new-Passw0rd!',
+      confirmPassword: 'Ivan-new-Passw0rd!',
+      _csrf: csrfFrom(form.text),
+    });
+    expect(res.headers['location']).toContain('/login?info=');
+    expect(await canBind('ivan.petrov', 'Ivan-new-Passw0rd!')).toBe(true);
+    expect((await user('ivan.petrov')).passwordHash).toBeNull();
+  });
+
+  it('refuses to write over a connection without TLS, and changes nothing', async () => {
+    const kim = await user('kim');
+    // As if StartTLS had been turned off behind the API's back.
+    await ctx.prisma.userFederation.update({
+      where: { id: fedId },
+      data: { startTls: false },
+    });
+    const res = await key(api().put(admin(`/users/${kim.id}/reset-password`)))
+      .send({ password: 'Plain-text-Passw0rd!' })
+      .expect(502);
+    expect(res.body.message).toContain('needs an encrypted connection');
+    expect(await canBind('kim', 'Kim-new-Passw0rd!')).toBe(true);
+    await ctx.prisma.userFederation.update({
+      where: { id: fedId },
+      data: { startTls: true },
+    });
+  });
+
+  it('exports and imports the WRITABLE edit mode', async () => {
+    const exported = (
+      await key(api().get(admin('/export?includeSecrets=true'))).expect(200)
+    ).body;
+    const fed = exported.userFederations.find(
+      (f: { name: string }) => f.name === 'staff',
+    );
+    expect(fed).toMatchObject({ editMode: 'WRITABLE', startTls: true });
   });
 });

@@ -25,3 +25,22 @@ export const AUTHN_TXN_COOKIE = 'IDENPLANE_AUTHN_TXN';
  * confirm: an opaque handle to the server-side request, never the user_code.
  */
 export const DEVICE_REQUEST_COOKIE = 'IDENPLANE_DEVICE_REQUEST';
+
+/**
+ * The organization admin portal page to return to after the user signed in
+ * again to confirm a sensitive change (a path, checked on use).
+ */
+export const ORG_REAUTH_COOKIE = 'IDENPLANE_ORG_REAUTH';
+
+/** Whether `path` is a page of the realm's organization admin portal. */
+export function isOrgPortalPath(realmName: string, path: unknown): boolean {
+  if (typeof path !== 'string' || path.length > 512) return false;
+  const base = `/realms/${realmName}/account/organizations/`;
+  return (
+    path.startsWith(base) &&
+    /^[A-Za-z0-9._~%/-]*$/.test(path.slice(base.length)) &&
+    !path.includes('//') &&
+    !path.includes('/../') &&
+    !path.endsWith('/..')
+  );
+}

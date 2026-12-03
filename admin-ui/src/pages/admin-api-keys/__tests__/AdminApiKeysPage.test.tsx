@@ -183,4 +183,69 @@ describe('AdminApiKeysPage', () => {
     );
     await vi.waitFor(() => expect(revoked).toBe('key-1'));
   });
+
+  it('edits the name, description and addresses, never the permissions', async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.patch('/admin/api-keys/:id', async ({ request, params }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ id: params.id, name: 'mcp-reader-2' });
+      }),
+    );
+    render(<AdminApiKeysPage />);
+    const live = await screen.findByTestId('admin-api-key-mcp-reader');
+    expect(within(live).getByText('Support assistant')).toBeInTheDocument();
+    await userEvent.click(within(live).getByRole('button', { name: 'Edit' }));
+    const form = screen.getByTestId('edit-admin-api-key-mcp-reader');
+    expect(within(form).queryByLabelText('Users permission')).toBeNull();
+    const name = within(form).getByLabelText('Name');
+    await userEvent.clear(name);
+    await userEvent.type(name, 'mcp-reader-2');
+    const ips = within(form).getByLabelText('Allowed addresses');
+    await userEvent.clear(ips);
+    await userEvent.type(ips, '198.51.100.7');
+    await userEvent.click(within(form).getByRole('button', { name: 'Save' }));
+    await vi.waitFor(() =>
+      expect(body).toEqual({
+        name: 'mcp-reader-2',
+        allowedIps: ['198.51.100.7'],
+      }),
+    );
+  });
+
+  it('rotates a key with a grace period and shows the new key once', async () => {
+    let body: unknown = null;
+    server.use(
+      http.post('/admin/api-keys/:id/rotate', async ({ request, params }) => {
+        body = await request.json();
+        return HttpResponse.json({
+          id: params.id,
+          name: 'mcp-reader',
+          key: fakeKey(),
+        });
+      }),
+    );
+    render(<AdminApiKeysPage />);
+    const live = await screen.findByTestId('admin-api-key-mcp-reader');
+    await userEvent.click(within(live).getByRole('button', { name: 'Rotate' }));
+    const panel = screen.getByTestId('rotate-admin-api-key-mcp-reader');
+    await userEvent.selectOptions(
+      within(panel).getByLabelText('Old secret works'),
+      '3600',
+    );
+    await userEvent.click(
+      within(panel).getByRole('button', { name: 'Rotate secret' }),
+    );
+    await vi.waitFor(() => expect(body).toEqual({ gracePeriodSeconds: 3600 }));
+    expect(
+      await screen.findByTestId('created-admin-api-key'),
+    ).toHaveTextContent(fakeKey());
+    expect(screen.getByText('Key "mcp-reader" rotated')).toBeInTheDocument();
+    // A revoked key offers neither.
+    const revoked = screen.getByTestId('admin-api-key-old-ci');
+    expect(within(revoked).queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(
+      within(revoked).queryByRole('button', { name: 'Rotate' }),
+    ).toBeNull();
+  });
 });

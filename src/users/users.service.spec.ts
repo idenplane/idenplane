@@ -1,4 +1,9 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadGatewayException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 import { UsersService } from './users.service.js';
 import {
   createMockPrismaService,
@@ -498,6 +503,136 @@ describe('UsersService', () => {
         service.setPassword(mockRealm, 'nonexistent', 'password'),
       ).rejects.toThrow(NotFoundException);
       expect(sessionsService.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+  });
+});
+
+describe('UsersService with a WRITABLE LDAP provider', () => {
+  const realm = {
+    id: 'realm-1',
+    name: 'acme',
+    passwordHistoryCount: 5,
+  } as Realm;
+  const user = {
+    id: 'user-1',
+    realmId: 'realm-1',
+    username: 'alice',
+    email: 'alice@example.test',
+    emailVerified: true,
+    firstName: 'Alice',
+    lastName: 'Old',
+    enabled: true,
+  };
+  const ref = {
+    id: 'user-1',
+    username: 'alice',
+    federationLink: 'fed-1',
+    federationExternalId: 'uuid-alice',
+  };
+  let prisma: MockPrismaService;
+  let ldapWrite: {
+    writableProvider: jest.Mock;
+    writeProfile: jest.Mock;
+    writePassword: jest.Mock;
+  };
+  let crypto: { hashPassword: jest.Mock };
+  let sessions: { revokeAllUserSessions: jest.Mock };
+  let policy: {
+    validate: jest.Mock;
+    checkHistory: jest.Mock;
+    recordHistory: jest.Mock;
+  };
+  let service: UsersService;
+
+  beforeEach(() => {
+    prisma = createMockPrismaService();
+    prisma.user.findFirst.mockResolvedValue(user);
+    prisma.user.findUnique.mockResolvedValue(ref);
+    prisma.user.update.mockResolvedValue(user);
+    ldapWrite = {
+      writableProvider: jest.fn().mockResolvedValue({ id: 'fed-1' }),
+      writeProfile: jest.fn().mockResolvedValue(true),
+      writePassword: jest.fn().mockResolvedValue(true),
+    };
+    crypto = { hashPassword: jest.fn() };
+    sessions = { revokeAllUserSessions: jest.fn() };
+    policy = {
+      validate: jest.fn().mockReturnValue({ valid: true, errors: [] }),
+      checkHistory: jest.fn().mockResolvedValue(false),
+      recordHistory: jest.fn(),
+    };
+    service = new UsersService(
+      prisma as any,
+      crypto as any,
+      {} as any,
+      {} as any,
+      {} as any,
+      policy as any,
+      {} as any,
+      { resetFailures: jest.fn() } as any,
+      {} as any,
+      sessions as any,
+      undefined,
+      ldapWrite as any,
+    );
+  });
+
+  it('writes the changed profile fields to LDAP before saving them', async () => {
+    await service.update(realm, 'user-1', {
+      firstName: 'Alice',
+      lastName: 'Smith',
+      email: '',
+    });
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ref, {
+      fields: { lastName: 'Smith', email: null },
+    });
+    expect(ldapWrite.writeProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.user.update.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('saves nothing when LDAP refuses the profile change (502)', async () => {
+    ldapWrite.writeProfile.mockRejectedValue(
+      new LdapOperationError('write', 'insufficient access rights'),
+    );
+    await expect(
+      service.update(realm, 'user-1', { lastName: 'Smith' }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('sets the password in LDAP only, never as a local hash', async () => {
+    await service.setPassword(realm, 'user-1', 'N3w-password');
+    expect(policy.validate).toHaveBeenCalled();
+    expect(ldapWrite.writePassword).toHaveBeenCalledWith(ref, 'N3w-password');
+    expect(crypto.hashPassword).not.toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(policy.recordHistory).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).toHaveBeenCalledWith(
+      realm,
+      'user-1',
+    );
+  });
+
+  it('changes nothing when LDAP refuses the password', async () => {
+    ldapWrite.writePassword.mockRejectedValue(
+      new LdapOperationError('write', 'constraint violation (LDAP result 19)'),
+    );
+    await expect(
+      service.setPassword(realm, 'user-1', 'N3w-password'),
+    ).rejects.toThrow(/LDAP write failed: constraint violation/);
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+
+  it('keeps a read-only provider’s users as before (local hash)', async () => {
+    ldapWrite.writableProvider.mockResolvedValue(null);
+    crypto.hashPassword.mockResolvedValue('hash');
+    await service.setPassword(realm, 'user-1', 'N3w-password');
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    expect(prisma.user.update).toHaveBeenCalledWith({
+      where: { id: 'user-1' },
+      data: { passwordHash: 'hash', passwordChangedAt: expect.any(Date) },
     });
   });
 });

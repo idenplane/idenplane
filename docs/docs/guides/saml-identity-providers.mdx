@@ -108,7 +108,11 @@ An IdP can encrypt the assertion (`EncryptedAssertion`) to Idenplane. Each SAML 
 | Key transport | RSA-OAEP (`xmlenc#rsa-oaep-mgf1p`, and `xmlenc11#rsa-oaep` with its MGF), SHA-1, SHA-256, SHA-384 or SHA-512 digests. RSA PKCS#1 v1.5 (`rsa-1_5`) only with `allowRsa15KeyTransport` |
 | Key placement | The `EncryptedKey` inside `EncryptedData/KeyInfo` or next to it in the `EncryptedAssertion` |
 
-Not supported: 3DES, key wrap (`kw-aes`), `CipherReference`, and encrypting only the NameID (`EncryptedID`) or attributes (`EncryptedAttribute`).
+Not supported: 3DES, key wrap (`kw-aes`) and `CipherReference`.
+
+### Encrypted NameIDs and attributes
+
+An IdP can also encrypt only the NameID (`EncryptedID`, in the `Subject` or a `SubjectConfirmation`) or some attributes (`EncryptedAttribute`), in a plain or an encrypted assertion, with the same algorithms and the same key pair. The same rules apply: the assertion must be signed (by the Response or by itself) and that signature is checked before anything inside it is decrypted, so the encrypted parts are always ones the IdP signed. Each decrypted part is parsed as strictly as the assertion and must be exactly one `NameID` or `Attribute`, with no signature of its own. Every decryption failure gets the same message, so the answers tell nothing about the ciphertext.
 
 Encryption is not a signature: anyone can encrypt to a public key. The same signature rules apply as to a plain assertion: a valid signature by a configured certificate must cover the assertion, either the Response signature (which covers the ciphertext, and is checked before anything is decrypted) or the assertion's own signature inside the ciphertext. Until the decrypted assertion is authenticated, every failure (a ciphertext that does not decrypt, a bad padding, a missing or invalid signature) gets the same message, so an attacker learns nothing from the answers.
 
@@ -169,11 +173,11 @@ Every response is checked as follows, and refused (with the reason in the server
 - Each assertion ID is accepted once, and each sign-in finishes once, across every Idenplane process.
 - The sign-in is bound to the browser that started it (an HttpOnly cookie): a response obtained by someone else cannot be finished in your browser (login CSRF).
 - The RelayState is a short random value; the sign-in's state stays on the server.
-- An encrypted assertion is decrypted with Node’s crypto only, for the algorithms listed in [Encrypted assertions](#encrypted-assertions); the plaintext is parsed as strictly as a response and must be exactly one assertion, with at most its own signature. A signed Response is verified before decryption, and the ciphertext decrypted is the one it signs. Errors before the plaintext is authenticated all read the same (no padding oracle), and RSA 1.5 key transport is off by default.
+- An encrypted assertion is decrypted with Node’s crypto only, for the algorithms listed in [Encrypted assertions](#encrypted-assertions); the plaintext is parsed as strictly as a response and must be exactly one assertion, with at most its own signature. Encrypted NameIDs (`EncryptedID`) and attributes (`EncryptedAttribute`) are decrypted only from the signed assertion, after its signature was verified, and must be exactly one `NameID` or `Attribute` without a signature. A signed Response is verified before decryption, and the ciphertext decrypted is the one it signs. Errors before the plaintext is authenticated all read the same (no padding oracle), and RSA 1.5 key transport is off by default.
 
 ## Not supported
 
-- **Encrypted NameIDs and attributes** (`EncryptedID`, `EncryptedAttribute`): refused. Have the IdP encrypt the whole assertion instead.
+- **Encrypted elements other than the assertion, the NameID and attributes**: an `EncryptedID` in a `LogoutRequest` or a `NameIDMappingRequest`, and `NewEncryptedID`, are refused.
 - **IdP-initiated sign-in** (a response with no `InResponseTo`, or no RelayState): refused. Users start at the application, or at the realm's login page.
 - **SOAP (back-channel) Single Logout**: only the browser bindings are supported. A logout started at the IdP ends the Idenplane sessions but is not passed on to the applications that signed in through them.
 - **Artifact binding** (HTTP-Artifact) for requests or responses, and the SOAP back channel.

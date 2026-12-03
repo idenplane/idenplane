@@ -48,6 +48,7 @@ import { federationSecrets } from '../user-federation/federation-secrets.js';
 import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { DEFAULT_MAPPERS } from '../user-federation/ldap-mappers.js';
+import { writeTransportProblem } from '../user-federation/ldap.client.js';
 import { STREAM_HEADERS_SHAPE } from '../events/audit-stream-secrets.js';
 import { SSO_CONFIG_SHAPE } from '../organizations/sso-connection-secrets.js';
 import { sealSecretJson } from '../crypto/stored-secrets.js';
@@ -917,9 +918,25 @@ export class RealmImportService {
           `user federation '${f['name'] as string}': no bind credential in the export; imported disabled`,
         );
       }
-      if (f['editMode'] !== undefined && f['editMode'] !== 'READ_ONLY') {
+      // WRITABLE (0.25.0) needs an encrypted connection; anything else
+      // (Keycloak's UNSYNCED, say) is imported READ_ONLY.
+      let editMode = 'READ_ONLY';
+      if (f['editMode'] === 'WRITABLE') {
+        const problem = writeTransportProblem({
+          connectionUrl:
+            typeof f['connectionUrl'] === 'string' ? f['connectionUrl'] : '',
+          startTls: f['startTls'] === true,
+        });
+        if (problem) {
+          warnings.push(
+            `user federation '${f['name'] as string}': editMode WRITABLE refused (${problem}); imported READ_ONLY`,
+          );
+        } else {
+          editMode = 'WRITABLE';
+        }
+      } else if (f['editMode'] !== undefined && f['editMode'] !== 'READ_ONLY') {
         warnings.push(
-          `user federation '${f['name'] as string}': editMode ${JSON.stringify(f['editMode'])} is not supported (Idenplane does not write to LDAP); imported READ_ONLY`,
+          `user federation '${f['name'] as string}': editMode ${JSON.stringify(f['editMode'])} is not supported; imported READ_ONLY`,
         );
       }
       // Exports from before 0.21.0 have no mappers (the attributes were
@@ -928,7 +945,7 @@ export class RealmImportService {
       await tx.userFederation.create({
         data: {
           ...createData(spec['UserFederation'], f),
-          editMode: 'READ_ONLY',
+          editMode,
           ...(hasSecret
             ? {
                 bindCredential: federationSecrets.forCreate(

@@ -30,6 +30,7 @@ import {
   clientJwksUriProblem,
 } from '../../client-auth/client-jwks.js';
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
+import { isClientBaseUrl } from '../client-base-url.js';
 import {
   POLICY_ENFORCEMENT_MODES,
   type PolicyEnforcementModeValue,
@@ -220,6 +221,20 @@ export class CreateClientDto {
     'must be an absolute URI without a fragment',
   )
   resourceIdentifier?: string | null;
+
+  @ApiPropertyOptional({
+    description:
+      'The application\'s home page (Keycloak\'s "Home URL", `baseUrl`): an absolute http(s) URL. The account console\'s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.',
+    example: 'https://app.example.com',
+    nullable: true,
+  })
+  @IsOptional()
+  @IsString()
+  @Satisfies(
+    (v) => v === '' || isClientBaseUrl(v),
+    'must be an absolute http(s) URL without credentials',
+  )
+  baseUrl?: string | null;
 
   @ApiPropertyOptional({
     enum: POLICY_ENFORCEMENT_MODES,

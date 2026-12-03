@@ -36,6 +36,31 @@
 <p style="color: #6b7280; font-size: 0.875rem; font-style: italic;">{{msg "linkedNone"}}</p>
 {{/if}}
 
+{{#if providers}}
+<div class="account-link-add" style="border-top: 1px solid #e5e7eb; margin-top: 1.25rem; padding-top: 1.25rem;">
+  <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 0.5rem;">{{msg "linkedAddTitle"}}</h3>
+  <p style="color: #6b7280; margin-bottom: 0.75rem; font-size: 0.85rem;">{{msg "linkedAddIntro"}}</p>
+  <form method="POST" action="/realms/{{realmName}}/account/linked-accounts/link" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="linkProvider">{{msg "linkedProvider"}}</label>
+      <select id="linkProvider" name="alias" required>
+        {{#each providers}}
+        <option value="{{this.alias}}">{{this.name}}</option>
+        {{/each}}
+      </select>
+    </div>
+    {{#if requirePassword}}
+    <div class="form-group">
+      <label for="linkPassword">{{msg "accountCurrentPassword"}}</label>
+      <input type="password" id="linkPassword" name="currentPassword" required autocomplete="current-password">
+    </div>
+    {{/if}}
+    <button type="submit" class="btn-primary">{{msg "linkedLink"}}</button>
+  </form>
+</div>
+{{/if}}
+
 <p style="text-align: center; margin-top: 1.5rem;">
   <a href="/realms/{{realmName}}/account" style="color: #4f46e5; text-decoration: none;">{{msg "deleteAccountBack"}}</a>
 </p>

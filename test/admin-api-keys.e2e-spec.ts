@@ -21,6 +21,11 @@ describe('Scoped admin API keys (e2e)', () => {
         .post(path)
         .set('x-admin-api-key', key)
         .send(body ?? {}),
+    patch: (path: string, body?: object) =>
+      http()
+        .patch(path)
+        .set('x-admin-api-key', key)
+        .send(body ?? {}),
     del: (path: string) => http().delete(path).set('x-admin-api-key', key),
   });
   const root = () => as(TEST_ADMIN_API_KEY);
@@ -392,6 +397,116 @@ describe('Scoped admin API keys (e2e)', () => {
           realms: [REALM_A],
         })
         .expect(403);
+    });
+  });
+
+  describe('edit and rotation', () => {
+    it('edits the name, description, addresses and an earlier expiry, never more', async () => {
+      const k = await createKey({
+        name: `${PREFIX}editable`,
+        permissions: ['users:read'],
+        realms: [REALM_A],
+        expiresAt: new Date(Date.now() + 7 * 86_400_000).toISOString(),
+      });
+      const sooner = new Date(Date.now() + 86_400_000).toISOString();
+      const edited = await root()
+        .patch(`/admin/api-keys/${k.id}`, {
+          name: `${PREFIX}edited`,
+          description: 'For the e2e suite',
+          allowedIps: ['127.0.0.1', '::1'],
+          expiresAt: sooner,
+        })
+        .expect(200);
+      expect(edited.body).toMatchObject({
+        name: `${PREFIX}edited`,
+        description: 'For the e2e suite',
+        allowedIps: ['127.0.0.1', '::1'],
+        expiresAt: sooner,
+        permissions: ['users:read'],
+        realms: [REALM_A],
+      });
+      await as(k.key).get(`/admin/realms/${REALM_A}/users`).expect(200);
+
+      // Later expiry: refused. Permissions: not editable.
+      await root()
+        .patch(`/admin/api-keys/${k.id}`, {
+          expiresAt: new Date(Date.now() + 30 * 86_400_000).toISOString(),
+        })
+        .expect(403);
+      await root()
+        .patch(`/admin/api-keys/${k.id}`, { permissions: ['users:write'] })
+        .expect(400);
+
+      // A key limited to other addresses stops working.
+      await root()
+        .patch(`/admin/api-keys/${k.id}`, { allowedIps: ['203.0.113.0/24'] })
+        .expect(200);
+      await as(k.key).get(`/admin/realms/${REALM_A}/users`).expect(401);
+
+      const events = await ctx.prisma.adminEvent.findMany({
+        where: { resourcePath: `api-keys/${k.id}` },
+      });
+      expect(
+        events.map((e) => (e.representation as { action?: string }).action),
+      ).toEqual(expect.arrayContaining(['update']));
+    });
+
+    it('rotates the secret, the old one working only for the grace period', async () => {
+      const k = await createKey({
+        name: `${PREFIX}rotating`,
+        permissions: ['users:read'],
+        realms: [REALM_A],
+      });
+      const rotated = await root()
+        .post(`/admin/api-keys/${k.id}/rotate`, { gracePeriodSeconds: 600 })
+        .expect(200);
+      const next = rotated.body.key as string;
+      expect(next).not.toBe(k.key);
+      expect(next.split('_')[1]).toBe(k.key.split('_')[1]);
+      expect(rotated.body.previousKeyValidUntil).toBeTruthy();
+      await as(next).get(`/admin/realms/${REALM_A}/users`).expect(200);
+      await as(k.key).get(`/admin/realms/${REALM_A}/users`).expect(200);
+
+      // The grace period ends.
+      await ctx.prisma.adminApiKey.update({
+        where: { id: k.id },
+        data: { previousKeyExpiresAt: new Date(Date.now() - 1000) },
+      });
+      await as(k.key).get(`/admin/realms/${REALM_A}/users`).expect(401);
+      await as(next).get(`/admin/realms/${REALM_A}/users`).expect(200);
+
+      // Without a grace period, the old secret stops at once.
+      const again = await root()
+        .post(`/admin/api-keys/${k.id}/rotate`)
+        .expect(200);
+      await as(next).get(`/admin/realms/${REALM_A}/users`).expect(401);
+      await as(again.body.key as string)
+        .get(`/admin/realms/${REALM_A}/users`)
+        .expect(200);
+      await root()
+        .post(`/admin/api-keys/${k.id}/rotate`, { gracePeriodSeconds: 90_000 })
+        .expect(400);
+    });
+
+    it('lets a key edit and rotate only keys within its power', async () => {
+      const k = as(keyMaker.key);
+      await k
+        .patch(`/admin/api-keys/${everywhere.id}`, { name: `${PREFIX}x` })
+        .expect(404);
+      await k.post(`/admin/api-keys/${everywhere.id}/rotate`).expect(404);
+      const child = await k
+        .post('/admin/api-keys', {
+          name: `${PREFIX}child`,
+          permissions: ['users:read'],
+          realms: [REALM_A],
+        })
+        .expect(201);
+      await k
+        .patch(`/admin/api-keys/${child.body.id}`, {
+          description: 'made by a key',
+        })
+        .expect(200);
+      await k.post(`/admin/api-keys/${child.body.id}/rotate`).expect(200);
     });
   });
 

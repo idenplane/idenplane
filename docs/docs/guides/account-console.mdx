@@ -1,7 +1,7 @@
 ---
 id: account-console
 title: Account Console
-description: What users can do for themselves at /realms/{realm}/account in Idenplane — profile, password, second factors, passkeys, sessions, applications, email address, linked accounts, data export and deletion
+description: What users can do for themselves at /realms/{realm}/account in Idenplane — profile, password, second factors, passkeys, the applications they can open, sessions, applications, email address, linked accounts, data export and deletion
 ---
 
 # Account Console
@@ -11,10 +11,11 @@ Every realm has a hosted account console at `/realms/{realm}/account`. A user si
 | Page | What the user can do |
 |---|---|
 | `/account` | Change their first and last name and their password; set up or turn off the authenticator app (TOTP) and text-message codes; add and remove passkeys (where the realm has them on) |
+| `/account/my-applications` | Open the applications they may use: forward-auth applications and clients with a home URL |
 | `/account/sessions` | See where they are signed in, and sign out one session or every other one |
 | `/account/applications` | See the applications they allowed to access their account, and revoke one |
 | `/account/email` | Change their email address, confirmed by a link sent to the new address |
-| `/account/linked-accounts` | See their accounts at the realm's identity providers, and unlink one |
+| `/account/linked-accounts` | See their accounts at the realm's identity providers, link another one, and unlink one |
 | `/account/data-export` | Download their data as JSON |
 | `/account/delete-account` | Request (or cancel) the deletion of their account after the realm's grace period |
 | `/account/organizations` | Owners and admins of an organization: manage it (members, invitations, domains, SSO connection, MFA requirement), when the realm has the [organization admin portal](./organization-admin-portal.mdx) on |
@@ -24,7 +25,16 @@ Every form carries a CSRF token (double-submit cookie), and every page runs unde
 
 ## Confirming with the current password
 
-A change that could hand the account to someone else asks for the user's current password: a new password, adding or changing a text-message phone, turning off the authenticator app or text messages, requesting or cancelling deletion, **changing the email address** and **unlinking an identity provider account**. A wrong password there is counted exactly like a failed sign-in towards the realm's lockout (`bruteForceEnabled`), and while the account is locked the password is not checked at all; see [Secure defaults](../security/secure-defaults.md).
+A change that could hand the account to someone else asks for the user's current password: a new password, adding or changing a text-message phone, turning off the authenticator app or text messages, requesting or cancelling deletion, **changing the email address**, and **linking** or **unlinking an identity provider account**. A wrong password there is counted exactly like a failed sign-in towards the realm's lockout (`bruteForceEnabled`), and while the account is locked the password is not checked at all; see [Secure defaults](../security/secure-defaults.md).
+
+## My applications
+
+`/account/my-applications` lists the applications the user may open, each with an **Open** link (in a new tab):
+
+- **Forward-auth applications** ([Reverse Proxy / Forward Auth](./forward-auth.mdx)) that are enabled, whose client is enabled, and whose **allowed roles** and **allowed groups** let the user in (an application with neither lets every user in, as `verify` does). The link is the application's first allowed return URL, with a trailing `/*` reduced to the page above it: `https://grafana.example.com/*` opens `https://grafana.example.com/`. An application with no usable return URL is not listed.
+- **Other clients with a home URL**: enabled clients whose **Home URL** (`baseUrl`, Keycloak's "Home URL") is set, by their name. A client without one is not listed, so nothing appears here until an admin sets it (**Clients → the client → Home URL**, or `baseUrl` in the admin API). It must be an absolute `http` or `https` URL.
+
+A client whose `policyEnforcementMode` is `PERMISSIVE` or `ENFORCING` is listed only when the realm's [authorization policies](./authorization-decisions.mdx) would let the user get its tokens (the same question the token endpoint asks; nothing is recorded for the listing). The page only lists: opening an application still goes through its own sign-in and every check there.
 
 ## Sessions
 
@@ -75,9 +85,17 @@ An identity provider with **Sync user profile** on sets the user's email address
 
 `/account/linked-accounts` lists the user's links to the realm's identity providers (the provider and the external account name), and **Unlink** removes one. A user with a password confirms it with the password.
 
+**Link another account** offers the realm's enabled identity providers the user has no link to yet (an organization's own provider, from the [organization admin portal](./organization-admin-portal.mdx), is left out, as on the sign-in page). The user picks one, confirms with their password (when they have one), and signs in at the provider; the account the provider vouches for is then linked to theirs, and they can sign in with it. Like Keycloak's account linking, it is protected against a link being finished by someone else:
+
+- the request carries the CSRF token and is rate-limited per IP; a wrong password counts towards the lockout, as for unlinking;
+- the browser gets a link cookie (`IDENPLANE_IDP_LINK`: random, `HttpOnly`, `SameSite=Lax`, scoped to the provider's broker endpoints, ten minutes), and the signed broker state carries its hash, the user and the hash of the browser's SSO session. The callback links only in the browser that holds the cookie, and only while that SSO session is still the user's and active. A callback URL sent to someone else, or opened after the session ended, links nothing;
+- an external account already linked to another user is never moved, and a user already linked to the provider through another external account must unlink it first. The provider's [mappers](./identity-provider-mappers.mdx) apply as at a first sign-in that links an account.
+
+It works for OIDC, OAuth 2.0 and SAML identity providers. A provider marked **Link only** can be linked here too.
+
 A link cannot be removed when it is the user's only way to sign in. It can be removed when the user still has a password (their own, or their LDAP directory's), a passkey (where the realm has passkeys on), or a link to another enabled identity provider.
 
-Linking a new account from the console is not available: a link is made by signing in through the identity provider (with **Trust email** on, a verified address equal to the user's links it).
+A link is also made by signing in through the identity provider when **Trust email** is on and the provider's verified address equals the user's.
 
 ## Events
 
@@ -89,8 +107,9 @@ With `eventsEnabled` on for the realm, the console records these login events (a
 | `REVOKE_GRANT` | An application's access was revoked | `clientId`; `sessionsEnded` |
 | `SEND_UPDATE_EMAIL` | An email change was requested and the link sent | `email` (the new address) |
 | `UPDATE_EMAIL` | The link was opened and the address changed | `previousEmail`, `email`, `usernameChanged` |
+| `FEDERATED_IDENTITY_LINK` | An identity provider account was linked | `via: account_console`, `identityProvider` (its alias), `providerType`, `externalUserId` |
 | `REMOVE_FEDERATED_IDENTITY` | An identity provider account was unlinked | `identityProvider` (its alias) |
 
 ## Theming
 
-The pages are the `account` templates `sessions.hbs`, `applications.hbs`, `email.hbs` and `linked-accounts.hbs`, and the two emails are the `email-change.hbs` and `email-changed.hbs` email templates; a custom theme overrides them like any other template (see [Custom Themes](./custom-themes.mdx)). Their text is in the theme's message bundles: the `sessions*`, `applications*`, `email*` and `linked*` keys of the account bundle, and the `emailChange*` and `emailChanged*` keys of the email bundle.
+The pages are the `account` templates `my-applications.hbs`, `sessions.hbs`, `applications.hbs`, `email.hbs` and `linked-accounts.hbs`, and the two emails are the `email-change.hbs` and `email-changed.hbs` email templates; a custom theme overrides them like any other template (see [Custom Themes](./custom-themes.mdx)). Their text is in the theme's message bundles: the `myApps*`, `sessions*`, `applications*`, `email*` and `linked*` keys of the account bundle, and the `emailChange*` and `emailChanged*` keys of the email bundle.

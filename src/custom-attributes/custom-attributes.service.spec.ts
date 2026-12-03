@@ -1,11 +1,13 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   NotFoundException,
 } from '@nestjs/common';
 import { CustomAttributesService } from './custom-attributes.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 
 const mockPrisma = {
   customAttribute: {
@@ -438,5 +440,61 @@ describe('CustomAttributesService', () => {
 
       expect(claims).toEqual({});
     });
+  });
+});
+
+describe('CustomAttributesService with a WRITABLE LDAP provider', () => {
+  const ref = {
+    id: 'user-1',
+    username: 'alice',
+    federationLink: 'fed-1',
+    federationExternalId: 'uuid-alice',
+  };
+  const prisma = {
+    customAttribute: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'attr-1',
+          name: 'department',
+          displayName: 'Department',
+          type: 'text',
+          required: false,
+        },
+      ]),
+    },
+    userAttribute: {
+      findMany: jest.fn().mockResolvedValue([]),
+      upsert: jest.fn(),
+    },
+    user: {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ id: 'user-1', realmId: 'realm-1' }),
+      findUnique: jest.fn().mockResolvedValue(ref),
+    },
+    $transaction: jest.fn().mockResolvedValue([]),
+  };
+  const ldapWrite = { writeProfile: jest.fn() };
+  const service = new CustomAttributesService(prisma as any, ldapWrite as any);
+
+  beforeEach(() => jest.clearAllMocks());
+
+  it('writes the values to LDAP before saving them', async () => {
+    ldapWrite.writeProfile.mockResolvedValue(true);
+    await service.setUserAttributes(mockRealm, 'user-1', { department: 'R&D' });
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ref, {
+      custom: { department: 'R&D' },
+    });
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
+
+  it('saves nothing when LDAP refuses (502)', async () => {
+    ldapWrite.writeProfile.mockRejectedValue(
+      new LdapOperationError('write', 'busy'),
+    );
+    await expect(
+      service.setUserAttributes(mockRealm, 'user-1', { department: 'R&D' }),
+    ).rejects.toBeInstanceOf(BadGatewayException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 });

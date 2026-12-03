@@ -152,7 +152,8 @@ The migration returns a detailed report:
     "identityProviders": { "created": 2, "skipped": 0, "failed": 0 },
     "otpCredentials": { "created": 120, "skipped": 0, "failed": 0 },
     "federatedIdentities": { "created": 85, "skipped": 1, "failed": 0 },
-    "organizations": { "created": 0, "skipped": 0, "failed": 0 }
+    "organizations": { "created": 0, "skipped": 0, "failed": 0 },
+    "userFederations": { "created": 1, "skipped": 0, "failed": 0 }
   },
   "errors": [
     { "entity": "user", "name": "broken-user", "error": "..." }
@@ -271,6 +272,28 @@ A link is left out, counted in `summary.federatedIdentities.skipped` and named i
 
 ---
 
+## LDAP User Federation
+
+Keycloak's LDAP providers (`components` of type `org.keycloak.storage.UserStorageProvider`, provider `ldap`) become LDAP providers of the realm, counted in `summary.userFederations`:
+
+| Keycloak | Idenplane |
+|---|---|
+| `connectionUrl` (the first URL), `startTls`, `connectionTimeout`, `bindDn`, `bindCredential` | the same |
+| `usersDn`, `usernameLDAPAttribute`, `rdnLDAPAttribute`, `customUserSearchFilter` | `usersDn`, `usernameLdapAttr`, `rdnLdapAttr`, `searchFilter` |
+| `uuidLDAPAttribute` (`entryUUID`, `objectGUID`, `nsuniqueid`) | `uuidLdapAttr` |
+| `userObjectClasses` | the first class is `userObjectClass`; the others join `searchFilter` |
+| `editMode` | `READ_ONLY` and `WRITABLE` kept (`WRITABLE` only over `ldaps://` or StartTLS, else `READ_ONLY` with a warning); `UNSYNCED` becomes `READ_ONLY` |
+| `changedSyncPeriod` / `fullSyncPeriod` | `syncMode` `changed` / `full` with that `syncPeriod` (changed wins when both are set) |
+| `batchSizeForSync` (with pagination) | `pageSize` |
+| `user-attribute-ldap-mapper` | an attribute mapper to `email`, `firstName`, `lastName` or an existing custom attribute (others are left out, with a warning) |
+| `group-ldap-mapper` | a group mapper; `LOAD_GROUPS_BY_MEMBER_ATTRIBUTE_RECURSIVELY` or "preserve group inheritance" turn on `nestedGroups` (the hierarchy itself is flattened) |
+
+Other mapper types (full name, hardcoded role, MSAD account controls, ...) are listed in `warnings`. Keycloak masks the bind credential in an admin console export (`**********`) and may keep it in a vault: such a provider is imported **disabled**; set the credential and enable it.
+
+Users that came from an LDAP provider (`federationLink`) stay linked to the imported provider, with their entry's UUID (Keycloak's `LDAP_ID` attribute), so they keep signing in with their directory password and the next sync updates them instead of creating new users.
+
+---
+
 ## Client Migration
 
 ### Imported Client Properties
@@ -286,6 +309,7 @@ A link is left out, counted in `summary.federatedIdentities.skipped` and named i
 | `standardFlowEnabled` | Authorization code flow |
 | `implicitFlowEnabled` | Implicit flow |
 | `directAccessGrantsEnabled` | Direct access grants |
+| `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
 
 ### Wildcard redirect URIs
 

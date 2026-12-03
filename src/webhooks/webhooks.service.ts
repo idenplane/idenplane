@@ -17,6 +17,9 @@ export interface DispatchEventOptions {
   payload: Record<string, unknown>;
 }
 
+/** Events written per insert by dispatchEvents. */
+const DISPATCH_CHUNK = 500;
+
 const WEBHOOK_SELECT = {
   id: true,
   realmId: true,
@@ -265,6 +268,41 @@ export class WebhooksService {
     }
   }
 
+  /**
+   * Enqueues several events of one realm at once (one insert per
+   * {@link DISPATCH_CHUNK} events), e.g. every member a SCIM group request
+   * added or removed. Like {@link dispatchEvent}, never throws.
+   */
+  async dispatchEvents(
+    realmId: string,
+    events: Array<{ eventType: string; payload: Record<string, unknown> }>,
+  ): Promise<void> {
+    const timestamp = new Date().toISOString();
+    for (let i = 0; i < events.length; i += DISPATCH_CHUNK) {
+      const chunk = events.slice(i, i + DISPATCH_CHUNK);
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-call,@typescript-eslint/no-unsafe-member-access -- webhookEvent model pending migration
+        await this.db.webhookEvent.createMany({
+          data: chunk.map((e) => ({
+            realmId,
+            eventType: e.eventType,
+            payload: {
+              eventType: e.eventType,
+              timestamp,
+              realmId,
+              ...e.payload,
+            },
+            status: 'PENDING',
+          })),
+        });
+      } catch (err) {
+        this.logger.error(
+          `Failed to enqueue ${chunk.length} webhook event(s) for realm=${realmId}: ${(err as Error).message}`,
+        );
+      }
+    }
+  }
+
   // ─── Delivery with Retry ───────────────────────────────
 
   private async deliverWebhook(
@@ -303,10 +341,12 @@ export class WebhooksService {
       }
 
       try {
+        // The delivery's id names the message on every attempt.
         const response = await this.doHttpPost(
           webhook.url,
           body,
           plaintextSecret,
+          delivery.id,
         );
 
         await this.prisma.webhookDelivery.update({
@@ -378,8 +418,13 @@ export class WebhooksService {
     url: string,
     body: string,
     secret: string,
+    messageId: string,
   ): Promise<{ statusCode: number; body: string }> {
-    return safePost(url, body, webhookHeaders(secret, body));
+    return safePost(
+      url,
+      body,
+      webhookHeaders(secret, body, new Date(), messageId),
+    );
   }
 
   private sleep(ms: number): Promise<void> {

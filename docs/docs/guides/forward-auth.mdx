@@ -234,6 +234,8 @@ The rules are checked by `verify` on every request, against the user's current r
 | nginx `auth_request` | `403`; the nginx config above turns it into the same page |
 | XHR, `fetch`, API clients | `403` |
 
+Users see the applications they may use, with a link, on the **My applications** page of their [account console](./account-console.mdx#my-applications); the link is the application's first allowed return URL.
+
 No identity headers are sent with a refusal, so the upstream never sees the user. Sending them back to sign-in would only sign the same user in again, which is why they get a page and not a login loop.
 
 :::tip Refusing at sign-in instead

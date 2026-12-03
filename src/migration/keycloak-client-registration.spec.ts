@@ -1,5 +1,6 @@
 import {
   KEYCLOAK_REGISTRATION_POLICY,
+  keycloakHomeUrl,
   keycloakRegistrationPolicy,
   keycloakTokenExchange,
 } from './keycloak-client-registration.js';
@@ -83,5 +84,26 @@ describe('Keycloak client registration and token exchange import', () => {
     });
     expect(res.grantType).toBeUndefined();
     expect(res.warning).toContain('public client');
+  });
+
+  it("imports a client's home URL, resolving a relative one against its root URL", () => {
+    expect(keycloakHomeUrl({ baseUrl: 'https://app.example.com/home' })).toBe(
+      'https://app.example.com/home',
+    );
+    expect(
+      keycloakHomeUrl({
+        rootUrl: 'https://app.example.com',
+        baseUrl: '/start',
+      }),
+    ).toBe('https://app.example.com/start');
+    expect(keycloakHomeUrl({})).toBeNull();
+    expect(keycloakHomeUrl({ baseUrl: '/realms/acme/account/' })).toBeNull();
+    expect(
+      keycloakHomeUrl({
+        rootUrl: '${authBaseUrl}',
+        baseUrl: '/realms/acme/account/',
+      }),
+    ).toBeNull();
+    expect(keycloakHomeUrl({ baseUrl: 'javascript:alert(1)' })).toBeNull();
   });
 });

@@ -12,7 +12,7 @@ import type {
 
 export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
 export type NhiLifecycleStatus = 'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
-/** The server's NhiCredentialType. Only API_KEY and CERTIFICATE authenticate. */
+/** The server's NhiCredentialType. MTLS is a legacy alias of CERTIFICATE. */
 export type NhiCredentialType = 'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
 
 export interface CreateNhiIdentityDto {
@@ -54,6 +54,16 @@ export interface CreateNhiCredentialDto
   tlsAuthMode?: NhiTlsAuthMode;
   /** The certificate only; a private key is refused. */
   certificatePem?: string;
+  /** JWT: exactly one of publicKeyPem, jwks and jwksUri. */
+  publicKeyPem?: string;
+  jwks?: { keys: Record<string, unknown>[] };
+  jwksUri?: string;
+  /** JWT: RS256, PS256 or ES256; any of them when unset. */
+  jwtSigningAlgorithm?: string;
+  /** JWT: the iss the assertion must carry; the identity's id when unset. */
+  jwtIssuer?: string;
+  /** JWT: the aud the assertion must carry; the realm's issuer or token endpoint when unset. */
+  jwtAudience?: string;
 }
 
 export interface RotateNhiCredentialDto
@@ -65,9 +75,13 @@ export interface RotateNhiCredentialDto
   overlapSeconds?: number;
 }
 
-export type NhiClientAuthMethod = 'self_signed_tls_client_auth' | 'tls_client_auth';
+export type NhiClientAuthMethod =
+  | 'self_signed_tls_client_auth'
+  | 'tls_client_auth'
+  | 'client_secret_basic'
+  | 'client_secret_post';
 
-/** The OAuth client of an NHI identity (RFC 8705 NHI binding). */
+/** The OAuth client of an NHI identity: certificate (RFC 8705) or OAUTH credential secret. */
 export interface NhiOAuthClient {
   id: string;
   clientId: string;
@@ -76,7 +90,8 @@ export interface NhiOAuthClient {
   clientType: 'CONFIDENTIAL';
   grantTypes: string[];
   tokenEndpointAuthMethod: NhiClientAuthMethod;
-  tlsClientCertificateBoundAccessTokens: true;
+  /** True for the certificate methods; secret-authenticated tokens are not bound. */
+  tlsClientCertificateBoundAccessTokens: boolean;
   nhiIdentityId: string;
   tokenEndpoint: string;
   mtlsClientAuthEnabled: boolean;

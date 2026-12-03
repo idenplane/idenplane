@@ -95,6 +95,8 @@ Scoped keys share the per-address rate limit of `ADMIN_API_KEY` (`ADMIN_API_KEY_
 |---|---|---|
 | `GET` | `/admin/api-keys` | `api-keys:read` |
 | `POST` | `/admin/api-keys` | `api-keys:write` |
+| `PATCH` | `/admin/api-keys/{id}` | `api-keys:write` |
+| `POST` | `/admin/api-keys/{id}/rotate` | `api-keys:write` |
 | `POST` | `/admin/api-keys/{id}/revoke` | `api-keys:write` |
 | `GET` | `/admin/auth/permissions` | any admin credential |
 
@@ -109,17 +111,47 @@ POST /admin/api-keys
 }
 ```
 
-The response has the key in `key`, once. Give `"allRealms": true` instead of `realms` for all realms.
+The response has the key in `key`, once. Give `"allRealms": true` instead of `realms` for all realms. A `description` (up to 500 characters) is optional.
+
+### Editing a key
+
+`PATCH /admin/api-keys/{id}` changes a key's `name`, `description`, `allowedIps` and `expiresAt`, and nothing else: its permissions and realms are fixed when it is made (make a new key for other ones). Editing can only narrow a key:
+
+- `expiresAt` can only move earlier, and must be in the future. A key without expiry can be given one; an expiry cannot be removed or moved later.
+- `allowedIps` (`[]` for any address) is changed freely by an admin or the static key. A scoped key limited to addresses can only set a non-empty subset of its own, so it can never open a key to more addresses than it has itself.
+- A revoked key cannot be edited (`409`).
+
+```json
+PATCH /admin/api-keys/{id}
+{
+  "description": "Support agent, ticket 1234",
+  "allowedIps": ["203.0.113.10"],
+  "expiresAt": "2027-03-31T00:00:00.000Z"
+}
+```
+
+### Rotating a key
+
+`POST /admin/api-keys/{id}/rotate` gives the key a new secret, returned once in `key`; its id, prefix, scope and history stay. `gracePeriodSeconds` (0 to 86400, default 0) keeps the old secret working for that long, so the clients using it can be moved without downtime; with 0 it stops at once. A rotation during a grace period ends the previous one. A revoked or expired key cannot be rotated (`409`).
+
+```json
+POST /admin/api-keys/{id}/rotate
+{ "gracePeriodSeconds": 3600 }
+```
+
+The key's `rotatedAt` and `previousKeyValidUntil` show the last rotation and when the old secret stops working. Editing and rotating need a recent second factor, as creating does.
 
 ## Admin console
 
-**Admin API Keys** (super-admins): create a key (name, a permission level per resource, the read-only preset, realms or all realms, expiry, addresses), copy it once, see every key with its scope, status and last use, and revoke it.
+**Admin API Keys** (super-admins): create a key (name, description, a permission level per resource, the read-only preset, realms or all realms, expiry, addresses), copy it once, see every key with its scope, status and last use, edit its name, description, addresses and expiry, rotate its secret with an optional grace period, and revoke it.
 
 ## Audit
 
 Each of these is an admin event of the master realm, recorded even when admin events are off there (resource type `ADMIN_API_KEY`, path `api-keys/{id}`); none carries the key:
 
 - **create** (`CREATE`): who created it, its name, permissions, realms, addresses and expiry;
+- **update** (`UPDATE`, `action: update`): who changed it, and the new value of each changed field;
+- **rotate** (`UPDATE`, `action: rotate`): who rotated it, and until when the old secret works;
 - **revoke** (`DELETE`): who revoked it;
 - **use-denied** (`UPDATE`, `action: use-denied`): a request refused by the key's permissions or realms, or because the key is revoked, expired or used from another address, with the reason, method, path and the permission it lacked. The same refusal is recorded once a minute at most, so a looping client cannot flood the trail. An unknown key is not recorded (anyone can send one).
 

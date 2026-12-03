@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   Logger,
@@ -29,6 +30,9 @@ export const SCOPED_KEY_PREFIX = 'iak_';
 const MASTER_REALM = 'master';
 const PREFIX_HEX = 12;
 const SECRET_HEX = 64;
+/** Longest grace period of a rotation: the old secret works this long, at most. */
+export const MAX_ROTATION_GRACE_SECONDS = 24 * 60 * 60;
+const MAX_DESCRIPTION_LENGTH = 500;
 
 /** `iak_<12 hex>_<64 hex>` → its parts; null for anything else. */
 export function parseScopedKey(
@@ -56,6 +60,7 @@ export interface KeyActor {
 
 export interface CreateAdminApiKeyInput {
   name: string;
+  description?: string;
   permissions: string[];
   allRealms?: boolean;
   /** Realm names, when not all realms. */
@@ -64,12 +69,23 @@ export interface CreateAdminApiKeyInput {
   allowedIps?: string[];
 }
 
+/** What an edit may change: never the permissions or the realms. */
+export interface UpdateAdminApiKeyInput {
+  name?: string;
+  /** Empty string or null clears it. */
+  description?: string | null;
+  allowedIps?: string[];
+  /** Only earlier than now set (or a first expiry); never later, never removed. */
+  expiresAt?: string;
+}
+
 export type AdminApiKeyStatus = 'active' | 'expired' | 'revoked';
 
 /** A key as the API shows it: never the key or its hash. */
 export interface AdminApiKeyView {
   id: string;
   name: string;
+  description: string | null;
   /** The public start of the key, to recognise it (`iak_<prefix>_…`). */
   keyPrefix: string;
   permissions: AdminPermission[];
@@ -82,6 +98,10 @@ export interface AdminApiKeyView {
   createdAt: string;
   createdBy: string;
   revokedAt: string | null;
+  /** When the secret was last rotated. */
+  rotatedAt: string | null;
+  /** Until when the secret before the last rotation still works (grace). */
+  previousKeyValidUntil: string | null;
   status: AdminApiKeyStatus;
 }
 
@@ -94,8 +114,12 @@ export type KeyAuthentication =
 interface KeyRow {
   id: string;
   name: string;
+  description?: string | null;
   keyPrefix: string;
   keyHash: string;
+  previousKeyHash?: string | null;
+  previousKeyExpiresAt?: Date | null;
+  rotatedAt?: Date | null;
   permissions: string[];
   allRealms: boolean;
   realmIds: string[];
@@ -152,9 +176,31 @@ export function withinPower(
   return true;
 }
 
+/** A description as stored: trimmed, null when empty. */
+function descriptionOf(value: string | null | undefined): string | null {
+  const description = (value ?? '').trim();
+  if (description.length > MAX_DESCRIPTION_LENGTH) {
+    throw new BadRequestException(
+      `The description is longer than ${MAX_DESCRIPTION_LENGTH} characters`,
+    );
+  }
+  return description || null;
+}
+
+/** Addresses as stored: normalized, without duplicates, each valid. */
+function ipList(values: string[]): string[] {
+  const list = [...new Set(values.map((ip) => normalizeIp(ip)))];
+  if (!list.every((ip) => isIpRange(ip))) {
+    throw new BadRequestException(
+      'allowedIps: not an IPv4 or IPv6 address or CIDR block (for example 203.0.113.0/24 or 2001:db8::/32)',
+    );
+  }
+  return list;
+}
+
 /**
  * Scoped admin API keys (docs/docs/security/scoped-admin-api-keys.md):
- * created, listed and revoked through /admin/api-keys, and checked by
+ * created, listed, edited, rotated and revoked through /admin/api-keys, and checked by
  * AdminApiKeyGuard on every request that presents one.
  */
 @Injectable()
@@ -184,7 +230,19 @@ export class AdminApiKeysService {
       where: { keyPrefix: parts.prefix },
     });
     if (!row) return { ok: false, reason: 'invalid' };
-    const { valid } = await this.crypto.verifySecret(row.keyHash, parts.secret);
+    let { valid } = await this.crypto.verifySecret(row.keyHash, parts.secret);
+    // The secret before a rotation, during its grace period.
+    if (
+      !valid &&
+      row.previousKeyHash &&
+      row.previousKeyExpiresAt &&
+      row.previousKeyExpiresAt.getTime() > Date.now()
+    ) {
+      ({ valid } = await this.crypto.verifySecret(
+        row.previousKeyHash,
+        parts.secret,
+      ));
+    }
     if (!valid) return { ok: false, reason: 'invalid' };
 
     const scope = scopeOf(row);
@@ -280,6 +338,7 @@ export class AdminApiKeysService {
   ): Promise<AdminApiKeyView & { key: string }> {
     const name = input.name.trim();
     if (name.length === 0) throw new BadRequestException('A name is required');
+    const description = descriptionOf(input.description);
 
     const permissions = [...new Set(input.permissions)];
     const unknown = permissions.filter((p) => !isAdminPermission(p));
@@ -327,14 +386,7 @@ export class AdminApiKeysService {
       }
     }
 
-    let allowedIps = [
-      ...new Set((input.allowedIps ?? []).map((ip) => normalizeIp(ip))),
-    ];
-    if (!allowedIps.every((ip) => isIpRange(ip))) {
-      throw new BadRequestException(
-        'allowedIps: not an IPv4 or IPv6 address or CIDR block (for example 203.0.113.0/24 or 2001:db8::/32)',
-      );
-    }
+    let allowedIps = ipList(input.allowedIps ?? []);
 
     // A scoped key never creates a key with more power than it has.
     const parent = actor.apiKey;
@@ -368,6 +420,7 @@ export class AdminApiKeysService {
     const row: KeyRow = await this.prisma.adminApiKey.create({
       data: {
         name,
+        description,
         keyPrefix: prefix,
         keyHash: await this.crypto.hashSecret(secret),
         permissions: [...permissions].sort(),
@@ -384,6 +437,7 @@ export class AdminApiKeysService {
     await this.audit(actor, OperationType.CREATE, row.id, {
       action: 'create',
       name: view.name,
+      ...(view.description ? { description: view.description } : {}),
       permissions: view.permissions,
       allRealms: view.allRealms,
       realms: view.realms,
@@ -393,16 +447,147 @@ export class AdminApiKeysService {
     return { ...view, key: `${SCOPED_KEY_PREFIX}${prefix}_${secret}` };
   }
 
+  /**
+   * Edits a key: its name, description, addresses, or an earlier expiry.
+   * Its permissions and realms never change (create another key), and an
+   * edit never gives it more power than the editor has: a scoped key sets
+   * only addresses it is itself limited to, and an expiry never moves
+   * later or goes away.
+   */
+  async update(
+    id: string,
+    input: UpdateAdminApiKeyInput,
+    actor: KeyActor,
+  ): Promise<AdminApiKeyView> {
+    const row = await this.visibleKey(id, actor);
+    if (row.revokedAt) {
+      throw new ConflictException('A revoked key cannot be edited');
+    }
+    const data: Record<string, unknown> = {};
+    const changes: Record<string, unknown> = {};
+
+    if (input.name !== undefined) {
+      const name = input.name.trim();
+      if (name.length === 0) {
+        throw new BadRequestException('A name is required');
+      }
+      if (name !== row.name) data['name'] = changes['name'] = name;
+    }
+    if (input.description !== undefined) {
+      const description = descriptionOf(input.description);
+      if (description !== (row.description ?? null)) {
+        data['description'] = changes['description'] = description;
+      }
+    }
+    if (input.allowedIps !== undefined) {
+      const allowedIps = ipList(input.allowedIps);
+      const parent = actor.apiKey;
+      if (parent && parent.allowedIps.length > 0) {
+        const own = new Set(parent.allowedIps.map((ip) => normalizeIp(ip)));
+        if (allowedIps.length === 0 || !allowedIps.every((ip) => own.has(ip))) {
+          throw new ForbiddenException(
+            'A key cannot make a key usable from addresses it is not limited to',
+          );
+        }
+      }
+      const same =
+        allowedIps.length === row.allowedIps.length &&
+        allowedIps.every((ip, i) => ip === row.allowedIps[i]);
+      if (!same) data['allowedIps'] = changes['allowedIps'] = allowedIps;
+    }
+    if (input.expiresAt !== undefined) {
+      const expiresAt = new Date(input.expiresAt);
+      if (Number.isNaN(expiresAt.getTime())) {
+        throw new BadRequestException('expiresAt is not a date');
+      }
+      if (expiresAt.getTime() <= Date.now()) {
+        throw new BadRequestException(
+          'expiresAt must be in the future (revoke the key to stop it now)',
+        );
+      }
+      if (row.expiresAt && expiresAt > row.expiresAt) {
+        throw new ForbiddenException(
+          'The expiry of a key can only be brought forward: create a new key to extend it',
+        );
+      }
+      if (row.expiresAt?.getTime() !== expiresAt.getTime()) {
+        data['expiresAt'] = expiresAt;
+        changes['expiresAt'] = expiresAt.toISOString();
+      }
+    }
+
+    if (Object.keys(data).length === 0) {
+      return this.view(row, await this.realmNames(row.realmIds));
+    }
+    const updated: KeyRow = await this.prisma.adminApiKey.update({
+      where: { id },
+      data: { ...data, updatedAt: new Date() },
+    });
+    await this.audit(actor, OperationType.UPDATE, id, {
+      action: 'update',
+      name: updated.name,
+      changes,
+    });
+    return this.view(updated, await this.realmNames(updated.realmIds));
+  }
+
+  /**
+   * Gives a key a new secret and returns it once. The old secret stops
+   * working at once, or after `gracePeriodSeconds` (at most a day) so the
+   * clients using it can move over. The key keeps its id, prefix, power and
+   * expiry. A scoped key may only rotate keys within its power.
+   */
+  async rotate(
+    id: string,
+    options: { gracePeriodSeconds?: number },
+    actor: KeyActor,
+  ): Promise<AdminApiKeyView & { key: string }> {
+    const row = await this.visibleKey(id, actor);
+    if (row.revokedAt) {
+      throw new ConflictException('A revoked key cannot be rotated');
+    }
+    if (row.expiresAt && row.expiresAt.getTime() <= Date.now()) {
+      throw new ConflictException('An expired key cannot be rotated');
+    }
+    const grace = options.gracePeriodSeconds ?? 0;
+    if (
+      !Number.isInteger(grace) ||
+      grace < 0 ||
+      grace > MAX_ROTATION_GRACE_SECONDS
+    ) {
+      throw new BadRequestException(
+        `gracePeriodSeconds must be a whole number from 0 to ${MAX_ROTATION_GRACE_SECONDS}`,
+      );
+    }
+    const now = new Date();
+    const secret = randomBytes(SECRET_HEX / 2).toString('hex');
+    // A rotation during the grace of the one before drops the oldest secret.
+    const updated: KeyRow = await this.prisma.adminApiKey.update({
+      where: { id },
+      data: {
+        keyHash: await this.crypto.hashSecret(secret),
+        previousKeyHash: grace > 0 ? row.keyHash : null,
+        previousKeyExpiresAt:
+          grace > 0 ? new Date(now.getTime() + grace * 1000) : null,
+        rotatedAt: now,
+      },
+    });
+    const view = this.view(updated, await this.realmNames(updated.realmIds));
+    await this.audit(actor, OperationType.UPDATE, id, {
+      action: 'rotate',
+      name: updated.name,
+      gracePeriodSeconds: grace,
+      previousKeyValidUntil: view.previousKeyValidUntil,
+    });
+    return {
+      ...view,
+      key: `${SCOPED_KEY_PREFIX}${updated.keyPrefix}_${secret}`,
+    };
+  }
+
   /** Revokes a key at once. A scoped key may only revoke keys within its power. */
   async revoke(id: string, actor: KeyActor): Promise<AdminApiKeyView> {
-    const row: KeyRow | null = await this.prisma.adminApiKey.findUnique({
-      where: { id },
-    });
-    if (!row) throw new NotFoundException('Admin API key not found');
-    if (actor.apiKey && !withinPower(actor.apiKey, row)) {
-      // Not found rather than forbidden: a scoped key does not see it.
-      throw new NotFoundException('Admin API key not found');
-    }
+    const row = await this.visibleKey(id, actor);
     let updated = row;
     if (!row.revokedAt) {
       updated = await this.prisma.adminApiKey.update({
@@ -424,6 +609,19 @@ export class AdminApiKeysService {
   }
 
   // ── Helpers ─────────────────────────────────────────────────────────
+
+  /** The key, if the actor may see it (a scoped key: within its power). */
+  private async visibleKey(id: string, actor: KeyActor): Promise<KeyRow> {
+    const row: KeyRow | null = await this.prisma.adminApiKey.findUnique({
+      where: { id },
+    });
+    if (!row) throw new NotFoundException('Admin API key not found');
+    if (actor.apiKey && !withinPower(actor.apiKey, row)) {
+      // Not found rather than forbidden: a scoped key does not see it.
+      throw new NotFoundException('Admin API key not found');
+    }
+    return row;
+  }
 
   private async realmNames(
     ids: Iterable<string>,
@@ -447,6 +645,7 @@ export class AdminApiKeysService {
     return {
       id: row.id,
       name: row.name,
+      description: row.description ?? null,
       keyPrefix: `${SCOPED_KEY_PREFIX}${row.keyPrefix}_`,
       permissions: row.permissions.filter(isAdminPermission).sort(),
       allRealms: row.allRealms,
@@ -460,6 +659,14 @@ export class AdminApiKeysService {
       createdAt: row.createdAt.toISOString(),
       createdBy: row.createdBy,
       revokedAt: row.revokedAt?.toISOString() ?? null,
+      rotatedAt: row.rotatedAt?.toISOString() ?? null,
+      previousKeyValidUntil:
+        !row.revokedAt &&
+        row.previousKeyHash &&
+        row.previousKeyExpiresAt &&
+        row.previousKeyExpiresAt.getTime() > now
+          ? row.previousKeyExpiresAt.toISOString()
+          : null,
       status,
     };
   }

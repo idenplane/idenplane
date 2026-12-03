@@ -14,7 +14,10 @@ import type {
   ResourceTypeValue,
 } from './event-types.js';
 import { WebhooksService } from '../webhooks/webhooks.service.js';
-import { adminWebhookEvent } from '../webhooks/admin-webhook-events.js';
+import {
+  adminWebhookEvent,
+  type AdminWebhookEvent,
+} from '../webhooks/admin-webhook-events.js';
 import { PluginManagerService } from '../plugins/plugin-manager.service.js';
 import { AuditStreamsService } from './audit-streams.service.js';
 import {
@@ -53,6 +56,12 @@ export interface RecordAdminEventParams {
    * it). Not stored: it names the new user or client in the webhook event.
    */
   createdId?: string;
+  /**
+   * More webhook events the change is sent as, besides the one its path
+   * names: the members a SCIM group request added or removed. Not stored;
+   * sent under the same rule (only while the realm records admin events).
+   */
+  webhookEvents?: AdminWebhookEvent[];
 }
 
 export interface QueryEventsParams {
@@ -241,6 +250,21 @@ export class EventsService implements OnApplicationBootstrap {
           ipAddress: params.ipAddress,
         },
       });
+    }
+    if (params.webhookEvents?.length) {
+      void this.webhooksService?.dispatchEvents(
+        params.realmId,
+        params.webhookEvents.map((e) => ({
+          eventType: e.eventType,
+          payload: {
+            ...e.ids,
+            adminUserId: params.adminUserId,
+            resourceType: params.resourceType,
+            resourcePath: params.resourcePath,
+            ipAddress: params.ipAddress,
+          },
+        })),
+      );
     }
 
     this.auditStreams?.dispatchToStreams(

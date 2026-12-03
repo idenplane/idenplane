@@ -55,7 +55,7 @@ export const PERMISSION_RESOURCES = [
   {
     id: 'api-keys',
     label: 'Admin API keys',
-    hint: 'create and revoke keys like this one',
+    hint: 'create, edit, rotate and revoke keys like this one',
   },
 ] as const;
 
@@ -83,6 +83,7 @@ export const READ_ONLY_PRESET: Partial<
 export interface AdminApiKey {
   id: string;
   name: string;
+  description: string | null;
   keyPrefix: string;
   permissions: string[];
   allRealms: boolean;
@@ -93,11 +94,16 @@ export interface AdminApiKey {
   createdAt: string;
   createdBy: string;
   revokedAt: string | null;
+  /** When the secret was last rotated. */
+  rotatedAt: string | null;
+  /** Until when the secret before the last rotation still works. */
+  previousKeyValidUntil: string | null;
   status: 'active' | 'expired' | 'revoked';
 }
 
 export interface CreateAdminApiKey {
   name: string;
+  description?: string;
   permissions: string[];
   allRealms?: boolean;
   realms?: string[];
@@ -117,6 +123,41 @@ export async function createAdminApiKey(
   const { data } = await apiClient.post<AdminApiKey & { key: string }>(
     '/api-keys',
     body,
+  );
+  return data;
+}
+
+/** What an edit may change: never the permissions or realms. */
+export interface UpdateAdminApiKey {
+  name?: string;
+  description?: string | null;
+  allowedIps?: string[];
+  /** Only an earlier expiry (or a first one). */
+  expiresAt?: string;
+}
+
+export async function updateAdminApiKey(
+  id: string,
+  body: UpdateAdminApiKey,
+): Promise<AdminApiKey> {
+  const { data } = await apiClient.patch<AdminApiKey>(
+    `/api-keys/${encodeURIComponent(id)}`,
+    body,
+  );
+  return data;
+}
+
+/** The longest grace period of a rotation, in seconds (a day). */
+export const MAX_ROTATION_GRACE_SECONDS = 86_400;
+
+/** The rotated key, with its new value in `key`: shown once. */
+export async function rotateAdminApiKey(
+  id: string,
+  gracePeriodSeconds: number,
+): Promise<AdminApiKey & { key: string }> {
+  const { data } = await apiClient.post<AdminApiKey & { key: string }>(
+    `/api-keys/${encodeURIComponent(id)}/rotate`,
+    { gracePeriodSeconds },
   );
   return data;
 }

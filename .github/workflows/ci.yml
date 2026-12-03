@@ -52,6 +52,13 @@ jobs:
       - name: Import cycles
         run: npm run lint:cycles
 
+      # docs/docs/api/openapi.yaml is generated from the routes (the same
+      # document as /api). Creating the application needs no database.
+      - name: OpenAPI document is up to date
+        run: |
+          npm run build
+          npm run openapi:check
+
       - name: Unit Tests
         env:
           REDIS_TEST_URL: redis://localhost:6379
@@ -834,6 +841,19 @@ jobs:
         run: |
           helm template idenplane helm/idenplane --set networkPolicy.enabled=true --set redis.enabled=true > /dev/null
           helm template idenplane helm/idenplane --set networkPolicy.enabled=true             --set postgresql.enabled=false --set secrets.DATABASE_URL=postgresql://u:p@db:5432/idenplane             --set 'networkPolicy.ingress.from[0].namespaceSelector.matchLabels.team=edge'             --set networkPolicy.egress.enabled=false > /dev/null
+
+      - name: Render with ServiceMonitor and tracing
+        run: |
+          out=$(helm template idenplane helm/idenplane --set serviceMonitor.enabled=true \
+            --set 'serviceMonitor.labels.release=kube-prometheus-stack' \
+            --set tracing.enabled=true --set tracing.endpoint=http://otel-collector:4318 \
+            --set tracing.sampler=parentbased_traceidratio --set-string tracing.samplerArg=0.25)
+          echo "$out" | grep -q 'kind: ServiceMonitor'
+          echo "$out" | grep -q 'METRICS_TOKEN:'
+          echo "$out" | grep -q 'OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"'
+          echo "$out" | grep -q 'OTEL_TRACES_SAMPLER_ARG: "0.25"'
+          # Off by default: neither appears.
+          ! helm template idenplane helm/idenplane | grep -qE 'kind: ServiceMonitor|METRICS_TOKEN|TRACING_ENABLED'
 
   helm-install:
     name: Helm install (kind)

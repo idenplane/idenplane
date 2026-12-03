@@ -32,6 +32,8 @@ export interface MigrationReport {
     otpCredentials: MigrationEntityStats;
     /** Links of users to identity provider accounts. */
     federatedIdentities: MigrationEntityStats;
+    /** LDAP user storage providers (Keycloak only). */
+    userFederations: MigrationEntityStats;
     organizations: MigrationEntityStats;
   };
   errors: MigrationError[];
@@ -62,6 +64,7 @@ export function createEmptyReport(
       identityProviders: zero(),
       otpCredentials: zero(),
       federatedIdentities: zero(),
+      userFederations: zero(),
       organizations: zero(),
     },
     errors: [],

@@ -73,6 +73,12 @@ describe('adminWebhookEvent', () => {
     [PATCH, '/scim/v2/Users/u1', 'user.updated', { userId: 'u1' }],
     [UPDATE, '/scim/v2/Users/u1', 'user.updated', { userId: 'u1' }],
     [DELETE, '/scim/v2/Users/u1', 'user.deleted', { userId: 'u1' }],
+    [UPDATE, `${R}/groups/g1`, 'group.updated', { groupId: 'g1' }],
+    [DELETE, `${R}/groups/g1`, 'group.deleted', { groupId: 'g1' }],
+    [CREATE, '/scim/v2/Groups/g1', 'group.created', { groupId: 'g1' }],
+    [UPDATE, '/scim/v2/Groups/g1', 'group.updated', { groupId: 'g1' }],
+    [PATCH, '/scim/v2/Groups/g1', 'group.updated', { groupId: 'g1' }],
+    [DELETE, '/scim/v2/Groups/g1', 'group.deleted', { groupId: 'g1' }],
   ])('%s %s is %s', (operationType, resourcePath, eventType, ids) => {
     expect(adminWebhookEvent({ operationType, resourcePath })).toEqual({
       eventType,
@@ -98,6 +104,13 @@ describe('adminWebhookEvent', () => {
     expect(
       adminWebhookEvent({ operationType: CREATE, resourcePath: `${R}/users` }),
     ).toEqual({ eventType: 'user.created', ids: {} });
+    expect(
+      adminWebhookEvent({
+        operationType: CREATE,
+        resourcePath: `${R}/groups`,
+        createdId: 'g9',
+      }),
+    ).toEqual({ eventType: 'group.created', ids: { groupId: 'g9' } });
   });
 
   it('matches the fixed words of a path in any case', () => {
@@ -117,12 +130,12 @@ describe('adminWebhookEvent', () => {
     [UPDATE, `${R}/users/u1/reset-password`],
     [DELETE, `${R}/users/u1/consents`],
     [CREATE, `${R}/roles`],
-    [CREATE, `${R}/groups`],
+    [CREATE, `${R}/groups/g1`],
     [CREATE, `${R}/clients/c1/roles`],
     [CREATE, `${R}/clients/c1/regenerate-secret`],
     [UPDATE, `${R}/user-federation/f1/sync`],
     [UPDATE, `${R}/webhooks/w1`],
-    [CREATE, '/scim/v2/Groups/g1'],
+    [CREATE, '/scim/v2/Bulk'],
   ])('%s %s has no webhook event', (operationType, resourcePath) => {
     expect(adminWebhookEvent({ operationType, resourcePath })).toBeNull();
   });

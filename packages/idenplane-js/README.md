@@ -52,7 +52,7 @@ if (!idenplane.isAuthenticated()) {
 On your callback page:
 
 ```typescript
-const idenplane = new IdenplaneClient({ /* same config */ });
+const idenplane = new IdenplaneClient({/* same config */});
 const success = await idenplane.handleCallback();
 if (success) {
   const user = idenplane.getUserInfo();
@@ -63,7 +63,12 @@ if (success) {
 ### React
 
 ```tsx
-import { AuthProvider, useAuth, useUser, usePermissions } from 'idenplane-sdk/react';
+import {
+  AuthProvider,
+  useAuth,
+  useUser,
+  usePermissions,
+} from 'idenplane-sdk/react';
 
 function App() {
   return (
@@ -117,7 +122,7 @@ const client = new IdenplaneClient({
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
   refreshStrategy: 'rotation', // 'rotation' | 'silent' | 'eager'
-  storage: 'sessionStorage',   // 'sessionStorage' | 'localStorage' | 'memory'
+  storage: 'sessionStorage', // 'sessionStorage' | 'localStorage' | 'memory'
 });
 
 function App() {
@@ -160,11 +165,11 @@ function AdminPage() {
 
 Configure how the SDK refreshes tokens via the `refreshStrategy` option:
 
-| Strategy | Description |
-|----------|-------------|
-| `rotation` | *(default)* Uses refresh token grant to get a new access token |
-| `eager` | Like `rotation`, but refreshes proactively at 2× the `refreshBuffer` |
-| `silent` | Uses a hidden iframe with `prompt=none` for silent re-auth |
+| Strategy   | Description                                                          |
+| ---------- | -------------------------------------------------------------------- |
+| `rotation` | _(default)_ Uses refresh token grant to get a new access token       |
+| `eager`    | Like `rotation`, but refreshes proactively at 2× the `refreshBuffer` |
+| `silent`   | Uses a hidden iframe with `prompt=none` for silent re-auth           |
 
 ```typescript
 const client = new IdenplaneClient({
@@ -172,9 +177,9 @@ const client = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
-  refreshStrategy: 'eager',  // refresh 60 seconds before expiry (2× default 30s)
-  refreshBuffer: 30,          // seconds before expiry to trigger refresh
-  autoRefresh: true,          // enable automatic refresh (default: true)
+  refreshStrategy: 'eager', // refresh 60 seconds before expiry (2× default 30s)
+  refreshBuffer: 30, // seconds before expiry to trigger refresh
+  autoRefresh: true, // enable automatic refresh (default: true)
 });
 ```
 
@@ -184,12 +189,15 @@ For the `silent` strategy, your app's redirect URI page must post a message back
 <!-- /callback page for silent refresh -->
 <script>
   const params = new URLSearchParams(window.location.search);
-  window.parent.postMessage({
-    type: 'idenplane:silent_callback',
-    code: params.get('code'),
-    state: params.get('state'),
-    error: params.get('error'),
-  }, window.location.origin);
+  window.parent.postMessage(
+    {
+      type: 'idenplane:silent_callback',
+      code: params.get('code'),
+      state: params.get('state'),
+      error: params.get('error'),
+    },
+    window.location.origin,
+  );
 </script>
 ```
 
@@ -255,7 +263,10 @@ const client = new IdenplaneClient({
 import type { NextApiRequest, NextApiResponse } from 'next';
 import { getServerSideAuth } from 'idenplane-sdk/server';
 
-export default async function handler(req: NextApiRequest, res: NextApiResponse) {
+export default async function handler(
+  req: NextApiRequest,
+  res: NextApiResponse,
+) {
   const { user, isAuthenticated } = await getServerSideAuth(req, {
     issuerUrl: 'http://localhost:3000',
     realm: 'my-realm',
@@ -338,8 +349,8 @@ export const config = {
 
 ```typescript
 // Open the login page in the app's language
-await idenplane.login({ uiLocales: 'ar' });              // ui_locales=ar
-await idenplane.login({ uiLocales: ['fr-CA', 'fr'] });   // ui_locales=fr-CA fr
+await idenplane.login({ uiLocales: 'ar' }); // ui_locales=ar
+await idenplane.login({ uiLocales: ['fr-CA', 'fr'] }); // ui_locales=fr-CA fr
 
 // Or once for every login (a uiLocales passed to login() wins)
 const idenplane = new IdenplaneClient({ /* ... */ uiLocales: i18n.language });
@@ -347,15 +358,15 @@ const idenplane = new IdenplaneClient({ /* ... */ uiLocales: i18n.language });
 const idenplane = new IdenplaneClient({ /* ... */ useBrowserLocale: true });
 ```
 
-| Option | Sent as | Example |
-|--------|---------|---------|
-| `uiLocales` | `ui_locales` (space-separated) | `'ar'`, `['fr-CA', 'fr']` |
-| `loginHint` | `login_hint` | `'alice@example.com'` |
-| `prompt` | `prompt` | `'login'`, `'consent'`, `'select_account'`, `'none'` |
-| `acrValues` | `acr_values` (space-separated) | `'mfa'` |
-| `idpHint` | `kc_idp_hint` | `'google'` (identity provider alias) |
-| `extraParams` | as given | `{ max_age: '300' }` |
-| `scope` | `scope` | `['openid', 'profile']` |
+| Option        | Sent as                        | Example                                              |
+| ------------- | ------------------------------ | ---------------------------------------------------- |
+| `uiLocales`   | `ui_locales` (space-separated) | `'ar'`, `['fr-CA', 'fr']`                            |
+| `loginHint`   | `login_hint`                   | `'alice@example.com'`                                |
+| `prompt`      | `prompt`                       | `'login'`, `'consent'`, `'select_account'`, `'none'` |
+| `acrValues`   | `acr_values` (space-separated) | `'mfa'`                                              |
+| `idpHint`     | `kc_idp_hint`                  | `'google'` (identity provider alias)                 |
+| `extraParams` | as given                       | `{ max_age: '300' }`                                 |
+| `scope`       | `scope`                        | `['openid', 'profile']`                              |
 
 The named options win over an `extraParams` entry of the same name. `extraParams` cannot set the parameters the SDK sets itself (`client_id`, `redirect_uri`, `response_type`, `state`, `nonce`, `code_challenge`, `code_challenge_method`, `scope`): `login()` throws before it navigates. The silent-refresh iframe (`prompt=none`) does not use these options. Needs `idenplane-sdk` 2.1.0 or newer.
 
@@ -370,6 +381,7 @@ In a browser, `logout()` revokes the refresh token, clears local authentication,
 ## SSR Compatibility
 
 The SDK is fully SSR-safe. When `window` is undefined (e.g., in Node.js / Next.js):
+
 - Storage automatically falls back to `MemoryStorage`
 - `login()` throws without a browser; `logout()` still revokes refresh tokens and clears local state without navigating
 - `init()` and token operations work without errors
@@ -397,57 +409,57 @@ const client = new IdenplaneClient({
 new IdenplaneClient(config: IdenplaneConfig)
 ```
 
-| Option | Type | Default | Description |
-|--------|------|---------|-------------|
-| `url` | `string` | *required* | Idenplane server URL |
-| `realm` | `string` | *required* | Realm name |
-| `clientId` | `string` | *required* | OAuth2 client ID (PUBLIC client) |
-| `redirectUri` | `string` | *required* | Callback URL after login |
-| `scopes` | `string[]` | `['openid', 'profile', 'email']` | OAuth2 scopes to request |
-| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | `'memory'` | Where to persist tokens (separate from the short-lived login transaction) |
-| `autoRefresh` | `boolean` | `true` | Automatically refresh tokens before expiry |
-| `refreshBuffer` | `number` | `30` | Seconds before expiry to trigger refresh |
-| `refreshStrategy` | `'rotation' \| 'silent' \| 'eager'` | `'rotation'` | Token refresh strategy |
-| `postLogoutRedirectUri` | `string` | — | URL to redirect after logout |
-| `uiLocales` | `string \| string[]` | — | Language(s) of the hosted login page, sent as `ui_locales` on every `login()` |
-| `useBrowserLocale` | `boolean` | `false` | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
-| `onLogin` | `(tokens: TokenResponse) => void` | — | Called on successful login |
-| `onLogout` | `() => void` | — | Called on logout |
-| `onError` | `(error: Error) => void` | — | Called on error |
-| `onTokenRefresh` | `(tokens: TokenResponse) => void` | — | Called on token refresh |
+| Option                  | Type                                             | Default                          | Description                                                                                     |
+| ----------------------- | ------------------------------------------------ | -------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `url`                   | `string`                                         | _required_                       | Idenplane server URL                                                                            |
+| `realm`                 | `string`                                         | _required_                       | Realm name                                                                                      |
+| `clientId`              | `string`                                         | _required_                       | OAuth2 client ID (PUBLIC client)                                                                |
+| `redirectUri`           | `string`                                         | _required_                       | Callback URL after login                                                                        |
+| `scopes`                | `string[]`                                       | `['openid', 'profile', 'email']` | OAuth2 scopes to request                                                                        |
+| `storage`               | `'sessionStorage' \| 'localStorage' \| 'memory'` | `'memory'`                       | Where to persist tokens (separate from the short-lived login transaction)                       |
+| `autoRefresh`           | `boolean`                                        | `true`                           | Automatically refresh tokens before expiry                                                      |
+| `refreshBuffer`         | `number`                                         | `30`                             | Seconds before expiry to trigger refresh                                                        |
+| `refreshStrategy`       | `'rotation' \| 'silent' \| 'eager'`              | `'rotation'`                     | Token refresh strategy                                                                          |
+| `postLogoutRedirectUri` | `string`                                         | —                                | URL to redirect after logout                                                                    |
+| `uiLocales`             | `string \| string[]`                             | —                                | Language(s) of the hosted login page, sent as `ui_locales` on every `login()`                   |
+| `useBrowserLocale`      | `boolean`                                        | `false`                          | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
+| `onLogin`               | `(tokens: TokenResponse) => void`                | —                                | Called on successful login                                                                      |
+| `onLogout`              | `() => void`                                     | —                                | Called on logout                                                                                |
+| `onError`               | `(error: Error) => void`                         | —                                | Called on error                                                                                 |
+| `onTokenRefresh`        | `(tokens: TokenResponse) => void`                | —                                | Called on token refresh                                                                         |
 
 #### Methods
 
-| Method | Returns | Description |
-|--------|---------|-------------|
-| `init()` | `Promise<boolean>` | Initialize client, restore session. Returns `true` if authenticated |
-| `login(options?)` | `Promise<void>` | Redirect to Idenplane login page (see [Login options](#login-options)) |
-| `handleCallback(url?)` | `Promise<boolean>` | Exchange authorization code for tokens |
-| `logout()` | `Promise<void>` | Clear tokens and call server logout endpoint |
-| `getAccessToken()` | `string \| null` | Current access token (null if expired) |
-| `getTokenClaims()` | `TokenClaims \| null` | Parsed access token JWT payload |
-| `getIdTokenClaims()` | `TokenClaims \| null` | Parsed ID token JWT payload |
-| `isAuthenticated()` | `boolean` | Whether user has a valid, non-expired access token |
-| `fetchUserInfo()` | `Promise<UserInfo \| null>` | Fetch user info from the server UserInfo endpoint |
-| `getUserInfo()` | `UserInfo \| null` | Cached user info (from ID token or last fetch) |
-| `hasRealmRole(role)` | `boolean` | Check if user has a realm-level role |
-| `hasClientRole(clientId, role)` | `boolean` | Check if user has a client-level role |
-| `hasPermission(permission)` | `boolean` | Check realm or default client role |
-| `getRealmRoles()` | `string[]` | All realm roles for the current user |
-| `getClientRoles(clientId)` | `string[]` | All client roles for a specific client |
-| `refreshTokens()` | `Promise<TokenResponse>` | Manually trigger a token refresh |
-| `on(event, handler)` | `() => void` | Subscribe to SDK events — returns unsubscribe function |
-| `off(event, handler)` | `void` | Unsubscribe from SDK events |
+| Method                          | Returns                     | Description                                                            |
+| ------------------------------- | --------------------------- | ---------------------------------------------------------------------- |
+| `init()`                        | `Promise<boolean>`          | Initialize client, restore session. Returns `true` if authenticated    |
+| `login(options?)`               | `Promise<void>`             | Redirect to Idenplane login page (see [Login options](#login-options)) |
+| `handleCallback(url?)`          | `Promise<boolean>`          | Exchange authorization code for tokens                                 |
+| `logout()`                      | `Promise<void>`             | Clear tokens and call server logout endpoint                           |
+| `getAccessToken()`              | `string \| null`            | Current access token (null if expired)                                 |
+| `getTokenClaims()`              | `TokenClaims \| null`       | Parsed access token JWT payload                                        |
+| `getIdTokenClaims()`            | `TokenClaims \| null`       | Parsed ID token JWT payload                                            |
+| `isAuthenticated()`             | `boolean`                   | Whether user has a valid, non-expired access token                     |
+| `fetchUserInfo()`               | `Promise<UserInfo \| null>` | Fetch user info from the server UserInfo endpoint                      |
+| `getUserInfo()`                 | `UserInfo \| null`          | Cached user info (from ID token or last fetch)                         |
+| `hasRealmRole(role)`            | `boolean`                   | Check if user has a realm-level role                                   |
+| `hasClientRole(clientId, role)` | `boolean`                   | Check if user has a client-level role                                  |
+| `hasPermission(permission)`     | `boolean`                   | Check realm or default client role                                     |
+| `getRealmRoles()`               | `string[]`                  | All realm roles for the current user                                   |
+| `getClientRoles(clientId)`      | `string[]`                  | All client roles for a specific client                                 |
+| `refreshTokens()`               | `Promise<TokenResponse>`    | Manually trigger a token refresh                                       |
+| `on(event, handler)`            | `() => void`                | Subscribe to SDK events — returns unsubscribe function                 |
+| `off(event, handler)`           | `void`                      | Unsubscribe from SDK events                                            |
 
 #### Events
 
-| Event | Payload | Fires When |
-|-------|---------|------------|
-| `login` | `TokenResponse` | After successful login or callback |
-| `logout` | — | After logout completes |
-| `tokenRefresh` | `TokenResponse` | After a silent token refresh |
-| `error` | `Error` | On any authentication error |
-| `ready` | `boolean` | After `init()` completes (`true` if authenticated) |
+| Event          | Payload         | Fires When                                         |
+| -------------- | --------------- | -------------------------------------------------- |
+| `login`        | `TokenResponse` | After successful login or callback                 |
+| `logout`       | —               | After logout completes                             |
+| `tokenRefresh` | `TokenResponse` | After a silent token refresh                       |
+| `error`        | `Error`         | On any authentication error                        |
+| `ready`        | `boolean`       | After `init()` completes (`true` if authenticated) |
 
 ---
 
@@ -457,36 +469,37 @@ Import from `idenplane-sdk/react`.
 
 #### `<AuthProvider>`
 
-| Prop | Type | Description |
-|------|------|-------------|
-| `client` | `IdenplaneClient` | Pre-built client (mutually exclusive with inline config props) |
-| `serverUrl` | `string` | Idenplane server URL (alternative to `client`) |
-| `realm` | `string` | Realm name (alternative to `client`) |
-| `clientId` | `string` | OAuth2 client ID (alternative to `client`) |
-| `redirectUri` | `string` | Redirect URI (alternative to `client`) |
-| `scope` | `string[]` | OAuth2 scopes |
-| `autoHandleCallback` | `boolean` | Auto-handle `/callback` redirect (default: `true`) |
-| `onReady` | `(authenticated: boolean) => void` | Called when initialization is complete |
-| `onLogin` | `(tokens: TokenResponse) => void` | Called on login |
-| `onLogout` | `() => void` | Called on logout |
-| `onError` | `(error: Error) => void` | Called on error |
-| `onTokenRefresh` | `(tokens: TokenResponse) => void` | Called on token refresh |
+| Prop                 | Type                               | Description                                                    |
+| -------------------- | ---------------------------------- | -------------------------------------------------------------- |
+| `client`             | `IdenplaneClient`                  | Pre-built client (mutually exclusive with inline config props) |
+| `serverUrl`          | `string`                           | Idenplane server URL (alternative to `client`)                 |
+| `realm`              | `string`                           | Realm name (alternative to `client`)                           |
+| `clientId`           | `string`                           | OAuth2 client ID (alternative to `client`)                     |
+| `redirectUri`        | `string`                           | Redirect URI (alternative to `client`)                         |
+| `scope`              | `string[]`                         | OAuth2 scopes                                                  |
+| `autoHandleCallback` | `boolean`                          | Auto-handle `/callback` redirect (default: `true`)             |
+| `onReady`            | `(authenticated: boolean) => void` | Called when initialization is complete                         |
+| `onLogin`            | `(tokens: TokenResponse) => void`  | Called on login                                                |
+| `onLogout`           | `() => void`                       | Called on logout                                               |
+| `onError`            | `(error: Error) => void`           | Called on error                                                |
+| `onTokenRefresh`     | `(tokens: TokenResponse) => void`  | Called on token refresh                                        |
 
 #### `useAuth()`
 
 ```typescript
-const { isAuthenticated, isLoading, login, logout, getToken, user, client } = useAuth();
+const { isAuthenticated, isLoading, login, logout, getToken, user, client } =
+  useAuth();
 ```
 
-| Property | Type | Description |
-|----------|------|-------------|
-| `isAuthenticated` | `boolean` | Whether the user is logged in |
-| `isLoading` | `boolean` | `true` during initialization |
-| `login` | `(options?) => Promise<void>` | Trigger login redirect |
-| `logout` | `() => Promise<void>` | Trigger logout |
-| `getToken` | `() => string \| null` | Get current access token |
-| `user` | `UserInfo \| null` | Current user profile |
-| `client` | `IdenplaneClient` | Underlying SDK client instance |
+| Property          | Type                          | Description                    |
+| ----------------- | ----------------------------- | ------------------------------ |
+| `isAuthenticated` | `boolean`                     | Whether the user is logged in  |
+| `isLoading`       | `boolean`                     | `true` during initialization   |
+| `login`           | `(options?) => Promise<void>` | Trigger login redirect         |
+| `logout`          | `() => Promise<void>`         | Trigger logout                 |
+| `getToken`        | `() => string \| null`        | Get current access token       |
+| `user`            | `UserInfo \| null`            | Current user profile           |
+| `client`          | `IdenplaneClient`             | Underlying SDK client instance |
 
 #### `useUser()`
 
@@ -502,19 +515,19 @@ Returns the current user's profile information, or `null` if not authenticated.
 ```typescript
 const { hasRole, hasPermission, roles } = usePermissions();
 
-hasRole('admin');               // boolean — check realm role
-hasPermission('read:reports');  // boolean — check realm or client role
-roles;                          // string[] — all realm roles
+hasRole('admin'); // boolean — check realm role
+hasPermission('read:reports'); // boolean — check realm or client role
+roles; // string[] — all realm roles
 ```
 
 #### `<ProtectedRoute>`
 
-| Prop | Type | Description |
-|------|------|-------------|
-| `roles` | `string[]` | Required realm roles (optional) |
-| `fallback` | `ReactNode` | Shown while loading |
-| `onUnauthorized` | `() => ReactNode \| null` | Called when not authenticated |
-| `onForbidden` | `() => ReactNode \| null` | Called when lacking required roles |
+| Prop             | Type                      | Description                        |
+| ---------------- | ------------------------- | ---------------------------------- |
+| `roles`          | `string[]`                | Required realm roles (optional)    |
+| `fallback`       | `ReactNode`               | Shown while loading                |
+| `onUnauthorized` | `() => ReactNode \| null` | Called when not authenticated      |
+| `onForbidden`    | `() => ReactNode \| null` | Called when lacking required roles |
 
 ---
 
@@ -580,6 +593,39 @@ them.
 `computeX5tS256(der)` returns the RFC 8705 thumbprint (base64url SHA-256 of
 the DER, unpadded). It uses Web Crypto, so it also runs in edge runtimes.
 
+#### `requestAuthorizationDecision(config, subjectToken, question)`
+
+Asks the realm's authorization policies whether the user of an access token
+may do an action, through the decision API
+(`POST /realms/{realm}/authz/decision`). The calling application
+authenticates as a confidential client (`clientSecret` with HTTP Basic, or a
+`clientAssertion` for private_key_jwt); `subjectToken` is the user's access
+token, issued to that client or meant for it. The server builds the subject
+(roles, groups, attributes, organizations, token claims) itself.
+
+```typescript
+import { requestAuthorizationDecision } from 'idenplane-sdk/server';
+
+const { decision, policies } = await requestAuthorizationDecision(
+  {
+    issuerUrl: 'https://idp.example.com',
+    realm: 'my-realm',
+    clientId: 'orders-api',
+    clientSecret: process.env.ORDERS_API_SECRET!,
+  },
+  accessToken,
+  { action: 'approve', resource: { type: 'order', id: '42' } },
+);
+if (decision !== 'PERMIT') return res.status(403).end();
+```
+
+`decision` is `PERMIT`, `DENY` or `NOT_APPLICABLE` (no policy matched).
+`requestAuthorizationDecisions(config, subjectToken, questions)` asks up to
+50 questions about the same user in one request and returns the answers in
+order. A refused request (bad client credentials, an inactive or foreign
+token) throws `AuthorizationDecisionError` with the HTTP `status` and the
+OAuth `error`.
+
 #### `getServerSideAuth(req, config)`
 
 Helper for Next.js API routes and `getServerSideProps`.
@@ -602,29 +648,37 @@ Verifies the `X-Idenplane-Signature: t=<unix seconds>,v1=<hex>` header of a webh
 
 ```typescript
 import express from 'express';
-import { constructWebhookEvent, WebhookVerificationError } from 'idenplane-sdk/webhooks';
+import {
+  constructWebhookEvent,
+  WebhookVerificationError,
+} from 'idenplane-sdk/webhooks';
 
-app.post('/webhooks/idenplane', express.raw({ type: 'application/json' }), async (req, res) => {
-  try {
-    const event = await constructWebhookEvent({
-      payload: req.body, // the raw body (Buffer), not parsed JSON
-      signatureHeader: req.header('X-Idenplane-Signature'),
-      secret: process.env.WEBHOOK_SIGNING_SECRET!,
-    });
-    console.log(event.eventType, event.realmId);
-    res.sendStatus(200);
-  } catch (err) {
-    if (err instanceof WebhookVerificationError) return res.status(401).send(err.code);
-    throw err;
-  }
-});
+app.post(
+  '/webhooks/idenplane',
+  express.raw({ type: 'application/json' }),
+  async (req, res) => {
+    try {
+      const event = await constructWebhookEvent({
+        payload: req.body, // the raw body (Buffer), not parsed JSON
+        signatureHeader: req.header('X-Idenplane-Signature'),
+        secret: process.env.WEBHOOK_SIGNING_SECRET!,
+      });
+      console.log(event.eventType, event.realmId);
+      res.sendStatus(200);
+    } catch (err) {
+      if (err instanceof WebhookVerificationError)
+        return res.status(401).send(err.code);
+      throw err;
+    }
+  },
+);
 ```
 
-| Export | Description |
-|--------|-------------|
+| Export                            | Description                                                                                           |
+| --------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `verifyWebhookSignature(options)` | Resolves if the delivery is authentic and recent, rejects with a `WebhookVerificationError` otherwise |
-| `constructWebhookEvent(options)` | Verifies, then returns the parsed JSON body |
-| `WebhookVerificationError` | `code` is `missing_header`, `malformed_header`, `timestamp_out_of_range` or `signature_mismatch` |
+| `constructWebhookEvent(options)`  | Verifies, then returns the parsed JSON body                                                           |
+| `WebhookVerificationError`        | `code` is `missing_header`, `malformed_header`, `timestamp_out_of_range` or `signature_mismatch`      |
 
 Options: `payload` (the raw body: `string`, `Uint8Array`/`Buffer` or `ArrayBuffer`), `signatureHeader`, `secret`, `toleranceSeconds` (default 300) and `now` (Unix seconds, for tests). See the [Webhooks guide](https://docs.idenplane.com/guides/webhooks#verifying-the-signature) for the signature format.
 
@@ -643,7 +697,7 @@ const idenplane = createIdenplaneMiddleware({
   issuerUrl: 'http://localhost:3000',
   realm: 'my-realm',
   audience: 'my-spa', // the client ID(s) whose tokens this API accepts
-  requiredRoles: ['user'],  // optional
+  requiredRoles: ['user'], // optional
 });
 
 app.get('/api/profile', idenplane, (req: any, res) => {
@@ -716,7 +770,10 @@ function App() {
             path="/dashboard"
             element={
               <ProtectedRoute
-                onUnauthorized={() => { window.location.href = '/login'; return null; }}
+                onUnauthorized={() => {
+                  window.location.href = '/login';
+                  return null;
+                }}
               >
                 <Dashboard />
               </ProtectedRoute>

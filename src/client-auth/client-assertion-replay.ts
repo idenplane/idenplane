@@ -6,18 +6,27 @@ import { RedisService } from '../redis/redis.service.js';
 import { LeaderService } from '../cache/leader.service.js';
 
 const REDIS_PREFIX = 'client_assertion:jti:';
+const NHI_REDIS_PREFIX = 'nhi_assertion:jti:';
+
+/** The database side of one replay scope: insert a claim, take over an expired one. */
+interface ClaimStore {
+  create(): Promise<unknown>;
+  takeOver(now: Date): Promise<{ count: number }>;
+}
 
 /**
  * The single-use check of private_key_jwt client assertions (RFC 7523 §3
  * item 7): a `jti` is accepted once per client until the assertion
- * expires.
+ * expires. The JWT assertions NHI identities exchange at the token endpoint
+ * (RFC 7523 §2.1) use the same check, per identity ({@link claimForNhiIdentity}).
  *
  * With Redis available the claim is an atomic SET NX with the assertion's
  * remaining lifetime, shared by every replica. Without it, the claim is an
- * insert on the unique (client, jti) index of `client_assertion_jtis`, as
- * the SAML replay checks do: two copies arriving at once on any process
- * cannot both pass, and a row whose time has passed is taken over. Expired
- * rows are deleted every five minutes by the cluster leader.
+ * insert on the unique (client, jti) index of `client_assertion_jtis` (for
+ * an identity, (identity, jti) of `nhi_assertion_jtis`), as the SAML replay
+ * checks do: two copies arriving at once on any process cannot both pass,
+ * and a row whose time has passed is taken over. Expired rows are deleted
+ * every five minutes by the cluster leader.
  */
 @Injectable()
 export class ClientAssertionReplayCache {
@@ -33,14 +42,56 @@ export class ClientAssertionReplayCache {
    * Records the `jti` for the client (its database id) until `until`.
    * True when it had not been used, false for a replay.
    */
-  async claim(clientDbId: string, jti: string, until: Date): Promise<boolean> {
+  claim(clientId: string, jti: string, until: Date): Promise<boolean> {
+    return this.claimIn(REDIS_PREFIX, clientId, jti, until, {
+      create: () =>
+        this.prisma.clientAssertionJti.create({
+          data: { clientId, jti, expiresAt: until },
+        }),
+      takeOver: (now) =>
+        this.prisma.clientAssertionJti.updateMany({
+          where: { clientId, jti, expiresAt: { lte: now } },
+          data: { expiresAt: until, createdAt: now },
+        }),
+    });
+  }
+
+  /**
+   * Records the `jti` of an NHI identity's assertion until `until`. True
+   * when the identity had not used it, false for a replay.
+   */
+  claimForNhiIdentity(
+    nhiIdentityId: string,
+    jti: string,
+    until: Date,
+  ): Promise<boolean> {
+    return this.claimIn(NHI_REDIS_PREFIX, nhiIdentityId, jti, until, {
+      create: () =>
+        this.prisma.nhiAssertionJti.create({
+          data: { nhiIdentityId, jti, expiresAt: until },
+        }),
+      takeOver: (now) =>
+        this.prisma.nhiAssertionJti.updateMany({
+          where: { nhiIdentityId, jti, expiresAt: { lte: now } },
+          data: { expiresAt: until, createdAt: now },
+        }),
+    });
+  }
+
+  private async claimIn(
+    prefix: string,
+    scopeId: string,
+    jti: string,
+    until: Date,
+    store: ClaimStore,
+  ): Promise<boolean> {
     const ttlSeconds = Math.max(
       1,
       Math.ceil((until.getTime() - Date.now()) / 1000),
     );
     const key =
-      REDIS_PREFIX +
-      createHash('sha256').update(`${clientDbId}\0${jti}`).digest('base64url');
+      prefix +
+      createHash('sha256').update(`${scopeId}\0${jti}`).digest('base64url');
     try {
       const set = await this.redis.setIfAbsent(key, '1', ttlSeconds);
       if (set !== null) return set;
@@ -49,27 +100,13 @@ export class ClientAssertionReplayCache {
         `Redis replay check failed, using the database: ${(err as Error).message}`,
       );
     }
-    return this.claimInDatabase(clientDbId, jti, until);
-  }
-
-  private async claimInDatabase(
-    clientId: string,
-    jti: string,
-    until: Date,
-  ): Promise<boolean> {
     try {
-      await this.prisma.clientAssertionJti.create({
-        data: { clientId, jti, expiresAt: until },
-      });
+      await store.create();
       return true;
     } catch (err) {
       if ((err as { code?: string }).code !== 'P2002') throw err;
     }
-    const now = new Date();
-    const { count } = await this.prisma.clientAssertionJti.updateMany({
-      where: { clientId, jti, expiresAt: { lte: now } },
-      data: { expiresAt: until, createdAt: now },
-    });
+    const { count } = await store.takeOver(new Date());
     return count === 1;
   }
 
@@ -77,9 +114,12 @@ export class ClientAssertionReplayCache {
   @Interval(300_000) // every 5 minutes
   async cleanupExpired(): Promise<void> {
     if (this.leader && !this.leader.isLeader()) return;
-    const { count } = await this.prisma.clientAssertionJti.deleteMany({
-      where: { expiresAt: { lt: new Date() } },
-    });
+    const where = { expiresAt: { lt: new Date() } };
+    const [clients, identities] = await Promise.all([
+      this.prisma.clientAssertionJti.deleteMany({ where }),
+      this.prisma.nhiAssertionJti.deleteMany({ where }),
+    ]);
+    const count = clients.count + identities.count;
     if (count > 0) {
       this.logger.debug(`Cleaned up ${count} expired client assertion jti(s)`);
     }

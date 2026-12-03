@@ -6,6 +6,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req,
   Res,
   UseGuards,
@@ -27,7 +28,7 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { attachLocaleUser } from '../theme/i18n.service.js';
 import { serverText } from '../theme/server-messages.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
-import { SESSION_COOKIE } from '../authn-core/cookies.js';
+import { ORG_REAUTH_COOKIE, SESSION_COOKIE } from '../authn-core/cookies.js';
 import {
   OrganizationAdminPortalService,
   invitableRoles,
@@ -41,6 +42,9 @@ import { OrganizationSsoPortalService } from '../organizations/organization-sso-
 function formatTime(date: Date): string {
   return `${date.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
+
+/** How long the page to come back to after signing in again is kept. */
+const REAUTH_RETURN_MAX_AGE_MS = 10 * 60_000;
 
 /** Every change: the per-IP rate limit of the realm. */
 const Limited = () =>
@@ -60,6 +64,12 @@ type Form = Record<string, string | undefined>;
  * request checks again that the realm has the portal on and that the user
  * is an owner or admin of the organization in the URL; anything else is
  * answered as if the organization did not exist.
+ *
+ * Changing the organization's single sign-on connection or its MFA
+ * requirement also needs a recent sign-in: within the realm's
+ * `orgAdminReauthMinutes` (0: not needed). Otherwise the user is sent to
+ * sign in again, and comes back to the page (ORG_REAUTH_COOKIE) to make
+ * the change again.
  */
 @ApiExcludeController()
 @Controller('realms/:realmName/account/organizations')
@@ -188,6 +198,73 @@ export class OrganizationAdminController {
     return this.context(realm, slug, req, res);
   }
 
+  /**
+   * Whether the browser's sign-in is recent enough for a sensitive change:
+   * its SSO session was created within the realm's
+   * `orgAdminReauthMinutes` (always, when that is 0).
+   */
+  private async recentlySignedIn(realm: Realm, req: Request): Promise<boolean> {
+    const minutes = realm.orgAdminReauthMinutes ?? 0;
+    if (minutes <= 0) return true;
+    const token = req.cookies?.[SESSION_COOKIE] as string | undefined;
+    if (!token) return false;
+    const session = await this.loginService.findLoginSession(token);
+    if (!session) return false;
+    return Date.now() - session.createdAt.getTime() <= minutes * 60_000;
+  }
+
+  /** What the pages say about signing in again, if it is needed. */
+  private async reauthView(
+    realm: Realm,
+    ctx: OrgAdminContext,
+    req: Request,
+    page: string,
+  ) {
+    const needed = !(await this.recentlySignedIn(realm, req));
+    return {
+      reauthNeeded: needed,
+      reauthMinutes: realm.orgAdminReauthMinutes ?? 0,
+      reauthUrl: needed
+        ? `${this.base(realm)}${this.orgPath(ctx, '/reauth')}${page ? `?page=${page}` : ''}`
+        : '',
+    };
+  }
+
+  /**
+   * Sends the user to sign in again, to come back to `page` of the
+   * organization (its main page or its SSO page) afterwards.
+   */
+  private reauthenticate(
+    realm: Realm,
+    ctx: OrgAdminContext,
+    res: Response,
+    page: '' | '/sso',
+  ) {
+    res.cookie(
+      ORG_REAUTH_COOKIE,
+      `${this.base(realm)}${this.orgPath(ctx, page)}`,
+      {
+        httpOnly: true,
+        secure: true,
+        // Read when the sign-in completes, also on a top-level redirect back
+        // from an external identity provider.
+        sameSite: 'lax',
+        path: `/realms/${realm.name}`,
+        maxAge: REAUTH_RETURN_MAX_AGE_MS,
+      },
+    );
+    return res.redirect(
+      `/realms/${realm.name}/login?info=${encodeURIComponent(serverText('msgOrgReauthRequired'))}`,
+    );
+  }
+
+  /** Back on a portal page: the return path has done its job. */
+  private clearReauthReturn(realm: Realm, req: Request, res: Response): void {
+    if (req.cookies?.[ORG_REAUTH_COOKIE]) {
+      res.clearCookie(ORG_REAUTH_COOKIE, { path: `/realms/${realm.name}` });
+    }
+  }
+
   // ─── Pages ────────────────────────────────────────────────
 
   @Get()
@@ -244,6 +321,8 @@ export class OrganizationAdminController {
     const query = req.query as Record<string, unknown>;
     const pendingDomain = normalizeDomain(query['domain']);
     const isOwner = ctx.role === 'owner';
+    const reauth = await this.reauthView(realm, ctx, req, '');
+    this.clearReauthReturn(realm, req, res);
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
@@ -291,6 +370,7 @@ export class OrganizationAdminController {
               enabled: ssoView.connection.enabled,
             }
           : null,
+        ...reauth,
         ...this.notices(req),
         csrfToken,
       },
@@ -309,6 +389,8 @@ export class OrganizationAdminController {
     if (!found) return;
     const { ctx } = found;
     const view = await this.sso.view(ctx);
+    const reauth = await this.reauthView(realm, ctx, req, 'sso');
+    this.clearReauthReturn(realm, req, res);
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
@@ -326,10 +408,30 @@ export class OrganizationAdminController {
         sp: view.serviceProvider,
         ssoRedirect: view.ssoRedirect,
         hasVerifiedDomains: view.hasVerifiedDomains,
+        ...reauth,
         ...this.notices(req),
         csrfToken,
       },
       req,
+    );
+  }
+
+  /** "Sign in again" on a portal page: back to that page afterwards. */
+  @Get(':slug/reauth')
+  async reauth(
+    @CurrentRealm() realm: Realm,
+    @Param('slug') slug: string,
+    @Query('page') page: string | undefined,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const found = await this.context(realm, slug, req, res);
+    if (!found) return;
+    return this.reauthenticate(
+      realm,
+      found.ctx,
+      res,
+      page === 'sso' ? '/sso' : '',
     );
   }
 
@@ -361,6 +463,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '');
+    }
     const result = await this.portal.setRequireMfa(
       found.ctx,
       body['requireMfa'] === 'on',
@@ -520,6 +625,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '/sso');
+    }
     const result = await this.sso.saveOidc(found.ctx, body);
     return this.back(realm, res, this.orgPath(found.ctx, '/sso'), result);
   }
@@ -535,6 +643,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '/sso');
+    }
     const result = await this.sso.saveSaml(found.ctx, body);
     return this.back(realm, res, this.orgPath(found.ctx, '/sso'), result);
   }
@@ -565,6 +676,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '/sso');
+    }
     const result = await this.sso.setEnabled(
       found.ctx,
       body['enabled'] === 'on',
@@ -583,6 +697,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '/sso');
+    }
     const result = await this.sso.remove(found.ctx);
     return this.back(realm, res, this.orgPath(found.ctx, '/sso'), result);
   }
@@ -598,6 +715,9 @@ export class OrganizationAdminController {
   ) {
     const found = await this.formContext(realm, slug, body, req, res);
     if (!found) return;
+    if (!(await this.recentlySignedIn(realm, req))) {
+      return this.reauthenticate(realm, found.ctx, res, '/sso');
+    }
     const result = await this.sso.setRedirect(
       found.ctx,
       body['ssoRedirect'] === 'on',

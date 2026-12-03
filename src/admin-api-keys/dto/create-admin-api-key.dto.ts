@@ -22,6 +22,15 @@ export class CreateAdminApiKeyDto {
   @MaxLength(100)
   name!: string;
 
+  @ApiPropertyOptional({
+    example: 'Read-only access for the support assistant',
+    maxLength: 500,
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  description?: string;
+
   @ApiProperty({
     example: ['users:read', 'sessions:read'],
     description:

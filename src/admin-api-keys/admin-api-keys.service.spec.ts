@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -339,6 +340,227 @@ describe('AdminApiKeysService', () => {
           prisma.adminApiKey.create.mock.calls[0][0].data.allowedIps,
         ).toEqual(['203.0.113.0/24']);
       });
+    });
+  });
+
+  describe('update', () => {
+    it('changes the name, description, addresses and an earlier expiry, and audits', async () => {
+      const expiry = new Date(Date.now() + 30 * 86_400_000);
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ expiresAt: expiry }),
+      );
+      const sooner = new Date(Date.now() + 86_400_000).toISOString();
+      await service.update(
+        'key-1',
+        {
+          name: ' renamed ',
+          description: 'For the support assistant',
+          allowedIps: ['203.0.113.0/24'],
+          expiresAt: sooner,
+        },
+        { userId: 'admin-1' },
+      );
+      const data = prisma.adminApiKey.update.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        name: 'renamed',
+        description: 'For the support assistant',
+        allowedIps: ['203.0.113.0/24'],
+        expiresAt: new Date(sooner),
+      });
+      expect(data.updatedAt).toBeInstanceOf(Date);
+      // Never the permissions or realms.
+      expect(data).not.toHaveProperty('permissions');
+      expect(data).not.toHaveProperty('realmIds');
+      expect(events.recordAdminEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          operationType: 'UPDATE',
+          representation: expect.objectContaining({
+            action: 'update',
+            changes: expect.objectContaining({ name: 'renamed' }),
+          }),
+        }),
+      );
+    });
+
+    it('never moves an expiry later, removes it, or sets one in the past', async () => {
+      const expiry = new Date(Date.now() + 86_400_000);
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ expiresAt: expiry }),
+      );
+      await expect(
+        service.update(
+          'key-1',
+          { expiresAt: new Date(expiry.getTime() + 1000).toISOString() },
+          { userId: 'admin-1' },
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(
+        service.update(
+          'key-1',
+          { expiresAt: new Date(Date.now() - 1000).toISOString() },
+          { userId: 'admin-1' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(prisma.adminApiKey.update).not.toHaveBeenCalled();
+    });
+
+    it('gives a key without expiry a first one', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(row());
+      const at = new Date(Date.now() + 86_400_000).toISOString();
+      await service.update('key-1', { expiresAt: at }, { userId: 'admin-1' });
+      expect(prisma.adminApiKey.update.mock.calls[0][0].data.expiresAt).toEqual(
+        new Date(at),
+      );
+    });
+
+    it('lets a scoped key set only addresses it is limited to', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(row());
+      const parent = scope({ allowedIps: ['203.0.113.0/24'] });
+      const actor = { userId: 'api-key:parent', apiKey: parent };
+      await expect(
+        service.update('key-1', { allowedIps: ['198.51.100.0/24'] }, actor),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      // Empty means anywhere: more than the editor has.
+      await expect(
+        service.update('key-1', { allowedIps: [] }, actor),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      await service.update('key-1', { allowedIps: ['203.0.113.0/24'] }, actor);
+      expect(prisma.adminApiKey.update).toHaveBeenCalledTimes(1);
+    });
+
+    it('is not found beyond a scoped key, and refused on a revoked key', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ permissions: ['clients:write'] }),
+      );
+      await expect(
+        service.update(
+          'key-1',
+          { name: 'x' },
+          { userId: 'api-key:parent', apiKey: scope() },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ revokedAt: new Date() }),
+      );
+      await expect(
+        service.update('key-1', { name: 'x' }, { userId: 'admin-1' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it('writes nothing when nothing changes', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(row());
+      const view = await service.update(
+        'key-1',
+        { name: 'sample', allowedIps: [] },
+        { userId: 'admin-1' },
+      );
+      expect(view.name).toBe('sample');
+      expect(prisma.adminApiKey.update).not.toHaveBeenCalled();
+      expect(events.recordAdminEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rotate', () => {
+    it('returns a new secret once, keeps the prefix, and drops the old one at once by default', async () => {
+      const old = row();
+      prisma.adminApiKey.findUnique.mockResolvedValue(old);
+      const rotated = await service.rotate('key-1', {}, { userId: 'admin-1' });
+      const parts = parseScopedKey(rotated.key)!;
+      expect(parts.prefix).toBe(old.keyPrefix);
+      expect(parts.secret).not.toBe('b'.repeat(64));
+      const data = prisma.adminApiKey.update.mock.calls[0][0].data;
+      expect(data).toMatchObject({
+        keyHash: sha(parts.secret),
+        previousKeyHash: null,
+        previousKeyExpiresAt: null,
+      });
+      expect(data.rotatedAt).toBeInstanceOf(Date);
+      expect(JSON.stringify(events.recordAdminEvent.mock.calls)).not.toContain(
+        parts.secret,
+      );
+      expect(events.recordAdminEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          representation: expect.objectContaining({
+            action: 'rotate',
+            gracePeriodSeconds: 0,
+          }),
+        }),
+      );
+    });
+
+    it('keeps the old secret working for the grace period, and no longer', async () => {
+      const old = row();
+      prisma.adminApiKey.findUnique.mockResolvedValue(old);
+      const rotated = await service.rotate(
+        'key-1',
+        { gracePeriodSeconds: 600 },
+        { userId: 'admin-1' },
+      );
+      const data = prisma.adminApiKey.update.mock.calls[0][0].data;
+      expect(data.previousKeyHash).toBe(old.keyHash);
+      const until = (data.previousKeyExpiresAt as Date).getTime();
+      expect(until - Date.now()).toBeGreaterThan(590_000);
+      expect(rotated.previousKeyValidUntil).not.toBeNull();
+
+      const after = row({
+        keyHash: data.keyHash,
+        previousKeyHash: data.previousKeyHash,
+        previousKeyExpiresAt: data.previousKeyExpiresAt,
+      });
+      prisma.adminApiKey.findUnique.mockResolvedValue(after);
+      expect((await service.authenticate(rotated.key, undefined)).ok).toBe(
+        true,
+      );
+      expect((await service.authenticate(fakeKey(), undefined)).ok).toBe(true);
+
+      prisma.adminApiKey.findUnique.mockResolvedValue({
+        ...after,
+        previousKeyExpiresAt: new Date(Date.now() - 1),
+      });
+      expect(await service.authenticate(fakeKey(), undefined)).toEqual({
+        ok: false,
+        reason: 'invalid',
+      });
+      expect((await service.authenticate(rotated.key, undefined)).ok).toBe(
+        true,
+      );
+    });
+
+    it('refuses a grace period over a day, and a revoked or expired key', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(row());
+      await expect(
+        service.rotate(
+          'key-1',
+          { gracePeriodSeconds: 86_401 },
+          { userId: 'admin-1' },
+        ),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ revokedAt: new Date() }),
+      );
+      await expect(
+        service.rotate('key-1', {}, { userId: 'admin-1' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ expiresAt: new Date(Date.now() - 1000) }),
+      );
+      await expect(
+        service.rotate('key-1', {}, { userId: 'admin-1' }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(prisma.adminApiKey.update).not.toHaveBeenCalled();
+    });
+
+    it('is not found for a scoped key with less power than the target', async () => {
+      prisma.adminApiKey.findUnique.mockResolvedValue(
+        row({ allRealms: true, realmIds: [] }),
+      );
+      await expect(
+        service.rotate(
+          'key-1',
+          {},
+          { userId: 'api-key:parent', apiKey: scope() },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
     });
   });
 

@@ -13,6 +13,7 @@ import {
   PERSISTENT,
   assertionXml,
   encryptAssertion,
+  encryptElement,
   encodeResponse,
   makeFakeIdp,
   newId,
@@ -786,14 +787,176 @@ describe('verifySamlResponse', () => {
       expect(err.publicMessage).toMatch(/requires encrypted assertions/);
     });
 
-    it('still refuses an EncryptedID', () => {
-      const xml = response().replace(
-        /<saml:NameID[^>]*>[^<]*<\/saml:NameID>/,
-        '<saml:EncryptedID><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:EncryptedID>',
-      );
-      expect(failure(xml, decrypting()).publicMessage).toMatch(
-        /encrypted the NameID or attributes on their own/,
-      );
+    describe('EncryptedID and EncryptedAttribute', () => {
+      const PART_FAILED =
+        /encrypted NameID or attributes could not be decrypted/;
+
+      it('reads the NameID of an EncryptedID in a signed assertion', () => {
+        const result = verifySamlResponse(
+          response({ nameId: 'jane', encryptNameId: toSp() }),
+          decrypting(),
+        );
+        expect(result.nameId).toBe('jane');
+        expect(result.nameIdFormat).toBe(PERSISTENT);
+        expect(result.attributes['email']).toEqual(['jane@example.com']);
+        expect(result.encrypted).toBe(false);
+      });
+
+      it('reads the attributes of EncryptedAttributes, with any key transport and cipher', () => {
+        for (const enc of [
+          toSp(),
+          toSp({ dataAlgorithm: ENC.aes128cbc, keyPlacement: 'sibling' }),
+          toSp({ keyAlgorithm: ENC.rsaOaep, digest: 'sha256', mgf: 'sha256' }),
+        ]) {
+          const result = verifySamlResponse(
+            response({ encryptAttributes: enc }),
+            decrypting(),
+          );
+          expect(result.attributes['email']).toEqual(['jane@example.com']);
+          expect(result.attributes['firstName']).toEqual(['Jane']);
+        }
+      });
+
+      it('reads them inside an encrypted assertion, and with a signed Response only', () => {
+        const inEncrypted = verifySamlResponse(
+          response({
+            nameId: 'jane',
+            encryptNameId: toSp(),
+            encryptAttributes: toSp(),
+            encrypt: toSp(),
+          }),
+          decrypting(),
+        );
+        expect(inEncrypted.nameId).toBe('jane');
+        expect(inEncrypted.attributes['firstName']).toEqual(['Jane']);
+        expect(inEncrypted.encrypted).toBe(true);
+
+        const responseSigned = verifySamlResponse(
+          response({
+            nameId: 'jane',
+            encryptNameId: toSp(),
+            signAssertion: false,
+            signResponse: true,
+          }),
+          decrypting({ wantAssertionsSigned: false }),
+        );
+        expect(responseSigned.nameId).toBe('jane');
+      });
+
+      it('refuses an EncryptedID when no SP key is set up, saying what to do', () => {
+        const err = failure(response({ encryptNameId: toSp() }), expect_());
+        expect(err.publicMessage).toMatch(
+          /Download Idenplane’s SP metadata again/,
+        );
+      });
+
+      it('checks the signature before decrypting: a swapped EncryptedID is a signature failure', () => {
+        const xml = response({ nameId: 'jane', encryptNameId: toSp() });
+        const forged = encryptElement(
+          `<saml:NameID Format="${PERSISTENT}">admin</saml:NameID>`,
+          toSp(),
+          'EncryptedID',
+        );
+        const swapped = xml.replace(
+          /<saml:EncryptedID[\s\S]*<\/saml:EncryptedID>/,
+          () => forged,
+        );
+        // With an SP key that decrypts nothing, the refusal is still the
+        // signature's.
+        const exp = decrypting();
+        exp.decryption!.privateKeyPem = otherSpKey.privateKeyPem;
+        expect(failure(swapped, exp).publicMessage).toMatch(
+          /signature is not valid/,
+        );
+      });
+
+      it('gives one message for every failure of a part, and logs each reason', () => {
+        /** A signed assertion whose NameID is this plaintext, encrypted. */
+        const withPart = (plaintext: string) => {
+          const id = newId();
+          const assertion = signElement(
+            assertionXml({
+              idp,
+              spEntityId: SP_ENTITY,
+              acsUrl: ACS,
+              requestId: REQUEST_ID,
+              assertionId: id,
+            }).replace(/<saml:NameID[^>]*>[^<]*<\/saml:NameID>/, () =>
+              encryptElement(plaintext, toSp(), 'EncryptedID'),
+            ),
+            id,
+            idp.privateKeyPem,
+          );
+          return response({ signAssertion: false }).replace(
+            ASSERTION,
+            () => assertion,
+          );
+        };
+        const wrongKey = response({
+          encryptNameId: { certificatePem: otherSpKey.certificatePem },
+        });
+        const messages = [
+          wrongKey,
+          withPart('<saml:NameID>a</saml:NameID><saml:NameID>b</saml:NameID>'),
+          withPart('<saml:NameID>a</saml:NameID> and more'),
+          withPart('<saml:NameID>a<!-- b --></saml:NameID>'),
+          withPart(
+            `<saml:NameID>${encryptElement('<saml:NameID>a</saml:NameID>', toSp(), 'EncryptedID')}</saml:NameID>`,
+          ),
+        ].map((xml) => failure(xml, decrypting()));
+        expect(new Set(messages.map((e) => e.publicMessage))).toEqual(
+          new Set([messages[0].publicMessage]),
+        );
+        expect(messages[0].publicMessage).toMatch(PART_FAILED);
+        expect(new Set(messages.map((e) => e.reason)).size).toBe(
+          messages.length,
+        );
+        // A good one, built the same way, passes.
+        expect(
+          verifySamlResponse(
+            withPart(`<saml:NameID Format="${PERSISTENT}">jane</saml:NameID>`),
+            decrypting(),
+          ).nameId,
+        ).toBe('jane');
+      });
+
+      it('refuses an EncryptedID outside the Subject before any other check', () => {
+        const part = encryptElement(
+          '<saml:NameID>x</saml:NameID>',
+          toSp(),
+          'EncryptedID',
+        );
+        const xml = response().replace(
+          '</saml:Conditions>',
+          () => `</saml:Conditions><saml:Advice>${part}</saml:Advice>`,
+        );
+        expect(failure(xml, decrypting()).reason).toMatch(
+          /EncryptedID outside Subject or SubjectConfirmation/,
+        );
+      });
+
+      it('refuses xenc:EncryptedData that is not in an encrypted SAML element', () => {
+        const xml = response().replace(
+          '</saml:Conditions>',
+          () =>
+            '</saml:Conditions><saml:Advice><xenc:EncryptedData xmlns:xenc="http://www.w3.org/2001/04/xmlenc#"/></saml:Advice>',
+        );
+        expect(failure(xml, decrypting()).reason).toMatch(
+          /EncryptedData outside an encrypted SAML element/,
+        );
+      });
+
+      it('refuses a Subject with both a NameID and an EncryptedID', () => {
+        const xml = response({ encryptNameId: toSp() }).replace(
+          '<saml:Subject>',
+          '<saml:Subject><saml:NameID>other</saml:NameID>',
+        );
+        // The assertion signature no longer matches either: whichever check
+        // comes first, the response is refused.
+        expect(() => verifySamlResponse(xml, decrypting())).toThrow(
+          SamlResponseError,
+        );
+      });
     });
   });
 

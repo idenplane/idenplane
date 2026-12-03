@@ -12,7 +12,7 @@
 const REDACTED = '[REDACTED]';
 
 /** Query parameter names whose values are secrets (compared lowercased). */
-const SECRET_QUERY_PARAMS: ReadonlySet<string> = new Set([
+export const SECRET_QUERY_PARAM_NAMES: readonly string[] = [
   'token',
   'code',
   'user_code',
@@ -37,7 +37,11 @@ const SECRET_QUERY_PARAMS: ReadonlySet<string> = new Set([
   'assertion',
   'mfa_token',
   'session_state',
-]);
+];
+
+const SECRET_QUERY_PARAMS: ReadonlySet<string> = new Set(
+  SECRET_QUERY_PARAM_NAMES,
+);
 
 /** In `/<before>/{secret}/<after>`, the segment between them is a secret. */
 const SECRET_PATH_SEGMENTS: ReadonlyArray<{ before: string; after: string }> = [

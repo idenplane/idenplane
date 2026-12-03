@@ -71,7 +71,7 @@ The **SSO connection** page sets up one connection per organization:
 - **OIDC**: the issuer URL (or its `/.well-known/openid-configuration` URL), a client ID and a client secret. Idenplane reads the discovery document, checks that its `issuer` is the URL given, and fills in the endpoints. The secret is stored encrypted and never shown again; leave it empty to keep it when you change something else.
 - **SAML**: the identity provider's metadata, from an `https` URL or pasted. Idenplane reads the entity ID, the sign-in URL and the signing certificate.
 
-The page shows what to register at the identity provider: the redirect URI for OIDC, and the SP entity ID, ACS URL and SP metadata URL for SAML.
+The page shows what to register at the identity provider: the redirect URI for OIDC, and the SP entity ID, ACS URL, Single Logout URL and SP metadata URL for SAML. Give the IdP the Single Logout URL so that signing out at the IdP also signs the user out of Idenplane (see [Single Logout](/guides/saml-identity-providers#single-logout)).
 
 **Test connection** fetches the discovery document or metadata again and reports whether it still matches what was saved, whether the OIDC provider publishes signing keys, and whether the SAML signing certificate has expired.
 
@@ -91,6 +91,7 @@ The portal creates one realm identity provider for the organization, with the al
 
 - **Session, not keys.** The portal uses the user's account console session; there is no API key. A user who is signed out is sent to the sign-in page.
 - **Per-organization authorization.** Every request looks up the user's role in the organization named in the URL. A user who administers organization A gets the same answer for organization B as for an organization that does not exist; nothing of B is read or changed.
+- **A recent sign-in for SSO and MFA changes.** Changing the organization's SSO connection (saving, turning it on or off, deleting it, home-realm discovery) or its MFA requirement needs a sign-in within the realm's `orgAdminReauthMinutes` (default 15 for new realms, 0 for realms from before 0.25.0; 0 turns the check off, at most 1440). The pages say so when the sign-in is older; a change then sends the user to the sign-in page, and back to the portal page to make it again. Set it in the admin API or the admin console (**Organizations**, next to the portal switch). **Test connection** does not need it.
 - **CSRF.** Every form carries the account console's CSRF token (double-submit cookie); a post without it is refused with `403`.
 - **Rate limits.** Every form post is rate-limited per IP address.
 - **Audit.** Every change is an admin event, recorded even when the realm's admin events are off, with `resourceType` `ORGANIZATION`, a `resourcePath` such as `organizations/acme/members/{userId}`, and the acting user's id as `adminUserId`. The representation names the user and their role in the organization and has `"via": "organization_admin_portal"`:
