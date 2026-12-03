@@ -10,6 +10,7 @@ import {
   Res,
   UseGuards,
 } from '@nestjs/common';
+import { randomBytes } from 'node:crypto';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -610,18 +611,20 @@ export class AccountPortalController {
       if (passwordError) return fail(passwordError);
     }
 
-    const nonce = this.crypto.generateSecret(32);
+    // A random handle binding the link to this browser; only its hash
+    // travels in the provider's state.
+    const binding = randomBytes(32).toString('base64url');
     let providerUrl: string;
     try {
       providerUrl = await this.broker.initiateAccountLink(realm, alias, {
         userId: user.id,
         session: sessionHash,
-        nonce: this.crypto.sha256(nonce),
+        nonce: this.crypto.sha256(binding),
       });
     } catch {
       return fail(serverText('msgIdentityProviderUnavailable'));
     }
-    res.cookie(ACCOUNT_LINK_COOKIE, nonce, {
+    res.cookie(ACCOUNT_LINK_COOKIE, binding, {
       httpOnly: true,
       secure: true,
       sameSite: 'lax',

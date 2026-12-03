@@ -78,7 +78,6 @@ describe('AccountPortalController', () => {
     res = { redirect: jest.fn(), cookie: jest.fn(), clearCookie: jest.fn() };
     const crypto = {
       sha256: jest.fn((v: string) => `sha(${v})`),
-      generateSecret: jest.fn().mockReturnValue('link-nonce'),
     };
     launcher = { listApplications: jest.fn().mockResolvedValue([]) };
     broker = {
@@ -692,11 +691,15 @@ describe('AccountPortalController', () => {
       expect(broker.initiateAccountLink).toHaveBeenCalledWith(realm, 'github', {
         userId: 'user-1',
         session: 'sha(session-token)',
-        nonce: 'sha(link-nonce)',
+        nonce: expect.any(String),
       });
+      const [, binding] = res.cookie.mock.calls[0];
+      expect(broker.initiateAccountLink.mock.calls[0][2].nonce).toBe(
+        `sha(${binding})`,
+      );
       expect(res.cookie).toHaveBeenCalledWith(
         'IDENPLANE_IDP_LINK',
-        'link-nonce',
+        binding,
         expect.objectContaining({
           httpOnly: true,
           secure: true,
