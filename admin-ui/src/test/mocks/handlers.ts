@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { makeRealm, makeUser, makeClient, makeLoginEvent, makeAdminEvent, makeStats, makeFailedLoginHeatmap, makeAuthFlow, makeFlowBindings, makeUpgradeAuditEntry, makePreUpgradeValidationResult, makeUpgradeHealthResult, makeRollbackCapability, makeNhiIdentity, makeConsentCategory,
   makeProxyApplication,
   makeProxyApplicationView,
+  makeInitialAccessToken,
 } from './data';
 
 const BASE = '/admin';
@@ -186,6 +187,31 @@ export const handlers = [
   }),
 
   http.delete(`${BASE}/realms/:name/clients/:id`, () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // Initial access tokens (dynamic client registration)
+  http.get(`${BASE}/realms/:name/clients-initial-access`, () => {
+    return HttpResponse.json([makeInitialAccessToken()]);
+  }),
+
+  http.post(`${BASE}/realms/:name/clients-initial-access`, async ({ request }) => {
+    const body = (await request.json()) as { expiration?: number; count?: number };
+    return HttpResponse.json(
+      {
+        ...makeInitialAccessToken({
+          id: 'iat-new',
+          count: body.count ?? 1,
+          remainingCount: body.count ?? 1,
+          expiration: body.expiration ?? 86400,
+        }),
+        token: 'iat-token-value',
+      },
+      { status: 201 },
+    );
+  }),
+
+  http.delete(`${BASE}/realms/:name/clients-initial-access/:id`, () => {
     return new HttpResponse(null, { status: 204 });
   }),
 

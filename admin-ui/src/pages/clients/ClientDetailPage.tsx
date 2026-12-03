@@ -16,6 +16,7 @@ import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
+import TokenExchangePanel from './TokenExchangePanel';
 import type { PolicyEnforcementMode } from '../../types';
 
 export default function ClientDetailPage() {
@@ -221,6 +222,17 @@ export default function ClientDetailPage() {
             >
               {client.clientType}
             </span>
+            {client.dynamicallyRegistered && (
+              <>
+                {' '}
+                <span
+                  title="Registered by the application itself (dynamic client registration)"
+                  className="inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg"
+                >
+                  Dynamically registered
+                </span>
+              </>
+            )}
           </p>
         </div>
         {canWrite && (
@@ -535,6 +547,15 @@ export default function ClientDetailPage() {
       {client.clientType === 'CONFIDENTIAL' && !client.nhiIdentityId && (
         <ClientAuthenticationPanel
           key={client.updatedAt}
+          realm={name!}
+          client={client}
+          canWrite={canWrite}
+        />
+      )}
+
+      {!client.nhiIdentityId && (
+        <TokenExchangePanel
+          key={`token-exchange-${client.updatedAt}`}
           realm={name!}
           client={client}
           canWrite={canWrite}

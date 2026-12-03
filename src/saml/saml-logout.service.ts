@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import type { Response } from 'express';
@@ -47,6 +48,10 @@ import {
   type SamlLogoutResponse,
   type SamlParameter,
 } from './saml-messages.js';
+import {
+  SamlBrokerLogoutService,
+  type UpstreamSamlSession,
+} from '../broker/saml/saml-broker-logout.service.js';
 
 /** `PendingAction.type` of a Single Logout in progress. */
 export const SAML_LOGOUT_TYPE = 'saml_logout';
@@ -109,6 +114,11 @@ interface LogoutState {
   current: { spId: string; requestId: string } | null;
   /** Some service provider did not confirm its logout. */
   partial: boolean;
+  /**
+   * The SAML identity provider the ended session came from (Idenplane as
+   * its SP), told last, before the initiator's LogoutResponse.
+   */
+  upstream?: UpstreamSamlSession | null;
 }
 
 /**
@@ -155,6 +165,7 @@ export class SamlLogoutService {
     private readonly crypto: CryptoService,
     private readonly lookups: CachedLookupsService,
     private readonly idp: SamlIdpService,
+    @Optional() private readonly brokerLogout?: SamlBrokerLogoutService,
   ) {}
 
   // ─── SESSION PARTICIPANTS ──────────────────────────────
@@ -630,7 +641,22 @@ export class SamlLogoutService {
       );
     }
 
-    // Every participant visited: the run is over.
+    // Every participant visited. The upstream identity provider the session
+    // came from is next; its LogoutResponse brings the browser back here.
+    const upstream = run.state.upstream;
+    if (upstream && this.brokerLogout) {
+      if (!(await this.save(run, { ...run.state, upstream: null }))) {
+        throw new BadRequestException(
+          'This logout has expired or was already completed',
+        );
+      }
+      const back = `/realms/${realm.name}/protocol/saml/logout?state=${token as string}`;
+      if (await this.brokerLogout.startLogout(realm, upstream, back, res)) {
+        return;
+      }
+    }
+
+    // The run is over.
     await this.prisma.pendingAction.deleteMany({ where: { id: run.id } });
     res.clearCookie(SAML_LOGOUT_COOKIE, this.cookieOptions(realm));
     const signedOut = `/realms/${realm.name}/login?signedOut=1`;
@@ -730,6 +756,8 @@ export class SamlLogoutService {
         nameIdFormat: p.nameIdFormat,
         sessionIndex: p.sessionIndex,
       }));
+    next.upstream =
+      (await this.brokerLogout?.upstreamOf(realm, sessionToken)) ?? null;
     await this.prisma.loginSession.deleteMany({ where: { id: session.id } });
     res.clearCookie(SESSION_COOKIE, {
       httpOnly: true,

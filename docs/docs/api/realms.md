@@ -101,6 +101,12 @@ Creates a new realm. Requires `super-admin` role.
 | `signingKeyRotationDays` | integer | No | Rotate the signing key every this many days (default `90` for a new realm; `0` = scheduled rotation off). `0` to `3650`. See [Scheduled rotation](#scheduled-rotation). |
 | `signingKeyPrePublishHours` | integer | No | Hours the next key is published before it signs (default `24`). `0` to `720`, and shorter than the rotation period. |
 | `signingKeyRetainDays` | integer | No | Days a replaced key stays published before it is retired (default `0` = automatic, from the realm's lifetimes). `0` to `3650`; never less than the automatic minimum. |
+| `clientRegistrationEnabled` | boolean | No | Dynamic client registration (RFC 7591/7592) at `/realms/{realm}/clients-registrations/openid-connect` (default `false`). See [Dynamic client registration](../guides/dynamic-client-registration.mdx). |
+| `clientRegistrationOpen` | boolean | No | Registration without an initial access token (default `false`). |
+| `clientRegistrationGrantTypes` | string[] | No | Grant types a registered client may ask for: `authorization_code`, `refresh_token`, `client_credentials`, `urn:ietf:params:oauth:grant-type:device_code` (default `authorization_code`, `refresh_token`). |
+| `clientRegistrationRedirectHosts` | string[] | No | Hosts a registered client's redirect URIs may use (`app.example.com`, or `*.example.com` for its subdomains). Empty (the default): no redirect URIs. |
+| `clientRegistrationScopes` | string[] | No | Realm client scopes a registered client may ask for, besides the built-in ones (default none). |
+| `clientRegistrationAuthMethods` | string[] | No | Token endpoint auth methods a registered client may use: `private_key_jwt`, `client_secret_basic`, `client_secret_post`, `none` (default `private_key_jwt`, `client_secret_basic`). |
 | `bruteForceEnabled` | boolean | No | Temporary lockout after repeated failed sign-ins. Defaults to `true` for a new realm. |
 | `maxLoginFailures` | integer | No | Failures within `failureResetTime` that lock the account (default `10`) |
 | `lockoutDuration` | integer | No | Lockout length in seconds (default `300`) |
@@ -110,6 +116,7 @@ Creates a new realm. Requires `super-admin` role.
 | `ipLockoutMaxFailures` | integer | No | Failed sign-ins from one IP within `ipLockoutWindow` that block it (default `50`) |
 | `ipLockoutWindow` | integer | No | Window in seconds in which an IP's failures are counted (default `900`, at most `43200`) |
 | `ipLockoutDuration` | integer | No | How long in seconds sign-in from the IP stays blocked (default `900`, at most `43200`) |
+| `orgAdminPortalEnabled` | boolean | No | Let the owners and admins of an organization manage it themselves at `/realms/{realm}/account/organizations`. Defaults to `true` for a new realm; realms created before 0.24.0 have it off. See [Organization admin portal](/guides/organization-admin-portal) |
 | `smtpHost`, `smtpPort`, `smtpUser`, `smtpPassword`, `smtpFrom`, `smtpSecure` | | No | SMTP settings (`smtpPort` default `587`) |
 | `emailProvider`, `emailProviderConfig` | | No | `smtp`, `resend`, `sendgrid`, `mailgun` or `postmark`, and its settings |
 | `themeName`, `loginTheme`, `accountTheme`, `emailTheme`, `theme` | | No | Theme selection and color overrides |
@@ -766,6 +773,12 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "signingKeyRotationDays": "integer (days, 0 = scheduled rotation off)",
   "signingKeyPrePublishHours": "integer (hours)",
   "signingKeyRetainDays": "integer (days, 0 = automatic)",
+  "clientRegistrationEnabled": "boolean",
+  "clientRegistrationOpen": "boolean",
+  "clientRegistrationGrantTypes": "string[]",
+  "clientRegistrationRedirectHosts": "string[]",
+  "clientRegistrationScopes": "string[]",
+  "clientRegistrationAuthMethods": "string[]",
   "bruteForceEnabled": "boolean",
   "maxLoginFailures": "integer",
   "lockoutDuration": "integer (seconds)",
@@ -775,6 +788,7 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "ipLockoutMaxFailures": "integer",
   "ipLockoutWindow": "integer (seconds)",
   "ipLockoutDuration": "integer (seconds)",
+  "orgAdminPortalEnabled": "boolean",
   "smtpHost": "string",
   "smtpPort": "integer",
   "smtpFrom": "string",

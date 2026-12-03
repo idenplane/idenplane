@@ -18,6 +18,12 @@ const EVENT_TYPES = [
   'DEVICE_CODE_TO_TOKEN',
   'AUTHZ_DECISION',
   'AUTHZ_DENIED',
+  'CLIENT_REGISTER',
+  'CLIENT_REGISTER_ERROR',
+  'CLIENT_UPDATE',
+  'CLIENT_DELETE',
+  'TOKEN_EXCHANGE',
+  'TOKEN_EXCHANGE_ERROR',
 ] as const
 
 type EventType = (typeof EVENT_TYPES)[number]
@@ -30,6 +36,9 @@ const SUCCESS_TYPES: EventType[] = [
   'LOGOUT',
   'MFA_VERIFY',
   'DEVICE_CODE_TO_TOKEN',
+  'CLIENT_REGISTER',
+  'CLIENT_UPDATE',
+  'TOKEN_EXCHANGE',
 ]
 
 const ERROR_TYPES: EventType[] = [
@@ -37,6 +46,8 @@ const ERROR_TYPES: EventType[] = [
   'TOKEN_REFRESH_ERROR',
   'MFA_VERIFY_ERROR',
   'AUTHZ_DENIED',
+  'CLIENT_REGISTER_ERROR',
+  'TOKEN_EXCHANGE_ERROR',
 ]
 
 function getTypeBadgeClasses(type: string): string {

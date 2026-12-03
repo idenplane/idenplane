@@ -37,7 +37,10 @@ const samlIdp = {
     wantAssertionsSigned: true,
     wantResponseSigned: false,
     allowSha1: false,
+    wantAssertionsEncrypted: false,
+    allowRsa15KeyTransport: false,
     sloUrl: null,
+    sloBinding: 'redirect',
     clockSkewSeconds: 60,
     subjectAttribute: null,
     usernameSource: 'email',
@@ -47,6 +50,7 @@ const samlIdp = {
     entityId: 'https://iam.example.com/realms/test-realm/broker/okta/saml/metadata',
     acsUrl: 'https://iam.example.com/realms/test-realm/broker/okta/saml/acs',
     metadataUrl: 'https://iam.example.com/realms/test-realm/broker/okta/saml/metadata',
+    sloUrl: 'https://iam.example.com/realms/test-realm/broker/okta/saml/slo',
   },
   createdAt: '2026-01-01T00:00:00Z',
   updatedAt: '2026-01-01T00:00:00Z',
@@ -65,7 +69,8 @@ describe('SAML identity providers in the admin console', () => {
           ssoBinding: 'redirect',
           signingCertificates: [PEM],
           nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-          sloUrl: null,
+          sloUrl: 'https://login.microsoftonline.com/tenant/saml2/logout',
+          sloBinding: 'post',
         });
       }),
       http.post('/admin/realms/:name/identity-providers', async ({ request }) => {
@@ -92,6 +97,12 @@ describe('SAML identity providers in the admin console', () => {
     await user.click(screen.getByRole('button', { name: /import metadata/i }));
     expect(await screen.findByText(/filled from the metadata/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/idp entity id/i)).toHaveValue('https://sts.windows.net/tenant/');
+    // With a logout URL, the SP's own SLO endpoint is shown to register.
+    expect(screen.getByLabelText(/^sp single logout url$/i)).toHaveValue(
+      `${window.location.origin}/realms/test-realm/broker/entra/saml/slo`,
+    );
+    expect(screen.getByLabelText(/^logout binding$/i)).toHaveValue('post');
+    await user.click(screen.getByLabelText(/require encrypted assertions/i));
 
     await user.click(screen.getByRole('button', { name: /^create$/i }));
     await waitFor(() => expect(created).not.toBeNull());
@@ -104,6 +115,10 @@ describe('SAML identity providers in the admin console', () => {
         signingCertificates: [PEM],
         wantAssertionsSigned: true,
         allowSha1: false,
+        wantAssertionsEncrypted: true,
+        allowRsa15KeyTransport: false,
+        sloUrl: 'https://login.microsoftonline.com/tenant/saml2/logout',
+        sloBinding: 'post',
       },
     });
     expect(created).not.toHaveProperty('clientId');
@@ -122,6 +137,9 @@ describe('SAML identity providers in the admin console', () => {
     expect(screen.getByLabelText(/provider type/i)).toHaveValue('saml');
     expect(screen.queryByText(/not supported\)/i)).not.toBeInTheDocument();
     expect(screen.getByLabelText(/idp signing certificates/i)).toHaveValue(PEM);
+    // No logout URL: no SP logout endpoint to register.
+    expect(screen.queryByLabelText(/^sp single logout url$/i)).not.toBeInTheDocument();
+    expect(screen.getByLabelText(/require encrypted assertions/i)).not.toBeChecked();
   });
 });
 

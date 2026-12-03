@@ -100,6 +100,18 @@ export interface Realm {
   signingKeyPrePublishHours?: number;
   /** A replaced key stays published this many days (0 = automatic). */
   signingKeyRetainDays?: number;
+  /** Dynamic client registration (RFC 7591/7592); off by default. */
+  clientRegistrationEnabled?: boolean;
+  /** Registration without an initial access token. */
+  clientRegistrationOpen?: boolean;
+  /** Registration policy: grant types a registered client may use. */
+  clientRegistrationGrantTypes?: string[];
+  /** Registration policy: redirect URI hosts (`*.example.com` for subdomains); empty = none. */
+  clientRegistrationRedirectHosts?: string[];
+  /** Registration policy: realm client scopes a registered client may ask for. */
+  clientRegistrationScopes?: string[];
+  /** Registration policy: token endpoint auth methods a registered client may use. */
+  clientRegistrationAuthMethods?: string[];
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
@@ -133,6 +145,7 @@ export interface Realm {
   magicLinkEmailSubject: string | null;
   magicLinkEmailTemplate: string | null;
   emailOtpLoginEnabled?: boolean;
+  orgAdminPortalEnabled?: boolean;
   scimEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -215,6 +228,10 @@ export interface Client {
   jwksUri?: string | null;
   /** Set for the OAuth client of an NHI identity (managed there). */
   nhiIdentityId?: string | null;
+  /** Token exchange (RFC 8693): client_ids this client may exchange tokens for. */
+  tokenExchangeAudiences?: string[];
+  /** Registered through dynamic client registration (RFC 7591). */
+  dynamicallyRegistered?: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -349,7 +366,13 @@ export interface SamlIdpConfig {
   wantAssertionsSigned: boolean;
   wantResponseSigned: boolean;
   allowSha1: boolean;
+  /** Refuse assertions that are not encrypted (default false). */
+  wantAssertionsEncrypted: boolean;
+  /** Accept RSA PKCS#1 v1.5 key transport in encrypted assertions (default false). */
+  allowRsa15KeyTransport: boolean;
   sloUrl: string | null;
+  /** How logout messages reach `sloUrl` (default `redirect`). */
+  sloBinding: 'redirect' | 'post';
   clockSkewSeconds: number;
   subjectAttribute: string | null;
   usernameSource: 'nameId' | 'email' | 'attribute';
@@ -366,6 +389,8 @@ export interface SamlSpEndpoints {
   entityId: string;
   acsUrl: string;
   metadataUrl: string;
+  /** Single Logout endpoint (older servers do not send it). */
+  sloUrl?: string;
 }
 
 /** What IdP metadata fills in, from POST …/identity-providers/saml-metadata. */
@@ -376,6 +401,7 @@ export interface SamlMetadataFields {
   signingCertificates: string[];
   nameIdFormat: string;
   sloUrl: string | null;
+  sloBinding?: 'redirect' | 'post';
   signAuthnRequests?: boolean;
 }
 

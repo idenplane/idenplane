@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getOrganizations } from '../../api/organizations';
 import { CanWrite } from '../../components/PermissionGate';
+import OrganizationPortalSetting from './OrganizationPortalSetting';
 
 export default function OrganizationListPage() {
   const { name } = useParams<{ name: string }>();
@@ -25,6 +26,8 @@ export default function OrganizationListPage() {
           </Link>
         </CanWrite>
       </div>
+
+      {name && <OrganizationPortalSetting realmName={name} />}
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">

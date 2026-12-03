@@ -497,8 +497,9 @@ export class BrokerService {
    */
   async resolveFederatedUser(
     realm: Realm,
-    identity: ExternalIdentity,
+    found: ExternalIdentity,
   ): Promise<User> {
+    const identity = await this.withOrganizationTrust(realm.id, found);
     const user = await this.linkOrCreateUser(
       realm,
       identity.idp,
@@ -506,6 +507,38 @@ export class BrokerService {
     );
     await this.assignOrganizations(realm, identity, user);
     return user;
+  }
+
+  /**
+   * An identity provider an organization made in its admin portal keeps
+   * `trustEmail` off: the organization controls it, so it must not vouch for
+   * any address of the realm. It is trusted for an address in one of the
+   * organization's verified domains only (an OIDC provider must still say
+   * it verified it; SAML has no such flag). Every other identity is
+   * returned as it is.
+   */
+  private async withOrganizationTrust(
+    realmId: string,
+    identity: ExternalIdentity,
+  ): Promise<ExternalIdentity> {
+    const { idp, external } = identity;
+    if (idp.trustEmail || !external.email || !this.organizations) {
+      return identity;
+    }
+    const vouches = await this.organizations.managedProviderVouchesFor(
+      realmId,
+      idp.alias,
+      external.email,
+    );
+    if (!vouches) return identity;
+    return {
+      idp: { ...idp, trustEmail: true },
+      external: {
+        ...external,
+        emailVerified:
+          idp.providerType === 'saml' ? true : external.emailVerified === true,
+      },
+    };
   }
 
   /**
@@ -554,10 +587,13 @@ export class BrokerService {
    * creates an account, and never links an identity linked to someone else.
    */
   async belongsToUser(
-    identity: ExternalIdentity,
+    found: ExternalIdentity,
     user: User,
   ): Promise<'linked' | 'other_user' | 'not_linked'> {
-    const { idp, external } = identity;
+    const { idp, external } = await this.withOrganizationTrust(
+      user.realmId,
+      found,
+    );
     const existing = await this.prisma.federatedIdentity.findUnique({
       where: {
         identityProviderId_externalUserId: {
@@ -611,12 +647,7 @@ export class BrokerService {
       code,
       brokerState.upstream,
     );
-    const user = await this.linkOrCreateUser(
-      realm,
-      identity.idp,
-      identity.external,
-    );
-    await this.assignOrganizations(realm, identity, user);
+    const user = await this.resolveFederatedUser(realm, identity);
 
     // The external provider has authenticated the user; the rest of the
     // sign-in (account status, MFA policy, session, consent, code) is the

@@ -1490,11 +1490,15 @@ describe('BrokerService', () => {
   });
 
   describe('organizations', () => {
-    let organizations: { autoAssignUserByEmailDomain: jest.Mock };
+    let organizations: {
+      autoAssignUserByEmailDomain: jest.Mock;
+      managedProviderVouchesFor: jest.Mock;
+    };
 
     beforeEach(() => {
       organizations = {
         autoAssignUserByEmailDomain: jest.fn().mockResolvedValue([]),
+        managedProviderVouchesFor: jest.fn().mockResolvedValue(false),
       };
       service = new BrokerService(
         lookupsBackedBy(prisma as any) as any,
@@ -1599,6 +1603,87 @@ describe('BrokerService', () => {
         expect.objectContaining({ emailVerified: false }),
         { viaIdentityProviderAlias: 'google' },
       );
+    });
+
+    it("trusts an organization's own provider for its verified domains only", async () => {
+      organizations.managedProviderVouchesFor.mockResolvedValue(true);
+      await callback(mockIdp, {
+        sub: 'ext-1',
+        email: 'bob@corp.example',
+        email_verified: true,
+      });
+      expect(organizations.managedProviderVouchesFor).toHaveBeenCalledWith(
+        'realm-1',
+        'google',
+        'bob@corp.example',
+      );
+      expect(
+        organizations.autoAssignUserByEmailDomain,
+      ).toHaveBeenLastCalledWith(
+        'realm-1',
+        expect.objectContaining({ emailVerified: true }),
+        { viaIdentityProviderAlias: 'google' },
+      );
+
+      // An OIDC provider must still say it verified the address.
+      await callback(mockIdp, { sub: 'ext-1', email: 'bob@corp.example' });
+      expect(
+        organizations.autoAssignUserByEmailDomain,
+      ).toHaveBeenLastCalledWith(
+        'realm-1',
+        expect.objectContaining({ emailVerified: false }),
+        { viaIdentityProviderAlias: 'google' },
+      );
+
+      // Outside the organization's domains: not trusted.
+      organizations.managedProviderVouchesFor.mockResolvedValue(false);
+      await callback(mockIdp, {
+        sub: 'ext-1',
+        email: 'ceo@elsewhere.example',
+        email_verified: true,
+      });
+      expect(
+        organizations.autoAssignUserByEmailDomain,
+      ).toHaveBeenLastCalledWith(
+        'realm-1',
+        expect.objectContaining({ emailVerified: false }),
+        { viaIdentityProviderAlias: 'google' },
+      );
+    });
+
+    it('does not link an existing account by email through an organization provider outside its domains', async () => {
+      organizations.managedProviderVouchesFor.mockResolvedValue(false);
+      const user = { ...mockUser, email: 'ceo@elsewhere.example' };
+      await expect(
+        service.belongsToUser(
+          {
+            idp: mockIdp,
+            external: {
+              sub: 'ext-9',
+              email: 'ceo@elsewhere.example',
+              emailVerified: true,
+            },
+          },
+          user,
+        ),
+      ).resolves.toBe('not_linked');
+
+      organizations.managedProviderVouchesFor.mockResolvedValue(true);
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.federatedIdentity.create.mockResolvedValue({});
+      await expect(
+        service.belongsToUser(
+          {
+            idp: mockIdp,
+            external: {
+              sub: 'ext-9',
+              email: 'ceo@elsewhere.example',
+              emailVerified: true,
+            },
+          },
+          user,
+        ),
+      ).resolves.toBe('linked');
     });
   });
 

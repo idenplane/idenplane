@@ -242,6 +242,28 @@ describe('validateV2Import', () => {
     );
   });
 
+  it('checks the client registration policy like the realm API', () => {
+    const p = base();
+    p['realm'].clientRegistrationEnabled = true;
+    p['realm'].clientRegistrationGrantTypes = ['authorization_code'];
+    p['realm'].clientRegistrationRedirectHosts = ['*.example.com'];
+    p['realm'].clientRegistrationAuthMethods = ['private_key_jwt'];
+    expect(validateV2Import(p).problems).toEqual([]);
+
+    p['realm'].clientRegistrationGrantTypes = ['password'];
+    expect(validateV2Import(p).problems).toEqual([
+      { path: 'realm', message: expect.stringContaining('password') },
+    ]);
+  });
+
+  it('checks token exchange audiences against the clients of the file', () => {
+    const p = base();
+    p['clients'][0].tokenExchangeAudiences = ['web'];
+    expect(validateV2Import(p).problems).toEqual([]);
+    p['clients'][0].tokenExchangeAudiences = ['web', 'missing'];
+    expect(paths(p)).toEqual(['clients[0].tokenExchangeAudiences[1]']);
+  });
+
   it('requires the fields without a default', () => {
     const p = base();
     delete p['clients'][0].clientId;

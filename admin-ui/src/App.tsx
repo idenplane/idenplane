@@ -61,6 +61,7 @@ const OrganizationListPage = lazy(() => import('./pages/organizations/Organizati
 const OrganizationCreatePage = lazy(() => import('./pages/organizations/OrganizationCreatePage'));
 const OrganizationDetailPage = lazy(() => import('./pages/organizations/OrganizationDetailPage'));
 const WebhookListPage = lazy(() => import('./pages/webhooks/WebhookListPage'));
+const InitialAccessTokensPage = lazy(() => import('./pages/clients/InitialAccessTokensPage'));
 const WebhookCreatePage = lazy(() => import('./pages/webhooks/WebhookCreatePage'));
 const WebhookDetailPage = lazy(() => import('./pages/webhooks/WebhookDetailPage'));
 const ServiceAccountListPage = lazy(() => import('./pages/service-accounts/ServiceAccountListPage'));
@@ -152,6 +153,7 @@ export default function App() {
           <Route path="/console/realms/:name/clients" element={<ClientListPage />} />
           <Route path="/console/realms/:name/clients/new" element={<RequireRealmWrite><ClientCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/clients/:id" element={<ClientDetailPage />} />
+          <Route path="/console/realms/:name/initial-access-tokens" element={<InitialAccessTokensPage />} />
           <Route path="/console/realms/:name/proxy-applications" element={<ProxyApplicationListPage />} />
           <Route path="/console/realms/:name/proxy-applications/new" element={<RequireRealmWrite><ProxyApplicationCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/proxy-applications/:slug" element={<ProxyApplicationDetailPage />} />
