@@ -26,13 +26,15 @@ const emptyForm = {
   groupNameLdapAttr: 'cn',
   retrieveStrategy: 'member',
   membershipAttrType: 'DN',
+  /** 'true' or '': resolve nested group membership. */
+  nestedGroups: '',
 };
 
 function describeMapper(m: UserFederationMapper): string {
   if (m.mapperType === GROUP) {
     const c = m.config ?? {};
     const strategy = c['retrieveStrategy'] === 'memberOf' ? 'memberOf' : m.ldapAttribute || 'member';
-    return `${String(c['groupsDn'] ?? '')} (${strategy})`;
+    return `${String(c['groupsDn'] ?? '')} (${strategy}${c['nestedGroups'] === true ? ', nested' : ''})`;
   }
   return `${m.ldapAttribute} → ${m.userAttribute}`;
 }
@@ -103,6 +105,9 @@ export default function FederationMappers({
               groupNameLdapAttr: form.groupNameLdapAttr,
               retrieveStrategy: form.retrieveStrategy,
               membershipAttrType: form.membershipAttrType,
+              nestedGroups:
+                form.nestedGroups === 'true' &&
+                !(form.retrieveStrategy === 'member' && form.membershipAttrType === 'UID'),
             },
           }
         : {
@@ -242,6 +247,21 @@ export default function FederationMappers({
                     <option value="DN">User DNs (member, uniqueMember)</option>
                     <option value="UID">Usernames (memberUid)</option>
                   </select>
+                </div>
+              )}
+              {!(form.retrieveStrategy === 'member' && form.membershipAttrType === 'UID') && (
+                <div className="flex items-start gap-2">
+                  <input
+                    type="checkbox"
+                    id="field-mapper-nestedGroups"
+                    checked={form.nestedGroups === 'true'}
+                    onChange={(e) => set('nestedGroups', e.target.checked ? 'true' : '')}
+                    className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                  />
+                  <label htmlFor="field-mapper-nestedGroups" className="text-sm text-muted">
+                    Nested groups: a member of a group inside another group is a member of both
+                    (LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, up to 20 levels elsewhere)
+                  </label>
                 </div>
               )}
             </>

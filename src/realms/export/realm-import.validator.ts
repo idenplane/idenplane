@@ -54,6 +54,7 @@ import {
   MAX_ROTATION_DAYS,
 } from '../signing-key-schedule.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import { isClientBaseUrl } from '../../clients/client-base-url.js';
 import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
 import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
@@ -561,6 +562,20 @@ export function validateV2Import(payload: Item): ValidatedImport {
       if (problem) fail(`${path}.${field}`, problem);
     }
 
+    // The home URL is a link on the account console: http(s) only.
+    const baseUrl = c['baseUrl'];
+    if (
+      baseUrl !== undefined &&
+      baseUrl !== null &&
+      baseUrl !== '' &&
+      !isClientBaseUrl(baseUrl)
+    ) {
+      fail(
+        `${path}.baseUrl`,
+        'must be an absolute http(s) URL without credentials',
+      );
+    }
+
     // Token exchange audiences must be clients of the imported realm.
     const audiences = c['tokenExchangeAudiences'];
     if (Array.isArray(audiences)) {
@@ -867,8 +882,7 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const federations = list(payload, 'userFederations', 'userFederations');
   federations.forEach((f, i) => {
     const path = `userFederations[${i}]`;
-    // editMode: always READ_ONLY, still accepted from older exports.
-    row('UserFederation', f, path, ['mappers', 'editMode']);
+    row('UserFederation', f, path, ['mappers']);
     checkSecrets('UserFederation', f, path);
     const oneOf = (key: string, allowed: readonly string[]) => {
       if (f[key] !== undefined && !allowed.includes(f[key] as string)) {

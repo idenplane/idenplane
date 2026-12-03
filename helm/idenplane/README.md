@@ -58,3 +58,21 @@ networkPolicy:
           - protocol: TCP
             port: 587
 ```
+
+## Metrics and tracing
+
+`serviceMonitor.enabled: true` renders a Prometheus Operator `ServiceMonitor` (needs its CRDs) that scrapes `/metrics` on the Service with a token that reads metrics only. `tracing.enabled: true` sends OpenTelemetry traces to a collector over OTLP/HTTP. Both are off by default.
+
+| Value | Default | Meaning |
+|-------|---------|---------|
+| `serviceMonitor.enabled` | `false` | Render the ServiceMonitor, and generate `METRICS_TOKEN` in the keys Secret (kept on upgrades). |
+| `serviceMonitor.labels` | `{}` | Labels your Prometheus selects ServiceMonitors by, e.g. `release: kube-prometheus-stack`. |
+| `serviceMonitor.interval` / `scrapeTimeout` | `30s` / `10s` | Scrape timing. |
+| `secrets.METRICS_TOKEN` | `""` | Your own token (at least 32 characters) instead of a generated one. With `secrets.existingSecret`, put `METRICS_TOKEN` in that Secret. |
+| `tracing.enabled` | `false` | Turn tracing on (`TRACING_ENABLED`). |
+| `tracing.endpoint` | `""` | The collector's OTLP/HTTP base URL, e.g. `http://otel-collector.observability:4318`. Empty: `http://localhost:4318`. |
+| `tracing.sampler` / `samplerArg` | `parentbased_always_on` / `""` | `OTEL_TRACES_SAMPLER` and, for the ratio samplers, the share kept (`'0.1'`). |
+| `tracing.serviceName`, `tracing.resourceAttributes` | `""` | `OTEL_SERVICE_NAME` (default `idenplane`) and `OTEL_RESOURCE_ATTRIBUTES`. |
+| `secrets.OTEL_EXPORTER_OTLP_HEADERS` | `""` | Collector credentials, e.g. `authorization=Bearer <token>`. |
+
+With `networkPolicy.enabled`, allow Prometheus in `networkPolicy.ingress.extraRules` and the collector in `networkPolicy.egress.extraRules`. See [Observability](https://github.com/idenplane/idenplane/blob/dev/docs/docs/deployment/observability.md).

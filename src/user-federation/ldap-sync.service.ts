@@ -17,6 +17,7 @@ import {
 } from './ldap.client.js';
 import {
   GROUP_MAPPER,
+  MAX_GROUP_NESTING,
   USER_ATTRIBUTE_MAPPER,
   mapUserAttributes,
   parseGroupMapperConfig,
@@ -71,10 +72,22 @@ interface IndexedUser {
   memberOf: string[];
 }
 
+interface LdapGroup {
+  rawDn: string;
+  /** Normalised DN. */
+  dn: string;
+  name: string;
+  /** Membership attribute values (strategy "member"). */
+  members: string[];
+  /** Normalised DNs of the groups it is in (strategy "memberOf"). */
+  memberOf: string[];
+}
+
 interface LocalUser {
   id: string;
   username: string;
   federationLink: string | null;
+  federationExternalId: string | null;
   email: string | null;
   firstName: string | null;
   lastName: string | null;
@@ -101,6 +114,76 @@ export function createLdapClient(
       pageSize: federation.pageSize,
     },
   );
+}
+
+/** How an LDAP entry relates to the realm's users. */
+export type LocalMatch<U> =
+  | { kind: 'new' }
+  | { kind: 'skip'; reason?: string }
+  | { kind: 'linked'; user: U };
+
+/**
+ * The local user of an LDAP entry: the user of this provider holding the
+ * entry's UUID, else the user of the entry's username when it is linked to
+ * this provider and not to another entry (a user linked before UUIDs were
+ * stored has none yet). A local user, or another provider's, of that name
+ * is never taken over.
+ */
+export function matchLocalUser<
+  U extends {
+    username: string;
+    federationLink: string | null;
+    federationExternalId: string | null;
+  },
+>(
+  federationId: string,
+  entry: { uid: string; uuid: string },
+  byUuid: Map<string, U>,
+  byUsername: Map<string, U>,
+): LocalMatch<U> {
+  const byId = entry.uuid ? byUuid.get(entry.uuid) : undefined;
+  if (byId) return { kind: 'linked', user: byId };
+  const named = byUsername.get(entry.uid);
+  if (!named) return { kind: 'new' };
+  if (named.federationLink !== federationId) return { kind: 'skip' };
+  if (
+    entry.uuid &&
+    named.federationExternalId &&
+    named.federationExternalId !== entry.uuid
+  ) {
+    return {
+      kind: 'skip',
+      reason:
+        'its username belongs to a user linked to another LDAP entry (a different UUID)',
+    };
+  }
+  return { kind: 'linked', user: named };
+}
+
+/**
+ * Every group that contains one of `groups` through nesting, following
+ * `parents` at most MAX_GROUP_NESTING levels; a cycle ends the walk.
+ */
+export function ancestorGroups(
+  groups: string[],
+  parents: Map<string, Set<string>>,
+): Set<string> {
+  const found = new Set<string>(groups);
+  let frontier = groups;
+  for (let depth = 0; depth < MAX_GROUP_NESTING && frontier.length; depth++) {
+    const next: string[] = [];
+    for (const dn of frontier) {
+      for (const parent of parents.get(dn) ?? []) {
+        if (!found.has(parent)) {
+          found.add(parent);
+          next.push(parent);
+        }
+      }
+    }
+    frontier = next;
+  }
+  for (const g of groups) found.delete(g);
+  return found;
 }
 
 function chunks<T>(items: T[], size = CHUNK): T[][] {
@@ -248,7 +331,9 @@ export class LdapSyncService {
       message: '',
       synced: 0,
     };
+    // Local users that LDAP returned (matched or created), by id.
     const seen = new Set<string>();
+    let ldapUsers = 0;
     // Users by normalised DN, for the group mappers.
     const index = new Map<string, IndexedUser>();
 
@@ -262,8 +347,8 @@ export class LdapSyncService {
       async (entries) => {
         const users = entries.filter((e) => e.uid);
         result.total += entries.length;
+        ldapUsers += users.length;
         for (const e of users) {
-          seen.add(e.uid);
           if (groupMappers.length && mode === 'full') {
             index.set(normalizeDn(e.dn), {
               username: e.uid,
@@ -271,12 +356,12 @@ export class LdapSyncService {
             });
           }
         }
-        await this.syncPage(federation, users, customIds, result);
+        await this.syncPage(federation, users, customIds, result, seen);
       },
     );
 
     if (mode === 'full' && federation.removeMissing === 'disable') {
-      result.disabled = await this.disableMissing(federation, seen);
+      result.disabled = await this.disableMissing(federation, seen, ldapUsers);
     }
 
     if (groupMappers.length) {
@@ -358,28 +443,54 @@ export class LdapSyncService {
     return new Map(rows.map((r) => [r.name, r.id]));
   }
 
+  /**
+   * Creates, updates or skips each entry of a page. A linked user is found
+   * by the entry's UUID first (so a renamed entry keeps its user and the
+   * local username follows), then by username. A user of the same name
+   * linked to another entry (a username given to someone new) is left
+   * alone: the new entry must not take over the old account.
+   */
   private async syncPage(
     federation: FederationForSync,
     entries: LdapUserEntry[],
     customIds: Map<string, string>,
     result: LdapSyncResult,
+    seen: Set<string>,
   ): Promise<void> {
     if (!entries.length) return;
-    const locals = await this.prisma.user.findMany({
+    const uuids = entries.map((e) => e.uuid).filter((u) => !!u);
+    const locals: LocalUser[] = await this.prisma.user.findMany({
       where: {
         realmId: federation.realmId,
-        username: { in: entries.map((e) => e.uid) },
+        OR: [
+          { username: { in: entries.map((e) => e.uid) } },
+          ...(uuids.length
+            ? [
+                {
+                  federationLink: federation.id,
+                  federationExternalId: { in: uuids },
+                },
+              ]
+            : []),
+        ],
       },
       select: {
         id: true,
         username: true,
         federationLink: true,
+        federationExternalId: true,
         email: true,
         firstName: true,
         lastName: true,
       },
     });
     const byUsername = new Map(locals.map((u) => [u.username, u]));
+    const byUuid = new Map(
+      locals
+        .filter((u) => u.federationLink === federation.id)
+        .filter((u) => u.federationExternalId)
+        .map((u) => [u.federationExternalId!, u]),
+    );
     const linkedIds = locals
       .filter((u) => u.federationLink === federation.id)
       .map((u) => u.id);
@@ -396,19 +507,52 @@ export class LdapSyncService {
 
     for (const entry of entries) {
       const mapped = mapUserAttributes(entry, federation.mappers);
-      const local = byUsername.get(entry.uid);
+      const match = matchLocalUser(federation.id, entry, byUuid, byUsername);
       try {
-        if (!local) {
-          await this.createUser(federation, entry, mapped, customIds);
+        if (match.kind === 'new') {
+          const created = await this.createUser(
+            federation,
+            entry,
+            mapped,
+            customIds,
+          );
+          seen.add(created.id);
           result.added++;
-        } else if (local.federationLink !== federation.id) {
+          continue;
+        }
+        if (match.kind === 'skip') {
+          if (match.reason) {
+            this.logger.warn(
+              `Provider '${federation.name}': user '${entry.uid}' skipped: ${match.reason}`,
+            );
+          }
           result.skipped++;
-        } else if (
+          continue;
+        }
+        const local = match.user;
+        seen.add(local.id);
+        const identity: { username?: string; federationExternalId?: string } =
+          {};
+        if (entry.uuid && local.federationExternalId !== entry.uuid) {
+          identity.federationExternalId = entry.uuid;
+        }
+        if (local.username !== entry.uid) {
+          const holder = byUsername.get(entry.uid);
+          if (holder && holder.id !== local.id) {
+            this.logger.warn(
+              `Provider '${federation.name}': user '${local.username}' was renamed to '${entry.uid}' in LDAP, but that username is taken; kept '${local.username}'`,
+            );
+          } else {
+            identity.username = entry.uid;
+          }
+        }
+        if (
           await this.updateUser(
             local,
             mapped,
             customIds,
             customValues.filter((v) => v.userId === local.id),
+            identity,
           )
         ) {
           result.updated++;
@@ -445,6 +589,7 @@ export class LdapSyncService {
         enabled: true,
         emailVerified: !!email,
         federationLink: federation.id,
+        federationExternalId: entry.uuid || null,
         ...(attributes.length ? { attributes: { create: attributes } } : {}),
       },
       select: { id: true },
@@ -457,16 +602,23 @@ export class LdapSyncService {
     mapped: MappedUser,
     customIds: Map<string, string>,
     current: Array<{ attributeId: string; value: string }>,
+    identity: { username?: string; federationExternalId?: string } = {},
   ): Promise<boolean> {
     const data: Record<string, string | boolean | null> = {};
     for (const [field, value] of Object.entries(mapped.fields)) {
       if (local[field as keyof LocalUser] !== value) data[field] = value;
     }
     if ('email' in data) data['emailVerified'] = !!data['email'];
+    // A renamed entry renames the user; storing a missing UUID alone is
+    // bookkeeping, not an update.
+    if (identity.username) data['username'] = identity.username;
+    let changed = Object.keys(data).length > 0;
+    if (identity.federationExternalId) {
+      data['federationExternalId'] = identity.federationExternalId;
+    }
 
     const writes: Prisma.PrismaPromise<unknown>[] = [];
-    let changed = Object.keys(data).length > 0;
-    if (changed) {
+    if (Object.keys(data).length > 0) {
       writes.push(this.prisma.user.update({ where: { id: local.id }, data }));
     }
     for (const [name, value] of Object.entries(mapped.custom)) {
@@ -497,10 +649,14 @@ export class LdapSyncService {
     return changed;
   }
 
-  /** Disables the enabled linked users that LDAP did not return. */
+  /**
+   * Disables the enabled linked users that LDAP did not return (`seen`
+   * holds the ids of the users it did).
+   */
   private async disableMissing(
     federation: FederationForSync,
     seen: Set<string>,
+    ldapUsers: number,
   ): Promise<number> {
     const linked = await this.prisma.user.findMany({
       where: {
@@ -510,9 +666,9 @@ export class LdapSyncService {
       },
       select: { id: true, username: true },
     });
-    const missing = linked.filter((u) => !seen.has(u.username));
+    const missing = linked.filter((u) => !seen.has(u.id));
     if (!missing.length) return 0;
-    if (seen.size === 0) {
+    if (ldapUsers === 0) {
       // An empty result from a working directory is far more likely a
       // wrong Users DN or filter than every user being gone.
       this.logger.warn(
@@ -541,28 +697,40 @@ export class LdapSyncService {
     index: Map<string, IndexedUser>,
     counts: NonNullable<LdapSyncResult['groups']>,
   ): Promise<void> {
-    const ldapGroups: Array<{ dn: string; name: string; members: string[] }> =
-      [];
+    const ldapGroups: LdapGroup[] = [];
     const nameAttr = config.groupNameLdapAttr.toLowerCase();
     const memberAttr = config.membershipLdapAttr.toLowerCase();
+    const attributes =
+      config.retrieveStrategy === 'member'
+        ? [config.groupNameLdapAttr, config.membershipLdapAttr]
+        : [config.groupNameLdapAttr];
+    // With memberOf, a group's own memberOf names the groups it is in.
+    if (config.nestedGroups && config.retrieveStrategy === 'memberOf') {
+      attributes.push('memberOf');
+    }
     await client.searchGroups(
       {
         groupsDn: config.groupsDn,
         groupObjectClass: config.groupObjectClass,
         groupsFilter: config.groupsFilter,
-        attributes:
-          config.retrieveStrategy === 'member'
-            ? [config.groupNameLdapAttr, config.membershipLdapAttr]
-            : [config.groupNameLdapAttr],
+        attributes,
       },
       (entries) => {
         for (const e of entries) {
           const name = e.attributes[nameAttr]?.[0];
           if (!name) continue;
           ldapGroups.push({
+            rawDn: e.dn,
             dn: normalizeDn(e.dn),
             name,
-            members: e.attributes[memberAttr] ?? [],
+            members:
+              config.retrieveStrategy === 'member'
+                ? (e.attributes[memberAttr] ?? [])
+                : [],
+            memberOf:
+              config.retrieveStrategy === 'memberOf'
+                ? (e.attributes['memberof'] ?? []).map(normalizeDn)
+                : [],
           });
         }
       },
@@ -599,33 +767,21 @@ export class LdapSyncService {
     }
 
     // Who LDAP says is in which group, by username.
+    const memberships = await this.groupMemberships(
+      client,
+      config,
+      ldapGroups,
+      index,
+    );
+    const idByDn = new Map(ldapGroups.map((g) => [g.dn, existing.get(g.name)]));
     const desired = new Map<string, Set<string>>();
-    const want = (username: string, groupId: string | undefined) => {
-      if (!groupId) return;
-      let set = desired.get(username);
-      if (!set) desired.set(username, (set = new Set()));
-      set.add(groupId);
-    };
-    if (config.retrieveStrategy === 'member') {
-      const usernames = new Set([...index.values()].map((u) => u.username));
-      for (const g of ldapGroups) {
-        const groupId = existing.get(g.name);
-        for (const member of g.members) {
-          if (config.membershipAttrType === 'UID') {
-            if (usernames.has(member)) want(member, groupId);
-          } else {
-            const user = index.get(normalizeDn(member));
-            if (user) want(user.username, groupId);
-          }
-        }
+    for (const [username, dns] of memberships) {
+      const ids = new Set<string>();
+      for (const dn of dns) {
+        const id = idByDn.get(dn);
+        if (id) ids.add(id);
       }
-    } else {
-      const byDn = new Map(ldapGroups.map((g) => [g.dn, existing.get(g.name)]));
-      for (const user of index.values()) {
-        for (const dn of user.memberOf) {
-          want(user.username, byDn.get(normalizeDn(dn)));
-        }
-      }
+      desired.set(username, ids);
     }
 
     // Reconcile the provider's users that LDAP returned, within these groups.
@@ -674,6 +830,80 @@ export class LdapSyncService {
       });
       counts.membershipsRemoved += count;
     }
+  }
+
+  /**
+   * The group DNs each user is in: direct memberships, and with
+   * `nestedGroups` the groups that contain those (on Active Directory by
+   * LDAP_MATCHING_RULE_IN_CHAIN, elsewhere by following the nesting among
+   * the mapper's groups, bounded and cycle-safe).
+   */
+  private async groupMemberships(
+    client: LdapClientWrapper,
+    config: GroupMapperConfig,
+    groups: LdapGroup[],
+    index: Map<string, IndexedUser>,
+  ): Promise<Map<string, Set<string>>> {
+    const byDn = new Map(groups.map((g) => [g.dn, g]));
+    const out = new Map<string, Set<string>>();
+    const add = (username: string, dn: string) => {
+      let set = out.get(username);
+      if (!set) out.set(username, (set = new Set()));
+      set.add(dn);
+    };
+    if (config.retrieveStrategy === 'member') {
+      const usernames = new Set([...index.values()].map((u) => u.username));
+      for (const g of groups) {
+        for (const member of g.members) {
+          if (config.membershipAttrType === 'UID') {
+            if (usernames.has(member)) add(member, g.dn);
+          } else {
+            const user = index.get(normalizeDn(member));
+            if (user) add(user.username, g.dn);
+          }
+        }
+      }
+    } else {
+      for (const user of index.values()) {
+        for (const dn of user.memberOf) {
+          const nd = normalizeDn(dn);
+          if (byDn.has(nd)) add(user.username, nd);
+        }
+      }
+    }
+    if (!config.nestedGroups) return out;
+
+    if ((await client.serverInfo()).activeDirectory) {
+      const usernames = new Set([...index.values()].map((u) => u.username));
+      for (const g of groups) {
+        await client.searchUsersInGroupChain(g.rawDn, (users) => {
+          for (const u of users) {
+            if (u.uid && usernames.has(u.uid)) add(u.uid, g.dn);
+          }
+        });
+      }
+      return out;
+    }
+
+    // Parents of each group, among the mapper's groups.
+    const parents = new Map<string, Set<string>>();
+    const link = (child: string, parent: string) => {
+      if (child === parent || !byDn.has(child) || !byDn.has(parent)) return;
+      let set = parents.get(child);
+      if (!set) parents.set(child, (set = new Set()));
+      set.add(parent);
+    };
+    for (const g of groups) {
+      if (config.retrieveStrategy === 'member') {
+        for (const member of g.members) link(normalizeDn(member), g.dn);
+      } else {
+        for (const parent of g.memberOf) link(g.dn, parent);
+      }
+    }
+    for (const dns of out.values()) {
+      for (const dn of ancestorGroups([...dns], parents)) dns.add(dn);
+    }
+    return out;
   }
 
   private async audit(

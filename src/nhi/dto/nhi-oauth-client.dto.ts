@@ -10,6 +10,8 @@ import { ApiPropertyOptional } from '@nestjs/swagger';
 export const NHI_CLIENT_AUTH_METHODS = [
   'self_signed_tls_client_auth',
   'tls_client_auth',
+  'client_secret_basic',
+  'client_secret_post',
 ] as const;
 
 /** POST /admin/realms/:realm/nhi/:id/oauth-client */
@@ -17,7 +19,7 @@ export class NhiOAuthClientDto {
   @ApiPropertyOptional({
     enum: NHI_CLIENT_AUTH_METHODS,
     description:
-      "How the identity authenticates: self_signed_tls_client_auth against its SELF_SIGNED credentials, or tls_client_auth against its PKI credentials. Default: the mode of the identity's live certificate credentials (400 if they have none or both).",
+      "How the identity authenticates: self_signed_tls_client_auth against its SELF_SIGNED credentials, tls_client_auth against its PKI credentials, or client_secret_basic / client_secret_post with the secret of one of its OAUTH credentials. Default: the mode of the identity's live certificate credentials; with none, client_secret_basic when it has an OAUTH credential (400 if it has neither, or both certificate modes).",
   })
   @IsOptional()
   @IsIn(NHI_CLIENT_AUTH_METHODS)

@@ -10,6 +10,7 @@ import { SessionRiskEnrollmentModule } from '../continuous-verification/session-
 import { ServiceAccountsModule } from '../service-accounts/service-accounts.module.js';
 import { AuthorizationCoreModule } from '../authorization/authorization-core.module.js';
 import { TokenExchangeModule } from '../token-exchange/token-exchange.module.js';
+import { NhiModule } from '../nhi/nhi.module.js';
 
 @Module({
   imports: [
@@ -25,6 +26,8 @@ import { TokenExchangeModule } from '../token-exchange/token-exchange.module.js'
     AuthorizationCoreModule,
     // RFC 8693 token exchange.
     TokenExchangeModule,
+    // NHI identities' API_KEY, JWT and OAUTH credentials (NhiTokenService).
+    NhiModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],

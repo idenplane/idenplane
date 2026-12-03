@@ -2,9 +2,7 @@ import apiClient from './client';
 import type { Role } from '../types';
 
 export async function getRealmRoles(realmName: string): Promise<Role[]> {
-  const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/roles`,
-  );
+  const { data } = await apiClient.get<Role[]>(`/realms/${realmName}/roles`);
   return data;
 }
 
@@ -70,6 +68,41 @@ export async function getClientRoles(
   return data;
 }
 
+export async function createClientRole(
+  realmName: string,
+  clientId: string,
+  role: { name: string; description?: string },
+): Promise<Role> {
+  const { data } = await apiClient.post<Role>(
+    `/realms/${realmName}/clients/${clientId}/roles`,
+    role,
+  );
+  return data;
+}
+
+export async function updateClientRole(
+  realmName: string,
+  clientId: string,
+  roleName: string,
+  changes: { name?: string; description?: string },
+): Promise<Role> {
+  const { data } = await apiClient.patch<Role>(
+    `/realms/${realmName}/clients/${clientId}/roles/${encodeURIComponent(roleName)}`,
+    changes,
+  );
+  return data;
+}
+
+export async function deleteClientRole(
+  realmName: string,
+  clientId: string,
+  roleName: string,
+): Promise<void> {
+  await apiClient.delete(
+    `/realms/${realmName}/clients/${clientId}/roles/${encodeURIComponent(roleName)}`,
+  );
+}
+
 export async function getUserClientRoles(
   realmName: string,
   userId: string,
@@ -116,37 +149,51 @@ export interface CompositeRolesBody {
   clientRoles?: Array<{ clientId: string; roles: string[] }>;
 }
 
-export async function getRealmRoleComposites(
+/** The composites endpoint of a realm role, or of a client role when `clientId` is set. */
+function compositesPath(
   realmName: string,
   roleName: string,
+  clientId?: string,
+) {
+  const role = encodeURIComponent(roleName);
+  return clientId
+    ? `/realms/${realmName}/clients/${clientId}/roles/${role}/composites`
+    : `/realms/${realmName}/roles/${role}/composites`;
+}
+
+export async function getRoleComposites(
+  realmName: string,
+  roleName: string,
+  clientId?: string,
 ): Promise<ContainedRole[]> {
   const { data } = await apiClient.get<ContainedRole[]>(
-    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
+    compositesPath(realmName, roleName, clientId),
   );
   return data;
 }
 
-export async function addRealmRoleComposites(
+export async function addRoleComposites(
   realmName: string,
   roleName: string,
   body: CompositeRolesBody,
+  clientId?: string,
 ): Promise<ContainedRole[]> {
   const { data } = await apiClient.post<ContainedRole[]>(
-    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
+    compositesPath(realmName, roleName, clientId),
     body,
   );
   return data;
 }
 
-export async function removeRealmRoleComposites(
+export async function removeRoleComposites(
   realmName: string,
   roleName: string,
   body: CompositeRolesBody,
+  clientId?: string,
 ): Promise<void> {
-  await apiClient.delete(
-    `/realms/${realmName}/roles/${encodeURIComponent(roleName)}/composites`,
-    { data: body },
-  );
+  await apiClient.delete(compositesPath(realmName, roleName, clientId), {
+    data: body,
+  });
 }
 
 // ─── Effective Roles ─────────────────────────────────────

@@ -16,7 +16,7 @@ describe('NhiService', () => {
   let prisma: MockPrismaService;
   let cryptoService: {
     generateSecret: jest.Mock;
-    hashPassword: jest.Mock;
+    hashSecret: jest.Mock;
     encrypt: jest.Mock;
   };
 
@@ -104,7 +104,7 @@ describe('NhiService', () => {
     prisma = createMockPrismaService();
     cryptoService = {
       generateSecret: jest.fn(),
-      hashPassword: jest.fn(),
+      hashSecret: jest.fn(),
       encrypt: jest.fn((plaintext: string) => `enc(${plaintext})`),
     };
     service = new NhiService(prisma as any, cryptoService as any);
@@ -360,7 +360,7 @@ describe('NhiService', () => {
       cryptoService.generateSecret.mockReturnValue(
         'abcd1234ef567890abcd1234ef567890abcd1234ef567890abcd1234ef567890',
       );
-      cryptoService.hashPassword.mockResolvedValue('$argon2id$v=19$...');
+      cryptoService.hashSecret.mockResolvedValue('$argon2id$v=19$...');
       prisma.nhiCredential.create.mockResolvedValue({
         ...mockCredential,
         keyPrefix: 'abcd1234',
@@ -377,7 +377,7 @@ describe('NhiService', () => {
       );
       expect(result.keyWarning).toBeDefined();
       expect(cryptoService.generateSecret).toHaveBeenCalledWith(32);
-      expect(cryptoService.hashPassword).toHaveBeenCalled();
+      expect(cryptoService.hashSecret).toHaveBeenCalled();
       expect(prisma.nhiCredential.create).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
@@ -387,6 +387,77 @@ describe('NhiService', () => {
           }),
         }),
       );
+    });
+
+    it('creates an OAUTH credential with a client secret, shown once and stored as a hash', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      cryptoService.generateSecret.mockReturnValue('f'.repeat(64));
+      cryptoService.hashSecret.mockResolvedValue('sha256$hash');
+      prisma.nhiCredential.create.mockImplementation(async (args: any) => ({
+        ...mockCredential,
+        ...args.data,
+      }));
+
+      const result = await service.createCredential(mockRealm, 'nhi-uuid-1', {
+        credentialType: 'OAUTH',
+        name: 'client-secret',
+      });
+
+      expect(result.plainKey).toBe('f'.repeat(64));
+      expect(cryptoService.hashSecret).toHaveBeenCalledWith('f'.repeat(64));
+      expect(prisma.nhiCredential.create.mock.calls[0][0].data).toMatchObject({
+        credentialType: 'OAUTH',
+        keyPrefix: 'ffffffff',
+        keyHash: 'sha256$hash',
+      });
+    });
+
+    it('creates a JWT credential with its public keys and no secret', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiCredential.create.mockImplementation(async (args: any) => ({
+        ...mockCredential,
+        ...args.data,
+      }));
+
+      const result = await service.createCredential(mockRealm, 'nhi-uuid-1', {
+        credentialType: 'JWT',
+        name: 'workload-jwt',
+        jwtIssuer: 'https://workload.example.com',
+        jwtSigningAlgorithm: 'ES256',
+        jwksUri: 'https://workload.example.com/jwks.json',
+      });
+
+      expect((result as any).plainKey).toBeUndefined();
+      expect(cryptoService.generateSecret).not.toHaveBeenCalled();
+      expect(prisma.nhiCredential.create.mock.calls[0][0].data).toMatchObject({
+        credentialType: 'JWT',
+        jwtIssuer: 'https://workload.example.com',
+        jwksUri: 'https://workload.example.com/jwks.json',
+      });
+      expect(prisma.nhiCredential.create.mock.calls[0][0].select).toMatchObject(
+        { jwks: true, jwksUri: true },
+      );
+    });
+
+    it.each([
+      ['a JWT credential without keys', { credentialType: 'JWT' }],
+      [
+        'JWT keys on an API_KEY credential',
+        { credentialType: 'API_KEY', jwksUri: 'https://x.example.com/jwks' },
+      ],
+      [
+        'an allowedIpRanges entry that is no address or block',
+        { credentialType: 'API_KEY', allowedIpRanges: ['office'] },
+      ],
+    ])('refuses %s', async (_n, dto) => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      await expect(
+        service.createCredential(mockRealm, 'nhi-uuid-1', {
+          name: 'bad',
+          ...(dto as object),
+        }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.nhiCredential.create).not.toHaveBeenCalled();
     });
 
     it('should create a certificate credential without generating a key', async () => {
@@ -439,6 +510,7 @@ describe('NhiService', () => {
         credentialType: 'JWT',
         name: 'jwt-with-key',
         privateKeyPem: 'PRIVATE',
+        jwksUri: 'https://keys.example.com/jwks.json',
       });
 
       const args = prisma.nhiCredential.create.mock.calls[0][0];
@@ -463,7 +535,9 @@ describe('NhiService', () => {
 
       const result = await service.listCredentials(mockRealm, 'nhi-uuid-1');
 
-      expect(result).toEqual([{ ...mockCredential, status: null }]);
+      expect(result).toEqual([
+        { ...mockCredential, status: 'identity_inactive' },
+      ]);
       expect(prisma.nhiCredential.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { nhiIdentityId: 'nhi-uuid-1', realmId: 'realm-1' },
@@ -549,7 +623,7 @@ describe('NhiService', () => {
       cryptoService.generateSecret.mockReturnValue(
         'newkey1234567890newkey1234567890newkey1234567890newkey1234567890',
       );
-      cryptoService.hashPassword.mockResolvedValue('$argon2id$newhash');
+      cryptoService.hashSecret.mockResolvedValue('$argon2id$newhash');
       const newCredential = {
         ...mockCredential,
         id: 'cred-uuid-2',
@@ -586,6 +660,34 @@ describe('NhiService', () => {
       });
     });
 
+    it('rotates an OAUTH credential into a new OAUTH secret', async () => {
+      prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
+      prisma.nhiCredential.findFirst.mockResolvedValue({
+        ...mockCredential,
+        credentialType: 'OAUTH',
+      });
+      cryptoService.generateSecret.mockReturnValue('9'.repeat(64));
+      cryptoService.hashSecret.mockResolvedValue('sha256$new');
+      prisma.nhiCredential.create.mockImplementation(async (args: any) => ({
+        ...mockCredential,
+        ...args.data,
+      }));
+      prisma.nhiCredential.update.mockResolvedValue({});
+      prisma.$transaction.mockImplementation(async (fn: any) => fn(prisma));
+
+      const result = await service.rotateCredential(
+        mockRealm,
+        'nhi-uuid-1',
+        'cred-uuid-1',
+      );
+
+      expect(result.newCredential).toHaveProperty('plainKey', '9'.repeat(64));
+      expect(prisma.nhiCredential.create.mock.calls[0][0].data).toMatchObject({
+        credentialType: 'OAUTH',
+        keyHash: 'sha256$new',
+      });
+    });
+
     it('refuses to rotate an API key that was already rotated (409, not a name collision)', async () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
       prisma.nhiCredential.findFirst.mockResolvedValue({
@@ -604,7 +706,7 @@ describe('NhiService', () => {
       prisma.nhiIdentity.findFirst.mockResolvedValue(mockIdentity);
       prisma.nhiCredential.findFirst.mockResolvedValue(mockCredential);
       cryptoService.generateSecret.mockReturnValue('k'.repeat(64));
-      cryptoService.hashPassword.mockResolvedValue('hash');
+      cryptoService.hashSecret.mockResolvedValue('hash');
       prisma.$transaction.mockRejectedValue({ code: 'P2002' });
 
       await expect(

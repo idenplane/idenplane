@@ -294,6 +294,28 @@ It checks the signature against the realm's JWKS (asymmetric algorithms only), t
 - **`audience` is required** (since idenplane-sdk 2.0.0). An Idenplane access token's `aud` is the `client_id` of the client that requested it, so set it to the client ID of the app that calls your API, or a list of them. Without it, an API would accept access tokens the realm issued to any other application. Admin impersonation tokens carry the realm name as `aud` (not a client ID); add the realm name to `audience` if this API should accept them. A missing `audience` throws a configuration error, and the middleware and guard throw it when created.
 - **Only access tokens are accepted** (since 2.0.0). The realm signs ID tokens, logout tokens and admin tokens with the same key; `verifyToken` refuses them with `InvalidTokenTypeError`. Answer it, like any verification error, with `401`.
 
+## Asking for authorization decisions
+
+A backend can ask the realm's [authorization policies](../authorization-decisions.mdx) whether the user of an access token may do something, through the decision API. The application authenticates as a confidential client, with its secret (HTTP Basic) or a `clientAssertion` (private_key_jwt):
+
+```ts
+import { requestAuthorizationDecision } from 'idenplane-sdk/server';
+
+const { decision } = await requestAuthorizationDecision(
+  {
+    issuerUrl: 'https://auth.example.com',
+    realm: 'my-realm',
+    clientId: 'reports-api',
+    clientSecret: process.env.REPORTS_API_SECRET!,
+  },
+  accessToken, // the user's access token, issued to or meant for reports-api
+  { action: 'read', resource: { type: 'report', id: 'r-42' } },
+);
+if (decision !== 'PERMIT') return res.status(403).end();
+```
+
+`decision` is `PERMIT`, `DENY` or `NOT_APPLICABLE` (no policy matched). `requestAuthorizationDecisions` asks up to 50 questions about the same user in one request. A refused request throws `AuthorizationDecisionError`, with the HTTP `status` and the OAuth `error` (`invalid_client`, `invalid_token`, `invalid_request`).
+
 ## Next steps
 
 <div className="row">

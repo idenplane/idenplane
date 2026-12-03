@@ -10,7 +10,12 @@ import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { federationSecrets } from './federation-secrets.js';
-import { LdapOperationError } from './ldap.client.js';
+import type { User } from '@prisma/client';
+import {
+  LdapOperationError,
+  writeTransportProblem,
+  type LdapUserEntry,
+} from './ldap.client.js';
 import {
   BUILTIN_USER_FIELDS,
   DEFAULT_MAPPERS,
@@ -22,6 +27,8 @@ import {
   LdapSyncService,
   SyncInProgressError,
   createLdapClient,
+  matchLocalUser,
+  type LocalMatch,
   type SyncMode,
 } from './ldap-sync.service.js';
 import { CreateUserFederationDto } from './dto/create-user-federation.dto.js';
@@ -30,6 +37,20 @@ import {
   CreateFederationMapperDto,
   UpdateFederationMapperDto,
 } from './dto/federation-mapper.dto.js';
+
+/**
+ * A WRITABLE provider sends passwords and profile data to the directory:
+ * refused over plain ldap:// without StartTLS.
+ */
+function assertWritableTransport(f: {
+  editMode: string;
+  connectionUrl: string;
+  startTls: boolean;
+}): void {
+  if (f.editMode !== 'WRITABLE') return;
+  const problem = writeTransportProblem(f);
+  if (problem) throw new BadRequestException(`editMode WRITABLE: ${problem}`);
+}
 
 @Injectable()
 export class UserFederationService {
@@ -50,6 +71,11 @@ export class UserFederationService {
     });
     if (existing)
       throw new ConflictException(`Federation '${dto.name}' already exists`);
+    assertWritableTransport({
+      editMode: dto.editMode ?? 'READ_ONLY',
+      connectionUrl: dto.connectionUrl,
+      startTls: dto.startTls ?? false,
+    });
 
     return this.prisma.userFederation.create({
       data: {
@@ -118,6 +144,11 @@ export class UserFederationService {
 
   async update(realmName: string, id: string, dto: UpdateUserFederationDto) {
     const federation = await this.findById(realmName, id);
+    assertWritableTransport({
+      editMode: dto.editMode ?? federation.editMode,
+      connectionUrl: dto.connectionUrl ?? federation.connectionUrl,
+      startTls: dto.startTls ?? federation.startTls,
+    });
 
     return this.prisma.userFederation.update({
       where: { id: federation.id },
@@ -320,9 +351,12 @@ export class UserFederationService {
 
   /**
    * Called during login to verify LDAP credentials and optionally import the
-   * user. A local user of that username is signed in only when it is linked
-   * to the provider that verified the password: a directory must not vouch
-   * for a local account, or for another provider's.
+   * user. A local user is signed in only when it is linked to the provider
+   * that verified the password, and to the same directory entry: it is
+   * found by the entry's UUID first (a user renamed in LDAP keeps their
+   * account, and the username follows), then by username. A directory must
+   * not vouch for a local account, another provider's, or the account of a
+   * former holder of the username (a different UUID).
    */
   async authenticateViaFederation(
     realmId: string,
@@ -337,40 +371,87 @@ export class UserFederationService {
 
     for (const federation of federations) {
       const client = createLdapClient(this.crypto, federation);
-      const authenticated = await client.authenticate(username, password);
-      if (!authenticated) continue;
+      const entry = await client.authenticateEntry(username, password);
+      if (!entry) continue;
 
-      const user = await this.prisma.user.findUnique({
-        where: { realmId_username: { realmId, username } },
-      });
-      if (user) {
-        if (user.federationLink === federation.id) {
-          return { authenticated: true, userId: user.id };
-        }
-        continue;
+      const match = await this.localUserFor(realmId, federation.id, entry, [
+        username,
+        entry.uid,
+      ]);
+      if (match.kind === 'skip') continue;
+      if (match.kind === 'linked') {
+        if (!match.user.enabled) return { authenticated: false };
+        await this.recordEntryIdentity(match.user, entry);
+        return { authenticated: true, userId: match.user.id };
       }
-
-      if (federation.importEnabled) {
-        const ldapUser = await client.searchUser(username);
-        if (ldapUser?.uid) {
-          if (ldapUser.uid !== username) {
-            // The directory matched case-insensitively ("Alice" → "alice").
-            const linked = await this.prisma.user.findUnique({
-              where: { realmId_username: { realmId, username: ldapUser.uid } },
-            });
-            if (linked) {
-              if (linked.federationLink === federation.id) {
-                return { authenticated: true, userId: linked.id };
-              }
-              continue;
-            }
-          }
-          const created = await this.ldapSync.importUser(federation, ldapUser);
-          return { authenticated: true, userId: created.id };
-        }
+      if (federation.importEnabled && entry.uid) {
+        const created = await this.ldapSync.importUser(federation, entry);
+        return { authenticated: true, userId: created.id };
       }
     }
 
     return { authenticated: false };
+  }
+
+  private async localUserFor(
+    realmId: string,
+    federationId: string,
+    entry: LdapUserEntry,
+    names: string[],
+  ): Promise<LocalMatch<User>> {
+    const byUuid = new Map<string, User>();
+    if (entry.uuid) {
+      const linked = await this.prisma.user.findFirst({
+        where: {
+          realmId,
+          federationLink: federationId,
+          federationExternalId: entry.uuid,
+        },
+      });
+      // The entry's own user, whatever its username is now.
+      if (linked) return { kind: 'linked', user: linked };
+    }
+    const byUsername = new Map<string, User>();
+    for (const name of [...new Set(names.filter(Boolean))]) {
+      const user = await this.prisma.user.findUnique({
+        where: { realmId_username: { realmId, username: name } },
+      });
+      if (!user) continue;
+      // The name typed may differ in case from the directory's: the user of
+      // either name is the entry's user.
+      const match = matchLocalUser(
+        federationId,
+        { uid: name, uuid: entry.uuid },
+        byUuid,
+        new Map([[name, user]]),
+      );
+      if (match.kind !== 'new') return match;
+      byUsername.set(name, user);
+    }
+    return matchLocalUser(federationId, entry, byUuid, byUsername);
+  }
+
+  /** Stores the entry's UUID, and its username if it was renamed in LDAP. */
+  private async recordEntryIdentity(
+    user: User,
+    entry: LdapUserEntry,
+  ): Promise<void> {
+    const data: { federationExternalId?: string; username?: string } = {};
+    if (entry.uuid && user.federationExternalId !== entry.uuid) {
+      data.federationExternalId = entry.uuid;
+    }
+    if (entry.uid && entry.uid !== user.username) {
+      const taken = await this.prisma.user.findUnique({
+        where: {
+          realmId_username: { realmId: user.realmId, username: entry.uid },
+        },
+        select: { id: true },
+      });
+      if (!taken) data.username = entry.uid;
+    }
+    if (!Object.keys(data).length) return;
+    await this.prisma.user
+      .update({ where: { id: user.id }, data })
+      .catch(() => undefined);
   }
 }

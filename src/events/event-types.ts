@@ -27,6 +27,8 @@ export const LoginEventType = {
   SEND_UPDATE_EMAIL: 'SEND_UPDATE_EMAIL',
   /** A user revoked an application's access (consent and tokens). */
   REVOKE_GRANT: 'REVOKE_GRANT',
+  /** A user linked an identity provider account to theirs (account console). */
+  FEDERATED_IDENTITY_LINK: 'FEDERATED_IDENTITY_LINK',
   /** A user unlinked an identity provider account from theirs. */
   REMOVE_FEDERATED_IDENTITY: 'REMOVE_FEDERATED_IDENTITY',
   /** A client registered itself (RFC 7591 dynamic client registration). */

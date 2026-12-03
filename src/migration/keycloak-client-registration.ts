@@ -1,6 +1,7 @@
 import { isValidRedirectHostPattern } from '../client-registration/client-registration-policy.js';
 import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
+import { isClientBaseUrl } from '../clients/client-base-url.js';
 import type { KeycloakClient, KeycloakRealmExport } from './keycloak-types.js';
 
 /** Keycloak's provider type of client registration policies. */
@@ -92,4 +93,25 @@ export function keycloakTokenExchange(client: KeycloakClient): {
     grantType: TOKEN_EXCHANGE_GRANT_TYPE,
     warning: `Client '${client.clientId}' can exchange tokens in Keycloak. It has the token exchange grant, but may exchange for no audience until you list them in its tokenExchangeAudiences.`,
   };
+}
+
+/**
+ * A Keycloak client's "Home URL" (`baseUrl`, resolved against its
+ * `rootUrl` when relative), as the client's `baseUrl`. Null when it has
+ * none, or when it is not an absolute http(s) URL: Keycloak's own clients
+ * use placeholders such as `${authBaseUrl}`, which mean nothing here.
+ */
+export function keycloakHomeUrl(
+  client: Pick<KeycloakClient, 'baseUrl' | 'rootUrl'>,
+): string | null {
+  const base = client.baseUrl?.trim();
+  if (!base) return null;
+  let resolved: string;
+  try {
+    const root = client.rootUrl?.trim();
+    resolved = root ? new URL(base, root).toString() : new URL(base).toString();
+  } catch {
+    return null;
+  }
+  return isClientBaseUrl(resolved) ? resolved : null;
 }

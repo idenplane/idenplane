@@ -34,6 +34,18 @@ export {
   CertificateBindingError,
   type CertificateBindingOptions,
 } from './certificate-binding.js';
+export {
+  requestAuthorizationDecision,
+  requestAuthorizationDecisions,
+  AuthorizationDecisionError,
+  MAX_AUTHORIZATION_BATCH,
+  type AuthorizationDecision,
+  type AuthorizationDecisionConfig,
+  type AuthorizationDecisionValue,
+  type AuthorizationEnvironment,
+  type AuthorizationQuestion,
+  type AuthorizationResource,
+} from './authz-decision.js';
 
 export interface IdenplaneServerConfig {
   /** Idenplane server base URL (e.g., 'http://localhost:3000') */
@@ -72,13 +84,19 @@ export interface IdenplaneTokenPayload extends JWTPayload {
 
 // Cache JWKS instances per issuer with a TTL to support key rotation
 const JWKS_CACHE_TTL_MS = 10 * 60 * 1000; // 10 minutes
-const jwksCache = new Map<string, { jwks: ReturnType<typeof createRemoteJWKSet>; cachedAt: number }>();
+const jwksCache = new Map<
+  string,
+  { jwks: ReturnType<typeof createRemoteJWKSet>; cachedAt: number }
+>();
 
 function getJWKS(issuerUrl: string, realm: string) {
   const url = `${issuerUrl}/realms/${realm}/protocol/openid-connect/certs`;
   const cached = jwksCache.get(url);
   if (!cached || Date.now() - cached.cachedAt > JWKS_CACHE_TTL_MS) {
-    jwksCache.set(url, { jwks: createRemoteJWKSet(new URL(url)), cachedAt: Date.now() });
+    jwksCache.set(url, {
+      jwks: createRemoteJWKSet(new URL(url)),
+      cachedAt: Date.now(),
+    });
   }
   return jwksCache.get(url)!.jwks;
 }
@@ -140,9 +158,15 @@ export const ACCESS_TOKEN_TYP = 'Bearer';
  * accepted, whatever the token header says.
  */
 const ASYMMETRIC_ALGORITHMS = [
-  'RS256', 'RS384', 'RS512',
-  'PS256', 'PS384', 'PS512',
-  'ES256', 'ES384', 'ES512',
+  'RS256',
+  'RS384',
+  'RS512',
+  'PS256',
+  'PS384',
+  'PS512',
+  'ES256',
+  'ES384',
+  'ES512',
   'EdDSA',
 ];
 
@@ -176,7 +200,10 @@ function assertServerConfig(config: IdenplaneServerConfig): string[] {
   }
   const raw = (config as { audience?: unknown }).audience;
   const list = Array.isArray(raw) ? raw : [raw];
-  if (list.length === 0 || !list.every((a) => typeof a === 'string' && a.length > 0)) {
+  if (
+    list.length === 0 ||
+    !list.every((a) => typeof a === 'string' && a.length > 0)
+  ) {
     throw new TypeError(
       'Idenplane: `audience` is required: the client ID (or IDs) whose access tokens this API accepts',
     );
@@ -244,11 +271,14 @@ export function createIdenplaneMiddleware(config: IdenplaneServerConfig) {
     res: { status: (code: number) => { json: (body: unknown) => void } },
     next: () => void,
   ) => {
-    const authHeader = req.headers['authorization'] ?? req.headers['Authorization'];
+    const authHeader =
+      req.headers['authorization'] ?? req.headers['Authorization'];
     const token = extractBearerToken(authHeader);
 
     if (!token) {
-      return res.status(401).json({ error: 'unauthorized', message: 'Missing Bearer token' });
+      return res
+        .status(401)
+        .json({ error: 'unauthorized', message: 'Missing Bearer token' });
     }
 
     try {
@@ -256,14 +286,18 @@ export function createIdenplaneMiddleware(config: IdenplaneServerConfig) {
 
       if (config.requiredRoles?.length) {
         if (!hasRealmRoles(payload, config.requiredRoles)) {
-          return res.status(403).json({ error: 'forbidden', message: 'Insufficient roles' });
+          return res
+            .status(403)
+            .json({ error: 'forbidden', message: 'Insufficient roles' });
         }
       }
 
       req.user = payload;
       next();
     } catch {
-      return res.status(401).json({ error: 'unauthorized', message: 'Invalid or expired token' });
+      return res
+        .status(401)
+        .json({ error: 'unauthorized', message: 'Invalid or expired token' });
     }
   };
 }
@@ -319,11 +353,19 @@ export function createIdenplaneGuard(config: IdenplaneServerConfig) {
       switchToHttp: () => { getRequest: () => IdenplaneRequest };
     }): Promise<boolean> {
       const request = context.switchToHttp().getRequest();
-      const authHeader = request.headers['authorization'] ?? request.headers['Authorization'];
+      const authHeader =
+        request.headers['authorization'] ?? request.headers['Authorization'];
       const token = extractBearerToken(authHeader);
 
       if (!token) {
-        throw new HttpError({ statusCode: 401, message: 'Missing Bearer token', error: 'Unauthorized' }, 401);
+        throw new HttpError(
+          {
+            statusCode: 401,
+            message: 'Missing Bearer token',
+            error: 'Unauthorized',
+          },
+          401,
+        );
       }
 
       try {
@@ -331,7 +373,14 @@ export function createIdenplaneGuard(config: IdenplaneServerConfig) {
 
         if (config.requiredRoles?.length) {
           if (!hasRealmRoles(payload, config.requiredRoles)) {
-            throw new HttpError({ statusCode: 403, message: 'Insufficient roles', error: 'Forbidden' }, 403);
+            throw new HttpError(
+              {
+                statusCode: 403,
+                message: 'Insufficient roles',
+                error: 'Forbidden',
+              },
+              403,
+            );
           }
         }
 
@@ -339,7 +388,14 @@ export function createIdenplaneGuard(config: IdenplaneServerConfig) {
         return true;
       } catch (err) {
         if (err instanceof HttpError) throw err;
-        throw new HttpError({ statusCode: 401, message: 'Invalid or expired token', error: 'Unauthorized' }, 401);
+        throw new HttpError(
+          {
+            statusCode: 401,
+            message: 'Invalid or expired token',
+            error: 'Unauthorized',
+          },
+          401,
+        );
       }
     }
   };
@@ -409,7 +465,8 @@ export async function getServerSideAuth(
   config: IdenplaneServerConfig,
 ): Promise<ServerSideAuthResult> {
   assertServerConfig(config);
-  const authHeader = req.headers['authorization'] ?? req.headers['Authorization'];
+  const authHeader =
+    req.headers['authorization'] ?? req.headers['Authorization'];
   const token = extractBearerToken(authHeader);
 
   if (!token) {
@@ -464,11 +521,17 @@ export interface NextMiddlewareConfig extends IdenplaneServerConfig {
 export function createNextMiddleware(middlewareConfig: NextMiddlewareConfig) {
   assertServerConfig(middlewareConfig);
   return async function authMiddleware(request: NextRequest) {
-    const { protectedPaths = [], loginPath = '/login', forbiddenPath } = middlewareConfig;
+    const {
+      protectedPaths = [],
+      loginPath = '/login',
+      forbiddenPath,
+    } = middlewareConfig;
     const pathname = request.nextUrl?.pathname ?? request.url ?? '/';
 
     // Only protect specified paths
-    const isProtected = protectedPaths.some((path) => pathname.startsWith(path));
+    const isProtected = protectedPaths.some((path) =>
+      pathname.startsWith(path),
+    );
     if (!isProtected) return null; // Let Next.js continue
 
     const token = extractBearerToken(request.headers.get('authorization'));

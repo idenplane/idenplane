@@ -10,6 +10,12 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Client } from 'ldapts';
+import {
+  BasicConstraintsExtension,
+  ExtendedKeyUsageExtension,
+  SubjectAlternativeNameExtension,
+  X509CertificateGenerator,
+} from '@peculiar/x509';
 
 /**
  * A real OpenLDAP server (slapd) for the LDAP federation e2e tests, started
@@ -23,6 +29,10 @@ import { Client } from 'ldapts';
  * (size.soft=size.hard=3, size.prtotal=unlimited): an unpaged search of more
  * users fails with sizeLimitExceeded, a paged one with pages of 3 or fewer
  * reads them all. That is how the tests prove the sync pages.
+ *
+ * With `tls`, slapd offers StartTLS with a certificate for 127.0.0.1 from a
+ * test CA (`caPem`), for the writable-provider tests: writes are refused
+ * over an unencrypted connection.
  */
 export const SUFFIX = 'dc=example,dc=test';
 export const ROOT_DN = `cn=admin,${SUFFIX}`;
@@ -55,14 +65,79 @@ async function freePort(): Promise<number> {
 
 export interface Slapd {
   url: string;
+  /** With `tls`: the PEM of the CA that signed the server certificate. */
+  caPem?: string;
   /** A client bound as the root DN, to set up and change the directory. */
   admin(): Promise<Client>;
   stop(): Promise<void>;
 }
 
-export async function startSlapd(binary: string): Promise<Slapd> {
+function pem(label: string, der: ArrayBuffer): string {
+  const b64 = Buffer.from(der).toString('base64');
+  const lines = b64.match(/.{1,64}/g) ?? [];
+  return `-----BEGIN ${label}-----\n${lines.join('\n')}\n-----END ${label}-----\n`;
+}
+
+/**
+ * A test CA and a server certificate for 127.0.0.1 (IP SAN) signed by it,
+ * so StartTLS can be checked as in production (rejectUnauthorized).
+ */
+async function testCertificates(): Promise<{
+  caPem: string;
+  certPem: string;
+  keyPem: string;
+}> {
+  const alg = { name: 'ECDSA', namedCurve: 'P-256', hash: 'SHA-256' };
+  const notBefore = new Date(Date.now() - 60_000);
+  const notAfter = new Date(Date.now() + 24 * 3600_000);
+  const caKeys = await crypto.subtle.generateKey(alg, true, ['sign', 'verify']);
+  const ca = await X509CertificateGenerator.createSelfSigned({
+    serialNumber: '01',
+    name: 'CN=Idenplane LDAP test CA',
+    notBefore,
+    notAfter,
+    keys: caKeys,
+    signingAlgorithm: alg,
+    extensions: [new BasicConstraintsExtension(true, undefined, true)],
+  });
+  const keys = await crypto.subtle.generateKey(alg, true, ['sign', 'verify']);
+  const cert = await X509CertificateGenerator.create({
+    serialNumber: '02',
+    subject: 'CN=127.0.0.1',
+    issuer: ca.subject,
+    notBefore,
+    notAfter,
+    signingKey: caKeys.privateKey,
+    publicKey: keys.publicKey,
+    signingAlgorithm: alg,
+    extensions: [
+      new BasicConstraintsExtension(false, undefined, true),
+      new SubjectAlternativeNameExtension([{ type: 'ip', value: '127.0.0.1' }]),
+      new ExtendedKeyUsageExtension(['1.3.6.1.5.5.7.3.1']),
+    ],
+  });
+  return {
+    caPem: ca.toString('pem'),
+    certPem: cert.toString('pem'),
+    keyPem: pem(
+      'PRIVATE KEY',
+      await crypto.subtle.exportKey('pkcs8', keys.privateKey),
+    ),
+  };
+}
+
+export async function startSlapd(
+  binary: string,
+  options: { tls?: boolean } = {},
+): Promise<Slapd> {
   const dir = mkdtempSync(join(tmpdir(), 'idenplane-slapd-'));
   mkdirSync(join(dir, 'data'));
+  const certs = options.tls ? await testCertificates() : undefined;
+  if (certs) {
+    writeFileSync(join(dir, 'ca.pem'), certs.caPem);
+    writeFileSync(join(dir, 'cert.pem'), certs.certPem);
+    writeFileSync(join(dir, 'key.pem'), certs.keyPem);
+  }
   const schemaDir = process.env['SLAPD_SCHEMA_DIR'] ?? '/etc/ldap/schema';
   const moduleDir = process.env['SLAPD_MODULE_DIR'] ?? '/usr/lib/ldap';
   const conf = [
@@ -74,6 +149,13 @@ export async function startSlapd(binary: string): Promise<Slapd> {
       ? `modulepath ${moduleDir}\nmoduleload back_mdb`
       : '',
     `pidfile ${dir}/slapd.pid`,
+    ...(certs
+      ? [
+          `TLSCACertificateFile ${dir}/ca.pem`,
+          `TLSCertificateFile ${dir}/cert.pem`,
+          `TLSCertificateKeyFile ${dir}/key.pem`,
+        ]
+      : []),
     'database mdb',
     `suffix "${SUFFIX}"`,
     `rootdn "${ROOT_DN}"`,
@@ -123,6 +205,7 @@ export async function startSlapd(binary: string): Promise<Slapd> {
 
   return {
     url,
+    caPem: certs?.caPem,
     admin,
     stop: async () => {
       if (child.exitCode === null) {

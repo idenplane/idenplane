@@ -33,6 +33,9 @@ import { TlsTrustStore } from './tls-trust-store.js';
     PkiPathValidator,
     TlsTrustStore,
     MtlsModule,
+    // The NHI JWT grant verifies its assertions with these.
+    ClientJwksService,
+    ClientAssertionReplayCache,
   ],
 })
 export class ClientAuthModule {}

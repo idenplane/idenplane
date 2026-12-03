@@ -49,6 +49,7 @@ const CLIENT_SELECT = {
   jwksUri: true,
   nhiIdentityId: true,
   resourceIdentifier: true,
+  baseUrl: true,
   policyEnforcementMode: true,
   tokenExchangeAudiences: true,
   dynamicallyRegistered: true,
@@ -81,7 +82,12 @@ export interface NhiBackedClientInput {
   clientId: string;
   name: string;
   nhiIdentityId: string;
-  tokenEndpointAuthMethod: 'tls_client_auth' | 'self_signed_tls_client_auth';
+  tokenEndpointAuthMethod:
+    | 'tls_client_auth'
+    | 'self_signed_tls_client_auth'
+    // The secrets of the identity's OAUTH credentials (NhiTokenService).
+    | 'client_secret_basic'
+    | 'client_secret_post';
 }
 
 /** The authentication fields a create or update may set. */
@@ -252,6 +258,7 @@ export class ClientsService {
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
+        baseUrl: dto.baseUrl || null,
         policyEnforcementMode: dto.policyEnforcementMode,
         tokenExchangeAudiences,
         serviceAccountUserId,
@@ -307,7 +314,10 @@ export class ClientsService {
         grantTypes: ['client_credentials'],
         requireConsent: false,
         tokenEndpointAuthMethod: input.tokenEndpointAuthMethod,
-        tlsClientCertificateBoundAccessTokens: true,
+        // Bound to the certificate that authenticated it; a secret method
+        // has none to bind to.
+        tlsClientCertificateBoundAccessTokens:
+          input.tokenEndpointAuthMethod.endsWith('tls_client_auth'),
         nhiIdentityId: input.nhiIdentityId,
       },
       select: CLIENT_SELECT,
@@ -337,7 +347,14 @@ export class ClientsService {
     const values = dto as unknown as Record<string, unknown>;
     const touched = NHI_LOCKED_FIELDS.filter((f) => values[f] !== undefined);
     if (touched.length === 0) return;
-    if (!(await this.nhiIdentityOf(clientDbId))) return;
+    const row = await this.prisma.client.findUnique({
+      where: { id: clientDbId },
+      select: {
+        nhiIdentityId: true,
+        tlsClientCertificateBoundAccessTokens: true,
+      },
+    });
+    if (!row?.nhiIdentityId) return;
     const unchanged = (field: (typeof NHI_LOCKED_FIELDS)[number]) => {
       const value = values[field];
       switch (field) {
@@ -346,7 +363,8 @@ export class ClientsService {
         case 'publicClient':
           return value === false;
         case 'tlsClientCertificateBoundAccessTokens':
-          return value === true;
+          // Set by the method: on for a certificate, off for a secret.
+          return value === row.tlsClientCertificateBoundAccessTokens;
         case 'grantTypes':
           return (
             Array.isArray(value) &&
@@ -494,6 +512,8 @@ export class ClientsService {
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
         resourceIdentifier,
+        // '' or null removes it; absent leaves it.
+        baseUrl: dto.baseUrl === undefined ? undefined : dto.baseUrl || null,
         policyEnforcementMode: dto.policyEnforcementMode,
         tokenExchangeAudiences,
         requiredAcr: dto.requiredAcr,
@@ -572,7 +592,7 @@ export class ClientsService {
     }
     if (await this.nhiIdentityOf(client.id)) {
       throw new ConflictException(
-        'The OAuth client of an NHI identity authenticates with certificates and has no secret',
+        'The OAuth client of an NHI identity has no secret of its own: it authenticates with the credentials of the identity (add an OAUTH credential for a secret)',
       );
     }
 

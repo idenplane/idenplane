@@ -3,24 +3,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Realm } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { usePermissions } from '../../hooks/usePermissions';
+import { BUNDLED_LOCALES } from '../../utils/locales';
 
 type LocaleSettingsFormProps = {
   realm: Realm;
 };
-
-/** The languages the bundled themes and emails are translated into. */
-const BUNDLED_LOCALES: ReadonlyArray<{ code: string; label: string }> = [
-  { code: 'en', label: 'English' },
-  { code: 'es', label: 'Español' },
-  { code: 'fr', label: 'Français' },
-  { code: 'de', label: 'Deutsch' },
-  { code: 'pt', label: 'Português' },
-  { code: 'zh', label: '中文' },
-  { code: 'ja', label: '日本語' },
-  { code: 'ko', label: '한국어' },
-  { code: 'ar', label: 'العربية' },
-  { code: 'ru', label: 'Русский' },
-];
 
 function seedFromRealm(realm: Realm) {
   return {
@@ -68,7 +55,9 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
     setForm({
       ...form,
       supportedLocales: [
-        ...BUNDLED_LOCALES.map((l) => l.code).filter((c) => selected.includes(c)),
+        ...BUNDLED_LOCALES.map((l) => l.code).filter((c) =>
+          selected.includes(c),
+        ),
         ...selected.filter((c) => !BUNDLED_LOCALES.some((l) => l.code === c)),
       ],
     });
@@ -86,9 +75,14 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
   );
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm">
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
       <div>
-        <h2 className="text-lg font-semibold text-fg">Locale &amp; Internationalization</h2>
+        <h2 className="text-lg font-semibold text-fg">
+          Locale &amp; Internationalization
+        </h2>
         <p className="mt-1 text-sm text-subtle">
           The languages of the login, account and email pages of this realm.
         </p>
@@ -96,13 +90,18 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
 
       <div className="space-y-6">
         <div>
-          <label htmlFor="default-locale" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="default-locale"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             Default Locale
           </label>
           <select
             id="default-locale"
             value={form.defaultLocale}
-            onChange={(e) => setForm({ ...form, defaultLocale: e.target.value })}
+            onChange={(e) =>
+              setForm({ ...form, defaultLocale: e.target.value })
+            }
             className="w-48 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           >
             {!BUNDLED_LOCALES.some((l) => l.code === form.defaultLocale) && (
@@ -115,16 +114,22 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
             ))}
           </select>
           <p className="mt-1 text-xs text-subtle">
-            Used when no language was picked, the user has no saved language and the browser asks
-            for none of the supported ones; also for emails to users without a saved language.
+            Used when no language was picked, the user has no saved language and
+            the browser asks for none of the supported ones; also for emails to
+            users without a saved language.
           </p>
         </div>
 
         <fieldset>
-          <legend className="mb-1.5 block text-sm font-medium text-muted">Supported Locales</legend>
+          <legend className="mb-1.5 block text-sm font-medium text-muted">
+            Supported Locales
+          </legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {BUNDLED_LOCALES.map((l) => (
-              <label key={l.code} className="flex items-center gap-2 text-sm text-fg">
+              <label
+                key={l.code}
+                className="flex items-center gap-2 text-sm text-fg"
+              >
                 <input
                   type="checkbox"
                   checked={form.supportedLocales.includes(l.code)}
@@ -145,7 +150,9 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
               : 'Only these languages are offered in the language switcher and used for emails.'}
           </p>
           {defaultMissing && (
-            <p className="mt-1 text-xs text-subtle">The default locale is always offered as well.</p>
+            <p className="mt-1 text-xs text-subtle">
+              The default locale is always offered as well.
+            </p>
           )}
         </fieldset>
       </div>
@@ -162,7 +169,9 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">
+          Read-only: only a super-admin can change realm settings.
+        </p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button

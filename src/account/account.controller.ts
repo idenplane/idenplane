@@ -50,6 +50,7 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { ORG_INVITATION_COOKIE } from './organization-invitation.controller.js';
 import { serverText } from '../theme/server-messages.js';
+import { LdapWriteService } from '../user-federation/ldap-write.service.js';
 import {
   SamlBrokerLogoutService,
   type UpstreamSamlSession,
@@ -88,6 +89,7 @@ export class AccountController {
     private readonly bruteForce: BruteForceService,
     @Optional() private readonly themeEmail?: ThemeEmailService,
     @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
@@ -109,13 +111,32 @@ export class AccountController {
     req: Request,
   ): Promise<CurrentPasswordCheck> {
     if (this.bruteForce.checkLocked(realm, user).locked) return 'locked';
-    if (!password || !user.passwordHash) return 'wrong';
-    if (!(await this.passwords.verifyUserPassword(user, password))) {
+    if (!password) return 'wrong';
+    let valid: boolean;
+    if (user.passwordHash) {
+      valid = await this.passwords.verifyUserPassword(user, password);
+    } else if (await this.ldapManaged(user)) {
+      // A user of a WRITABLE LDAP provider: checked with a bind as them.
+      valid = await this.ldapWrite!.verifyPassword(user, password);
+    } else {
+      return 'wrong';
+    }
+    if (!valid) {
       await this.bruteForce.recordFailure(realm, user.id, resolveClientIp(req));
       return 'wrong';
     }
     await this.bruteForce.resetFailures(realm.id, user.id);
     return 'ok';
+  }
+
+  /** Whether the user's password lives in a WRITABLE LDAP provider. */
+  private async ldapManaged(user: User): Promise<boolean> {
+    return (
+      !user.passwordHash &&
+      !!user.federationLink &&
+      !!this.ldapWrite &&
+      !!(await this.ldapWrite.writableProvider(user))
+    );
   }
 
   /** Set a fresh CSRF cookie and return the token for embedding in the form. */
@@ -367,6 +388,26 @@ export class AccountController {
       );
     }
 
+    // A user of a WRITABLE LDAP provider: the mapped names are written to
+    // LDAP first; if LDAP refuses, nothing changes here.
+    if (user.federationLink && this.ldapWrite) {
+      const fields: Record<string, string | null> = {};
+      if ((user.firstName ?? '') !== firstName)
+        fields['firstName'] = firstName || null;
+      if ((user.lastName ?? '') !== lastName)
+        fields['lastName'] = lastName || null;
+      try {
+        await this.ldapWrite.writeProfile(user, { fields });
+      } catch (err) {
+        this.logger.warn(
+          `Profile change of user ${user.id} not written to LDAP: ${(err as Error).message}`,
+        );
+        return res.redirect(
+          `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
+        );
+      }
+    }
+
     await this.prisma.user.update({
       where: { id: user.id },
       data: {
@@ -423,7 +464,8 @@ export class AccountController {
     }
 
     // Verify current password
-    if (!user.passwordHash) {
+    const ldapManaged = await this.ldapManaged(user);
+    if (!user.passwordHash && !ldapManaged) {
       return res.redirect(
         `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgCannotChangePassword'))}`,
       );
@@ -441,36 +483,50 @@ export class AccountController {
       );
     }
 
-    // Check password history
-    if (realm.passwordHistoryCount > 0) {
-      const inHistory = await this.passwordPolicyService.checkHistory(
-        user.id,
-        realm.id,
-        newPassword,
-        realm.passwordHistoryCount,
-      );
-      if (inHistory) {
+    if (ldapManaged) {
+      // Set in LDAP, never stored here; if LDAP refuses, nothing changes.
+      try {
+        await this.ldapWrite!.writePassword(user, newPassword);
+      } catch (err) {
+        this.logger.warn(
+          `Password change of user ${user.id} not written to LDAP: ${(err as Error).message}`,
+        );
         return res.redirect(
-          `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
+          `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
         );
       }
+    } else {
+      // Check password history
+      if (realm.passwordHistoryCount > 0) {
+        const inHistory = await this.passwordPolicyService.checkHistory(
+          user.id,
+          realm.id,
+          newPassword,
+          realm.passwordHistoryCount,
+        );
+        if (inHistory) {
+          return res.redirect(
+            `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgPasswordUsedRecently'))}`,
+          );
+        }
+      }
+
+      const passwordHash = await this.crypto.hashPassword(newPassword);
+      await this.prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash, passwordChangedAt: new Date() },
+      });
+
+      // Record password history, with the replaced hash if it was not in
+      // it yet (an imported password, say).
+      await this.passwordPolicyService.recordHistory(
+        user.id,
+        realm.id,
+        passwordHash,
+        realm.passwordHistoryCount,
+        user,
+      );
     }
-
-    const passwordHash = await this.crypto.hashPassword(newPassword);
-    await this.prisma.user.update({
-      where: { id: user.id },
-      data: { passwordHash, passwordChangedAt: new Date() },
-    });
-
-    // Record password history, with the replaced hash if it was not in it
-    // yet (an imported password, say).
-    await this.passwordPolicyService.recordHistory(
-      user.id,
-      realm.id,
-      passwordHash,
-      realm.passwordHistoryCount,
-      user,
-    );
 
     // Sign out everywhere else: whoever knew the old password may hold a
     // session opened with it. Every other SSO session, every OAuth session

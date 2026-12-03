@@ -61,6 +61,8 @@ A batch answers each request in order:
 }
 ```
 
+From Node.js, `requestAuthorizationDecision` and `requestAuthorizationDecisions` of `idenplane-sdk/server` make this call (see [the JavaScript SDK](./sdks/javascript.mdx#asking-for-authorization-decisions)).
+
 ### Decisions
 
 The policies are combined as everywhere else (DENY overrides, see [the algorithm](./authorization.mdx#deny-override-algorithm)), with a third outcome:

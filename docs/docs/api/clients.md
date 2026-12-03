@@ -52,9 +52,7 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients" \
       "https://myapp.com/callback",
       "https://myapp.com/silent-renew"
     ],
-    "webOrigins": [
-      "https://myapp.com"
-    ],
+    "webOrigins": ["https://myapp.com"],
     "grantTypes": ["authorization_code", "refresh_token", "client_credentials"],
     "requireConsent": true,
     "createdAt": "2024-01-01T00:00:00Z"
@@ -74,30 +72,31 @@ Creates a new OAuth client application.
 
 ### Request Body
 
-| Field | Type | Required | Description |
-|-------|------|---------|-------------|
-| `clientId` | string | Yes | Unique client identifier (at least 2 characters) |
-| `name` | string | No | Human-readable name |
-| `description` | string | No | Client description |
-| `clientType` | string | No | `CONFIDENTIAL` (default) or `PUBLIC` (no secret; PKCE required) |
-| `publicClient` | boolean | No | Shorthand for `clientType: "PUBLIC"`; ignored when `clientType` is set |
-| `enabled` | boolean | No | Whether client is enabled (default: true) |
-| `redirectUris` | string[] | No | Allowed redirect URIs, matched exactly. See [Redirect URI matching](#redirect-uri-matching). |
-| `postLogoutRedirectUris` | string[] | No | Allowed `post_logout_redirect_uri` values, matched exactly. Falls back to `redirectUris` when empty. |
-| `allowInsecureWildcardRedirectUris` | boolean | No | **Insecure, for migration only.** Lets an entry ending in `/*` match any path below it, as before 0.11.0. Default `false`. |
-| `webOrigins` | string[] | No | Allowed CORS origins (`*` is refused) |
-| `grantTypes` | string[] | No | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` (or its alias `device_code`), `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:idenplane:params:oauth:grant-type:api-key`, `urn:ietf:params:oauth:grant-type:mfa-otp`. Any other value is refused with `400`. See [Supported Flows](#supported-flows) |
-| `requireConsent` | boolean | No | Require user consent (default: false) |
-| `backchannelLogoutUri` | string | No | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
-| `backchannelLogoutSessionRequired` | boolean | No | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session |
-| `resourceIdentifier` | string | No | Makes the client a resource server (an API): its RFC 8707 resource identifier, an absolute URI without a fragment such as `https://api.example.com`, unique in the realm (`409` otherwise). A token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` or `""` removes it. See [Protecting an API](../guides/protecting-an-api.mdx) |
-| `policyEnforcementMode` | string | No | Whether the realm's authorization policies decide if this client gets a code or tokens for a user: `DISABLED` (default), `PERMISSIVE` (refused when a policy denies) or `ENFORCING` (issued only when a policy permits). A refused user gets `access_denied`. See [Authorization Decisions](../guides/authorization-decisions.mdx#policies-at-token-issuance) |
-| `requiredAcr` | string | No | Minimum ACR for this client (step-up) |
-| `stepUpCacheDuration` | integer | No | Seconds a step-up stays valid |
-| `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
-| `jwks` | object | No | `private_key_jwt`: the client's public keys as a JWK Set |
-| `jwksUri` | string | No | `private_key_jwt`: the https URL where the client publishes its JWK Set |
-| `tokenExchangeAudiences` | string[] | No | Token exchange: the `clientId`s of the realm's clients this client may exchange a user's access token for a token to (default none, at most 50). Each must be a client of the realm. See [Token exchange](../guides/token-exchange.mdx) |
+| Field                               | Type     | Required | Description                                                                                                                                                                                                                                                                                                                                                                                                    |
+| ----------------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `clientId`                          | string   | Yes      | Unique client identifier (at least 2 characters)                                                                                                                                                                                                                                                                                                                                                               |
+| `name`                              | string   | No       | Human-readable name                                                                                                                                                                                                                                                                                                                                                                                            |
+| `description`                       | string   | No       | Client description                                                                                                                                                                                                                                                                                                                                                                                             |
+| `clientType`                        | string   | No       | `CONFIDENTIAL` (default) or `PUBLIC` (no secret; PKCE required)                                                                                                                                                                                                                                                                                                                                                |
+| `publicClient`                      | boolean  | No       | Shorthand for `clientType: "PUBLIC"`; ignored when `clientType` is set                                                                                                                                                                                                                                                                                                                                         |
+| `enabled`                           | boolean  | No       | Whether client is enabled (default: true)                                                                                                                                                                                                                                                                                                                                                                      |
+| `redirectUris`                      | string[] | No       | Allowed redirect URIs, matched exactly. See [Redirect URI matching](#redirect-uri-matching).                                                                                                                                                                                                                                                                                                                   |
+| `postLogoutRedirectUris`            | string[] | No       | Allowed `post_logout_redirect_uri` values, matched exactly. Falls back to `redirectUris` when empty.                                                                                                                                                                                                                                                                                                           |
+| `allowInsecureWildcardRedirectUris` | boolean  | No       | **Insecure, for migration only.** Lets an entry ending in `/*` match any path below it, as before 0.11.0. Default `false`.                                                                                                                                                                                                                                                                                     |
+| `webOrigins`                        | string[] | No       | Allowed CORS origins (`*` is refused)                                                                                                                                                                                                                                                                                                                                                                          |
+| `grantTypes`                        | string[] | No       | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` (or its alias `device_code`), `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:idenplane:params:oauth:grant-type:api-key`, `urn:ietf:params:oauth:grant-type:mfa-otp`. Any other value is refused with `400`. See [Supported Flows](#supported-flows) |
+| `requireConsent`                    | boolean  | No       | Require user consent (default: false)                                                                                                                                                                                                                                                                                                                                                                          |
+| `backchannelLogoutUri`              | string   | No       | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout)                                                                                                                              |
+| `backchannelLogoutSessionRequired`  | boolean  | No       | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session                                                                                                                                                                                                                                        |
+| `resourceIdentifier`                | string   | No       | Makes the client a resource server (an API): its RFC 8707 resource identifier, an absolute URI without a fragment such as `https://api.example.com`, unique in the realm (`409` otherwise). A token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` or `""` removes it. See [Protecting an API](../guides/protecting-an-api.mdx)                   |
+| `baseUrl`                           | string   | No       | The application's home page (Keycloak's "Home URL"): an absolute `http` or `https` URL. The account console's **My applications** page links to it for the users who may use the client; a client without one is not listed there. `null` or `""` removes it. See [Account Console](../guides/account-console.mdx#my-applications)                                                                             |
+| `policyEnforcementMode`             | string   | No       | Whether the realm's authorization policies decide if this client gets a code or tokens for a user: `DISABLED` (default), `PERMISSIVE` (refused when a policy denies) or `ENFORCING` (issued only when a policy permits). A refused user gets `access_denied`. See [Authorization Decisions](../guides/authorization-decisions.mdx#policies-at-token-issuance)                                                  |
+| `requiredAcr`                       | string   | No       | Minimum ACR for this client (step-up)                                                                                                                                                                                                                                                                                                                                                                          |
+| `stepUpCacheDuration`               | integer  | No       | Seconds a step-up stays valid                                                                                                                                                                                                                                                                                                                                                                                  |
+| `tokenEndpointAuthMethod`           | string   | No       | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none`                                                                                                                                                                                                                                                                                     |
+| `jwks`                              | object   | No       | `private_key_jwt`: the client's public keys as a JWK Set                                                                                                                                                                                                                                                                                                                                                       |
+| `jwksUri`                           | string   | No       | `private_key_jwt`: the https URL where the client publishes its JWK Set                                                                                                                                                                                                                                                                                                                                        |
+| `tokenExchangeAudiences`            | string[] | No       | Token exchange: the `clientId`s of the realm's clients this client may exchange a user's access token for a token to (default none, at most 50). Each must be a client of the realm. See [Token exchange](../guides/token-exchange.mdx)                                                                                                                                                                        |
 
 The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx), and `jwks` / `jwksUri` in [private_key_jwt client authentication](../guides/private-key-jwt.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
 
@@ -351,6 +350,7 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "backchannelLogoutUri": "string | null",
   "backchannelLogoutSessionRequired": "boolean",
   "resourceIdentifier": "string (absolute URI) | null",
+  "baseUrl": "string (http(s) URL) | null",
   "policyEnforcementMode": "string (DISABLED|PERMISSIVE|ENFORCING)",
   "serviceAccountUserId": "string (UUID) | null",
   "requiredAcr": "string | null",
@@ -367,27 +367,27 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
 
 ## Error Responses
 
-| Status | Error | Description |
-|--------|-------|-------------|
-| 400 | `ValidationError` | Invalid request body or parameters |
-| 401 | `Unauthorized` | Missing or invalid API key |
-| 404 | `NotFound` | Client not found |
-| 409 | `Conflict` | Client ID already exists |
+| Status | Error             | Description                        |
+| ------ | ----------------- | ---------------------------------- |
+| 400    | `ValidationError` | Invalid request body or parameters |
+| 401    | `Unauthorized`    | Missing or invalid API key         |
+| 404    | `NotFound`        | Client not found                   |
+| 409    | `Conflict`        | Client ID already exists           |
 
 ## Supported Flows
 
 The flows a client may use are the entries of its `grantTypes`:
 
-| Flow | `grantTypes` entry | Description |
-|------|--------------|-------------|
-| Authorization Code + PKCE | `authorization_code` | Recommended for web and mobile apps; PKCE is required for public clients |
-| Client Credentials | `client_credentials` | Machine-to-machine authentication (confidential clients) |
-| Resource Owner Password | `password` | Deprecated, not recommended |
-| Refresh Token | `refresh_token` | Refresh expired access tokens |
-| Device Authorization | `urn:ietf:params:oauth:grant-type:device_code` | Input-constrained devices. `device_code` is accepted as an alias |
-| Token Exchange | `urn:ietf:params:oauth:grant-type:token-exchange` | A confidential client trades a user's access token for one meant for another client of the realm (RFC 8693), for the audiences in its `tokenExchangeAudiences`. See [Token exchange](../guides/token-exchange.mdx) |
-| Service account API key | `urn:idenplane:params:oauth:grant-type:api-key` | Accepted because discovery lists it, but it is a service account's grant, not a client's: listing it on a client changes nothing. See [Service account API keys](../guides/service-account-api-keys.mdx) |
-| MFA continuation | `urn:ietf:params:oauth:grant-type:mfa-otp` | Completes a `password` grant that answered `mfa_required`. A client with `password` may use it without listing it |
+| Flow                      | `grantTypes` entry                                | Description                                                                                                                                                                                                        |
+| ------------------------- | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Authorization Code + PKCE | `authorization_code`                              | Recommended for web and mobile apps; PKCE is required for public clients                                                                                                                                           |
+| Client Credentials        | `client_credentials`                              | Machine-to-machine authentication (confidential clients)                                                                                                                                                           |
+| Resource Owner Password   | `password`                                        | Deprecated, not recommended                                                                                                                                                                                        |
+| Refresh Token             | `refresh_token`                                   | Refresh expired access tokens                                                                                                                                                                                      |
+| Device Authorization      | `urn:ietf:params:oauth:grant-type:device_code`    | Input-constrained devices. `device_code` is accepted as an alias                                                                                                                                                   |
+| Token Exchange            | `urn:ietf:params:oauth:grant-type:token-exchange` | A confidential client trades a user's access token for one meant for another client of the realm (RFC 8693), for the audiences in its `tokenExchangeAudiences`. See [Token exchange](../guides/token-exchange.mdx) |
+| Service account API key   | `urn:idenplane:params:oauth:grant-type:api-key`   | Accepted because discovery lists it, but it is a service account's grant, not a client's: listing it on a client changes nothing. See [Service account API keys](../guides/service-account-api-keys.mdx)           |
+| MFA continuation          | `urn:ietf:params:oauth:grant-type:mfa-otp`        | Completes a `password` grant that answered `mfa_required`. A client with `password` may use it without listing it                                                                                                  |
 
 These are the grant types of the discovery document's `grant_types_supported`, plus the `device_code` alias and the MFA continuation. Creating or updating a client with any other entry is refused with `400`. A client stored by an earlier version or an importer with another entry (such as `implicit`) is still read and served as before; only writing that entry again is refused, so remove it when you next save the client's grant types.
 

@@ -238,6 +238,8 @@ const payload = await verifyToken(token, config, { certificate: der });
 
 A non-human identity (a device, a workload, a service) authenticates with **its own certificate** at the realm's token endpoint, as the identity's OAuth client. There is no custom route: the device does what any [`self_signed_tls_client_auth`](#self_signed_tls_client_auth) or [`tls_client_auth`](#tls_client_auth) client does, and always receives a [certificate-bound token](#certificate-bound-access-tokens).
 
+An identity can also get tokens with an API key, a signed JWT or an OAuth client secret: see [NHI Credentials](nhi-credentials.mdx).
+
 ```
 device certificate ──TLS──▶ /realms/acme/protocol/openid-connect/token  (client_credentials)
                              ├ the identity's OAuth client is found by client_id

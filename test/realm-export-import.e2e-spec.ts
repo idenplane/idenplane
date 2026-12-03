@@ -340,6 +340,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
       // Keys only for the private_key_jwt clients (a Json column takes no
       // plain null).
       delete g['jwks'];
+      // A home URL is an http(s) link.
+      g['baseUrl'] = `https://app-${i}.example.com/`;
       // Token exchange audiences must be clients in the file.
       g['tokenExchangeAudiences'] = ['svc', 'signer-uri'];
       const row = await p.client.create({
@@ -440,6 +442,9 @@ describe('Realm export/import, format 2 (e2e)', () => {
         // Checked on import: the non-default one of each allowed value.
         syncMode: 'full',
         removeMissing: 'disable',
+        // WRITABLE needs an encrypted connection to be kept on import.
+        editMode: 'WRITABLE',
+        connectionUrl: 'ldaps://directory.example.test',
         bindCredential: 'bind-secret',
         realmId,
         mappers: {

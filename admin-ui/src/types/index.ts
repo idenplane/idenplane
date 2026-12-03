@@ -181,6 +181,8 @@ export interface User {
   firstName: string | null;
   lastName: string | null;
   enabled: boolean;
+  /** The user's saved language (pages and emails); null: the realm's default. */
+  locale?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -222,6 +224,8 @@ export interface Client {
    * token requested with `resource` set to it has it as its `aud`.
    */
   resourceIdentifier?: string | null;
+  /** The application's home page, linked from the account console's "My applications". */
+  baseUrl?: string | null;
   /**
    * Whether the realm's authorization policies decide if this client gets
    * tokens for a user: DISABLED (default), PERMISSIVE (refused on DENY) or
@@ -550,7 +554,7 @@ export interface UserFederation {
   lastSyncOk?: boolean | null;
   lastSuccessfulSyncAt?: string | null;
   importEnabled: boolean;
-  /** Always READ_ONLY: Idenplane does not write to LDAP. */
+  /** READ_ONLY | WRITABLE (writes profile and password changes to LDAP). */
   editMode: string;
   /** disable | ignore: what a full sync does with users gone from LDAP. */
   removeMissing?: string;
@@ -646,6 +650,8 @@ export interface NhiCredential {
   name: string;
   credentialType: NhiCredentialType;
   keyPrefix: string | null;
+  /** API_KEY and OAUTH secrets: returned once, by create and rotate only. */
+  plainKey?: string;
   expiresAt: string | null;
   revoked: boolean;
   enabled: boolean;
