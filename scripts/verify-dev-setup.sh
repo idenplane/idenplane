@@ -103,7 +103,10 @@ step "Tests: npm test (no database needed)"
 # macOS and Windows runners can be several times slower than Linux when many
 # jobs run at once, and a test then fails on Jest's 5-second default limit
 # (theme-upload and tls-trust-store did on 29 November). The main CI job
-# keeps the default.
+# keeps the default. Do not raise it further: the later timeouts on macOS
+# came from Jest workers growing until the runner swapped (fixed with
+# workerIdleMemoryLimit in jest.config.ts), and a longer limit would only
+# hide a test that really hangs.
 npm test -- --silent --testTimeout=30000
 
 step "Docs: cd docs && npm ci && npm run build"

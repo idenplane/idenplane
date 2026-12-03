@@ -9,6 +9,7 @@ on:
     paths:
       - 'package.json'
       - 'package-lock.json'
+      - 'jest.config.ts'
       - '.env.example'
       - 'docker-compose.yml'
       - 'prisma/**'
