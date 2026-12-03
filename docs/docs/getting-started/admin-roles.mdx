@@ -19,6 +19,7 @@ Admins are users of the **master** realm. Their admin role is one of the master 
 | `realm-admin` | Reads and changes **only the realms assigned to it**. It never gets master and never gets server-wide operations. |
 | `view-only` | Reads every realm. Changes nothing. |
 | Admin API key (`ADMIN_API_KEY`) | Same as `super-admin`. |
+| Scoped admin API key | Only its permissions (`users:read`, ...) in its realms, never a role. See [Scoped admin API keys](../security/scoped-admin-api-keys.md). |
 
 Roles and realm assignments are read from the database on every request. When you take a role away, remove an assignment or disable an admin, it applies to that admin's next request, not when their token expires.
 

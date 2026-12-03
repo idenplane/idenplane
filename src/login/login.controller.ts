@@ -230,8 +230,18 @@ export class LoginController {
     // broker login URL carries the same OAuth/PKCE params (percent-encoded,
     // empty params dropped) as the register link so social login stays secure
     // for public PKCE clients.
+    // An organization's own provider (organization admin portal) is reached
+    // by home-realm discovery, not offered to everyone.
+    const organizationIdps =
+      await this.homeRealm.managedIdentityProviderAliases(realm.id);
     const enabledIdps = await this.prisma.identityProvider.findMany({
-      where: { realmId: realm.id, enabled: true },
+      where: {
+        realmId: realm.id,
+        enabled: true,
+        ...(organizationIdps.length
+          ? { alias: { notIn: organizationIdps } }
+          : {}),
+      },
       select: { alias: true, displayName: true },
       orderBy: { alias: 'asc' },
     });

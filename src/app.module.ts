@@ -16,6 +16,7 @@ import { SetupWizardModule } from './setup-wizard/setup-wizard.module.js';
 import { InstanceBootstrapModule } from './bootstrap/instance-bootstrap.module.js';
 import { UsersModule } from './users/users.module.js';
 import { ClientsModule } from './clients/clients.module.js';
+import { ClientRegistrationModule } from './client-registration/client-registration.module.js';
 import { MtlsAdminModule } from './mtls-admin/mtls-admin.module.js';
 import { RolesModule } from './roles/roles.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -26,6 +27,7 @@ import { ScopesModule } from './scopes/scopes.module.js';
 import { LoginModule } from './login/login.module.js';
 import { IdentityProvidersModule } from './identity-providers/identity-providers.module.js';
 import { BrokerModule } from './broker/broker.module.js';
+import { SamlBrokerLogoutModule } from './broker/saml/saml-broker-logout.module.js';
 import { ConsentModule } from './consent/consent.module.js';
 import { GroupsModule } from './groups/groups.module.js';
 import { SessionsModule } from './sessions/sessions.module.js';
@@ -76,6 +78,7 @@ import { ProxyAuthModule } from './proxy-auth/proxy-auth.module.js';
 import { AdminApiKeyGuard } from './common/guards/admin-api-key.guard.js';
 import { AdminAuthorizationGuard } from './common/guards/admin-authorization.guard.js';
 import { AdminRbacModule } from './admin-rbac/admin-rbac.module.js';
+import { AdminApiKeysModule } from './admin-api-keys/admin-api-keys.module.js';
 import { AdminEventInterceptor } from './events/admin-event.interceptor.js';
 import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
 
@@ -120,11 +123,13 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     MfaModule,
     AdminAuthModule,
     AdminRbacModule,
+    AdminApiKeysModule,
     RealmsModule,
     SetupWizardModule,
     InstanceBootstrapModule,
     UsersModule,
     ClientsModule,
+    ClientRegistrationModule,
     MtlsAdminModule,
     RolesModule,
     ScopesModule,
@@ -133,6 +138,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     SessionsModule,
     IdentityProvidersModule,
     BrokerModule,
+    SamlBrokerLogoutModule,
     AccountModule,
     ClientScopesModule,
     DeviceModule,

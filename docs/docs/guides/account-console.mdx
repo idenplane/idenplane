@@ -17,6 +17,7 @@ Every realm has a hosted account console at `/realms/{realm}/account`. A user si
 | `/account/linked-accounts` | See their accounts at the realm's identity providers, and unlink one |
 | `/account/data-export` | Download their data as JSON |
 | `/account/delete-account` | Request (or cancel) the deletion of their account after the realm's grace period |
+| `/account/organizations` | Owners and admins of an organization: manage it (members, invitations, domains, SSO connection, MFA requirement), when the realm has the [organization admin portal](./organization-admin-portal.mdx) on |
 | `/account/logout` | Sign out of this browser |
 
 Every form carries a CSRF token (double-submit cookie), and every page runs under the hosted pages' Content Security Policy: its only script carries the page's nonce.

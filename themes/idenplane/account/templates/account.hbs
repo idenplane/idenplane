@@ -30,6 +30,9 @@
     <a href="/realms/{{realmName}}/account/applications" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleApplications"}}</a>
     <a href="/realms/{{realmName}}/account/email" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleChangeEmail"}}</a>
     <a href="/realms/{{realmName}}/account/linked-accounts" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleLinkedAccounts"}}</a>
+    {{#if orgAdminPortal}}
+    <a href="/realms/{{realmName}}/account/organizations" style="display: block; padding: 0.6rem 0.75rem; border: 1px solid #e5e7eb; border-radius: 6px; color: #4f46e5; text-decoration: none; font-size: 0.9rem;">{{msg "pageTitleOrganizationAdmin"}}</a>
+    {{/if}}
   </div>
 </nav>
 

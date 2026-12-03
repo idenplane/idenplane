@@ -155,10 +155,35 @@ export class OrganizationsService {
   }
 
   async remove(realm: Realm, slug: string) {
-    await this.findOne(realm, slug);
-    return this.prisma.organization.delete({
-      where: { realmId_slug: { realmId: realm.id, slug } },
+    const org = await this.findOne(realm, slug);
+    // The identity providers the organization made in its admin portal
+    // belong to it, and go with it.
+    const managed = await this.managedProviderAliases(org.id);
+    return this.prisma.$transaction(async (tx) => {
+      if (managed.length) {
+        await tx.identityProvider.deleteMany({
+          where: { realmId: realm.id, alias: { in: managed } },
+        });
+      }
+      return tx.organization.delete({
+        where: { realmId_slug: { realmId: realm.id, slug } },
+      });
     });
+  }
+
+  /** Aliases of the providers made by the organization admin portal. */
+  private async managedProviderAliases(
+    organizationId: string,
+  ): Promise<string[]> {
+    const rows = await this.prisma.organizationSsoConnection.findMany({
+      where: {
+        organizationId,
+        managedIdentityProvider: true,
+        identityProviderAlias: { not: null },
+      },
+      select: { identityProviderAlias: true },
+    });
+    return rows.map((r) => r.identityProviderAlias!);
   }
 
   // ─── Member Management ───────────────────────────────────
@@ -677,6 +702,12 @@ export class OrganizationsService {
       await this.requireIdentityProvider(realm, dto.identityProviderAlias);
     }
 
+    // Pointed at another provider, a portal-made connection is not the
+    // organization's own provider any more (and that provider is not one).
+    const relinked =
+      conn.managedIdentityProvider &&
+      dto.identityProviderAlias !== undefined &&
+      dto.identityProviderAlias !== conn.identityProviderAlias;
     return this.prisma.organizationSsoConnection.update({
       where: { id: conn.id },
       data: {
@@ -684,6 +715,7 @@ export class OrganizationsService {
         enabled: dto.enabled,
         // null unlinks the connection from its identity provider.
         identityProviderAlias: dto.identityProviderAlias,
+        ...(relinked ? { managedIdentityProvider: false } : {}),
         // The config sent replaces the stored one; a secret sent back as the
         // placeholder keeps the stored value at the same path.
         config:
@@ -700,8 +732,21 @@ export class OrganizationsService {
 
   async deleteSsoConnection(realm: Realm, slug: string, connectionId: string) {
     const conn = await this.getSsoConnection(realm, slug, connectionId);
-    return this.prisma.organizationSsoConnection.delete({
-      where: { id: conn.id },
+    // A provider the organization made in its admin portal goes with its
+    // connection.
+    const managed =
+      conn.managedIdentityProvider && conn.identityProviderAlias
+        ? [conn.identityProviderAlias]
+        : [];
+    return this.prisma.$transaction(async (tx) => {
+      if (managed.length) {
+        await tx.identityProvider.deleteMany({
+          where: { realmId: realm.id, alias: { in: managed } },
+        });
+      }
+      return tx.organizationSsoConnection.delete({
+        where: { id: conn.id },
+      });
     });
   }
 }

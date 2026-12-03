@@ -665,6 +665,53 @@
         }
       }
     },
+    "secretsKms": {
+      "type": "object",
+      "description": "Envelope encryption of stored secrets with an external KMS (SECRETS_KMS_*). Empty provider: WEBHOOK_SECRET_KEY encrypts.",
+      "additionalProperties": false,
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": ["", "aws-kms", "vault-transit"],
+          "default": ""
+        },
+        "keyId": {
+          "type": "string",
+          "default": "",
+          "description": "aws-kms: key id, ARN or alias. vault-transit: transit key name."
+        },
+        "active": {
+          "type": "boolean",
+          "default": true,
+          "description": "false: the data key decrypts only (staged rollout, or moving off the KMS)."
+        },
+        "cacheTtlSeconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 604800,
+          "default": 3600,
+          "description": "How long an unwrapped data key may be used."
+        },
+        "aws": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "region": { "type": "string", "default": "" },
+            "endpoint": { "type": "string", "default": "" }
+          }
+        },
+        "vault": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "address": { "type": "string", "default": "" },
+            "mount": { "type": "string", "default": "transit" },
+            "namespace": { "type": "string", "default": "" },
+            "tokenFile": { "type": "string", "default": "" }
+          }
+        }
+      }
+    },
     "bootstrap": {
       "type": "object",
       "description": "Unattended bootstrap: set up a fresh instance from configuration at its first start (realms created, setup wizard closed). Sets BOOTSTRAP_FILE.",
@@ -751,6 +798,32 @@
           "default": "",
           "description": "Only while rotating the encryption key: the old WEBHOOK_ENCRYPTION_SALT. Never generated."
         },
+        "decryptKeys": {
+          "type": "array",
+          "default": [],
+          "description": "Decrypt-only encryption keys (SECRETS_DECRYPT_KEY_<n> / SECRETS_DECRYPT_SALT_<n>) for a rotation without downtime. Never generated; remove each once the re-encryption job reports nothing left under it.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key"],
+            "properties": {
+              "key": {
+                "type": "string",
+                "minLength": 1,
+                "description": "A former (or the next) WEBHOOK_SECRET_KEY."
+              },
+              "salt": {
+                "type": "string",
+                "description": "Its salt, when it differs from WEBHOOK_ENCRYPTION_SALT."
+              }
+            }
+          }
+        },
+        "SECRETS_KMS_VAULT_TOKEN": {
+          "type": "string",
+          "default": "",
+          "description": "Vault token for secretsKms.provider vault-transit (or use secretsKms.vault.tokenFile)."
+        },
         "DATABASE_URL": {
           "type": "string",
           "description": "Database connection string. Auto-constructed when postgresql.enabled is true."
@@ -782,7 +855,10 @@
           "properties": {
             "repository": { "type": "string" },
             "tag": { "type": "string" },
-            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+            "pullPolicy": {
+              "type": "string",
+              "enum": ["Always", "IfNotPresent", "Never"]
+            }
           }
         },
         "auth": {
@@ -847,7 +923,10 @@
           "properties": {
             "repository": { "type": "string" },
             "tag": { "type": "string" },
-            "pullPolicy": { "type": "string", "enum": ["Always", "IfNotPresent", "Never"] }
+            "pullPolicy": {
+              "type": "string",
+              "enum": ["Always", "IfNotPresent", "Never"]
+            }
           }
         },
         "auth": {

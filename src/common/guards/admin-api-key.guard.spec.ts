@@ -290,3 +290,109 @@ describe('AdminApiKeyGuard', () => {
     });
   });
 });
+
+describe('AdminApiKeyGuard with scoped admin API keys', () => {
+  const scopedValue = () => `iak_${'a'.repeat(12)}_${'b'.repeat(64)}`;
+  const scope = {
+    id: 'key-1',
+    name: 'sample',
+    permissions: new Set(['users:read']),
+    allRealms: false,
+    realmIds: new Set(['id-a']),
+    allowedIps: [],
+    expiresAt: null,
+  };
+  let configService: { get: jest.Mock };
+  let rateLimitService: ReturnType<typeof createMockRateLimitService>;
+  let scopedKeys: { authenticate: jest.Mock; recordDenied: jest.Mock };
+  let guard: AdminApiKeyGuard;
+
+  beforeEach(() => {
+    configService = { get: jest.fn().mockReturnValue(undefined) };
+    rateLimitService = createMockRateLimitService();
+    scopedKeys = {
+      authenticate: jest.fn().mockResolvedValue({ ok: true, scope }),
+      recordDenied: jest.fn().mockResolvedValue(undefined),
+    };
+    guard = new AdminApiKeyGuard(
+      configService as unknown as ConfigService,
+      { getAllAndOverride: jest.fn().mockReturnValue(false) } as never,
+      createMockAdminAuthService() as never,
+      rateLimitService as never,
+      scopedKeys as never,
+    );
+  });
+
+  it('accepts a scoped key even without ADMIN_API_KEY, rate limited, once per request', async () => {
+    const ctx = createMockExecutionContext({
+      'x-admin-api-key': scopedValue(),
+    });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    const request = ctx.switchToHttp().getRequest();
+    expect(request.adminUser).toEqual({
+      userId: 'api-key:key-1',
+      roles: [],
+      apiKey: scope,
+    });
+    // Authorization runs between the two runs and sets the roles later
+    // guards check; the second run (a controller's @UseGuards) keeps them.
+    request.adminUser.roles = ['super-admin'];
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(request.adminUser.roles).toEqual(['super-admin']);
+    expect(scopedKeys.authenticate).toHaveBeenCalledTimes(1);
+    expect(rateLimitService.checkAdminApiKeyLimit).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a revoked key with 401 and audits it once', async () => {
+    scopedKeys.authenticate.mockResolvedValue({
+      ok: false,
+      reason: 'revoked',
+      scope,
+    });
+    const ctx = createMockExecutionContext({
+      'x-admin-api-key': scopedValue(),
+    });
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    expect(scopedKeys.recordDenied).toHaveBeenCalledTimes(1);
+    expect(scopedKeys.recordDenied).toHaveBeenCalledWith(
+      scope,
+      expect.objectContaining({ reason: 'revoked' }),
+    );
+  });
+
+  it('does not audit an unknown key', async () => {
+    scopedKeys.authenticate.mockResolvedValue({ ok: false, reason: 'invalid' });
+    const ctx = createMockExecutionContext({
+      'x-admin-api-key': scopedValue(),
+    });
+    await expect(guard.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+    expect(scopedKeys.recordDenied).not.toHaveBeenCalled();
+  });
+
+  it('still accepts the static key, without looking it up as a scoped key', async () => {
+    configService.get.mockReturnValue('static-sample-key');
+    const ctx = createMockExecutionContext({
+      'x-admin-api-key': 'static-sample-key',
+    });
+    await expect(guard.canActivate(ctx)).resolves.toBe(true);
+    expect(scopedKeys.authenticate).not.toHaveBeenCalled();
+    expect(ctx.switchToHttp().getRequest().adminUser).toEqual({
+      userId: 'api-key:admin',
+      roles: ['super-admin'],
+    });
+  });
+
+  it('refuses a scoped key when the service is not there', async () => {
+    const bare = new AdminApiKeyGuard(
+      configService as unknown as ConfigService,
+      { getAllAndOverride: jest.fn().mockReturnValue(false) } as never,
+      createMockAdminAuthService() as never,
+      rateLimitService as never,
+    );
+    const ctx = createMockExecutionContext({
+      'x-admin-api-key': scopedValue(),
+    });
+    await expect(bare.canActivate(ctx)).rejects.toThrow(UnauthorizedException);
+  });
+});

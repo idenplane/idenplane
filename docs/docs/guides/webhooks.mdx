@@ -44,6 +44,12 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.update_email` | A user opened that link and the address changed |
 | `user.revoke_grant` | A user revoked an application's access in the account console |
 | `user.remove_federated_identity` | A user unlinked an identity provider account in the account console |
+| `user.client_register` | A client registered itself through [dynamic client registration](/guides/dynamic-client-registration) |
+| `user.client_register_error` | A dynamic client registration, or a read, update or deletion of one, was refused |
+| `user.client_update` | A registered client changed its registration |
+| `user.client_delete` | A registered client deleted its registration |
+| `user.token_exchange` | A client exchanged an access token ([token exchange](/guides/token-exchange)) |
+| `user.token_exchange_error` | A token exchange was refused |
 
 **Registration events** come from the registration API and are not gated by `eventsEnabled`.
 

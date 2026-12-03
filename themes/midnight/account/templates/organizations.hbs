@@ -1,0 +1,30 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleOrganizationAdmin"}}</h2>
+<p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "orgAdminIntro"}}</p>
+
+{{#if organizations}}
+  {{#each organizations}}
+  <div class="org-admin-item" style="background: rgba(255, 255, 255, 0.02); border: 1px solid rgba(255, 255, 255, 0.06); border-radius: 10px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+      <div style="min-width: 0;">
+        <div class="account-field-value">{{this.name}}</div>
+        <div class="account-field-label" style="font-size: 0.8rem; margin-top: 0.2rem;">{{msg "orgAdminYourRole"}}: {{#if_eq this.role "owner"}}{{msg "orgRoleOwner"}}{{/if_eq}}{{#if_eq this.role "admin"}}{{msg "orgRoleAdmin"}}{{/if_eq}}{{#if_eq this.role "member"}}{{msg "orgRoleMember"}}{{/if_eq}}</div>
+      </div>
+      <a href="/realms/{{../realmName}}/account/organizations/{{this.slug}}" style="font-size: 0.85rem;">{{msg "orgAdminManage"}}</a>
+    </div>
+  </div>
+  {{/each}}
+{{else}}
+<p style="color: #94a3b8; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "orgAdminNone"}}</p>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="font-size: 0.85rem;">{{msg "deleteAccountBack"}}</a>
+</p>

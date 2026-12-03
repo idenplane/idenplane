@@ -2,6 +2,7 @@ import {
   CanActivate,
   ExecutionContext,
   Injectable,
+  Optional,
   UnauthorizedException,
   HttpException,
   HttpStatus,
@@ -18,6 +19,12 @@ import { RateLimitService } from '../../rate-limit/rate-limit.service.js';
 import type { RateLimitResult } from '../../rate-limit/rate-limit.dto.js';
 import { resolveClientIp } from '../utils/proxy-ip.util.js';
 import { CertificateBindingError } from '../../mtls/certificate-binding.js';
+import {
+  AdminApiKeysService,
+  SCOPED_KEY_PREFIX,
+  type KeyAuthentication,
+} from '../../admin-api-keys/admin-api-keys.service.js';
+import type { ApiKeyScope } from '../../admin-rbac/admin-permissions.js';
 
 /** Reads metadata from a handler or class; nothing for anything else. */
 function metadataOf(key: string, target: unknown): unknown {
@@ -114,6 +121,9 @@ export class AdminApiKeyGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly adminAuthService: AdminAuthService,
     private readonly rateLimitService: RateLimitService,
+    // Optional so that test modules without it keep compiling; without it,
+    // every scoped key is refused.
+    @Optional() private readonly scopedKeys?: AdminApiKeysService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -131,7 +141,7 @@ export class AdminApiKeyGuard implements CanActivate {
     }
 
     type AdminRequest = Request & {
-      adminUser?: { userId: string; roles: string[] };
+      adminUser?: { userId: string; roles: string[]; apiKey?: ApiKeyScope };
     };
     const adminReq = request as AdminRequest;
 
@@ -154,10 +164,14 @@ export class AdminApiKeyGuard implements CanActivate {
       }
     }
 
-    // Fallback: static API key
+    // Fallback: the static API key, or a scoped admin API key (`iak_...`).
     const expectedKey = this.configService.get<string>('ADMIN_API_KEY');
     const providedApiKey = request.headers['x-admin-api-key'];
-    if (expectedKey && typeof providedApiKey === 'string') {
+    const scoped =
+      typeof providedApiKey === 'string' &&
+      !!this.scopedKeys &&
+      providedApiKey.startsWith(SCOPED_KEY_PREFIX);
+    if ((expectedKey || scoped) && typeof providedApiKey === 'string') {
       const ip = resolveClientIp(request);
       // This guard can run twice for a single request — it is registered both
       // globally (APP_GUARD) and in per-controller @UseGuards. Compute the
@@ -187,6 +201,7 @@ export class AdminApiKeyGuard implements CanActivate {
       }
 
       if (
+        expectedKey &&
         providedApiKey.length === expectedKey.length &&
         timingSafeEqual(Buffer.from(providedApiKey), Buffer.from(expectedKey))
       ) {
@@ -200,6 +215,39 @@ export class AdminApiKeyGuard implements CanActivate {
           roles: ['super-admin'],
         };
         return true;
+      }
+
+      if (scoped && this.scopedKeys) {
+        // Checked once per request, like the rate limit above.
+        const cached = request as Request & {
+          __scopedAdminKey?: KeyAuthentication;
+        };
+        const firstCheck = !cached.__scopedAdminKey;
+        const result = (cached.__scopedAdminKey ??=
+          await this.scopedKeys.authenticate(providedApiKey, ip));
+        if (result.ok) {
+          // On the second run (a controller's @UseGuards), keep what
+          // authorization made of it in between (AdminAuthorizationGuard
+          // sets the roles later steps check).
+          if (adminReq.adminUser?.apiKey !== result.scope) {
+            adminReq.adminUser = {
+              userId: `api-key:${result.scope.id}`,
+              roles: [],
+              apiKey: result.scope,
+            };
+          }
+          return true;
+        }
+        // A real key refused for its state (revoked, expired, address) is
+        // audited; an unknown value is not (anyone can send one).
+        if (firstCheck && result.scope) {
+          await this.scopedKeys.recordDenied(result.scope, {
+            reason: result.reason,
+            method: request.method,
+            path: request.path,
+            ipAddress: ip,
+          });
+        }
       }
     }
 

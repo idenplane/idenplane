@@ -111,6 +111,13 @@ export class WellKnownController {
       introspection_endpoint: `${protocolUrl}/token/introspect`,
       revocation_endpoint: `${protocolUrl}/revoke`,
       end_session_endpoint: `${protocolUrl}/logout`,
+      // Dynamic client registration (RFC 7591 §3, RFC 8414 §2), only where
+      // the realm turned it on.
+      ...(realm.clientRegistrationEnabled
+        ? {
+            registration_endpoint: `${realmUrl}/clients-registrations/openid-connect`,
+          }
+        : {}),
       response_types_supported: ['code'],
       device_authorization_endpoint: `${protocolUrl}/auth/device`,
       // The same list a client's grantTypes is validated against.

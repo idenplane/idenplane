@@ -10,6 +10,14 @@ export const DEVICE_CODE_GRANT_TYPE =
 export const MFA_OTP_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:mfa-otp';
 
 /**
+ * Token exchange (RFC 8693): a confidential client exchanges an access token
+ * of the realm for one for another client of the realm (its
+ * `tokenExchangeAudiences`). See src/token-exchange/.
+ */
+export const TOKEN_EXCHANGE_GRANT_TYPE =
+  'urn:ietf:params:oauth:grant-type:token-exchange';
+
+/**
  * The grant types the token endpoint serves, as discovery publishes them
  * (`grant_types_supported`).
  */
@@ -19,6 +27,7 @@ export const SUPPORTED_GRANT_TYPES = [
   'password',
   'refresh_token',
   DEVICE_CODE_GRANT_TYPE,
+  TOKEN_EXCHANGE_GRANT_TYPE,
   // A service account's API key for an access token (RFC 6749 §4.5).
   API_KEY_GRANT_TYPE,
 ] as const;

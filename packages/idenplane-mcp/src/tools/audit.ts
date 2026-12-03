@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const LoginEventSchema = z.object({
@@ -31,14 +31,15 @@ export type LoginEvent = z.infer<typeof LoginEventSchema>;
 export type AdminEvent = z.infer<typeof AdminEventSchema>;
 
 /**
- * Registers audit/event-log MCP tools on `server`:
+ * Registers audit/event-log MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `query_audit_events` (read-only) — Query a realm's login events and/or
  *   admin operation events, with optional filtering by user ID, event type,
  *   and time window.
  */
-export function registerAuditTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerAuditTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('events:read').registerTool(
     'query_audit_events',
     {
       description:

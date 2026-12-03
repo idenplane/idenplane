@@ -61,6 +61,7 @@ const OrganizationListPage = lazy(() => import('./pages/organizations/Organizati
 const OrganizationCreatePage = lazy(() => import('./pages/organizations/OrganizationCreatePage'));
 const OrganizationDetailPage = lazy(() => import('./pages/organizations/OrganizationDetailPage'));
 const WebhookListPage = lazy(() => import('./pages/webhooks/WebhookListPage'));
+const InitialAccessTokensPage = lazy(() => import('./pages/clients/InitialAccessTokensPage'));
 const WebhookCreatePage = lazy(() => import('./pages/webhooks/WebhookCreatePage'));
 const WebhookDetailPage = lazy(() => import('./pages/webhooks/WebhookDetailPage'));
 const ServiceAccountListPage = lazy(() => import('./pages/service-accounts/ServiceAccountListPage'));
@@ -82,6 +83,7 @@ const UpgradeStatusPage = lazy(() => import('./pages/upgrade/UpgradeStatusPage')
 const StartUpgradePage = lazy(() => import('./pages/upgrade/StartUpgradePage'));
 const MigrationHistoryPage = lazy(() => import('./pages/upgrade/MigrationHistoryPage'));
 const AdminAccountsPage = lazy(() => import('./pages/admin-accounts/AdminAccountsPage'));
+const AdminApiKeysPage = lazy(() => import('./pages/admin-api-keys/AdminApiKeysPage'));
 const AdminMfaPage = lazy(() => import('./pages/mfa/AdminMfaPage'));
 const NotFoundPage = lazy(() => import('./pages/NotFoundPage'));
 
@@ -151,6 +153,7 @@ export default function App() {
           <Route path="/console/realms/:name/clients" element={<ClientListPage />} />
           <Route path="/console/realms/:name/clients/new" element={<RequireRealmWrite><ClientCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/clients/:id" element={<ClientDetailPage />} />
+          <Route path="/console/realms/:name/initial-access-tokens" element={<InitialAccessTokensPage />} />
           <Route path="/console/realms/:name/proxy-applications" element={<ProxyApplicationListPage />} />
           <Route path="/console/realms/:name/proxy-applications/new" element={<RequireRealmWrite><ProxyApplicationCreatePage /></RequireRealmWrite>} />
           <Route path="/console/realms/:name/proxy-applications/:slug" element={<ProxyApplicationDetailPage />} />
@@ -208,6 +211,7 @@ export default function App() {
           <Route path="/console/realms/:name/nhi/:id" element={<NhiDetailPage />} />
           <Route path="/console/realms/:name/nhi-analytics" element={<NhiAnalyticsPage />} />
           <Route path="/console/admin-accounts" element={<RequireSuperAdmin><AdminAccountsPage /></RequireSuperAdmin>} />
+          <Route path="/console/admin-api-keys" element={<RequireSuperAdmin><AdminApiKeysPage /></RequireSuperAdmin>} />
           <Route path="/console/plugins" element={<RequireSuperAdmin><PluginsPage /></RequireSuperAdmin>} />
           <Route path="/console/system-status" element={<RequireSuperAdmin><SystemStatusPage /></RequireSuperAdmin>} />
           <Route path="/console/upgrade" element={<RequireSuperAdmin><UpgradeStatusPage /></RequireSuperAdmin>} />

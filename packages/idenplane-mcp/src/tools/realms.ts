@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const RealmSchema = z.object({
@@ -15,15 +15,16 @@ const RealmSchema = z.object({
 export type Realm = z.infer<typeof RealmSchema>;
 
 /**
- * Registers realm MCP tools on `server`:
+ * Registers realm MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_realms` (read-only) — List all realms on this Idenplane instance.
  * - `get_realm` (read-only) — Get the full configuration for a specific realm by name.
  * - `create_realm` (`[WRITE]`) — Create a new realm (an isolated tenant namespace
  *   for users, clients, and roles).
  */
-export function registerRealmTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerRealmTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs().registerTool(
     'list_realms',
     {
       description:
@@ -38,7 +39,7 @@ export function registerRealmTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('realms:read').registerTool(
     'get_realm',
     {
       description:
@@ -55,7 +56,7 @@ export function registerRealmTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('realms:write').registerTool(
     'create_realm',
     {
       description:

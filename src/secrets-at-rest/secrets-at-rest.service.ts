@@ -2,7 +2,7 @@ import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { looksEncrypted } from '../crypto/key-ring.js';
+import { looksEncrypted, parseEnvelope } from '../crypto/key-ring.js';
 import {
   mapSecretStrings,
   type SecretJsonShape,
@@ -68,7 +68,10 @@ export interface SweepResult {
 
 /** One pass over the stored secrets. */
 interface Pass {
-  /** A previous key is configured: move every value to the current key. */
+  /**
+   * Move every value to the current key: a previous key is configured, or
+   * this is the re-encryption job.
+   */
   rotating: boolean;
   /** Classify only: count what would change, write nothing. */
   dryRun: boolean;
@@ -78,6 +81,46 @@ interface Pass {
   unreadable: string[];
   /** Only TOTP rows created since then (later non-rotating sweeps). */
   since?: Date;
+  /**
+   * The re-encryption job: an unreadable value is reported, never fatal,
+   * and the pass runs to the end even if a start-up sweep completes.
+   */
+  job?: boolean;
+  /** Rows of the large tables per transaction (default SWEEP_BATCH). */
+  batchSize?: number;
+  /** Every value seen, per table and key: `active`, a key id, `plaintext`, `unreadable`. */
+  tally?: Record<string, Record<string, number>>;
+  /** Called after each transaction. */
+  onProgress?: (step: string) => void;
+}
+
+/** Bounds of the job's batch size. */
+export const MIN_REENCRYPT_BATCH = 10;
+export const MAX_REENCRYPT_BATCH = 10_000;
+
+/** What the re-encryption job did (or, dry, would do). */
+export interface ReencryptResult {
+  dryRun: boolean;
+  /** The key everything is moved to. */
+  activeKeyId: string;
+  /** Values rewritten under the active key, per table (empty when dry). */
+  rewritten: Record<string, number>;
+  /**
+   * Values not under the active key after the run (dry: before it), per
+   * table and key id (`plaintext` is a value never encrypted, `unreadable` one no configured key opens).
+   * Empty once every value is under the active key.
+   */
+  remaining: Record<string, Record<string, number>>;
+  /** Every value seen, per table and key, `active` included. */
+  values: Record<string, Record<string, number>>;
+  /** Where the unreadable values are (table, row, field). */
+  unreadable: string[];
+  /**
+   * The key check row is under the active key: rewritten by a run that
+   * leaves nothing but unreadable values behind. Until then, the old key
+   * must stay configured.
+   */
+  keyCheckOnActiveKey: boolean;
 }
 
 /** What the key check row says about the configured keys. */
@@ -128,6 +171,12 @@ interface KeyCheckState {
  * Reads stay tolerant of plaintext and of the previous key
  * (CryptoService.decryptSecret), so a row this pass has not reached yet
  * keeps working.
+ *
+ * Decrypt-only keys (SECRETS_DECRYPT_KEY_<n>, KMS data keys that are not
+ * active, WEBHOOK_SECRET_KEY while a KMS data key is active) are not moved
+ * by the start: their values stay readable, and {@link reencrypt}, which an
+ * admin starts (POST /admin/secrets/reencrypt), moves them to the active key
+ * while the server runs. That is the rotation without downtime.
  */
 @Injectable()
 export class SecretsAtRestService implements OnApplicationBootstrap {
@@ -256,6 +305,106 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
   }
 
   /**
+   * The re-encryption job: move every stored secret that is not under the
+   * active key (a decrypt-only key, the previous key, legacy plaintext) to
+   * it, in batches, each value only if it was not changed meanwhile; then
+   * count what is left, and once nothing is, rewrite the key check row
+   * under the active key. With `dryRun`, only count.
+   *
+   * Resumable: it skips every value already under the active key, so a run
+   * that was interrupted (or a second one) continues where it stopped.
+   * Values no configured key opens are reported and left as they are.
+   */
+  async reencrypt(
+    options: {
+      dryRun?: boolean;
+      batchSize?: number;
+      onProgress?: (phase: 'rewrite' | 'verify', step: string) => void;
+    } = {},
+  ): Promise<ReencryptResult> {
+    const dryRun = options.dryRun ?? false;
+    const batchSize = Math.min(
+      MAX_REENCRYPT_BATCH,
+      Math.max(MIN_REENCRYPT_BATCH, options.batchSize ?? SWEEP_BATCH),
+    );
+    const startedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx);
+      const row = await tx.encryptionKeyCheck.findUnique({
+        where: { id: KEY_CHECK_ID },
+        select: { keyCheck: true },
+      });
+      if (
+        this.crypto.open(row?.keyCheck ?? '')?.plaintext !== KEY_CHECK_PLAINTEXT
+      ) {
+        throw new StoredSecretsKeyError(
+          'The key check row is missing or opens with no configured key; restart the server so that its start-up check runs, then re-encrypt.',
+        );
+      }
+    }, TX_OPTIONS);
+
+    const job = (dry: boolean, phase: 'rewrite' | 'verify'): Pass => ({
+      rotating: true,
+      dryRun: dry,
+      job: true,
+      batchSize,
+      written: {},
+      unreadable: [],
+      tally: {},
+      onProgress: (step) => options.onProgress?.(phase, step),
+    });
+
+    let rewritten: Record<string, number> = {};
+    if (!dryRun) {
+      const write = job(false, 'rewrite');
+      await this.pass(write, startedAt);
+      rewritten = write.written;
+    }
+    const verify = job(true, 'verify');
+    await this.pass(verify, startedAt);
+
+    const values = verify.tally!;
+    const remaining: Record<string, Record<string, number>> = {};
+    for (const [table, counts] of Object.entries(values)) {
+      for (const [key, n] of Object.entries(counts)) {
+        if (key === 'active') continue;
+        (remaining[table] ??= {})[key] = n;
+      }
+    }
+
+    const keyCheckOnActiveKey = await this.prisma.$transaction(async (tx) => {
+      await this.lock(tx);
+      const row = await tx.encryptionKeyCheck.findUnique({
+        where: { id: KEY_CHECK_ID },
+        select: { keyCheck: true },
+      });
+      if (!row) return false;
+      if (this.crypto.open(row.keyCheck)?.slot === 'current') return true;
+      // Values no key opens do not depend on the old keys: they do not
+      // hold the key check back.
+      const movable = Object.values(remaining).some((counts) =>
+        Object.keys(counts).some((key) => key !== 'unreadable'),
+      );
+      if (dryRun || movable) return false;
+      await tx.encryptionKeyCheck.update({
+        where: { id: KEY_CHECK_ID },
+        data: { keyCheck: this.crypto.encrypt(KEY_CHECK_PLAINTEXT) },
+      });
+      return true;
+    }, TX_OPTIONS);
+
+    return {
+      dryRun,
+      activeKeyId: this.crypto.currentKeyId,
+      rewritten,
+      remaining,
+      values,
+      unreadable: verify.unreadable,
+      keyCheckOnActiveKey,
+    };
+  }
+
+  /**
    * One pass over every stored secret: configuration tables in one
    * transaction, then the large tables in batches. True when another
    * process completed a full sweep while this one ran (nothing left to do).
@@ -266,22 +415,26 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
       await this.sweepConfiguration(tx, pass);
       this.gateWrites(pass);
     }, TX_OPTIONS);
+    pass.onProgress?.('configuration');
 
     const batched: Array<
       (tx: Tx, cursor: string | undefined) => Promise<string | undefined>
     > = [(tx, cursor) => this.sweepCredentialBatch(tx, cursor, pass)];
+    const names = ['user_credentials'];
     if (pass.rotating) {
       batched.push((tx, cursor) => this.sweepNhiBatch(tx, cursor, pass));
+      names.push('nhi_credentials');
     }
-    for (const step of batched) {
+    for (const [i, step] of batched.entries()) {
       let cursor: string | undefined;
       for (;;) {
         const page = await this.prisma.$transaction(async (tx) => {
           await this.lock(tx);
           // Several processes start together: once another one has
           // completed a full pass while this one was running, this pass can
-          // stop.
-          if (await this.supersededSince(tx, startedAt)) {
+          // stop. (The job always runs to the end: it moves values a
+          // start-up sweep leaves alone.)
+          if (!pass.job && (await this.supersededSince(tx, startedAt))) {
             return { done: true as const };
           }
           const next = await step(tx, cursor);
@@ -289,6 +442,7 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
           return { next };
         }, TX_OPTIONS);
         if ('done' in page) return true;
+        pass.onProgress?.(names[i]);
         if (!page.next) break;
         cursor = page.next;
       }
@@ -315,7 +469,7 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
    * value no key decrypts was found, unless the escape hatch is set.
    */
   private gateWrites(pass: Pass): void {
-    if (!pass.dryRun) this.gate(pass);
+    if (!pass.dryRun && !pass.job) this.gate(pass);
   }
 
   /** Throw for unreadable values, unless the escape hatch is set. */
@@ -352,12 +506,17 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
     if (row) {
       const opened = this.crypto.open(row.keyCheck);
       if (opened?.plaintext !== KEY_CHECK_PLAINTEXT) {
+        const keyId = parseEnvelope(row.keyCheck)?.keyId;
+        const which = keyId
+          ? ` The key check row is encrypted with key ${keyId}; if that is a KMS data key, configure SECRETS_KMS_PROVIDER as before.`
+          : '';
         throw new StoredSecretsKeyError(
-          rotating
+          (rotating
             ? 'Neither WEBHOOK_SECRET_KEY nor WEBHOOK_SECRET_KEY_PREVIOUS (with their salts) is the key the stored secrets are encrypted with. ' +
-                'Set WEBHOOK_SECRET_KEY_PREVIOUS and WEBHOOK_ENCRYPTION_SALT_PREVIOUS to the values in use before the rotation; refusing to start, and nothing was rewritten.'
+              'Set WEBHOOK_SECRET_KEY_PREVIOUS and WEBHOOK_ENCRYPTION_SALT_PREVIOUS to the values in use before the rotation; refusing to start, and nothing was rewritten.'
             : 'WEBHOOK_SECRET_KEY / WEBHOOK_ENCRYPTION_SALT are not the ones the stored secrets were encrypted with. ' +
-                'Restore the previous values (back them up with the database), or to rotate the key set the old ones as WEBHOOK_SECRET_KEY_PREVIOUS / WEBHOOK_ENCRYPTION_SALT_PREVIOUS; refusing to start so that no secret is read or rewritten with the wrong key.',
+              'Restore the previous values (back them up with the database), or to rotate the key keep the old ones as SECRETS_DECRYPT_KEY_1 / SECRETS_DECRYPT_SALT_1 (or WEBHOOK_SECRET_KEY_PREVIOUS / WEBHOOK_ENCRYPTION_SALT_PREVIOUS); refusing to start so that no secret is read or rewritten with the wrong key.') +
+            which,
         );
       }
       return {
@@ -498,18 +657,30 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
     value: string,
     strict = false,
   ): { value: string; changed: boolean } {
+    const table = what.slice(0, what.indexOf(' '));
     const opened = this.crypto.open(value);
-    if (opened?.slot === 'current') return { value, changed: false };
+    if (opened?.slot === 'current') {
+      tally(pass, table, 'active');
+      return { value, changed: false };
+    }
     if (opened) {
+      tally(pass, table, opened.keyId);
+      // A decrypt-only key is left in place by the start-up sweep: its
+      // values move when an admin runs the re-encryption job.
+      if (opened.slot === 'retired' && !pass.rotating) {
+        return { value, changed: false };
+      }
       return { value: this.crypto.encrypt(opened.plaintext), changed: true };
     }
     if (
       this.crypto.isEnvelope(value) ||
       (pass.rotating && (strict || looksEncrypted(value)))
     ) {
+      tally(pass, table, 'unreadable');
       pass.unreadable.push(what);
       return { value, changed: false };
     }
+    tally(pass, table, 'plaintext');
     if (strict) return { value, changed: false };
     return { value: this.crypto.encrypt(value), changed: true };
   }
@@ -605,6 +776,24 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
           data: { secret: s.value },
         });
         this.count(pass, 'webhooks', n);
+      }
+
+      // SAML identity providers' SP encryption keys: always encrypted too.
+      for (const key of await tx.samlBrokerEncryptionKey.findMany({
+        select: { id: true, privateKey: true },
+      })) {
+        const s = this.reseal(
+          pass,
+          `saml_broker_encryption_keys ${key.id} privateKey`,
+          key.privateKey,
+          true,
+        );
+        if (!s.changed || pass.dryRun) continue;
+        const { count: n } = await tx.samlBrokerEncryptionKey.updateMany({
+          where: { id: key.id, privateKey: key.privateKey },
+          data: { privateKey: s.value },
+        });
+        this.count(pass, 'saml_broker_encryption_keys', n);
       }
     }
 
@@ -792,7 +981,7 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
       },
       select: { id: true, type: true, secretKey: true, phoneNumber: true },
       orderBy: { id: 'asc' },
-      take: SWEEP_BATCH,
+      take: pass.batchSize ?? SWEEP_BATCH,
     });
     const seeds: CasRow[] = [];
     const phones: CasRow[] = [];
@@ -823,7 +1012,9 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
           (await casUpdate(tx, 'user_credentials', 'phone_number', phones)),
       );
     }
-    return rows.length === SWEEP_BATCH ? rows[rows.length - 1].id : undefined;
+    return rows.length === (pass.batchSize ?? SWEEP_BATCH)
+      ? rows[rows.length - 1].id
+      : undefined;
   }
 
   /** One batch of NHI private keys (always encrypted; rotation only). */
@@ -839,7 +1030,7 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
       },
       select: { id: true, privateKeyPem: true },
       orderBy: { id: 'asc' },
-      take: SWEEP_BATCH,
+      take: pass.batchSize ?? SWEEP_BATCH,
     });
     const keys: CasRow[] = [];
     for (const row of rows) {
@@ -858,7 +1049,9 @@ export class SecretsAtRestService implements OnApplicationBootstrap {
         await casUpdate(tx, 'nhi_credentials', 'private_key_pem', keys),
       );
     }
-    return rows.length === SWEEP_BATCH ? rows[rows.length - 1].id : undefined;
+    return rows.length === (pass.batchSize ?? SWEEP_BATCH)
+      ? rows[rows.length - 1].id
+      : undefined;
   }
 }
 
@@ -891,6 +1084,13 @@ async function casUpdate(
        SET ${Prisma.raw(`"${column}"`)} = v.next
       FROM (VALUES ${values}) AS v(id, prev, next)
      WHERE t.id = v.id AND t.${Prisma.raw(`"${column}"`)} = v.prev`;
+}
+
+/** Count one value of `table` under `key`, if the pass keeps a tally. */
+function tally(pass: Pass, table: string, key: string): void {
+  if (!pass.tally) return;
+  const counts = (pass.tally[table] ??= {});
+  counts[key] = (counts[key] ?? 0) + 1;
 }
 
 /** Which keys a value failed to decrypt with, for messages. */

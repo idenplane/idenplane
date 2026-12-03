@@ -4,6 +4,7 @@ import {
   ForbiddenException,
   Injectable,
   Logger,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
@@ -11,15 +12,26 @@ import type { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator.js';
 import { adminAuthenticationRequired } from './admin-api-key.guard.js';
 import {
+  fullRoutePaths,
   resolveAdminRoutePolicy,
   type AdminRoutePolicy,
 } from '../../admin-rbac/admin-route-policy.js';
+import {
+  decideKeyAccess,
+  routePermission,
+  type ApiKeyScope,
+  type RoutePermission,
+} from '../../admin-rbac/admin-permissions.js';
+import { AdminApiKeysService } from '../../admin-api-keys/admin-api-keys.service.js';
+import { resolveClientIp } from '../utils/proxy-ip.util.js';
 import {
   accessForMethod,
   decideAdminAccess,
   ADMIN_MFA_REFUSAL_MESSAGES,
   decideAdminMfa,
   isSuperAdmin,
+  SUPER_ADMIN,
+  type AdminAccess,
   type AdminPrincipal,
   type ResolvedRealm,
 } from '../../admin-rbac/admin-access-policy.js';
@@ -56,10 +68,17 @@ export type AuthorizedAdminRequest = Request & {
 export class AdminAuthorizationGuard implements CanActivate {
   private readonly logger = new Logger(AdminAuthorizationGuard.name);
   private readonly policies = new WeakMap<object, AdminRoutePolicy>();
+  private readonly permissions = new WeakMap<
+    object,
+    Map<string, RoutePermission>
+  >();
 
   constructor(
     private readonly reflector: Reflector,
     private readonly principals: AdminPrincipalService,
+    // Optional so that test modules without it keep compiling; it only
+    // records refused uses of scoped keys.
+    @Optional() private readonly scopedKeys?: AdminApiKeysService,
   ) {}
 
   private policyFor(controller: object, handler: object): AdminRoutePolicy {
@@ -69,6 +88,82 @@ export class AdminAuthorizationGuard implements CanActivate {
       this.policies.set(handler, policy);
     }
     return policy;
+  }
+
+  private permissionFor(
+    controller: object,
+    handler: object,
+    method: string,
+    policy: AdminRoutePolicy,
+  ): RoutePermission {
+    const key = method.toUpperCase();
+    let byMethod = this.permissions.get(handler);
+    if (!byMethod) {
+      byMethod = new Map();
+      this.permissions.set(handler, byMethod);
+    }
+    let permission = byMethod.get(key);
+    if (!permission) {
+      permission = routePermission(
+        method,
+        fullRoutePaths(controller, handler),
+        policy.scope,
+      );
+      byMethod.set(key, permission);
+    }
+    return permission;
+  }
+
+  /**
+   * A scoped admin API key: its permissions and realms decide, never a role
+   * (docs/docs/security/scoped-admin-api-keys.md). Deny by default: a route
+   * with no permission mapped is refused. A refusal is audited.
+   */
+  private async authorizeScopedKey(
+    request: AuthorizedAdminRequest,
+    key: ApiKeyScope,
+    controller: object,
+    handler: object,
+    policy: AdminRoutePolicy,
+    access: AdminAccess,
+  ): Promise<boolean> {
+    const method = request.method ?? 'POST';
+    const route = this.permissionFor(controller, handler, method, policy);
+
+    let realm: ResolvedRealm | null = null;
+    if (route.kind === 'permission' && policy.scope.kind === 'realm') {
+      const raw: unknown = request.params?.[policy.scope.param];
+      const value = Array.isArray(raw) ? (raw[0] as unknown) : raw;
+      realm =
+        typeof value === 'string' && value.length > 0
+          ? await this.principals.resolveRealm(value, policy.scope.lookup)
+          : null;
+    }
+
+    const decision = decideKeyAccess(key, route, access, policy.scope, realm);
+    if (!decision.allowed) {
+      this.logger.warn(
+        `Admin API key ${key.id} refused ${method} ${request.path}: ${decision.reason}`,
+      );
+      await this.scopedKeys?.recordDenied(key, {
+        reason: decision.reason,
+        method,
+        path: request.path,
+        permission: decision.permission,
+        ipAddress: resolveClientIp(request),
+      });
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'Forbidden',
+        code: 'admin_api_key_scope',
+        message: `This API key does not allow this action: ${decision.reason}`,
+      });
+    }
+    // Handlers and AdminRolesGuard behind this step read roles: the key's
+    // permissions were checked above and are finer than any role, so they
+    // see the API key's usual role.
+    if (request.adminUser) request.adminUser.roles = [SUPER_ADMIN];
+    return true;
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -114,6 +209,17 @@ export class AdminAuthorizationGuard implements CanActivate {
 
     // No method is not a read: fail closed.
     const access = accessForMethod(request.method ?? 'POST', policy);
+
+    if (principal.apiKey) {
+      return this.authorizeScopedKey(
+        request,
+        principal.apiKey,
+        controller,
+        handler,
+        policy,
+        access,
+      );
+    }
 
     let realm: ResolvedRealm | null = null;
     if (policy.scope.kind === 'realm' && !isSuperAdmin(principal)) {

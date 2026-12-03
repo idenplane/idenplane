@@ -78,6 +78,14 @@ describe('RealmDetailPage', () => {
     expect(await screen.findByText('Locale & Internationalization')).toBeInTheDocument();
   });
 
+  it('switches to the Client registration tab', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('General Settings');
+    await user.click(screen.getByRole('button', { name: 'Client registration' }));
+    expect(await screen.findByText('Dynamic Client Registration')).toBeInTheDocument();
+  });
+
   it('opens the delete confirmation dialog', async () => {
     const user = userEvent.setup();
     renderPage();

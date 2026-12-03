@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { AdminRealmLookup } from '../common/decorators/admin-access.decorator.js';
+import type { ApiKeyScope } from './admin-permissions.js';
 import {
   isAdminRole,
   MASTER_REALM,
@@ -20,6 +21,11 @@ export interface AuthenticatedAdmin {
   amr?: string[];
   /** The token's `auth_time` (seconds): when its factors were checked. */
   authTime?: number;
+  /**
+   * A scoped admin API key, as authentication just read it from the
+   * database. Its `userId` is `api-key:<key id>`.
+   */
+  apiKey?: ApiKeyScope;
 }
 
 /** Where the admin MFA requirement comes from. */
@@ -65,6 +71,17 @@ export class AdminPrincipalService {
   ) {}
 
   async load(admin: AuthenticatedAdmin): Promise<AdminPrincipal> {
+    if (admin.apiKey) {
+      // A scoped key: no role, only its permissions and realms.
+      return {
+        kind: 'api-key',
+        userId: admin.userId,
+        username: null,
+        roles: [],
+        realmIds: admin.apiKey.realmIds,
+        apiKey: admin.apiKey,
+      };
+    }
     if (admin.userId.startsWith(API_KEY_SUBJECT_PREFIX)) {
       const configured = !!this.config.get<string>('ADMIN_API_KEY');
       return {

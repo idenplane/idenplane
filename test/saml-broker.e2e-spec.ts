@@ -23,11 +23,19 @@ import {
 import {
   encodeResponse,
   makeFakeIdp,
+  newId,
   responseXml,
   type FakeIdp,
   type FakeResponseOptions,
 } from '../src/broker/saml/__mocks__/fake-saml-idp';
 import { spEndpoints } from '../src/broker/saml/saml-sp-messages';
+import {
+  buildLogoutRequest,
+  buildLogoutResponse,
+  readLogoutRequest,
+  redirectBindingUrl,
+} from '../src/saml/saml-messages';
+import { parseStrictXml } from '../src/saml/saml-request-verifier';
 import { SAML_BROKER_COOKIE } from '../src/broker/saml/saml-broker.service';
 import { routeSafeHttpThroughFetch } from './helpers/safe-http-via-fetch';
 
@@ -37,7 +45,8 @@ import { routeSafeHttpThroughFetch } from './helpers/safe-http-via-fetch';
  * fake IdP → a Response signed with the IdP's test key posted to the ACS →
  * back in the browser that started → signed in, linked, code issued. Also:
  * replay, another browser, account linking by trusted email, a flow's
- * `social` step, and the SP metadata.
+ * `social` step, and the SP metadata. Then encrypted assertions and Single
+ * Logout in both directions.
  */
 describe('SAML identity-provider broker (e2e)', () => {
   let app: INestApplication<App>;
@@ -643,6 +652,188 @@ describe('SAML identity-provider broker (e2e)', () => {
           where: { externalUserId: 'okta-flow-1' },
         }),
       ).toBe(1);
+    });
+  });
+
+  describe('encrypted assertions and Single Logout', () => {
+    const IDP_SLO = 'https://idp.example.test/saml/slo';
+    let encryptionCertificatePem: string;
+
+    beforeAll(async () => {
+      const provider = await ctx.prisma.identityProvider.findFirstOrThrow({
+        where: { realmId: seeded.realm.id, alias: ALIAS },
+      });
+      await ctx.prisma.identityProvider.update({
+        where: { id: provider.id },
+        data: {
+          samlConfig: {
+            ...(provider.samlConfig as Record<string, unknown>),
+            wantAssertionsEncrypted: true,
+            sloUrl: IDP_SLO,
+            sloBinding: 'redirect',
+          },
+        },
+      });
+      const metadata = await request(app.getHttpServer()).get(
+        `/realms/${REALM}/broker/${ALIAS}/saml/metadata`,
+      );
+      expect(metadata.text).toContain(
+        `<md:SingleLogoutService Binding="urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect" Location="${sp().sloUrl}"/>`,
+      );
+      const body =
+        /<md:KeyDescriptor use="encryption">[\s\S]*?<ds:X509Certificate>([^<]+)</.exec(
+          metadata.text,
+        )![1];
+      encryptionCertificatePem = `-----BEGIN CERTIFICATE-----\n${body.trim()}\n-----END CERTIFICATE-----\n`;
+    });
+
+    /** An encrypted sign-in; returns the browser, signed in. */
+    const signInEncrypted = async (nameId: string) => {
+      const browser = new Browser(app);
+      const { requestId, relayState } = await toIdp(browser);
+      // A plain assertion is refused: this provider requires encryption.
+      const plain = await postToAcs(
+        idpResponse(requestId, { nameId }),
+        relayState,
+      );
+      expect(plain.status).toBe(401);
+      const again = await toIdp(browser);
+      const acs = await postToAcs(
+        idpResponse(again.requestId, {
+          nameId,
+          assertionId: `_sess-${nameId}`,
+          attributes: { email: [`${nameId}@example.test`] },
+          encrypt: { certificatePem: encryptionCertificatePem },
+        }),
+        again.relayState,
+      );
+      expect(acs.status).toBe(303);
+      codeFrom(
+        (await browser.get(acs.headers['location'] as string)).headers[
+          'location'
+        ],
+      );
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(true);
+      return browser;
+    };
+
+    it('signs in with an encrypted assertion, then signs out at the IdP too (SP-initiated)', async () => {
+      const browser = await signInEncrypted('okta-slo-1');
+      const upstream = await ctx.prisma.samlBrokerSession.findFirst({
+        where: { nameId: 'okta-slo-1' },
+      });
+      expect(upstream).toMatchObject({
+        sessionIndex: '_sess-okta-slo-1',
+        bindingHash: null,
+      });
+      expect(upstream?.loginSessionId).toBeTruthy();
+
+      const out = await browser.get(`/realms/${REALM}/account/logout`);
+      expect(out.status).toBe(302);
+      const url = new URL(out.headers['location'] as string);
+      expect(`${url.origin}${url.pathname}`).toBe(IDP_SLO);
+      expect(url.searchParams.get('Signature')).toBeTruthy();
+      const logoutRequest = readLogoutRequest(
+        parseStrictXml(
+          inflateRawSync(
+            Buffer.from(
+              url.searchParams.get('SAMLRequest') as string,
+              'base64',
+            ),
+          ).toString('utf-8'),
+        ).documentElement,
+      );
+      expect(logoutRequest).toMatchObject({
+        issuer: sp().entityId,
+        nameId: 'okta-slo-1',
+        sessionIndexes: ['_sess-okta-slo-1'],
+      });
+      // The Idenplane session has already ended.
+      expect(
+        await ctx.prisma.loginSession.count({
+          where: { id: upstream!.loginSessionId! },
+        }),
+      ).toBe(0);
+
+      // The IdP answers; the browser lands on the signed-out page.
+      const answer = new URL(
+        redirectBindingUrl({
+          url: sp().sloUrl,
+          parameter: 'SAMLResponse',
+          xml: buildLogoutResponse({
+            id: newId(),
+            issueInstant: new Date(),
+            issuer: idp.entityId,
+            destination: sp().sloUrl,
+            inResponseTo: logoutRequest.id,
+            statusCode: 'urn:oasis:names:tc:SAML:2.0:status:Success',
+          }),
+          relayState: url.searchParams.get('RelayState'),
+          privateKeyPem: idp.privateKeyPem,
+        }),
+      );
+      const done = await browser.get(`${answer.pathname}${answer.search}`);
+      expect(done.status).toBe(303);
+      expect(done.headers['location']).toBe(
+        `/realms/${REALM}/login?signedOut=1`,
+      );
+    });
+
+    it('ends the session when the IdP signs the user out (IdP-initiated)', async () => {
+      const browser = await signInEncrypted('okta-slo-2');
+      const upstream = await ctx.prisma.samlBrokerSession.findFirstOrThrow({
+        where: { nameId: 'okta-slo-2' },
+      });
+      const logoutRequest = (signedBy: string) =>
+        new URL(
+          redirectBindingUrl({
+            url: sp().sloUrl,
+            parameter: 'SAMLRequest',
+            xml: buildLogoutRequest({
+              id: newId(),
+              issueInstant: new Date(),
+              issuer: idp.entityId,
+              destination: sp().sloUrl,
+              nameId: 'okta-slo-2',
+              nameIdFormat:
+                'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+              sessionIndex: '_sess-okta-slo-2',
+            }),
+            relayState: 'idp-state',
+            privateKeyPem: signedBy,
+          }),
+        );
+
+      // Signed by someone else: refused, the session stays.
+      const forged = logoutRequest((await makeFakeIdp()).privateKeyPem);
+      const refused = await request(app.getHttpServer()).get(
+        `${forged.pathname}${forged.search}`,
+      );
+      expect(refused.status).toBe(400);
+      expect(
+        await ctx.prisma.loginSession.count({
+          where: { id: upstream.loginSessionId! },
+        }),
+      ).toBe(1);
+
+      // From the IdP (a cross-site navigation in the same browser).
+      const genuine = logoutRequest(idp.privateKeyPem);
+      const res = await browser.get(`${genuine.pathname}${genuine.search}`);
+      expect(res.status).toBe(302);
+      const back = new URL(res.headers['location'] as string);
+      expect(`${back.origin}${back.pathname}`).toBe(IDP_SLO);
+      expect(back.searchParams.get('RelayState')).toBe('idp-state');
+      expect(back.searchParams.get('Signature')).toBeTruthy();
+      const xml = inflateRawSync(
+        Buffer.from(back.searchParams.get('SAMLResponse') as string, 'base64'),
+      ).toString('utf-8');
+      expect(xml).toContain('urn:oasis:names:tc:SAML:2.0:status:Success');
+      expect(
+        await ctx.prisma.loginSession.count({
+          where: { id: upstream.loginSessionId! },
+        }),
+      ).toBe(0);
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
     });
   });
 });

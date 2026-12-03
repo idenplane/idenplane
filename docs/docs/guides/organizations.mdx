@@ -65,6 +65,10 @@ The built-in mapper goes to the access token, the ID token and UserInfo (`access
 
 You can add the mapper to another client scope too (**Client Scopes → (scope) → Add Mapper**, type `oidc-organization-membership-mapper`); without an organization scope in the request, it lists all the user's organizations.
 
+## Letting organizations manage themselves
+
+The owners and admins of an organization can manage its members, invitations, domains, SSO connection and MFA requirement themselves in the account console. See [Organization admin portal](./organization-admin-portal.mdx).
+
 ## Requiring MFA for an organization's members
 
 With `requireMfa` on, every member of the organization must sign in with a second factor, as the realm's **Require MFA** setting does, even where the realm does not require it:

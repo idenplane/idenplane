@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const ClientSchema = z.object({
@@ -18,13 +18,14 @@ const ClientSchema = z.object({
 export type OidcClient = z.infer<typeof ClientSchema>;
 
 /**
- * Registers OAuth2/OIDC client MCP tools on `server`:
+ * Registers OAuth2/OIDC client MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_clients` (read-only) — List all clients registered in a realm.
  * - `create_client` (`[WRITE]`) — Register a new OAuth2/OIDC client in a realm.
  */
-export function registerClientTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerClientTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('clients:read').registerTool(
     'list_clients',
     {
       description:
@@ -41,7 +42,7 @@ export function registerClientTools(server: McpServer, client: IdenplaneClient):
     },
   );
 
-  server.registerTool(
+  gate.needs('clients:write').registerTool(
     'create_client',
     {
       description:

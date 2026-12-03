@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const RoleSchema = z.object({
@@ -14,14 +14,15 @@ const RoleSchema = z.object({
 export type Role = z.infer<typeof RoleSchema>;
 
 /**
- * Registers role MCP tools on `server`:
+ * Registers role MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_roles` (read-only) — List all realm roles defined in a realm.
  * - `assign_role` (`[WRITE]`) — Assign one or more realm roles to a user, additively
  *   (existing role assignments are preserved).
  */
-export function registerRoleTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerRoleTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('roles:read').registerTool(
     'list_roles',
     {
       description: 'List all realm roles defined in a realm.',
@@ -37,7 +38,7 @@ export function registerRoleTools(server: McpServer, client: IdenplaneClient): v
     },
   );
 
-  server.registerTool(
+  gate.needs('users:write').registerTool(
     'assign_role',
     {
       description:

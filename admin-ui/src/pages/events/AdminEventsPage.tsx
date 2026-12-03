@@ -5,7 +5,7 @@ import { getAdminEvents, verifyAdminEvents, type AdminEventChainVerification } f
 import { Alert } from '../../components/ui'
 
 const OPERATION_TYPES = ['CREATE', 'UPDATE', 'DELETE'] as const
-const RESOURCE_TYPES = ['USER', 'CLIENT', 'REALM', 'ROLE', 'GROUP', 'SCOPE', 'IDP'] as const
+const RESOURCE_TYPES = ['USER', 'CLIENT', 'CLIENT_INITIAL_ACCESS', 'REALM', 'ROLE', 'GROUP', 'SCOPE', 'IDP'] as const
 
 function formatDate(date: string) {
   return new Date(date).toLocaleString()
