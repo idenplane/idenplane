@@ -398,6 +398,7 @@ model Realm {
   nhiAuditLogs                NhiAuditLog[]
   consentCategories           ConsentCategory[]
   themes                      Theme[]
+  themeAssets                 ThemeAsset[]
   proxyApplications           ProxyApplication[]
   clientTlsCertificates       ClientTlsCertificate[]
   tlsTrustAnchors             RealmTlsTrustAnchor[]
@@ -3119,6 +3120,25 @@ model Theme {
   @@unique([realmId, name])
   @@index([realmId])
   @@map("themes")
+}
+
+/// A theme asset uploaded through the Admin API (a logo, a favicon...),
+/// served at /themes/uploads/{realmId}/{filename}. Kept in the database so
+/// every instance serves the same file; names are unique per upload and
+/// never change.
+model ThemeAsset {
+  id        String   @id @default(uuid())
+  realmId   String   @map("realm_id")
+  filename  String
+  mimeType  String   @map("mime_type")
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now()) @map("created_at")
+
+  realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
+
+  @@unique([realmId, filename])
+  @@map("theme_assets")
 }
 
 model ThemeVersion {

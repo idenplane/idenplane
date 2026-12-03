@@ -126,7 +126,8 @@ RUN chmod +x /docker-entrypoint.sh
 # them, and no layer copies them again just to change their owner (a
 # `chown -R /app` here added ~620 MB). The node user owns only what it writes:
 #   /app          the entrypoint writes prisma.config.js
-#   /app/uploads  uploaded theme assets
+#   /app/uploads  theme assets uploaded before 0.26.0 (now in the database;
+#                 copied in once at start)
 #   /app/backups  the default BACKUP_DIR for the upgrade flow
 #   /app/themes   (copied above with --chown) a mount point in the Helm chart
 RUN mkdir -p uploads backups && chown node:node /app uploads backups

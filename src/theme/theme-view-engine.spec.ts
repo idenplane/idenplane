@@ -103,6 +103,29 @@ describe('Theme view engine filesystem and configuration boundary', () => {
       }),
     ).rejects.toThrow('inside the configured themes directory');
   });
+  it('renders from a second themes directory (plugin themes) and still nowhere else', async () => {
+    const plugins = join(base, 'plugin-themes');
+    mkdirSync(join(plugins, 'teal'), { recursive: true });
+    writeFileSync(join(plugins, 'teal', 'page.hbs'), '<p>{{username}}</p>');
+    const both = createThemeViewEngine([root, plugins]);
+    expect(
+      await render(
+        join(plugins, 'teal', 'page.hbs'),
+        { username: '<b>' },
+        both,
+      ),
+    ).toBe('<p>&lt;b&gt;</p>');
+    // The first directory still answers relative names.
+    expect(await render('page.hbs', {}, both)).toContain('<h1>');
+    await expect(render(join(outside, 'secret.hbs'), {}, both)).rejects.toThrow(
+      'inside the configured themes directory',
+    );
+    // A link out of the second directory is refused too.
+    symlinkSync(outside, join(plugins, 'linked'), 'junction');
+    await expect(
+      render(join(plugins, 'linked', 'secret.hbs'), {}, both),
+    ).rejects.toThrow('inside the configured themes directory');
+  });
   it('rejects symlinks and junctions escaping the themes root', async () => {
     symlinkSync(outside, join(root, 'linked'), 'junction');
     await expect(render('linked/secret.hbs')).rejects.toThrow(

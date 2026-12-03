@@ -16,10 +16,12 @@ import { isIdentifyingType, type Receipt } from './flow-contracts.js';
  * The authentication factor each kind of receipt proves. Two receipts of
  * the same factor are one factor: a sign-in link and an emailed code both
  * prove control of the same mailbox, and a password plus an LDAP password
- * are both something the user knows.
+ * are both something the user knows. What an auth-provider plugin checks
+ * is not known, so it is a factor of its own that is never counted as a
+ * second factor.
  */
 export type AuthnFactor =
-  'knowledge' | 'device' | 'mailbox' | 'federated' | 'passkey';
+  'knowledge' | 'device' | 'mailbox' | 'federated' | 'passkey' | 'plugin';
 
 export const RECEIPT_FACTOR: Readonly<Record<Receipt['kind'], AuthnFactor>> = {
   password: 'knowledge',
@@ -30,6 +32,7 @@ export const RECEIPT_FACTOR: Readonly<Record<Receipt['kind'], AuthnFactor>> = {
   email_otp: 'mailbox',
   magic_link: 'mailbox',
   social: 'federated',
+  plugin: 'plugin',
 };
 
 /**

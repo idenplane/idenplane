@@ -1,0 +1,197 @@
+---
+id: plugins
+title: Plugins
+description: Extend Idenplane with plugins - a custom step for authentication flows (auth-provider), a theme realms can select (theme), event listeners and token enrichment - and how they are discovered, enabled and pinned.
+---
+
+# Plugins
+
+A plugin is a JavaScript module that the server loads at start. There are four types:
+
+| Type               | What the server does with it                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------ |
+| `auth-provider`    | Runs it as a step of a [custom auth flow](./auth-flows.mdx) (step type `plugin`)           |
+| `theme`            | Offers the theme it provides to realms, like a [custom theme](./custom-themes.mdx)         |
+| `event-listener`   | Calls it with the events it subscribes to (the event types [webhooks](./webhooks.mdx) use) |
+| `token-enrichment` | Lets it add claims to access tokens                                                        |
+
+## Installing and enabling
+
+A plugin is either a directory under `plugins/` in the server's working directory (with an `index.js`, `dist/index.js` or `index.ts` that exports the plugin as `default` or `plugin`), or an npm package named `idenplane-plugin-*`.
+
+1. **Pin the file.** `idenplane plugins hash --write` (or `--npm --write`) records the SHA-256 of each entry file in a manifest. In production (`NODE_ENV=production`) a plugin without a matching entry is not loaded.
+2. **Start the server.** A plugin seen for the first time is registered **disabled**, with its current hash.
+3. **Enable it**: `POST /admin/plugins/{name}/enable` (global admin), or the admin console's **Plugins** page. Enabling approves the current file. If the file changes later, the plugin is disabled at the next start until an admin enables it again.
+
+Every plugin type is invoked only while the plugin is enabled. Enabling, disabling and uninstalling apply to every instance (through the cache bus). A plugin runs **inside the server process**, with its privileges: install only code you trust and have reviewed.
+
+Only the entry file is pinned. Keep everything a plugin runs or serves in that file (bundle it), as the examples below do, so the hash covers it.
+
+:::note Several instances
+Plugins are part of the deployment: install the same plugin files on every instance (bake them into your image). Their enabled state and configuration are in the database, shared by all.
+:::
+
+## Auth-provider plugins
+
+An `auth-provider` plugin is a step of an authentication flow. The flow names it with a step of type `plugin`:
+
+```json
+{
+  "id": "site-code",
+  "type": "plugin",
+  "required": true,
+  "order": 2,
+  "config": { "plugin": "example-auth-provider" }
+}
+```
+
+The step's page (`plugin-step`) shows the fields the plugin declares; what the user enters is passed to `authenticate`, which answers with the account that passed:
+
+```typescript
+interface AuthProviderPlugin {
+  type: 'auth-provider';
+  name: string;
+  version: string;
+  displayName?: string; // the page's heading (default: the name)
+  fields?: Array<{
+    // default: one text field, "code"
+    name: string; // a letter, then letters, digits, _ or - (40 at most)
+    label: string;
+    type?: 'text' | 'password';
+    autocomplete?: string;
+  }>;
+  authenticate(
+    credentials: Record<string, string>, // only the declared fields
+    realm: string, // the realm's name
+    request: {
+      realmId: string;
+      realmName: string;
+      user: { id: string; username: string; email: string | null } | null; // from an earlier step
+      ipAddress: string;
+      config: Record<string, unknown>; // the plugin's stored configuration
+    },
+  ): Promise<{
+    success: boolean;
+    userId?: string;
+    error?: string;
+    locked?: boolean;
+  }>;
+}
+```
+
+What the server enforces:
+
+- **Enabled only.** A flow can be saved or bound with a `plugin` step only while the plugin is enabled, and every login checks again: disabling or uninstalling the plugin makes the binding fail closed (a `503` page), never fall back to the built-in login.
+- **Fail closed.** A plugin that throws, takes longer than 10 seconds, answers with something that is not a result, or reports success without a `userId` ends the login. So does a plugin that is not enabled on the instance that took the request.
+- **The account.** `userId` must be an enabled account of the realm. After an earlier step identified the user, it must be that user, or the login ends. A blocked IP is refused before the plugin is called, and a locked account after it answered, as on a passkey step.
+- **Refusals.** `success: false` is a failed step: the user sees _Invalid credentials_, the step's fallback (if any) may run, and a login ends after 5 failures. `error` is only logged. `locked: true` ends the login (no fallback).
+- **Isolation.** The plugin gets copies: the declared fields (strings of at most 2048 characters), the realm's name and a frozen request. It never gets the HTTP request, the session or the server's objects.
+- **Strength.** The step records no `amr` value and never counts as a second factor, since the server cannot know what the plugin checks. A flow that must reach MFA needs a `totp`, `email_otp` or `webauthn` step too (see [Strength](./auth-flows.mdx#strength-acr-and-methods-amr)).
+
+An example, in `plugins/example-auth-provider/index.js`: a step after the password that asks for a code set in the plugin's stored configuration (`siteCode`, in the `installed_plugins.config` column) or in `EXAMPLE_SITE_CODE`.
+
+```javascript title="plugins/example-auth-provider/index.js"
+const { timingSafeEqual, createHash } = require('crypto');
+const digest = (value) => createHash('sha256').update(String(value)).digest();
+
+const plugin = {
+  name: 'example-auth-provider',
+  version: '1.0.0',
+  type: 'auth-provider',
+  displayName: 'Site code',
+  fields: [
+    { name: 'code', label: 'Site code', type: 'password', autocomplete: 'off' },
+  ],
+
+  async authenticate(credentials, realm, request) {
+    if (!request.user)
+      return { success: false, error: 'no user identified before this step' };
+    const expected = request.config.siteCode ?? process.env.EXAMPLE_SITE_CODE;
+    if (typeof expected !== 'string' || !expected) {
+      return {
+        success: false,
+        locked: true,
+        error: 'siteCode is not configured',
+      };
+    }
+    return timingSafeEqual(digest(credentials.code), digest(expected))
+      ? { success: true, userId: request.user.id }
+      : { success: false, error: 'wrong site code' };
+  },
+};
+
+module.exports = plugin;
+```
+
+A custom theme can restyle the step's page with its own `login/templates/plugin-step.hbs`; it posts the fields as `fields[<name>]` to `/realms/{realm}/login/plugin`, with the `_csrf` field.
+
+## Theme plugins
+
+A `theme` plugin provides a theme. Once it is enabled, realms select it by its `themeName`, like a theme of the themes directory:
+
+```typescript
+interface ThemePlugin {
+  type: 'theme';
+  name: string;
+  version: string;
+  themeName: string; // lowercase letters, digits and "-"
+  getTheme(): PluginThemeBundle | Promise<PluginThemeBundle>;
+}
+
+interface PluginThemeBundle {
+  displayName?: string;
+  description?: string;
+  parent?: string | null; // default "idenplane"
+  colors?: Record<string, string>; // the keys of a theme.json "colors"
+  css?: { login?: string[]; account?: string[]; email?: string[] }; // under <type>/resources/
+  files: Record<string, string | Uint8Array>; // by path, in the layout of a theme directory
+}
+```
+
+`files` holds `<type>/templates/<name>.hbs` (and `<type>/templates/layouts/main.hbs`), `<type>/messages/messages_<locale>.properties` and `<type>/resources/<file>`, where `<type>` is `login`, `account` or `email`. Templates and message bundles are text; images may be bytes.
+
+When the plugin is enabled (at start, or by an admin on any instance), the server:
+
+1. calls `getTheme()` (10 seconds at most);
+2. checks the result like an uploaded theme asset, and more: only the paths above; resources must be stylesheets or images of the types an upload accepts (PNG, JPEG, GIF, SVG, WebP); at most 5 MB a file (the upload limit), 20 MB and 200 files in all; templates must parse as Handlebars; colours must be colours; the `css` files must be in the theme; the `parent` must be loaded; and the name must not be taken by a theme of the themes directory or another plugin;
+3. writes the files to a private directory of this process (under the OS temp directory) and registers the theme.
+
+From then on it is resolved exactly like a theme of the themes directory: templates along the `parent` chain, rendered by the same view engine and template sandbox (fixed Handlebars options, no prototype access, templates only from the themes directories), the same message bundles, and resources at `/themes/{themeName}/{type}/resources/...` (with the inert headers uploaded assets get). A theme that fails a check is not loaded and the server logs every reason; nothing else changes. When the plugin is disabled or uninstalled, the theme is removed, and realms that selected it get `idenplane`.
+
+An example, in `plugins/example-theme/index.js`:
+
+```javascript title="plugins/example-theme/index.js"
+const plugin = {
+  name: 'example-theme',
+  version: '1.0.0',
+  type: 'theme',
+  themeName: 'example-teal',
+  getTheme() {
+    return {
+      displayName: 'Example Teal',
+      parent: 'idenplane',
+      colors: { primaryColor: '#0f766e' },
+      css: { login: ['css/teal.css'] },
+      files: {
+        'login/resources/css/teal.css':
+          '.auth-card { border-top: 4px solid #0f766e; }\n',
+        'login/messages/messages_en.properties': 'loginSignIn=Continue\n',
+      },
+    };
+  },
+};
+
+module.exports = plugin;
+```
+
+Then select it for a realm:
+
+```bash
+curl -X PUT https://auth.example.com/admin/realms/my-realm \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"loginTheme": "example-teal"}'
+```
+
+## Event listeners and token enrichment
+
+An `event-listener` plugin declares `subscribedEvents` (event types, or `*`) and gets `onEvent(event)` for each; a `token-enrichment` plugin gets `enrichToken(payload, user, realm)` and returns the payload to sign. An error in either is logged and ignored: the event goes on, and the token keeps the previous payload. See `plugins/example-event-logger` and `plugins/example-token-enrichment`.

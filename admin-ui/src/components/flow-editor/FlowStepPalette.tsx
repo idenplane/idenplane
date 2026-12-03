@@ -13,6 +13,7 @@ const ALL_STEP_TYPES: StepType[] = [
   'ldap',
   'email_otp',
   'magic_link',
+  'plugin',
   'consent',
 ];
 
@@ -25,6 +26,7 @@ const SUPPORTED_STEP_TYPES: ReadonlySet<StepType> = new Set([
   'email_otp',
   'magic_link',
   'social',
+  'plugin',
 ]);
 
 export default function FlowStepPalette({ onAddStep }: FlowStepPaletteProps) {

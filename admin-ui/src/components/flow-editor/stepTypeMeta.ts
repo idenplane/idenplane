@@ -44,6 +44,11 @@ export const STEP_TYPE_META: Record<StepType, StepMeta> = {
     icon: '🔗',
     color: 'bg-info-soft border-info-soft',
   },
+  plugin: {
+    label: 'Plugin',
+    icon: '🧩',
+    color: 'bg-accent-soft border-accent-soft',
+  },
   consent: {
     label: 'Consent',
     icon: '✅',

@@ -67,6 +67,9 @@ const mockPrisma = {
   identityProvider: {
     findMany: jest.fn().mockResolvedValue([]),
   },
+  installedPlugin: {
+    findMany: jest.fn().mockResolvedValue([]),
+  },
   $transaction: jest.fn(),
 };
 
@@ -84,6 +87,8 @@ describe('AuthFlowService', () => {
     jest.resetAllMocks();
     // The realm's identity providers, for social steps (none by default).
     mockPrisma.identityProvider.findMany.mockResolvedValue([]);
+    // The enabled auth-provider plugins, for plugin steps (none by default).
+    mockPrisma.installedPlugin.findMany.mockResolvedValue([]);
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [

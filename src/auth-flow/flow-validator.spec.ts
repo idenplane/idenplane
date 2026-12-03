@@ -777,3 +777,74 @@ describe('validateFlowSteps: email_otp, magic_link and social', () => {
     ).toEqual([]);
   });
 });
+
+describe('validateFlowSteps: plugin (auth-provider) steps', () => {
+  const plugin = (id: string, order: number, over: RawStep = {}) =>
+    step(id, order, {
+      type: 'plugin',
+      config: { plugin: 'hardware-token' },
+      ...over,
+    });
+  const context = {
+    identityProviderAliases: new Set<string>(),
+    authProviderPlugins: new Set(['hardware-token']),
+  };
+
+  it.each<[string, unknown]>([
+    ['a plugin step first (it identifies)', [plugin('p', 1)]],
+    ['password then a plugin step', [pw(), plugin('p', 2)]],
+    [
+      'a plugin step falling back to password',
+      [plugin('p', 1, { fallbackStepId: 'pw' }), step('pw', 2)],
+    ],
+  ])('%s', (_name, steps) => {
+    expect(validateFlowSteps(steps, context)).toEqual([]);
+  });
+
+  it('needs the name of the plugin', () => {
+    for (const config of [undefined, null, {}]) {
+      expect(
+        validateFlowSteps([step('p', 1, { type: 'plugin', config })]),
+      ).toEqual([
+        expect.objectContaining({
+          code: 'config_missing_key',
+          path: 'steps[0].config.plugin',
+        }),
+      ]);
+    }
+    expect(
+      codes(validateFlowSteps([plugin('p', 1, { config: { plugin: 7 } })])),
+    ).toEqual(['config_invalid_value']);
+    expect(
+      codes(
+        validateFlowSteps([
+          plugin('p', 1, { config: { plugin: 'x', other: 1 } }),
+        ]),
+      ),
+    ).toEqual(['config_unknown_key']);
+  });
+
+  it('refuses a plugin that is not an enabled auth-provider plugin', () => {
+    expect(
+      validateFlowSteps(
+        [plugin('p', 1, { config: { plugin: 'other' } })],
+        context,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        code: 'plugin_not_found',
+        path: 'steps[0].config.plugin',
+      }),
+    ]);
+    // A realm context without any enabled plugin refuses every one.
+    expect(
+      codes(
+        validateFlowSteps([plugin('p', 1)], {
+          identityProviderAliases: new Set<string>(),
+        }),
+      ),
+    ).toEqual(['plugin_not_found']);
+    // Without a realm context (pure use) the name is not looked up.
+    expect(validateFlowSteps([plugin('p', 1)])).toEqual([]);
+  });
+});

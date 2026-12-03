@@ -91,6 +91,7 @@ import {
   EmailOtpDto,
   LoginDto,
   MagicLinkSendDto,
+  PluginStepDto,
   TotpDto,
   ChangePasswordDto,
   ForgotPasswordDto,
@@ -564,6 +565,38 @@ export class LoginController {
       await this.flowRuntime.dispatch(
         realm,
         { endpoint: 'email_otp', code: body.code },
+        req,
+        res,
+      )
+    ) {
+      return;
+    }
+    this.noSignInInProgress(realm, req, res);
+  }
+
+  /** `plugin` step: the fields an auth-provider plugin asks for. */
+  @Post('login/plugin')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async verifyFlowPluginStep(
+    @CurrentRealm() realm: Realm,
+    @Body() body: PluginStepDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    // Only string values; the plugin's declaration picks the names.
+    const fields: Record<string, string> = Object.create(null) as Record<
+      string,
+      string
+    >;
+    for (const [name, value] of Object.entries(body.fields ?? {})) {
+      if (typeof value === 'string') fields[name] = value;
+    }
+    if (
+      await this.flowRuntime.dispatch(
+        realm,
+        { endpoint: 'plugin', fields },
         req,
         res,
       )

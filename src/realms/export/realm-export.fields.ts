@@ -1059,4 +1059,6 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     'which roles, groups and attributes a mapper gave which user (so a FORCE mapper takes back only those); per-user state, recorded again at the next sign-in',
   UserConsentHistory: LOG,
   ThemeVersion: 'theme version history; only the current theme is exported',
+  ThemeAsset:
+    'uploaded theme images (binary); not in the export, like the files on disk were before',
 };

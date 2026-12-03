@@ -74,10 +74,12 @@ export class FlowBindingResolver {
     }
 
     // Against the realm as it is now: a social step whose identity provider
-    // was deleted or disabled makes the binding misconfigured (fail closed).
+    // was deleted or disabled, or a plugin step whose auth-provider plugin
+    // was disabled or uninstalled, makes the binding misconfigured (fail
+    // closed).
     const errors = validateFlowSteps(
       flow.steps,
-      hasSocialStep(flow.steps)
+      hasStepBackedByRealm(flow.steps)
         ? await loadFlowValidationContext(this.prisma, realm.id)
         : undefined,
     );
@@ -95,15 +97,18 @@ export class FlowBindingResolver {
   }
 }
 
-/** Whether a stored flow has a social step (which the realm must back). */
-function hasSocialStep(steps: unknown): boolean {
+/**
+ * Whether a stored flow has a social or plugin step (which an enabled
+ * identity provider or auth-provider plugin must back).
+ */
+function hasStepBackedByRealm(steps: unknown): boolean {
   return (
     Array.isArray(steps) &&
     steps.some(
       (s: unknown) =>
         !!s &&
         typeof s === 'object' &&
-        (s as { type?: unknown }).type === 'social',
+        ['social', 'plugin'].includes(String((s as { type?: unknown }).type)),
     )
   );
 }

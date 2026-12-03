@@ -292,6 +292,7 @@ describe('flow contracts', () => {
       email_otp: 'email_otp',
       magic_link: 'magic_link',
       social: 'social',
+      plugin: 'plugin',
     });
   });
 
@@ -306,6 +307,7 @@ describe('flow contracts', () => {
       webauthn: { identifying: true, amr: ['hwk'], acrAlone: ACR_WEBAUTHN },
       magic_link: { identifying: true, amr: ['otp'], acrAlone: ACR_PASSWORD },
       social: { identifying: true, amr: [], acrAlone: ACR_PASSWORD },
+      plugin: { identifying: true, amr: [], acrAlone: ACR_PASSWORD },
       totp: { identifying: false, amr: ['otp'], acrAlone: null },
       email_otp: { identifying: false, amr: ['otp'], acrAlone: null },
     };
