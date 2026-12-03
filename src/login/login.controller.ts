@@ -101,6 +101,7 @@ import {
   themeMessage,
   type ThemeMessage,
 } from '../theme/server-messages.js';
+import { LdapWriteService } from '../user-federation/ldap-write.service.js';
 import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
 @ApiExcludeController()
@@ -137,6 +138,7 @@ export class LoginController {
     private readonly loginCaptcha: LoginCaptchaService,
     private readonly homeRealm: OrganizationHomeRealmService,
     @Optional() private readonly i18n?: I18nService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
@@ -1939,8 +1941,44 @@ export class LoginController {
     // The hash being replaced, for the password history.
     const previous = await this.prisma.user.findUnique({
       where: { id: result.userId },
-      select: { passwordHash: true, passwordAlgorithm: true },
+      select: {
+        id: true,
+        username: true,
+        federationLink: true,
+        federationExternalId: true,
+        passwordHash: true,
+        passwordAlgorithm: true,
+      },
     });
+
+    // A user of a WRITABLE LDAP provider: the new password is set in LDAP,
+    // never stored here. If LDAP refuses it, nothing changes (the link is
+    // used up: the user asks for another).
+    if (
+      previous?.federationLink &&
+      !previous.passwordHash &&
+      this.ldapWrite &&
+      (await this.ldapWrite.writableProvider(previous))
+    ) {
+      try {
+        await this.ldapWrite.writePassword(previous, password);
+      } catch (err) {
+        this.logger.warn(
+          `Password reset of user ${previous.id} not written to LDAP: ${(err as Error).message}`,
+        );
+        return res.redirect(
+          `/realms/${realm.name}/forgot-password?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
+        );
+      }
+      await this.sessions.revokeAllUserSessions(realm, previous.id);
+      void this.eventsService.recordLoginEvent({
+        realmId: realm.id,
+        type: LoginEventType.PASSWORD_RESET,
+        userId: previous.id,
+      });
+      const done = encodeURIComponent(serverText('msgPasswordResetDone'));
+      return res.redirect(`/realms/${realm.name}/login?info=${done}`);
+    }
 
     const passwordHash = await this.crypto.hashPassword(password);
     await this.prisma.user.update({

@@ -109,6 +109,51 @@ describe('NhiOAuthClientPanel', () => {
     expect(deleted).toBe(true);
   });
 
+  it('shows a secret-authenticated client without the certificate warning', async () => {
+    server.use(
+      http.get(BASE, () =>
+        HttpResponse.json({
+          id: 'c-2',
+          clientId: 'nhi-secret',
+          name: 'worker',
+          enabled: true,
+          clientType: 'CONFIDENTIAL',
+          grantTypes: ['client_credentials'],
+          tokenEndpointAuthMethod: 'client_secret_basic',
+          tlsClientCertificateBoundAccessTokens: false,
+          nhiIdentityId: 'nhi-1',
+          tokenEndpoint: '/realms/test-realm/protocol/openid-connect/token',
+          mtlsClientAuthEnabled: false,
+          createdAt: '2026-11-13T00:00:00.000Z',
+        }),
+      ),
+    );
+    renderPanel();
+    await screen.findByText('nhi-secret');
+    expect(screen.getByText(/OAuth credential secret, HTTP Basic/)).toBeInTheDocument();
+    expect(screen.getByText(/not bound to a certificate/i)).toBeInTheDocument();
+    // The realm's mTLS flag does not matter to a secret-authenticated client.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('offers the OAUTH credential secret methods', async () => {
+    let sent: unknown;
+    server.use(
+      http.post(BASE, async ({ request }) => {
+        sent = await request.json();
+        return HttpResponse.json({ statusCode: 400, message: 'no OAUTH credential' }, { status: 400 });
+      }),
+    );
+    renderPanel();
+    await screen.findByText(/has no OAuth client/i);
+    fireEvent.change(screen.getByLabelText(/authentication/i), {
+      target: { value: 'client_secret_post' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /create oauth client/i }));
+    await screen.findByRole('alert');
+    expect(sent).toEqual({ tokenEndpointAuthMethod: 'client_secret_post' });
+  });
+
   it('is read-only for a decommissioned identity', async () => {
     renderPanel(true);
     await screen.findByText(/has no OAuth client/i);

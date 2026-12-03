@@ -65,6 +65,11 @@ export interface ClientAssertionInput {
   assertion: unknown;
   /** The client being authenticated: `iss` and `sub` must both be it. */
   clientId: string;
+  /**
+   * The `iss` to require instead of `clientId`, for an assertion whose
+   * issuer is not its subject (the NHI JWT grant, RFC 7523 §2.1).
+   */
+  issuer?: string;
   /** Accepted `aud` values: the token endpoint URL and the issuer. */
   audiences: readonly string[];
   keys: ClientKeyResolver;
@@ -132,7 +137,7 @@ export function checkAssertionClaims(
   if (!(CLIENT_ASSERTION_ALGORITHMS as readonly unknown[]).includes(alg)) {
     throw new ClientAssertionError('algorithm_not_allowed');
   }
-  if (claims['iss'] !== input.clientId) {
+  if (claims['iss'] !== (input.issuer ?? input.clientId)) {
     throw new ClientAssertionError('issuer_mismatch');
   }
   if (claims['sub'] !== input.clientId) {

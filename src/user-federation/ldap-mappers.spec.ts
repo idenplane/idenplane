@@ -49,6 +49,30 @@ describe('LDAP mappers', () => {
   });
 
   describe('parseGroupMapperConfig', () => {
+    it('checks nestedGroups', () => {
+      const parse = (config: Record<string, unknown>) =>
+        parseGroupMapperConfig({
+          ldapAttribute: '',
+          config: { groupsDn: 'ou=groups', ...config },
+        });
+      expect(parse({ nestedGroups: true }).config?.nestedGroups).toBe(true);
+      expect(parse({ nestedGroups: 'yes' }).problems).toEqual([
+        'config.nestedGroups must be true or false',
+      ]);
+      expect(
+        parse({ nestedGroups: true, membershipAttrType: 'UID' }).problems,
+      ).toEqual([
+        'config.nestedGroups needs DN membership: a UID member cannot name a group',
+      ]);
+      expect(
+        parse({
+          nestedGroups: true,
+          retrieveStrategy: 'memberOf',
+          membershipAttrType: 'UID',
+        }).problems,
+      ).toEqual([]);
+    });
+
     it('fills the defaults (groupOfNames, cn, member, DN)', () => {
       expect(
         parseGroupMapperConfig({
@@ -65,6 +89,7 @@ describe('LDAP mappers', () => {
           retrieveStrategy: 'member',
           membershipLdapAttr: 'member',
           membershipAttrType: 'DN',
+          nestedGroups: false,
         },
       });
     });

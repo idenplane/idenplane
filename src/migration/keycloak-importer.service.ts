@@ -38,6 +38,11 @@ import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { keycloakOtp } from './keycloak-credentials.js';
 import { totpSecret } from '../mfa/totp-secret.js';
+import {
+  KEYCLOAK_USER_STORAGE,
+  keycloakLdapProviders,
+} from './keycloak-ldap.js';
+import { federationSecrets } from '../user-federation/federation-secrets.js';
 
 type PrismaTx = Prisma.TransactionClient;
 
@@ -190,8 +195,15 @@ export class KeycloakImporterService {
       await this.importClients(data, realmId, report, true);
       await this.importClientRoles(data, realmId, report, true);
       const users = new Map<string, string | null>();
+      const federations = await this.importUserFederations(
+        data,
+        realmId,
+        report,
+        true,
+      );
       await this.importUsers(data, realmId, report, true, undefined, {
         users,
+        federations,
       });
       const aliases = await this.importIdentityProviders(
         data,
@@ -250,10 +262,18 @@ export class KeycloakImporterService {
             tx,
           );
           const users = new Map<string, string | null>();
+          const federations = await this.importUserFederations(
+            data,
+            realmId,
+            report,
+            false,
+            tx,
+          );
           await this.importUsers(data, realmId, report, false, tx, {
             groupIds,
             findRole,
             users,
+            federations,
           });
           const aliases = await this.importIdentityProviders(
             data,
@@ -926,6 +946,73 @@ export class KeycloakImporterService {
     }
   }
 
+  /**
+   * Keycloak's LDAP providers and their mappers (see keycloak-ldap.ts).
+   * Returns the ids of the providers created by Keycloak component id, so
+   * the imported users stay linked to them.
+   */
+  private async importUserFederations(
+    data: KeycloakRealmExport,
+    realmId: string,
+    report: MigrationReport,
+    dryRun: boolean,
+    tx?: PrismaTx,
+  ): Promise<Map<string, string>> {
+    const db = tx ?? this.prisma;
+    const ids = new Map<string, string>();
+    if (!data.components?.[KEYCLOAK_USER_STORAGE]?.length) return ids;
+    const custom = new Set(
+      dryRun
+        ? []
+        : (
+            await db.customAttribute.findMany({
+              where: { realmId },
+              select: { name: true },
+            })
+          ).map((a) => a.name),
+    );
+    for (const provider of keycloakLdapProviders(data, custom)) {
+      for (const message of provider.warnings) {
+        report.warnings.push({ entity: 'userFederation', message });
+      }
+      const existing = dryRun
+        ? null
+        : await db.userFederation.findUnique({
+            where: { realmId_name: { realmId, name: provider.name } },
+          });
+      if (existing) {
+        report.summary.userFederations.skipped++;
+        if (provider.componentId) ids.set(provider.componentId, existing.id);
+        continue;
+      }
+      if (!dryRun) {
+        const created = await db.userFederation.create({
+          data: {
+            realmId,
+            name: provider.name,
+            providerType: 'ldap',
+            ...provider.data,
+            bindCredential: provider.bindCredential
+              ? federationSecrets.forCreate(
+                  this.crypto,
+                  provider.bindCredential,
+                )
+              : '',
+            mappers: {
+              create: provider.mappers.map((m) => ({
+                ...m,
+                config: m.config as Prisma.InputJsonValue,
+              })),
+            },
+          },
+        });
+        if (provider.componentId) ids.set(provider.componentId, created.id);
+      }
+      report.summary.userFederations.created++;
+    }
+    return ids;
+  }
+
   private async importUsers(
     data: KeycloakRealmExport,
     realmId: string,
@@ -937,6 +1024,8 @@ export class KeycloakImporterService {
       findRole?: (ref: KeycloakRoleRef) => Promise<string | null>;
       /** Filled in: username → id of each user created (null in a dry run). */
       users: Map<string, string | null>;
+      /** Keycloak LDAP component id → id of the provider imported. */
+      federations?: Map<string, string>;
     },
   ): Promise<void> {
     const db = tx ?? this.prisma;
@@ -983,6 +1072,18 @@ export class KeycloakImporterService {
               emailVerified: user.emailVerified ?? false,
               passwordHash: hash,
               passwordAlgorithm: algorithm,
+              // A user from an LDAP provider stays linked to it, by the
+              // entry's UUID (Keycloak's LDAP_ID attribute).
+              ...(user.federationLink &&
+              mappings.federations?.get(user.federationLink)
+                ? {
+                    federationLink: mappings.federations.get(
+                      user.federationLink,
+                    ),
+                    federationExternalId:
+                      user.attributes?.['LDAP_ID']?.[0] || null,
+                  }
+                : {}),
               // Keycloak keeps the user's language in the `locale` attribute.
               locale: normalizeLocaleTag(
                 user.attributes?.['locale']?.[0] ?? '',

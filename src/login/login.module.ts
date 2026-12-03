@@ -8,6 +8,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
 import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 import { MagicLinkModule } from '../magic-link/magic-link.module.js';
 import { PasswordlessLoginController } from './passwordless-login.controller.js';
@@ -23,6 +24,7 @@ import { PasswordlessLoginService } from './passwordless-login.service.js';
     AuthFlowRuntimeModule,
     CaptchaModule,
     SessionsModule,
+    LdapWriteModule,
     OrganizationsCoreModule,
     MagicLinkModule,
   ],

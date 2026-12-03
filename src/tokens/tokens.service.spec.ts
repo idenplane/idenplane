@@ -231,6 +231,134 @@ describe('TokensService', () => {
       });
     });
 
+    describe('token of an NHI identity (API_KEY, JWT or OAUTH credential)', () => {
+      const token = (over: Record<string, unknown> = {}) => ({
+        sub: 'nhi:nhi-1',
+        azp: 'nhi:nhi-1',
+        client_id: 'nhi:nhi-1',
+        aud: 'nhi:nhi-1',
+        scope: 'orders:read',
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        nhi_cid: 'cred-1',
+        ...over,
+      });
+      const liveCredential = (over: Record<string, unknown> = {}) => ({
+        enabled: true,
+        revoked: false,
+        expiresAt: null,
+        certNotBefore: null,
+        certNotAfter: null,
+        supersededById: null,
+        rotationGraceUntil: null,
+        nhiIdentity: { enabled: true, lifecycleStatus: 'ACTIVE' },
+        ...over,
+      });
+
+      beforeEach(() => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        prisma.client.findUnique.mockResolvedValue(null);
+      });
+
+      it('is active while its credential authenticates, without a user lookup', async () => {
+        jwkService.verifyJwt.mockResolvedValue(token());
+        prisma.nhiCredential.findFirst.mockResolvedValue(liveCredential());
+
+        const result = await service.introspect(mockRealm, 'nhi-token');
+
+        expect(result).toMatchObject({
+          active: true,
+          sub: 'nhi:nhi-1',
+          client_id: 'nhi:nhi-1',
+          scope: 'orders:read',
+        });
+        expect(prisma.nhiCredential.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              id: 'cred-1',
+              realmId: mockRealm.id,
+              nhiIdentityId: 'nhi-1',
+            },
+          }),
+        );
+        expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the credential is revoked', liveCredential({ revoked: true })],
+        ['the credential is disabled', liveCredential({ enabled: false })],
+        [
+          'the credential has expired',
+          liveCredential({ expiresAt: new Date(Date.now() - 1000) }),
+        ],
+        [
+          'the identity is suspended',
+          liveCredential({
+            nhiIdentity: { enabled: true, lifecycleStatus: 'SUSPENDED' },
+          }),
+        ],
+        ['the credential is gone', null],
+      ])('is inactive once %s', async (_n, row) => {
+        jwkService.verifyJwt.mockResolvedValue(token());
+        prisma.nhiCredential.findFirst.mockResolvedValue(row);
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toEqual({ active: false });
+      });
+
+      it('is inactive without nhi_cid', async () => {
+        jwkService.verifyJwt.mockResolvedValue(token({ nhi_cid: undefined }));
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toEqual({ active: false });
+        expect(prisma.nhiCredential.findFirst).not.toHaveBeenCalled();
+      });
+
+      it("an OAUTH token is active while the identity's client is enabled", async () => {
+        jwkService.verifyJwt.mockResolvedValue(
+          token({
+            azp: 'nhi-worker',
+            client_id: 'nhi-worker',
+            aud: 'nhi-worker',
+          }),
+        );
+        prisma.nhiCredential.findFirst.mockResolvedValue(liveCredential());
+        prisma.client.findUnique.mockResolvedValue({
+          id: 'c-1',
+          clientId: 'nhi-worker',
+          enabled: true,
+          nhiIdentityId: 'nhi-1',
+        });
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toMatchObject({ active: true, client_id: 'nhi-worker' });
+
+        prisma.client.findUnique.mockResolvedValue({
+          id: 'c-1',
+          clientId: 'nhi-worker',
+          enabled: false,
+          nhiIdentityId: 'nhi-1',
+        });
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toEqual({ active: false });
+      });
+
+      it('is inactive when azp names a client of another identity', async () => {
+        jwkService.verifyJwt.mockResolvedValue(token({ azp: 'nhi-other' }));
+        prisma.nhiCredential.findFirst.mockResolvedValue(liveCredential());
+        prisma.client.findUnique.mockResolvedValue({
+          id: 'c-2',
+          clientId: 'nhi-other',
+          enabled: true,
+          nhiIdentityId: 'nhi-2',
+        });
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toEqual({ active: false });
+      });
+    });
+
     describe('token of an NHI-backed client (RFC 8705 NHI binding)', () => {
       const nhiToken = (cnf: unknown = { 'x5t#S256': 'thumb' }) => ({
         sub: 'client-db-id',

@@ -329,6 +329,16 @@ secrets:
   # secretsKms.vault.tokenFile is used. With existingSecret, put
   # SECRETS_KMS_VAULT_TOKEN in that Secret instead.
   SECRETS_KMS_VAULT_TOKEN: ''
+  # Bearer token that reads the Prometheus metrics at GET /metrics and
+  # nothing else (at least 32 characters). Empty: generated on first install
+  # and kept on upgrades when serviceMonitor.enabled, else /metrics stays off
+  # (GET /admin/metrics with admin credentials works either way). With
+  # existingSecret, put METRICS_TOKEN in that Secret instead.
+  METRICS_TOKEN: ''
+  # Headers for the OTLP collector when tracing.enabled, e.g.
+  # "authorization=Bearer <token>". Never generated. With existingSecret, put
+  # OTEL_EXPORTER_OTLP_HEADERS in that Secret instead.
+  OTEL_EXPORTER_OTLP_HEADERS: ''
 
   # Database connection string. When postgresql.enabled is true the chart
   # auto-constructs this from the postgresql sub-chart credentials; set an
@@ -346,6 +356,45 @@ secrets:
 
   # Redis Sentinel master name.
   REDIS_SENTINEL_NAME: ''
+
+# ── Metrics: Prometheus ServiceMonitor ────────────────────────────────────────
+# Renders a ServiceMonitor (Prometheus Operator, kube-prometheus-stack) that
+# scrapes GET /metrics on the Service with the metrics token
+# (secrets.METRICS_TOKEN, generated when empty). Needs the ServiceMonitor CRD.
+# With networkPolicy.enabled and networkPolicy.ingress.from set, also allow
+# Prometheus in networkPolicy.ingress.extraRules. In cluster mode
+# (WEB_CONCURRENCY) each pod answers for all of its workers.
+serviceMonitor:
+  enabled: false
+  # Labels your Prometheus selects ServiceMonitors by, e.g.
+  #   release: kube-prometheus-stack
+  labels: {}
+  annotations: {}
+  interval: 30s
+  scrapeTimeout: 10s
+
+# ── Tracing: OpenTelemetry ────────────────────────────────────────────────────
+# Sends traces (HTTP requests, database queries, outgoing calls, Redis) to an
+# OpenTelemetry collector over OTLP/HTTP, and adds trace_id / span_id to the
+# logs. W3C traceparent headers are honoured and passed on. Collector
+# credentials go in secrets.OTEL_EXPORTER_OTLP_HEADERS. Any other OTEL_*
+# variable can be set through secrets.existingSecret. Allow egress to the
+# collector when networkPolicy.enabled.
+tracing:
+  enabled: false
+  # The collector's OTLP/HTTP base URL; /v1/traces is appended. Empty:
+  # http://localhost:4318 (a collector sidecar).
+  #   endpoint: http://otel-collector.observability:4318
+  endpoint: ''
+  # service.name of the spans. Empty: idenplane.
+  serviceName: ''
+  # always_on, always_off, traceidratio, parentbased_always_on (default),
+  # parentbased_always_off or parentbased_traceidratio.
+  sampler: parentbased_always_on
+  # For the ratio samplers: the share of traces kept, as a string ('0.1').
+  samplerArg: ''
+  # OTEL_RESOURCE_ATTRIBUTES, e.g. deployment.environment=production
+  resourceAttributes: ''
 
 # ── Secrets at rest: external KMS (optional) ───────────────────────────────────
 # Envelope encryption: stored secrets are encrypted with a data key that the

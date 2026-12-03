@@ -1,4 +1,5 @@
 import { AccountController } from './account.controller.js';
+import { serverText } from '../theme/server-messages.js';
 import {
   PASSWORD,
   WRONG,
@@ -1532,6 +1533,130 @@ describe('AccountController', () => {
 
       expect(mfaService.disableTotp).not.toHaveBeenCalled();
       expect(updateMany).not.toHaveBeenCalled();
+    });
+  });
+  describe('a user of a WRITABLE LDAP provider', () => {
+    const ldapUser = {
+      ...sessionUser,
+      passwordHash: null,
+      federationLink: 'fed-1',
+      federationExternalId: 'uuid-1',
+    };
+    let ldapWrite: {
+      writableProvider: jest.Mock;
+      verifyPassword: jest.Mock;
+      writePassword: jest.Mock;
+      writeProfile: jest.Mock;
+    };
+    const body = {
+      currentPassword: 'old-pw',
+      newPassword: 'N3w-password',
+      confirmPassword: 'N3w-password',
+    };
+
+    beforeEach(() => {
+      ldapWrite = {
+        writableProvider: jest.fn().mockResolvedValue({ id: 'fed-1' }),
+        verifyPassword: jest.fn().mockResolvedValue(true),
+        writePassword: jest.fn().mockResolvedValue(true),
+        writeProfile: jest.fn().mockResolvedValue(true),
+      };
+      (controller as unknown as { ldapWrite: unknown }).ldapWrite = ldapWrite;
+      loginService.validateLoginSession.mockResolvedValue(ldapUser);
+      passwordPolicyService.validate.mockReturnValue({
+        valid: true,
+        errors: [],
+      });
+    });
+
+    it('changes the password in LDAP, checking the current one with a bind', async () => {
+      await controller.changePassword(
+        realm,
+        body,
+        mockReqWithSession,
+        mockRes as any,
+      );
+
+      expect(ldapWrite.verifyPassword).toHaveBeenCalledWith(ldapUser, 'old-pw');
+      expect(ldapWrite.writePassword).toHaveBeenCalledWith(
+        ldapUser,
+        'N3w-password',
+      );
+      expect(crypto.hashPassword).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(passwordPolicyService.checkHistory).not.toHaveBeenCalled();
+      expect(sessions.revokeAllUserSessions).toHaveBeenCalled();
+      expect(mockRes.redirect).toHaveBeenCalledWith(
+        expect.stringContaining('success='),
+      );
+    });
+
+    it('counts a wrong current password as a failed sign-in', async () => {
+      ldapWrite.verifyPassword.mockResolvedValue(false);
+      await controller.changePassword(
+        realm,
+        body,
+        mockReqWithSession,
+        mockRes as any,
+      );
+      expect(bruteForce.recordFailure).toHaveBeenCalled();
+      expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    });
+
+    it('says the directory refused, and changes nothing', async () => {
+      ldapWrite.writePassword.mockRejectedValue(
+        new Error('LDAP write failed: busy'),
+      );
+      await controller.changePassword(
+        realm,
+        body,
+        mockReqWithSession,
+        mockRes as any,
+      );
+      expect(mockRes.redirect).toHaveBeenCalledWith(
+        `/realms/test-realm/account?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
+      );
+      expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+    });
+
+    it('a read-only provider’s user still cannot change the password here', async () => {
+      ldapWrite.writableProvider.mockResolvedValue(null);
+      await controller.changePassword(
+        realm,
+        body,
+        mockReqWithSession,
+        mockRes as any,
+      );
+      expect(mockRes.redirect).toHaveBeenCalledWith(
+        `/realms/test-realm/account?error=${encodeURIComponent(serverText('msgCannotChangePassword'))}`,
+      );
+      expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    });
+
+    it('writes a profile change to LDAP first, and keeps it local only if LDAP took it', async () => {
+      await controller.updateProfile(
+        realm,
+        { firstName: 'Test', lastName: 'Smith' },
+        mockReqWithSession,
+        mockRes as any,
+      );
+      expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ldapUser, {
+        fields: { lastName: 'Smith' },
+      });
+      expect(prisma.user.update).toHaveBeenCalled();
+
+      prisma.user.update.mockClear();
+      ldapWrite.writeProfile.mockRejectedValue(new Error('LDAP write failed'));
+      await controller.updateProfile(
+        realm,
+        { firstName: 'Test', lastName: 'Jones' },
+        mockReqWithSession,
+        mockRes as any,
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+      expect(mockRes.redirect).toHaveBeenLastCalledWith(
+        `/realms/test-realm/account?error=${encodeURIComponent(serverText('msgDirectoryUpdateFailed'))}`,
+      );
     });
   });
 });

@@ -9,7 +9,10 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { NhiService } from './nhi.service.js';
 import { liveCertificateCredentialFilter } from './nhi-credential-status.js';
-import type { NhiOAuthClientDto } from './dto/nhi-oauth-client.dto.js';
+import {
+  NHI_CLIENT_AUTH_METHODS,
+  type NhiOAuthClientDto,
+} from './dto/nhi-oauth-client.dto.js';
 
 const NHI_CLIENT_SELECT = {
   id: true,
@@ -31,6 +34,7 @@ type NhiClientRow = Prisma.ClientGetPayload<{
 }>;
 
 type CertificateMethod = 'tls_client_auth' | 'self_signed_tls_client_auth';
+type NhiClientMethod = (typeof NHI_CLIENT_AUTH_METHODS)[number];
 
 const METHOD_OF_MODE = {
   SELF_SIGNED: 'self_signed_tls_client_auth',
@@ -40,8 +44,10 @@ const METHOD_OF_MODE = {
 /**
  * The OAuth client of an NHI identity (RFC 8705 NHI binding). The identity
  * authenticates at the realm's token endpoint as this client, with
- * `client_credentials` and one of its certificate credentials; its tokens
- * are always bound to the certificate (`cnf.x5t#S256`).
+ * `client_credentials` and either one of its certificate credentials (its
+ * tokens are then always bound to the certificate, `cnf.x5t#S256`) or, with
+ * client_secret_basic / client_secret_post, the secret of one of its OAUTH
+ * credentials (NhiTokenService; the client row itself holds no secret).
  *
  * One client per identity, in the identity's realm. Deleting the identity
  * deletes the client (cascade): a client whose identity is gone could never
@@ -148,25 +154,38 @@ export class NhiOAuthClientService {
   private async methodFromCredentials(
     realm: Realm,
     nhiIdentityId: string,
-  ): Promise<CertificateMethod> {
+  ): Promise<NhiClientMethod> {
+    const now = new Date();
     const rows = await this.prisma.nhiCredential.findMany({
       where: {
         realmId: realm.id,
         nhiIdentityId,
-        ...liveCertificateCredentialFilter(new Date()),
+        ...liveCertificateCredentialFilter(now),
       },
       select: { tlsAuthMode: true },
       distinct: ['tlsAuthMode'],
     });
     const modes = rows.flatMap((r) => (r.tlsAuthMode ? [r.tlsAuthMode] : []));
-    if (modes.length !== 1) {
+    if (modes.length === 1) return METHOD_OF_MODE[modes[0]];
+    if (modes.length > 1) {
       throw new BadRequestException(
-        modes.length === 0
-          ? 'The identity has no certificate credential with a tlsAuthMode; pass tokenEndpointAuthMethod'
-          : 'The identity has both SELF_SIGNED and PKI credentials; pass tokenEndpointAuthMethod',
+        'The identity has both SELF_SIGNED and PKI credentials; pass tokenEndpointAuthMethod',
       );
     }
-    return METHOD_OF_MODE[modes[0]];
+    // No certificate credential: its OAUTH credentials' secrets, if it has any.
+    const secrets = await this.prisma.nhiCredential.count({
+      where: {
+        realmId: realm.id,
+        nhiIdentityId,
+        credentialType: 'OAUTH',
+        revoked: false,
+        OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
+      },
+    });
+    if (secrets > 0) return 'client_secret_basic';
+    throw new BadRequestException(
+      'The identity has no certificate credential with a tlsAuthMode and no OAUTH credential; pass tokenEndpointAuthMethod',
+    );
   }
 
   private view(realm: Realm, client: NhiClientRow) {
@@ -178,7 +197,7 @@ export class NhiOAuthClientService {
     ) as NhiClientRow;
     return {
       ...picked,
-      /** Where the identity asks for tokens, over mutual TLS. */
+      /** Where the identity asks for tokens (over mutual TLS for a certificate method). */
       tokenEndpoint: `/realms/${realm.name}/protocol/openid-connect/token`,
       /** Certificate authentication also needs this (and MTLS_ENABLED). */
       mtlsClientAuthEnabled: realm.mtlsClientAuthEnabled === true,
