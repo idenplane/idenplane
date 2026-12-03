@@ -58,11 +58,14 @@ describe('credentials envelope', () => {
     expect(a.ciphertext).not.toBe(b.ciphertext);
   });
 
+  // Two derivations at the real cost (128 MiB of memory each, by design
+  // slow): well under a second on a laptop, but past 30 s on a slow, shared
+  // CI runner. The generous limit only matters there.
   it('uses scrypt N=2^17 by default', async () => {
     const envelope = await sealCredentials(payload, PASSPHRASE);
     expect(envelope.kdf).toMatchObject({ N: 2 ** 17, r: 8, p: 1 });
     expect(await openCredentials(envelope, PASSPHRASE)).toEqual(payload);
-  });
+  }, 120_000);
 
   it('refuses a wrong passphrase', async () => {
     const envelope = await sealCredentials(payload, PASSPHRASE, FAST);

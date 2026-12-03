@@ -251,6 +251,20 @@ The [Instance Usage API](/api/usage) records one row per active user and month (
 
 ---
 
+## Metrics and tracing
+
+See [Observability](../deployment/observability.md) for what is measured and traced.
+
+| Variable                      | Default                 | Required | Description                                                                                                                                                                       |
+| ----------------------------- | ----------------------- | -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `METRICS_TOKEN`               | —                       | No       | Bearer token for `GET /metrics`, which reads the Prometheus metrics and nothing else. At least 32 characters, or the server stops at startup. Unset: `/metrics` answers `404` |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | —                       | No       | OTLP/HTTP base URL of an OpenTelemetry collector. Setting it turns tracing on                                                                                                     |
+| `TRACING_ENABLED`             | —                       | No       | `true` turns tracing on without an endpoint (`http://localhost:4318`); `false` keeps it off                                                                                      |
+| `OTEL_SERVICE_NAME`           | `idenplane`             | No       | `service.name` of the spans                                                                                                                                                       |
+| `OTEL_TRACES_SAMPLER`         | `parentbased_always_on` | No       | Sampler; with `OTEL_TRACES_SAMPLER_ARG` for the ratio samplers. The other `OTEL_*` variables are listed on the Observability page                                              |
+
+---
+
 ## Redis (Optional)
 
 Redis is optional. With more than one instance it shares the cache, the revoked-token list and the rate-limit counters between them. Sessions are always stored in PostgreSQL.

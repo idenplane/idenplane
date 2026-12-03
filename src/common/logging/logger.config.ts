@@ -78,6 +78,7 @@ export function createLoggerConfig(): Params {
           : {
               ignore: (req: Request & { url?: string }) =>
                 req.url?.startsWith('/health') ||
+                req.url?.startsWith('/metrics') ||
                 req.url?.startsWith('/admin/metrics'),
             },
       // One line per request costs measurable throughput on the hottest
