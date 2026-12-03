@@ -90,7 +90,7 @@ export class SecretsKeysController {
   @ApiOperation({
     summary: 'Re-encrypt every stored secret with the active key',
     description:
-      'Starts a background job that moves every stored secret not under the active key to it, in batches; resumable (values already moved are skipped). With dryRun, only reports how many values each key holds. Follow it with GET /admin/secrets/reencrypt on the same instance.',
+      'Starts a background job that moves every stored secret not under the active key to it, in batches; resumable (values already moved are skipped). With dryRun, only reports how many values each key holds. Follow it with GET /admin/secrets/reencrypt on any instance (the job state is in the database). The same job runs from the container with `npm run secrets:reencrypt`.',
   })
   @ApiResponse({ status: 202, description: 'Job started' })
   @ApiResponse({ status: 400, description: 'Invalid options' })
@@ -98,12 +98,12 @@ export class SecretsKeysController {
   @ApiResponse({ status: 403, description: 'Not a server-wide admin' })
   @ApiResponse({
     status: 409,
-    description: 'A job is already running on this instance',
+    description: 'A job is already running (on any instance)',
   })
   start(
     @Body() dto: ReencryptRequestDto,
     @Req() req: AdminRequest,
-  ): ReencryptJobState {
+  ): Promise<ReencryptJobState> {
     return this.reencryptJob.start({
       dryRun: dto.dryRun ?? false,
       batchSize: dto.batchSize,
@@ -113,14 +113,14 @@ export class SecretsKeysController {
 
   @Get('reencrypt')
   @ApiOperation({
-    summary: 'Progress and result of the re-encryption job on this instance',
+    summary: 'Progress and result of the re-encryption job',
     description:
-      'status is idle, running, completed or failed. result.remaining lists, per table and key id, the values not yet under the active key; empty once the old keys can be removed.',
+      'The same on every instance (kept in the database). status is idle, running, completed or failed (also when the instance running it stopped: start it again to finish). result.remaining lists, per table and key id, the values not yet under the active key; empty once the old keys can be removed.',
   })
   @ApiResponse({ status: 200, description: 'Job state' })
   @ApiResponse({ status: 401, description: 'Missing or invalid credentials' })
   @ApiResponse({ status: 403, description: 'Not a server-wide admin' })
-  status(): ReencryptJobState {
+  status(): Promise<ReencryptJobState> {
     return this.reencryptJob.status();
   }
 }

@@ -86,6 +86,22 @@ model EncryptionDataKey {
   @@map("encryption_data_keys")
 }
 
+/// The secrets re-encryption job (SecretsReencryptService), one row
+/// (`current`): every instance, and the CLI, report the same job.
+model SecretsReencryptJob {
+  id          String   @id
+  /// idle | running | completed | failed (the state's own status).
+  status      String
+  /// The ReencryptJobState: options, progress, result or error.
+  state       Json
+  /// Written by the running job at least every 15 s; a running job whose
+  /// heartbeat is older than 2 min is reported as failed (instance gone).
+  heartbeatAt DateTime @map("heartbeat_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  @@map("secrets_reencrypt_jobs")
+}
+
 /// Progress of a one-off data task run at start-up, one row per task
 /// (e.g. AdminEventPurgeService): lets it resume, and skip once done.
 model MaintenanceTask {
@@ -145,6 +161,11 @@ model Realm {
   /// an organization manage it themselves, without the admin API. On for new
   /// realms; realms that existed before 0.24.0 have it off.
   orgAdminPortalEnabled Boolean @default(true) @map("org_admin_portal_enabled")
+  /// Minutes since sign-in within which an organization owner or admin may
+  /// change its SSO connection or MFA requirement in the portal; after
+  /// that they sign in again first. 0: no recent sign-in needed (realms
+  /// that existed before 0.25.0); 15 for new realms.
+  orgAdminReauthMinutes Int     @default(15) @map("org_admin_reauth_minutes")
 
   // Password policies
   passwordMinLength           Int     @default(8) @map("password_min_length")
@@ -2541,6 +2562,8 @@ model AdminRealmAssignment {
 model AdminApiKey {
   id          String    @id @default(uuid())
   name        String
+  /// What the key is for (free text, never a secret).
+  description String?
   /// Public part of the key (`iak_<prefix>_<secret>`), to find the row.
   keyPrefix   String    @unique @map("key_prefix")
   /// Hash of the secret part (CryptoService.hashSecret).
@@ -2560,6 +2583,14 @@ model AdminApiKey {
   createdAt   DateTime  @default(now()) @map("created_at")
   revokedAt   DateTime? @map("revoked_at")
   revokedBy   String?   @map("revoked_by")
+  /// After a rotation with a grace period: the hash of the secret before,
+  /// still accepted until `previousKeyExpiresAt`.
+  previousKeyHash      String?   @map("previous_key_hash")
+  previousKeyExpiresAt DateTime? @map("previous_key_expires_at")
+  /// When the secret was last rotated.
+  rotatedAt            DateTime? @map("rotated_at")
+  /// When its name, description, addresses or expiry last changed.
+  updatedAt            DateTime? @map("updated_at")
 
   @@index([createdAt])
   @@map("admin_api_keys")

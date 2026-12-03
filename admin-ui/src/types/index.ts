@@ -1,13 +1,20 @@
-export type EmailProviderType = 'none' | 'smtp' | 'resend' | 'sendgrid' | 'mailgun' | 'postmark';
+export type EmailProviderType =
+  'none' | 'smtp' | 'resend' | 'sendgrid' | 'mailgun' | 'postmark';
 
 export interface EmailProviderConfig {
   resend?: { apiKey: string; from: string };
   sendgrid?: { apiKey: string; from: string };
-  mailgun?: { apiKey: string; domain: string; from: string; region: 'us' | 'eu' };
+  mailgun?: {
+    apiKey: string;
+    domain: string;
+    from: string;
+    region: 'us' | 'eu';
+  };
   postmark?: { serverToken: string; from: string };
 }
 
-export type SmsProviderType = 'none' | 'twilio' | 'vonage' | 'aws-sns' | 'webhook';
+export type SmsProviderType =
+  'none' | 'twilio' | 'vonage' | 'aws-sns' | 'webhook';
 
 export interface SmsProviderConfig {
   // Twilio
@@ -146,6 +153,8 @@ export interface Realm {
   magicLinkEmailTemplate: string | null;
   emailOtpLoginEnabled?: boolean;
   orgAdminPortalEnabled?: boolean;
+  /** Minutes since sign-in within which SSO and MFA changes are allowed in the portal; 0: off. */
+  orgAdminReauthMinutes?: number;
   scimEnabled?: boolean;
   createdAt: string;
   updatedAt: string;
@@ -457,7 +466,11 @@ export interface SamlSpMetadataImport {
 export interface SamlAttributeStatements {
   /** email, firstName, lastName, username, uid (default true). */
   includeDefaults?: boolean;
-  roles?: { name: string; clientId?: string | null; nameFormat?: string } | null;
+  roles?: {
+    name: string;
+    clientId?: string | null;
+    nameFormat?: string;
+  } | null;
   groups?: { name: string; fullPath?: boolean; nameFormat?: string } | null;
   attributes?: {
     name: string;
@@ -586,10 +599,13 @@ export interface MagicLinkSettings {
   emailOtpLoginEnabled: boolean;
 }
 
-export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
-export type NhiLifecycleStatus = 'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
+export type NhiIdentityType =
+  'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
+export type NhiLifecycleStatus =
+  'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
 /** The server's NhiCredentialType. Only API_KEY and CERTIFICATE authenticate. */
-export type NhiCredentialType = 'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
+export type NhiCredentialType =
+  'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
 
 export interface NhiIdentity {
   id: string;

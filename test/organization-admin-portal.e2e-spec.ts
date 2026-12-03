@@ -59,7 +59,11 @@ describe('Organization admin portal (e2e)', () => {
     )?.role ?? null;
 
   /** A browser with an SSO session made for the user directly. */
-  const sessionFor = async (username: string, satisfiedAcr?: string) => {
+  const sessionFor = async (
+    username: string,
+    satisfiedAcr?: string,
+    minutesAgo = 0,
+  ) => {
     const token = `org-portal-session-${username}-${Math.random()}`;
     await ctx.prisma.loginSession.create({
       data: {
@@ -67,6 +71,7 @@ describe('Organization admin portal (e2e)', () => {
         realmId: seeded.realm.id,
         tokenHash: app.get(CryptoService).sha256(token),
         expiresAt: new Date(Date.now() + 3_600_000),
+        createdAt: new Date(Date.now() - minutesAgo * 60_000),
         satisfiedAcr,
       },
     });
@@ -504,6 +509,81 @@ describe('Organization admin portal (e2e)', () => {
         where: { realmId: seeded.realm.id },
       }),
     ).toBe(0);
+  });
+
+  it('shows the SAML single logout URL to register', async () => {
+    const page = await (await sessionFor('alice')).get(`${base}/org-a/sso`);
+    expect(page.text).toContain('id="sp-slo-url"');
+    expect(page.text).toContain(`/realms/${REALM}/broker/org-org-a/saml/slo`);
+  });
+
+  describe('a recent sign-in for SSO and MFA changes', () => {
+    beforeAll(() => setRealm({ orgAdminReauthMinutes: 15 }));
+    afterAll(() => setRealm({ orgAdminReauthMinutes: 0 }));
+
+    const requireMfa = async () =>
+      (
+        await ctx.prisma.organization.findUniqueOrThrow({
+          where: { id: orgs['org-a'] },
+        })
+      ).requireMfa;
+
+    it('sends an older sign-in to sign in again, back to the page, and changes nothing', async () => {
+      const alice = await sessionFor('alice', ACR_MFA, 30);
+      const page = await alice.get(`${base}/org-a/sso`);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('id="reauth-notice"');
+      // Handlebars escapes "=" in attribute values.
+      expect(page.text).toMatch(
+        new RegExp(`${base}/org-a/reauth\\?page(=|&#x3D;)sso`),
+      );
+
+      const res = await post(alice, '/org-a/mfa', { requireMfa: 'on' });
+      expect(locationOf(res)).toMatch(
+        new RegExp(`^/realms/${REALM}/login\\?info=`),
+      );
+      expect(
+        decodeURIComponent(alice.jar.get('IDENPLANE_ORG_REAUTH') ?? ''),
+      ).toBe(`${base}/org-a`);
+      expect(await requireMfa()).toBe(false);
+
+      const saml = await post(alice, '/org-a/sso/saml', {
+        metadataXml: '<x/>',
+      });
+      expect(locationOf(saml)).toMatch(
+        new RegExp(`^/realms/${REALM}/login\\?info=`),
+      );
+      expect(
+        decodeURIComponent(alice.jar.get('IDENPLANE_ORG_REAUTH') ?? ''),
+      ).toBe(`${base}/org-a/sso`);
+
+      const again = await alice.get(`${base}/org-a/reauth?page=sso`);
+      expect(locationOf(again)).toMatch(
+        new RegExp(`^/realms/${REALM}/login\\?info=`),
+      );
+    });
+
+    it('lets a recent sign-in make the change, without the notice', async () => {
+      const alice = await sessionFor('alice', ACR_MFA, 2);
+      const page = await alice.get(`${base}/org-a`);
+      expect(page.text).not.toContain('id="reauth-notice"');
+      await post(alice, '/org-a/mfa', { requireMfa: 'on' });
+      expect(await requireMfa()).toBe(true);
+      await post(alice, '/org-a/mfa', {});
+      expect(await requireMfa()).toBe(false);
+    });
+
+    it('does not ask with the check off', async () => {
+      await setRealm({ orgAdminReauthMinutes: 0 });
+      try {
+        const alice = await sessionFor('alice', ACR_MFA, 600);
+        await post(alice, '/org-a/mfa', { requireMfa: 'on' });
+        expect(await requireMfa()).toBe(true);
+        await post(alice, '/org-a/mfa', {});
+      } finally {
+        await setRealm({ orgAdminReauthMinutes: 15 });
+      }
+    });
   });
 
   it('renders right to left in Arabic', async () => {

@@ -29,12 +29,15 @@ describe('EventsService', () => {
   // ─── where events go besides the database ──────────────────
 
   describe('fan-out to webhooks, plugins and audit streams', () => {
-    let webhooks: { dispatchEvent: jest.Mock };
+    let webhooks: { dispatchEvent: jest.Mock; dispatchEvents: jest.Mock };
     let plugins: { dispatchEvent: jest.Mock };
     let streams: { dispatchToStreams: jest.Mock };
 
     beforeEach(() => {
-      webhooks = { dispatchEvent: jest.fn().mockResolvedValue(undefined) };
+      webhooks = {
+        dispatchEvent: jest.fn().mockResolvedValue(undefined),
+        dispatchEvents: jest.fn().mockResolvedValue(undefined),
+      };
       plugins = { dispatchEvent: jest.fn().mockResolvedValue(undefined) };
       streams = { dispatchToStreams: jest.fn() };
       const byType = new Map<unknown, unknown>([
@@ -175,6 +178,70 @@ describe('EventsService', () => {
           payload: expect.objectContaining({ userId: 'u1', groupId: 'g1' }),
         }),
       ]);
+    });
+
+    it('sends a SCIM group change and the members it added or removed', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+      prisma.adminEvent.create.mockResolvedValue({});
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'scim',
+        operationType: OperationType.PATCH,
+        resourceType: ResourceType.GROUP,
+        resourcePath: '/scim/v2/Groups/g1',
+        webhookEvents: [
+          {
+            eventType: 'group.member_added',
+            ids: { userId: 'u1', groupId: 'g1' },
+          },
+          {
+            eventType: 'group.member_removed',
+            ids: { userId: 'u2', groupId: 'g1' },
+          },
+        ],
+      });
+
+      expect(webhooks.dispatchEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventType: 'group.updated',
+          payload: expect.objectContaining({ groupId: 'g1' }),
+        }),
+      );
+      expect(webhooks.dispatchEvents).toHaveBeenCalledWith('realm-1', [
+        {
+          eventType: 'group.member_added',
+          payload: expect.objectContaining({
+            userId: 'u1',
+            groupId: 'g1',
+            adminUserId: 'scim',
+          }),
+        },
+        {
+          eventType: 'group.member_removed',
+          payload: expect.objectContaining({ userId: 'u2', groupId: 'g1' }),
+        },
+      ]);
+    });
+
+    it('sends no SCIM membership events while the realm records no admin events', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: false });
+
+      await service.recordAdminEvent({
+        realmId: 'realm-1',
+        adminUserId: 'scim',
+        operationType: OperationType.PATCH,
+        resourceType: ResourceType.GROUP,
+        resourcePath: '/scim/v2/Groups/g1',
+        webhookEvents: [
+          {
+            eventType: 'group.member_added',
+            ids: { userId: 'u1', groupId: 'g1' },
+          },
+        ],
+      });
+
+      expect(webhooks.dispatchEvents).not.toHaveBeenCalled();
     });
 
     it('sends no webhook for an admin change that has no event type', async () => {

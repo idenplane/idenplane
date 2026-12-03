@@ -9,6 +9,29 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Edit and rotate scoped admin API keys.** `PATCH /admin/api-keys/{id}` changes a key's name, description (new, up to 500 characters), allowed addresses and expiry; its permissions and realms stay fixed. Editing only narrows a key: the expiry can only move earlier, and a scoped key limited to addresses can only set a subset of its own. `POST /admin/api-keys/{id}/rotate` gives the key a new secret, shown once, and can keep the old one working for up to 24 hours (`gracePeriodSeconds`) while clients move. Both need `api-keys:write` and a recent second factor, are in the admin console (**Admin API Keys**: **Edit** and **Rotate**), and are admin events of the master realm (`action: update` and `action: rotate`). See [Scoped admin API keys](docs/docs/security/scoped-admin-api-keys.md#editing-a-key).
+- **Encrypted NameIDs and attributes from SAML identity providers.** An `EncryptedID` (in the `Subject` or a `SubjectConfirmation`) and `EncryptedAttribute` are now decrypted with the provider's encryption key, in plain and in encrypted assertions; they were refused before. See [Encrypted NameIDs and attributes](docs/docs/guides/saml-identity-providers.mdx#encrypted-nameids-and-attributes).
+- **Group webhook events, also for SCIM.** New webhook event types `group.created`, `group.updated` and `group.deleted` for groups changed through the admin API or SCIM. A SCIM group create, replace or patch now also sends `group.member_added` and `group.member_removed` for each user whose membership changed, as admin API changes already did.
+- **A message id on every webhook delivery.** Each delivery carries `X-Idenplane-Message-Id`: the event's id, the same on every retry, so a receiver can drop a delivery it already processed. See [Request headers](docs/docs/guides/webhooks.mdx#request-headers).
+- **Run the secrets re-encryption job from the command line.** `npm run secrets:reencrypt -- [--dry-run] [--batch-size N]` runs the job in the foreground in the server's container, prints its final state and exits non-zero when it failed or another job is running. See [From the command line](docs/docs/deployment/secrets-encryption-keys.md#from-the-command-line).
+- **The SAML Single Logout URL on the organization portal's SSO page.** Organization admins can now copy the SP Single Logout URL to register at their identity provider, next to the ACS URL.
+
+### Changed
+
+- **The secrets re-encryption job reports the same state on every replica.** Its state is now kept in the database (new table `secrets_reencrypt_jobs`) instead of the memory of the instance that runs it, so `GET /admin/secrets/reencrypt` answers the same behind a load balancer, and only one job runs at a time across the cluster (`409` otherwise). A job whose instance stopped is reported as `failed` after two minutes without progress and can be started again.
+
+### Security
+
+- **A recent sign-in for organization SSO and MFA changes.** In the organization admin portal, changing the organization's SSO connection or its MFA requirement now needs a sign-in within the realm's new `orgAdminReauthMinutes` (default 15; 0 turns it off, at most 1440). An older session is sent to sign in again and comes back to the page. The setting is in the admin API, the admin console (**Organizations**) and realm export and import. It is on for new realms and off (0) for existing ones.
+- **Encrypted NameIDs and attributes follow the encrypted assertion rules.** They are decrypted only from an assertion whose signature was already verified, the plaintext is parsed strictly and must be exactly one `NameID` or `Attribute` without a signature, and every decryption failure gets the same message, so the ACS is no decryption oracle.
+
+### Before you upgrade
+
+- **One database migration runs at startup:** `20270205090000_followups_024`. It adds the realm setting `orgAdminReauthMinutes` (0 for existing realms, 15 for new ones), the columns `description`, `previous_key_hash`, `previous_key_expires_at`, `rotated_at` and `updated_at` to `admin_api_keys`, and the table `secrets_reencrypt_jobs`. A re-encryption job running on 0.24.0 during the upgrade is not carried over: start it again once every replica runs 0.25.0 (it resumes where it stopped).
+- **Webhook subscribers to `group.*` or `*` get the new group events,** and SCIM membership changes now send `group.member_added` and `group.member_removed`. A receiver that does not expect them should ignore unknown event types.
+
 ## [0.24.0] - 2026-12-03
 
 Idenplane as a SAML service provider accepts encrypted assertions and does Single Logout with the identity provider in both directions. Applications can register themselves (RFC 7591 and 7592) under a realm policy, off by default, and confidential clients can exchange a user's access token for a narrower one for another client of the realm (RFC 8693). Admin API keys can be scoped to permissions, realms, an expiry and addresses, and the MCP server offers only the tools its key allows. Organization owners and admins get their own portal for members, invitations, domains, MFA and their own identity provider, without an admin key. The secrets encryption key can rotate without downtime through a key ring and a re-encryption job, with optional envelope encryption under AWS KMS or HashiCorp Vault Transit. Database migrations run at startup: read _Before you upgrade_.

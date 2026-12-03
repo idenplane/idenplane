@@ -69,8 +69,11 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.deleted` | An admin (or SCIM) deleted a user |
 | `role.assigned` | An admin granted realm or client roles to a user or a group |
 | `role.removed` | An admin revoked realm or client roles from a user or a group |
-| `group.member_added` | An admin added a user to a group |
-| `group.member_removed` | An admin removed a user from a group |
+| `group.created` | An admin (or SCIM) created a group |
+| `group.updated` | An admin (or SCIM) renamed or changed a group |
+| `group.deleted` | An admin (or SCIM) deleted a group |
+| `group.member_added` | An admin (or SCIM) added a user to a group |
+| `group.member_removed` | An admin (or SCIM) removed a user from a group |
 | `client.created` | An admin created a client |
 | `client.updated` | An admin changed a client |
 | `client.deleted` | An admin deleted a client |
@@ -229,6 +232,8 @@ An admin event carries who made the change and what was sent, with secrets (pass
 
 `representation` (the redacted request body) is there too for a create or an update, and `adminUserId` is `api-key` for a call made with the admin API key and `scim` for SCIM provisioning.
 
+A SCIM request that changes a group's members (`POST`, `PUT` or `PATCH /scim/v2/Groups`) sends one `group.member_added` or `group.member_removed` per user whose membership actually changed, with `userId` and `groupId`, besides the `group.created` or `group.updated` of the group itself. A member listed again, or removed when not a member, sends nothing.
+
 The **Test Webhook** payload is fixed, regardless of which `eventTypes` the webhook subscribes to:
 
 ```json
@@ -251,9 +256,12 @@ Every delivery — test or real — carries:
 | `X-Idenplane-Signature` | `t=<unix seconds>,v1=<hex>` — `v1` is `HMAC-SHA256(secret, "<t>.<raw_request_body>")`. Check this one. |
 | `X-Webhook-Signature` | **Deprecated.** `sha256=<hex>` — `HMAC-SHA256(secret, raw_request_body)`, the body alone |
 | `X-Webhook-Timestamp` | **Deprecated.** ISO 8601, set at send time, not signed |
+| `X-Idenplane-Message-Id` | The event's id: unique per event, and the same on every retry of it |
 | `User-Agent` | `Idenplane-Webhook/1.0` |
 
 `t` is the time the attempt was sent, so every retry carries a fresh timestamp and signature. Because `t` is signed with the body, a receiver can refuse a message whose `t` is too old: someone who captured a delivery cannot replay it later, and cannot change `t` without the secret.
+
+A delivery can arrive more than once: a retry after a timeout whose request did reach you, or a network that repeats it. `X-Idenplane-Message-Id` is the same on every attempt of one event to one webhook, so a receiver that needs to act once keeps the ids it has processed (for longer than the retry schedule, see [Retries](#retries)) and ignores one it has seen. The id is not part of the signature: check the signature first, then the id. A **Test Webhook** delivery has an id of its own.
 
 `X-Webhook-Signature` and `X-Webhook-Timestamp` are still sent so existing receivers keep working, but the body-only signature does not cover the time: a captured delivery verifies against it forever. Move receivers to `X-Idenplane-Signature`; the old headers will be removed in a future major version.
 

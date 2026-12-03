@@ -344,6 +344,11 @@ describe('Secrets key ring and re-encryption (e2e)', () => {
         state.result.values['user_credentials']['active'],
       ).toBeGreaterThanOrEqual(TOTP_USERS);
       expect(state.result.keyCheckOnActiveKey).toBe(true);
+      // Kept in the database, so every instance reports the same job.
+      const row = await ctx.prisma.secretsReencryptJob.findUniqueOrThrow({
+        where: { id: 'current' },
+      });
+      expect(row.status).toBe('completed');
     });
 
     it('refuses a batch size out of bounds', async () => {

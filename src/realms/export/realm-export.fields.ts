@@ -103,6 +103,7 @@ export const EXPORT_MODELS = {
       magicLinkEmailTemplate: 'String?',
       emailOtpLoginEnabled: 'Boolean @default',
       orgAdminPortalEnabled: 'Boolean @default',
+      orgAdminReauthMinutes: 'Int @default',
       passwordMinLength: 'Int @default',
       passwordRequireUppercase: 'Boolean @default',
       passwordRequireLowercase: 'Boolean @default',
@@ -963,6 +964,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   MaintenanceTask: 'progress of instance start-up data tasks, not realm data',
   EncryptionDataKey:
     'KMS-wrapped data keys that encrypt this instance secrets at rest; never leave the instance',
+  SecretsReencryptJob:
+    'state of the instance secrets re-encryption job, not realm data',
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',

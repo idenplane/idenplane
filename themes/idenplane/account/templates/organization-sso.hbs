@@ -9,6 +9,10 @@
 <h2 class="auth-subtitle">{{msg "pageTitleOrganizationSso"}}</h2>
 <p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{orgName}} &middot; {{msg "orgAdminSsoIntro"}}</p>
 
+{{#if reauthNeeded}}
+<div id="reauth-notice" style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 6px; padding: 0.6rem 0.8rem; font-size: 0.85rem; margin-bottom: 1rem;">{{msgArgs "orgAdminReauthNotice" reauthMinutes}} <a href="{{reauthUrl}}">{{msg "orgAdminReauthLink"}}</a></div>
+{{/if}}
+
 <div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="register">
   <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoRegister"}}</h3>
   <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoRedirectUri"}}</div>
@@ -17,6 +21,8 @@
   <code id="sp-entity-id" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.entityId}}</code>
   <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoAcsUrl"}}</div>
   <code id="sp-acs-url" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.acsUrl}}</code>
+  <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoSloUrl"}}</div>
+  <code id="sp-slo-url" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.sloUrl}}</code>
   <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoSpMetadata"}}</div>
   <code id="sp-metadata-url" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.metadataUrl}}</code>
 </div>

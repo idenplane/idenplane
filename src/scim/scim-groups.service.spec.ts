@@ -18,7 +18,21 @@ const group = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
+interface UserGroupWhere {
+  groupId: string;
+  userId?: { in?: string[]; notIn?: string[] };
+}
+
+function matches(key: string, where: UserGroupWhere): boolean {
+  const [groupId, userId] = key.split('|');
+  if (groupId !== where.groupId) return false;
+  if (where.userId?.in && !where.userId.in.includes(userId)) return false;
+  if (where.userId?.notIn?.includes(userId)) return false;
+  return true;
+}
+
 function setup(existing = group()) {
+  const members = new Set<string>([`${existing.id}|u-1`]);
   const prisma = {
     group: {
       findFirst: jest.fn(
@@ -45,9 +59,27 @@ function setup(existing = group()) {
         Promise.resolve(where.id.in.map((id) => ({ id }))),
       ),
     },
+    // The members of every group, as "groupId|userId".
     userGroup: {
-      createMany: jest.fn().mockResolvedValue({ count: 0 }),
-      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      createMany: jest.fn(
+        ({ data }: { data: Array<{ userId: string; groupId: string }> }) => {
+          for (const m of data) members.add(`${m.groupId}|${m.userId}`);
+          return Promise.resolve({ count: data.length });
+        },
+      ),
+      deleteMany: jest.fn(({ where }: { where: UserGroupWhere }) => {
+        for (const key of [...members]) {
+          if (matches(key, where)) members.delete(key);
+        }
+        return Promise.resolve({ count: 0 });
+      }),
+      findMany: jest.fn(({ where }: { where: UserGroupWhere }) =>
+        Promise.resolve(
+          [...members]
+            .filter((key) => matches(key, where))
+            .map((key) => ({ userId: key.split('|')[1] })),
+        ),
+      ),
     },
     $transaction: jest.fn(),
   };
@@ -60,8 +92,13 @@ function setup(existing = group()) {
     events as unknown as EventsService,
     new ScimFilterParserService(),
   );
-  return { service, prisma };
+  return { service, prisma, events };
 }
+
+/** The webhook events of the n-th recorded admin event. */
+const webhookEventsOf = (events: { recordAdminEvent: jest.Mock }, n = 0) =>
+  (events.recordAdminEvent.mock.calls[n][0] as { webhookEvents?: unknown })
+    .webhookEvents;
 
 const ops = (operations: unknown[]) =>
   getPatchOperations({ Operations: operations });
@@ -231,6 +268,84 @@ describe('ScimGroupsService', () => {
         data: [{ userId: 'u-1', groupId: 'g-2' }],
         skipDuplicates: true,
       });
+    });
+  });
+
+  describe('membership webhook events', () => {
+    const added = (userId: string, groupId = 'g-1') => ({
+      eventType: 'group.member_added',
+      ids: { userId, groupId },
+    });
+    const removed = (userId: string, groupId = 'g-1') => ({
+      eventType: 'group.member_removed',
+      ids: { userId, groupId },
+    });
+
+    it('sends one event per member a created group starts with', async () => {
+      const { service, prisma, events } = setup();
+      prisma.group.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ ...group({ id: 'g-2' }), userGroups: [] });
+      await service.create(realm, {
+        schemas: [],
+        displayName: 'New',
+        members: [{ value: 'u-7' }, { value: 'u-8' }],
+      });
+      expect(webhookEventsOf(events)).toEqual([
+        added('u-7', 'g-2'),
+        added('u-8', 'g-2'),
+      ]);
+    });
+
+    it('sends who joined and who left on a PUT', async () => {
+      const { service, events } = setup();
+      await service.update(realm, 'g-1', {
+        schemas: [],
+        displayName: 'Engineering',
+        members: [{ value: 'u-2' }],
+      });
+      expect(webhookEventsOf(events)).toEqual([added('u-2'), removed('u-1')]);
+    });
+
+    it('sends only real changes on a PATCH (an existing member is not added again)', async () => {
+      const { service, prisma, events } = setup();
+      await service.patch(
+        realm,
+        'g-1',
+        ops([
+          {
+            op: 'add',
+            path: 'members',
+            value: [{ value: 'u-1' }, { value: 'u-3' }],
+          },
+        ]),
+      );
+      expect(webhookEventsOf(events)).toEqual([added('u-3')]);
+      // Only the users named were read, not the whole group.
+      expect(prisma.userGroup.findMany).toHaveBeenCalledWith({
+        where: { groupId: 'g-1', userId: { in: ['u-1', 'u-3'] } },
+        select: { userId: true },
+      });
+
+      await service.patch(
+        realm,
+        'g-1',
+        ops([{ op: 'remove', path: 'members' }]),
+      );
+      expect(webhookEventsOf(events, 1)).toEqual([
+        removed('u-1'),
+        removed('u-3'),
+      ]);
+    });
+
+    it('sends none when only the name changes', async () => {
+      const { service, events } = setup();
+      await service.patch(
+        realm,
+        'g-1',
+        ops([{ op: 'replace', path: 'displayName', value: 'Eng' }]),
+      );
+      expect(webhookEventsOf(events)).toEqual([]);
     });
   });
 });

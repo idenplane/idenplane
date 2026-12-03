@@ -298,6 +298,8 @@ export const SERVER_MESSAGES = {
   pageTitleOrganizationSso: 'Organization single sign-on',
   msgOrgAdminNotFound:
     'That organization was not found, or you cannot manage it.',
+  msgOrgReauthRequired:
+    'Sign in again to confirm this change to your organization, then make the change again.',
   msgOrgSettingsSaved: 'The organization settings were saved.',
   msgOrgFieldTooLong: 'A field is too long.',
   msgOrgInvalidLogoUrl: 'The logo must be an https address.',

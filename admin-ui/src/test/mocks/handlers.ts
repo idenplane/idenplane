@@ -1,5 +1,20 @@
 import { http, HttpResponse } from 'msw';
-import { makeRealm, makeUser, makeClient, makeLoginEvent, makeAdminEvent, makeStats, makeFailedLoginHeatmap, makeAuthFlow, makeFlowBindings, makeUpgradeAuditEntry, makePreUpgradeValidationResult, makeUpgradeHealthResult, makeRollbackCapability, makeNhiIdentity, makeConsentCategory,
+import {
+  makeRealm,
+  makeUser,
+  makeClient,
+  makeLoginEvent,
+  makeAdminEvent,
+  makeStats,
+  makeFailedLoginHeatmap,
+  makeAuthFlow,
+  makeFlowBindings,
+  makeUpgradeAuditEntry,
+  makePreUpgradeValidationResult,
+  makeUpgradeHealthResult,
+  makeRollbackCapability,
+  makeNhiIdentity,
+  makeConsentCategory,
   makeProxyApplication,
   makeProxyApplicationView,
   makeInitialAccessToken,
@@ -10,11 +25,17 @@ const BASE = '/admin';
 export const handlers = [
   // Auth
   http.post(`${BASE}/auth/login`, async ({ request }) => {
-    const body = await request.json() as { username?: string; password?: string };
+    const body = (await request.json()) as {
+      username?: string;
+      password?: string;
+    };
     if (body.username === 'admin' && body.password === 'password') {
       return HttpResponse.json({ access_token: 'mock-token-abc123' });
     }
-    return HttpResponse.json({ message: 'Invalid credentials' }, { status: 401 });
+    return HttpResponse.json(
+      { message: 'Invalid credentials' },
+      { status: 401 },
+    );
   }),
 
   http.post(`${BASE}/auth/logout`, () => {
@@ -38,7 +59,13 @@ export const handlers = [
       readAllRealms: true,
       writeAllRealms: true,
       managedRealms: [],
-      mfa: { enrolled: false, required: false, verified: false, amr: ['pwd'], authTime: null },
+      mfa: {
+        enrolled: false,
+        required: false,
+        verified: false,
+        amr: ['pwd'],
+        authTime: null,
+      },
     });
   }),
 
@@ -46,12 +73,34 @@ export const handlers = [
   http.get(`${BASE}/admin-accounts`, () => {
     return HttpResponse.json([
       {
-        id: 'admin-1', username: 'admin', email: null, enabled: true, roles: ['super-admin'], realms: [],
-        mfa: { enrolled: true, totp: true, passkeys: 1, recoveryCodes: 10, oldFormatRecoveryCodes: false },
+        id: 'admin-1',
+        username: 'admin',
+        email: null,
+        enabled: true,
+        roles: ['super-admin'],
+        realms: [],
+        mfa: {
+          enrolled: true,
+          totp: true,
+          passkeys: 1,
+          recoveryCodes: 10,
+          oldFormatRecoveryCodes: false,
+        },
       },
       {
-        id: 'ra-1', username: 'ops-sample', email: 'ops@example.com', enabled: true, roles: ['realm-admin'], realms: [],
-        mfa: { enrolled: false, totp: false, passkeys: 0, recoveryCodes: 0, oldFormatRecoveryCodes: false },
+        id: 'ra-1',
+        username: 'ops-sample',
+        email: 'ops@example.com',
+        enabled: true,
+        roles: ['realm-admin'],
+        realms: [],
+        mfa: {
+          enrolled: false,
+          totp: false,
+          passkeys: 0,
+          recoveryCodes: 0,
+          oldFormatRecoveryCodes: false,
+        },
       },
     ]);
   }),
@@ -60,15 +109,39 @@ export const handlers = [
   http.get(`${BASE}/api-keys`, () =>
     HttpResponse.json([
       {
-        id: 'key-1', name: 'mcp-reader', keyPrefix: 'iak_0a1b2c3d4e5f_', permissions: ['users:read', 'groups:read'],
-        allRealms: false, realms: ['test-realm'], allowedIps: ['203.0.113.0/24'], expiresAt: null,
-        lastUsedAt: '2026-11-30T10:00:00.000Z', createdAt: '2026-11-01T10:00:00.000Z', createdBy: 'admin-1',
-        revokedAt: null, status: 'active',
+        id: 'key-1',
+        name: 'mcp-reader',
+        description: 'Support assistant',
+        keyPrefix: 'iak_0a1b2c3d4e5f_',
+        permissions: ['users:read', 'groups:read'],
+        allRealms: false,
+        realms: ['test-realm'],
+        allowedIps: ['203.0.113.0/24'],
+        expiresAt: null,
+        lastUsedAt: '2026-11-30T10:00:00.000Z',
+        createdAt: '2026-11-01T10:00:00.000Z',
+        createdBy: 'admin-1',
+        revokedAt: null,
+        rotatedAt: null,
+        previousKeyValidUntil: null,
+        status: 'active',
       },
       {
-        id: 'key-2', name: 'old-ci', keyPrefix: 'iak_ffeeddccbbaa_', permissions: ['clients:write'],
-        allRealms: true, realms: [], allowedIps: [], expiresAt: null, lastUsedAt: null,
-        createdAt: '2026-10-01T10:00:00.000Z', createdBy: 'api-key:admin', revokedAt: '2026-10-02T10:00:00.000Z',
+        id: 'key-2',
+        name: 'old-ci',
+        description: null,
+        keyPrefix: 'iak_ffeeddccbbaa_',
+        permissions: ['clients:write'],
+        allRealms: true,
+        realms: [],
+        allowedIps: [],
+        expiresAt: null,
+        lastUsedAt: null,
+        createdAt: '2026-10-01T10:00:00.000Z',
+        createdBy: 'api-key:admin',
+        revokedAt: '2026-10-02T10:00:00.000Z',
+        rotatedAt: null,
+        previousKeyValidUntil: null,
         status: 'revoked',
       },
     ]),
@@ -98,24 +171,37 @@ export const handlers = [
   http.get(`${BASE}/realms`, () => {
     return HttpResponse.json([
       makeRealm({ id: 'realm-1', name: 'master', displayName: 'Master' }),
-      makeRealm({ id: 'realm-2', name: 'test-realm', displayName: 'Test Realm' }),
+      makeRealm({
+        id: 'realm-2',
+        name: 'test-realm',
+        displayName: 'Test Realm',
+      }),
     ]);
   }),
 
   http.get(`${BASE}/realms/:name`, ({ params }) => {
     return HttpResponse.json(
-      makeRealm({ name: params.name as string, displayName: String(params.name) }),
+      makeRealm({
+        name: params.name as string,
+        displayName: String(params.name),
+      }),
     );
   }),
 
   http.post(`${BASE}/realms`, async ({ request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeRealm>>;
+    const body = (await request.json()) as Partial<
+      ReturnType<typeof makeRealm>
+    >;
     return HttpResponse.json(makeRealm({ ...body }), { status: 201 });
   }),
 
   http.put(`${BASE}/realms/:name`, async ({ params, request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeRealm>>;
-    return HttpResponse.json(makeRealm({ name: params.name as string, ...body }));
+    const body = (await request.json()) as Partial<
+      ReturnType<typeof makeRealm>
+    >;
+    return HttpResponse.json(
+      makeRealm({ name: params.name as string, ...body }),
+    );
   }),
 
   http.delete(`${BASE}/realms/:name`, () => {
@@ -129,7 +215,12 @@ export const handlers = [
     const limit = Number(url.searchParams.get('limit') ?? 20);
     const users = [
       makeUser({ id: 'user-1', username: 'alice', email: 'alice@example.com' }),
-      makeUser({ id: 'user-2', username: 'bob', email: 'bob@example.com', enabled: false }),
+      makeUser({
+        id: 'user-2',
+        username: 'bob',
+        email: 'bob@example.com',
+        enabled: false,
+      }),
     ];
     const sliced = users.slice((page - 1) * limit, page * limit);
     return HttpResponse.json({ users: sliced, total: users.length });
@@ -140,18 +231,18 @@ export const handlers = [
   }),
 
   http.get(`${BASE}/realms/:name/users/:id`, ({ params }) => {
-    return HttpResponse.json(
-      makeUser({ id: params.id as string }),
-    );
+    return HttpResponse.json(makeUser({ id: params.id as string }));
   }),
 
   http.post(`${BASE}/realms/:name/users`, async ({ request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeUser>>;
-    return HttpResponse.json(makeUser({ ...body, id: 'new-user-1' }), { status: 201 });
+    const body = (await request.json()) as Partial<ReturnType<typeof makeUser>>;
+    return HttpResponse.json(makeUser({ ...body, id: 'new-user-1' }), {
+      status: 201,
+    });
   }),
 
   http.put(`${BASE}/realms/:name/users/:id`, async ({ params, request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeUser>>;
+    const body = (await request.json()) as Partial<ReturnType<typeof makeUser>>;
     return HttpResponse.json(makeUser({ id: params.id as string, ...body }));
   }),
 
@@ -162,27 +253,42 @@ export const handlers = [
   // Clients
   http.get(`${BASE}/realms/:name/clients`, () => {
     return HttpResponse.json([
-      makeClient({ id: 'client-1', clientId: 'my-app', clientType: 'CONFIDENTIAL' }),
-      makeClient({ id: 'client-2', clientId: 'public-app', clientType: 'PUBLIC', name: 'Public App' }),
+      makeClient({
+        id: 'client-1',
+        clientId: 'my-app',
+        clientType: 'CONFIDENTIAL',
+      }),
+      makeClient({
+        id: 'client-2',
+        clientId: 'public-app',
+        clientType: 'PUBLIC',
+        name: 'Public App',
+      }),
     ]);
   }),
 
   http.get(`${BASE}/realms/:name/clients/:id`, ({ params }) => {
-    return HttpResponse.json(
-      makeClient({ clientId: params.id as string }),
-    );
+    return HttpResponse.json(makeClient({ clientId: params.id as string }));
   }),
 
   http.post(`${BASE}/realms/:name/clients`, async ({ request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeClient>>;
+    const body = (await request.json()) as Partial<
+      ReturnType<typeof makeClient>
+    >;
     return HttpResponse.json(
-      makeClient({ ...body, id: 'new-client-1', clientSecret: 'super-secret-value' }),
+      makeClient({
+        ...body,
+        id: 'new-client-1',
+        clientSecret: 'super-secret-value',
+      }),
       { status: 201 },
     );
   }),
 
   http.put(`${BASE}/realms/:name/clients/:id`, async ({ params, request }) => {
-    const body = await request.json() as Partial<ReturnType<typeof makeClient>>;
+    const body = (await request.json()) as Partial<
+      ReturnType<typeof makeClient>
+    >;
     return HttpResponse.json(makeClient({ id: params.id as string, ...body }));
   }),
 
@@ -195,21 +301,27 @@ export const handlers = [
     return HttpResponse.json([makeInitialAccessToken()]);
   }),
 
-  http.post(`${BASE}/realms/:name/clients-initial-access`, async ({ request }) => {
-    const body = (await request.json()) as { expiration?: number; count?: number };
-    return HttpResponse.json(
-      {
-        ...makeInitialAccessToken({
-          id: 'iat-new',
-          count: body.count ?? 1,
-          remainingCount: body.count ?? 1,
-          expiration: body.expiration ?? 86400,
-        }),
-        token: 'iat-token-value',
-      },
-      { status: 201 },
-    );
-  }),
+  http.post(
+    `${BASE}/realms/:name/clients-initial-access`,
+    async ({ request }) => {
+      const body = (await request.json()) as {
+        expiration?: number;
+        count?: number;
+      };
+      return HttpResponse.json(
+        {
+          ...makeInitialAccessToken({
+            id: 'iat-new',
+            count: body.count ?? 1,
+            remainingCount: body.count ?? 1,
+            expiration: body.expiration ?? 86400,
+          }),
+          token: 'iat-token-value',
+        },
+        { status: 201 },
+      );
+    },
+  ),
 
   http.delete(`${BASE}/realms/:name/clients-initial-access/:id`, () => {
     return new HttpResponse(null, { status: 204 });
@@ -240,7 +352,9 @@ export const handlers = [
   }),
 
   http.post(`${BASE}/realms/:name/proxy-applications`, async ({ request }) => {
-    const body = (await request.json()) as Partial<ReturnType<typeof makeProxyApplication>>;
+    const body = (await request.json()) as Partial<
+      ReturnType<typeof makeProxyApplication>
+    >;
     return HttpResponse.json(
       makeProxyApplicationView({
         application: makeProxyApplication({ ...body, id: 'new-proxy-app-1' }),
@@ -250,22 +364,33 @@ export const handlers = [
     );
   }),
 
-  http.put(`${BASE}/realms/:name/proxy-applications/:slug`, async ({ params, request }) => {
-    const body = (await request.json()) as Partial<ReturnType<typeof makeProxyApplication>>;
-    return HttpResponse.json(
-      makeProxyApplicationView({
-        application: makeProxyApplication({ slug: params.slug as string, ...body }),
-      }),
-    );
-  }),
+  http.put(
+    `${BASE}/realms/:name/proxy-applications/:slug`,
+    async ({ params, request }) => {
+      const body = (await request.json()) as Partial<
+        ReturnType<typeof makeProxyApplication>
+      >;
+      return HttpResponse.json(
+        makeProxyApplicationView({
+          application: makeProxyApplication({
+            slug: params.slug as string,
+            ...body,
+          }),
+        }),
+      );
+    },
+  ),
 
   http.delete(`${BASE}/realms/:name/proxy-applications/:slug`, () => {
     return new HttpResponse(null, { status: 204 });
   }),
 
-  http.post(`${BASE}/realms/:name/proxy-applications/:slug/revoke-sessions`, () => {
-    return HttpResponse.json({ revoked: 2 });
-  }),
+  http.post(
+    `${BASE}/realms/:name/proxy-applications/:slug/revoke-sessions`,
+    () => {
+      return HttpResponse.json({ revoked: 2 });
+    },
+  ),
 
   // Non-Human Identities
   http.get(`${BASE}/realms/:name/nhi`, () => {
@@ -276,7 +401,8 @@ export const handlers = [
         identityType: 'IOT_DEVICE',
         lifecycleStatus: 'ACTIVE',
         enabled: true,
-        certificateFingerprint: 'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
+        certificateFingerprint:
+          'AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99',
       }),
       makeNhiIdentity({
         id: 'nhi-2',
@@ -284,7 +410,8 @@ export const handlers = [
         identityType: 'AI_AGENT',
         lifecycleStatus: 'PROVISIONING',
         enabled: true,
-        certificateFingerprint: '11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00',
+        certificateFingerprint:
+          '11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00',
       }),
     ]);
   }),
@@ -356,7 +483,12 @@ export const handlers = [
   http.get(`${BASE}/realms/:name/events`, () => {
     return HttpResponse.json([
       makeLoginEvent({ id: 'ev-1', type: 'LOGIN', userId: 'user-1' }),
-      makeLoginEvent({ id: 'ev-2', type: 'LOGIN_ERROR', userId: 'user-2', error: 'Invalid credentials' }),
+      makeLoginEvent({
+        id: 'ev-2',
+        type: 'LOGIN_ERROR',
+        userId: 'user-2',
+        error: 'Invalid credentials',
+      }),
     ]);
   }),
 
@@ -386,7 +518,12 @@ export const handlers = [
 
   http.get(`${BASE}/realms/:name/admin-events`, () => {
     return HttpResponse.json([
-      makeAdminEvent({ id: 'adm-1', operationType: 'CREATE', resourceType: 'USER', resourcePath: '/users/user-1' }),
+      makeAdminEvent({
+        id: 'adm-1',
+        operationType: 'CREATE',
+        resourceType: 'USER',
+        resourcePath: '/users/user-1',
+      }),
     ]);
   }),
 
@@ -404,7 +541,7 @@ export const handlers = [
   }),
 
   http.put(`${BASE}/realms/:name/auth-flows/bindings`, async ({ request }) => {
-    const body = await request.json() as {
+    const body = (await request.json()) as {
       browserFlowId?: string | null;
       authFlowsEnabled?: boolean;
       clients?: Array<{ clientId: string; authFlowId: string | null }>;
@@ -412,8 +549,12 @@ export const handlers = [
     const current = makeFlowBindings();
     return HttpResponse.json({
       ...current,
-      ...(body.browserFlowId !== undefined && { browserFlowId: body.browserFlowId }),
-      ...(body.authFlowsEnabled !== undefined && { authFlowsEnabled: body.authFlowsEnabled }),
+      ...(body.browserFlowId !== undefined && {
+        browserFlowId: body.browserFlowId,
+      }),
+      ...(body.authFlowsEnabled !== undefined && {
+        authFlowsEnabled: body.authFlowsEnabled,
+      }),
       clients: current.clients.map((c) => {
         const patch = body.clients?.find((p) => p.clientId === c.clientId);
         return patch ? { ...c, authFlowId: patch.authFlowId } : c;
@@ -426,25 +567,25 @@ export const handlers = [
   }),
 
   http.get(`${BASE}/realms/:name/auth-flows/:id`, ({ params }) => {
-    return HttpResponse.json(
-      makeAuthFlow({ id: params.id as string }),
-    );
+    return HttpResponse.json(makeAuthFlow({ id: params.id as string }));
   }),
 
   http.post(`${BASE}/realms/:name/auth-flows`, async ({ request }) => {
-    const body = await request.json() as Record<string, unknown>;
-    return HttpResponse.json(
-      makeAuthFlow({ ...body, id: 'new-flow-1' }),
-      { status: 201 },
-    );
+    const body = (await request.json()) as Record<string, unknown>;
+    return HttpResponse.json(makeAuthFlow({ ...body, id: 'new-flow-1' }), {
+      status: 201,
+    });
   }),
 
-  http.put(`${BASE}/realms/:name/auth-flows/:id`, async ({ params, request }) => {
-    const body = await request.json() as Record<string, unknown>;
-    return HttpResponse.json(
-      makeAuthFlow({ id: params.id as string, ...body }),
-    );
-  }),
+  http.put(
+    `${BASE}/realms/:name/auth-flows/:id`,
+    async ({ params, request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(
+        makeAuthFlow({ id: params.id as string, ...body }),
+      );
+    },
+  ),
 
   http.delete(`${BASE}/realms/:name/auth-flows/:id`, () => {
     return new HttpResponse(null, { status: 204 });
@@ -474,8 +615,18 @@ export const handlers = [
     const limit = Number(url.searchParams.get('limit') ?? 10);
     const entries = [
       makeUpgradeAuditEntry({ id: 'upgrade-1', status: 'COMPLETED' }),
-      makeUpgradeAuditEntry({ id: 'upgrade-2', status: 'COMPLETED', fromVersion: '0.9.0', toVersion: '1.0.0' }),
-      makeUpgradeAuditEntry({ id: 'upgrade-3', status: 'FAILED', toVersion: '1.2.0', errorMessage: 'Database migration failed' }),
+      makeUpgradeAuditEntry({
+        id: 'upgrade-2',
+        status: 'COMPLETED',
+        fromVersion: '0.9.0',
+        toVersion: '1.0.0',
+      }),
+      makeUpgradeAuditEntry({
+        id: 'upgrade-3',
+        status: 'FAILED',
+        toVersion: '1.2.0',
+        errorMessage: 'Database migration failed',
+      }),
     ];
     return HttpResponse.json(entries.slice(0, limit));
   }),
@@ -502,8 +653,18 @@ export const handlers = [
     const limit = Math.min(Math.max(Number.isNaN(raw) ? 20 : raw, 1), 100);
     const entries = [
       makeUpgradeAuditEntry({ id: 'upgrade-1', status: 'COMPLETED' }),
-      makeUpgradeAuditEntry({ id: 'upgrade-2', status: 'COMPLETED', fromVersion: '0.9.0', toVersion: '1.0.0' }),
-      makeUpgradeAuditEntry({ id: 'upgrade-3', status: 'FAILED', toVersion: '1.2.0', errorMessage: 'Database migration failed' }),
+      makeUpgradeAuditEntry({
+        id: 'upgrade-2',
+        status: 'COMPLETED',
+        fromVersion: '0.9.0',
+        toVersion: '1.0.0',
+      }),
+      makeUpgradeAuditEntry({
+        id: 'upgrade-3',
+        status: 'FAILED',
+        toVersion: '1.2.0',
+        errorMessage: 'Database migration failed',
+      }),
     ].slice(0, limit);
     return HttpResponse.json({ entries, total: entries.length });
   }),
@@ -518,15 +679,28 @@ export const handlers = [
   }),
 
   http.post(`${BASE}/upgrade`, async ({ request }) => {
-    const body = (await request.json()) as { toVersion: string; dryRun?: boolean };
+    const body = (await request.json()) as {
+      toVersion: string;
+      dryRun?: boolean;
+    };
     return HttpResponse.json({
       success: true,
       upgradeId: 'upg-mock',
       fromVersion: '1.1.0',
       toVersion: body.toVersion,
       stages: [
-        { stage: 'INITIALIZATION', success: true, message: 'Initialized', duration: 10 },
-        { stage: 'PRE_VALIDATION', success: true, message: 'Checks passed', duration: 20 },
+        {
+          stage: 'INITIALIZATION',
+          success: true,
+          message: 'Initialized',
+          duration: 10,
+        },
+        {
+          stage: 'PRE_VALIDATION',
+          success: true,
+          message: 'Checks passed',
+          duration: 20,
+        },
       ],
       rollbackTriggered: false,
       duration: 30,
@@ -590,7 +764,11 @@ export const handlers = [
   // Consent categories
   http.get(`${BASE}/realms/:name/consent-categories`, () => {
     return HttpResponse.json([
-      makeConsentCategory({ id: 'cat-1', key: 'marketing', displayName: 'Marketing' }),
+      makeConsentCategory({
+        id: 'cat-1',
+        key: 'marketing',
+        displayName: 'Marketing',
+      }),
       makeConsentCategory({
         id: 'cat-2',
         key: 'analytics',
@@ -600,26 +778,27 @@ export const handlers = [
     ]);
   }),
 
-  http.get(`${BASE}/realms/:name/consent-categories/:id/stats`, ({ params }) => {
-    return HttpResponse.json({
-      categoryId: params.id,
-      categoryKey: 'marketing',
-      categoryName: 'Marketing',
-      totalGrants: 120,
-      totalRevokes: 8,
-      grants24h: 5,
-      grants7d: 30,
-      grants30d: 95,
-      activeUsers24h: 4,
-      activeUsers7d: 22,
-      activeUsers30d: 70,
-    });
-  }),
+  http.get(
+    `${BASE}/realms/:name/consent-categories/:id/stats`,
+    ({ params }) => {
+      return HttpResponse.json({
+        categoryId: params.id,
+        categoryKey: 'marketing',
+        categoryName: 'Marketing',
+        totalGrants: 120,
+        totalRevokes: 8,
+        grants24h: 5,
+        grants7d: 30,
+        grants30d: 95,
+        activeUsers24h: 4,
+        activeUsers7d: 22,
+        activeUsers30d: 70,
+      });
+    },
+  ),
 
   http.get(`${BASE}/realms/:name/consent-categories/:id`, ({ params }) => {
-    return HttpResponse.json(
-      makeConsentCategory({ id: params.id as string }),
-    );
+    return HttpResponse.json(makeConsentCategory({ id: params.id as string }));
   }),
 
   http.post(`${BASE}/realms/:name/consent-categories`, async ({ request }) => {
@@ -629,12 +808,15 @@ export const handlers = [
     });
   }),
 
-  http.put(`${BASE}/realms/:name/consent-categories/:id`, async ({ params, request }) => {
-    const body = (await request.json()) as Record<string, unknown>;
-    return HttpResponse.json(
-      makeConsentCategory({ id: params.id as string, ...body }),
-    );
-  }),
+  http.put(
+    `${BASE}/realms/:name/consent-categories/:id`,
+    async ({ params, request }) => {
+      const body = (await request.json()) as Record<string, unknown>;
+      return HttpResponse.json(
+        makeConsentCategory({ id: params.id as string, ...body }),
+      );
+    },
+  ),
 
   http.delete(`${BASE}/realms/:name/consent-categories/:id`, () => {
     return new HttpResponse(null, { status: 204 });

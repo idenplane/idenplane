@@ -282,6 +282,9 @@ describe('OrganizationSsoPortalService', () => {
     expect(view.serviceProvider.acsUrl).toMatch(
       /\/realms\/acme-realm\/broker\/org-org-a\/saml\/acs$/,
     );
+    expect(view.serviceProvider.sloUrl).toMatch(
+      /\/realms\/acme-realm\/broker\/org-org-a\/saml\/slo$/,
+    );
   });
 
   it('turns home-realm discovery on for the organization', async () => {
