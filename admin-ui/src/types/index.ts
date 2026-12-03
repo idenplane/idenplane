@@ -1,13 +1,20 @@
-export type EmailProviderType = 'none' | 'smtp' | 'resend' | 'sendgrid' | 'mailgun' | 'postmark';
+export type EmailProviderType =
+  'none' | 'smtp' | 'resend' | 'sendgrid' | 'mailgun' | 'postmark';
 
 export interface EmailProviderConfig {
   resend?: { apiKey: string; from: string };
   sendgrid?: { apiKey: string; from: string };
-  mailgun?: { apiKey: string; domain: string; from: string; region: 'us' | 'eu' };
+  mailgun?: {
+    apiKey: string;
+    domain: string;
+    from: string;
+    region: 'us' | 'eu';
+  };
   postmark?: { serverToken: string; from: string };
 }
 
-export type SmsProviderType = 'none' | 'twilio' | 'vonage' | 'aws-sns' | 'webhook';
+export type SmsProviderType =
+  'none' | 'twilio' | 'vonage' | 'aws-sns' | 'webhook';
 
 export interface SmsProviderConfig {
   // Twilio
@@ -172,6 +179,8 @@ export interface User {
   firstName: string | null;
   lastName: string | null;
   enabled: boolean;
+  /** The user's saved language (pages and emails); null: the realm's default. */
+  locale?: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -213,6 +222,8 @@ export interface Client {
    * token requested with `resource` set to it has it as its `aud`.
    */
   resourceIdentifier?: string | null;
+  /** The application's home page, linked from the account console's "My applications". */
+  baseUrl?: string | null;
   /**
    * Whether the realm's authorization policies decide if this client gets
    * tokens for a user: DISABLED (default), PERMISSIVE (refused on DENY) or
@@ -457,7 +468,11 @@ export interface SamlSpMetadataImport {
 export interface SamlAttributeStatements {
   /** email, firstName, lastName, username, uid (default true). */
   includeDefaults?: boolean;
-  roles?: { name: string; clientId?: string | null; nameFormat?: string } | null;
+  roles?: {
+    name: string;
+    clientId?: string | null;
+    nameFormat?: string;
+  } | null;
   groups?: { name: string; fullPath?: boolean; nameFormat?: string } | null;
   attributes?: {
     name: string;
@@ -586,10 +601,13 @@ export interface MagicLinkSettings {
   emailOtpLoginEnabled: boolean;
 }
 
-export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
-export type NhiLifecycleStatus = 'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
+export type NhiIdentityType =
+  'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
+export type NhiLifecycleStatus =
+  'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
 /** The server's NhiCredentialType. Only API_KEY and CERTIFICATE authenticate. */
-export type NhiCredentialType = 'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
+export type NhiCredentialType =
+  'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';
 
 export interface NhiIdentity {
   id: string;
