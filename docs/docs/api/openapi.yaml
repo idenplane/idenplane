@@ -5419,6 +5419,9 @@ paths:
                         resourceIdentifier:
                           type: string
                           nullable: true
+                        baseUrl:
+                          type: string
+                          nullable: true
                         policyEnforcementMode:
                           type: string
                           enum:
@@ -6729,6 +6732,9 @@ paths:
                           type: string
                           nullable: true
                         resourceIdentifier:
+                          type: string
+                          nullable: true
+                        baseUrl:
                           type: string
                           nullable: true
                         policyEnforcementMode:
@@ -8046,6 +8052,9 @@ paths:
                         type: string
                         nullable: true
                       resourceIdentifier:
+                        type: string
+                        nullable: true
+                      baseUrl:
                         type: string
                         nullable: true
                       policyEnforcementMode:
@@ -15850,6 +15859,11 @@ components:
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
           nullable: true
+        baseUrl:
+          type: object
+          description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
+          example: https://app.example.com
+          nullable: true
         policyEnforcementMode:
           type: string
           enum:
@@ -15987,6 +16001,11 @@ components:
           type: object
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
           example: https://api.example.com
+          nullable: true
+        baseUrl:
+          type: object
+          description: 'The application''s home page (Keycloak''s "Home URL", `baseUrl`): an absolute http(s) URL. The account console''s "My applications" page links to it for the users who may use the client; a client without one is not listed. `null` (or an empty string) removes it.'
+          example: https://app.example.com
           nullable: true
         policyEnforcementMode:
           type: string
