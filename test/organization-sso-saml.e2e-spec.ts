@@ -77,7 +77,7 @@ describe('Organization SSO through SAML: encryption, domain trust, Single Logout
 
   /** A browser with an SSO session made for the user directly. */
   const sessionFor = async (username: string) => {
-    const token = `org-sso-saml-session-${username}-${Math.random()}`;
+    const token = `sso-${username}-${Math.random()}`;
     await ctx.prisma.loginSession.create({
       data: {
         userId: ids[username],
