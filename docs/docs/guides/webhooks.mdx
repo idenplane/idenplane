@@ -43,6 +43,7 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.send_update_email` | A user asked to change their email address in the account console (the confirmation link was sent) |
 | `user.update_email` | A user opened that link and the address changed |
 | `user.revoke_grant` | A user revoked an application's access in the account console |
+| `user.federated_identity_link` | A user linked an identity provider account in the account console |
 | `user.remove_federated_identity` | A user unlinked an identity provider account in the account console |
 | `user.client_register` | A client registered itself through [dynamic client registration](/guides/dynamic-client-registration) |
 | `user.client_register_error` | A dynamic client registration, or a read, update or deletion of one, was refused |

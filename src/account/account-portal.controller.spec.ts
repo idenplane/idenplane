@@ -19,6 +19,8 @@ describe('AccountPortalController', () => {
   };
   let themeRender: { render: jest.Mock };
   let portal: Record<string, jest.Mock>;
+  let launcher: { listApplications: jest.Mock };
+  let broker: { initiateAccountLink: jest.Mock };
   let res: { redirect: jest.Mock; cookie: jest.Mock; clearCookie: jest.Mock };
 
   const realm = { id: 'realm-1', name: 'acme' } as Realm;
@@ -66,12 +68,24 @@ describe('AccountPortalController', () => {
       requestEmailChange: jest.fn().mockResolvedValue({ ok: true }),
       confirmEmailChange: jest.fn(),
       listLinkedAccounts: jest.fn().mockResolvedValue([]),
+      listLinkableProviders: jest
+        .fn()
+        .mockResolvedValue([{ alias: 'github', name: 'GitHub' }]),
       unlinkAccount: jest
         .fn()
         .mockResolvedValue({ ok: true, provider: 'Google' }),
     };
     res = { redirect: jest.fn(), cookie: jest.fn(), clearCookie: jest.fn() };
-    const crypto = { sha256: jest.fn((v: string) => `sha(${v})`) };
+    const crypto = {
+      sha256: jest.fn((v: string) => `sha(${v})`),
+      generateSecret: jest.fn().mockReturnValue('link-nonce'),
+    };
+    launcher = { listApplications: jest.fn().mockResolvedValue([]) };
+    broker = {
+      initiateAccountLink: jest
+        .fn()
+        .mockResolvedValue('https://github.example.com/authorize?state=s'),
+    };
     controller = new AccountPortalController(
       loginService as never,
       crypto as never,
@@ -80,6 +94,8 @@ describe('AccountPortalController', () => {
       csrf as never,
       themeRender as never,
       portal as never,
+      launcher as never,
+      broker as never,
     );
   });
 
@@ -91,6 +107,7 @@ describe('AccountPortalController', () => {
       'showApplications',
       'showEmail',
       'showLinkedAccounts',
+      'showMyApplications',
     ] as const)('%s sends the browser to sign in', async (page) => {
       await controller[page](realm, req({ cookies: {} }), res as never);
       expect(res.redirect).toHaveBeenCalledWith('/realms/acme/login');
@@ -572,6 +589,157 @@ describe('AccountPortalController', () => {
       );
       expect(passwords.verifyUserPassword).not.toHaveBeenCalled();
       expect(location()).toContain(serverText('msgCannotUnlinkLast'));
+    });
+  });
+
+  // ─── My applications ──────────────────────────────────────
+
+  describe('my applications', () => {
+    it('renders the applications the user may open, as links', async () => {
+      launcher.listApplications.mockResolvedValue([
+        {
+          name: 'Grafana',
+          description: null,
+          url: 'https://grafana.example.com/',
+          kind: 'proxy',
+        },
+      ]);
+      await controller.showMyApplications(realm, req(), res as never);
+      expect(launcher.listApplications).toHaveBeenCalledWith(realm, user);
+      const [, , type, template, data] = themeRender.render.mock.calls[0];
+      expect([type, template]).toEqual(['account', 'my-applications']);
+      expect(data).toMatchObject({
+        pageTitle: serverText('pageTitleMyApplications'),
+        applications: [
+          {
+            name: 'Grafana',
+            description: '',
+            url: 'https://grafana.example.com/',
+          },
+        ],
+      });
+    });
+  });
+
+  // ─── Linking an account ───────────────────────────────────
+
+  describe('linking an account', () => {
+    it('offers the providers the user can link', async () => {
+      await controller.showLinkedAccounts(realm, req(), res as never);
+      expect(themeRender.render.mock.calls[0][4]).toMatchObject({
+        providers: [{ alias: 'github', name: 'GitHub' }],
+      });
+    });
+
+    it('refuses without the CSRF token', async () => {
+      csrf.validate.mockReturnValue(false);
+      await expect(
+        controller.linkAccount(
+          realm,
+          { alias: 'github', currentPassword: 'pw' },
+          req(),
+          res as never,
+        ),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(broker.initiateAccountLink).not.toHaveBeenCalled();
+    });
+
+    it('sends the browser to sign in without a session', async () => {
+      loginService.validateLoginSession.mockResolvedValue(null);
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'github', currentPassword: 'pw' },
+        req({ cookies: {} }),
+        res as never,
+      );
+      expect(res.redirect).toHaveBeenCalledWith('/realms/acme/login');
+      expect(broker.initiateAccountLink).not.toHaveBeenCalled();
+    });
+
+    it('refuses a provider the user cannot link', async () => {
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'okta', currentPassword: 'pw' },
+        req(),
+        res as never,
+      );
+      expect(broker.initiateAccountLink).not.toHaveBeenCalled();
+      expect(location()).toContain(
+        serverText('msgIdentityProviderUnavailable'),
+      );
+    });
+
+    it('needs the password of a user who has one', async () => {
+      passwords.verifyUserPassword.mockResolvedValue(false);
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'github', currentPassword: 'nope' },
+        req(),
+        res as never,
+      );
+      expect(broker.initiateAccountLink).not.toHaveBeenCalled();
+      expect(bruteForce.recordFailure).toHaveBeenCalled();
+      expect(location()).toContain(serverText('msgPasswordIncorrect'));
+    });
+
+    it('binds the link to this browser and session, then goes to the provider', async () => {
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'github', currentPassword: 'pw' },
+        req(),
+        res as never,
+      );
+      expect(broker.initiateAccountLink).toHaveBeenCalledWith(realm, 'github', {
+        userId: 'user-1',
+        session: 'sha(session-token)',
+        nonce: 'sha(link-nonce)',
+      });
+      expect(res.cookie).toHaveBeenCalledWith(
+        'IDENPLANE_IDP_LINK',
+        'link-nonce',
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          path: '/realms/acme/broker/github',
+        }),
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        'https://github.example.com/authorize?state=s',
+      );
+    });
+
+    it('starts without a password for a passwordless user', async () => {
+      loginService.validateLoginSession.mockResolvedValue({
+        ...user,
+        passwordHash: null,
+      });
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'github' },
+        req(),
+        res as never,
+      );
+      expect(passwords.verifyUserPassword).not.toHaveBeenCalled();
+      expect(broker.initiateAccountLink).toHaveBeenCalled();
+    });
+
+    it('says so when the provider cannot start', async () => {
+      broker.initiateAccountLink.mockRejectedValue(new Error('disabled'));
+      await controller.linkAccount(
+        realm,
+        { _csrf: 'x', alias: 'github', currentPassword: 'pw' },
+        req(),
+        res as never,
+      );
+      expect(res.cookie).not.toHaveBeenCalledWith(
+        'IDENPLANE_IDP_LINK',
+        expect.anything(),
+        expect.anything(),
+      );
+      expect(location()).toContain(
+        serverText('msgIdentityProviderUnavailable'),
+      );
     });
   });
 });

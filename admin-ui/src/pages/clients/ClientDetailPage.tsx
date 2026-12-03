@@ -1,7 +1,13 @@
 import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate, Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { getClientById, updateClient, deleteClient, regenerateSecret, getServiceAccountUser } from '../../api/clients';
+import {
+  getClientById,
+  updateClient,
+  deleteClient,
+  regenerateSecret,
+  getServiceAccountUser,
+} from '../../api/clients';
 import {
   getClientDefaultScopes,
   getClientOptionalScopes,
@@ -53,7 +59,8 @@ export default function ClientDetailPage() {
     enabled: !!name && !!id,
   });
 
-  const hasClientCredentials = client?.grantTypes?.includes('client_credentials');
+  const hasClientCredentials =
+    client?.grantTypes?.includes('client_credentials');
 
   const { data: serviceAccount } = useQuery({
     queryKey: ['serviceAccount', name, id],
@@ -73,6 +80,7 @@ export default function ClientDetailPage() {
     backchannelLogoutSessionRequired: true,
     allowInsecureWildcardRedirectUris: false,
     resourceIdentifier: '',
+    baseUrl: '',
     policyEnforcementMode: 'DISABLED' as PolicyEnforcementMode,
   });
 
@@ -90,9 +98,12 @@ export default function ClientDetailPage() {
       requireConsent: client.requireConsent,
       enabled: client.enabled,
       backchannelLogoutUri: client.backchannelLogoutUri || '',
-      backchannelLogoutSessionRequired: client.backchannelLogoutSessionRequired ?? true,
-      allowInsecureWildcardRedirectUris: client.allowInsecureWildcardRedirectUris ?? false,
+      backchannelLogoutSessionRequired:
+        client.backchannelLogoutSessionRequired ?? true,
+      allowInsecureWildcardRedirectUris:
+        client.allowInsecureWildcardRedirectUris ?? false,
       resourceIdentifier: client.resourceIdentifier || '',
+      baseUrl: client.baseUrl || '',
       policyEnforcementMode: client.policyEnforcementMode ?? 'DISABLED',
     });
   }
@@ -112,7 +123,10 @@ export default function ClientDetailPage() {
         // Only sent for a client that has the legacy opt-in, so that an
         // administrator can turn it off; it is never turned on from here.
         ...(client?.allowInsecureWildcardRedirectUris
-          ? { allowInsecureWildcardRedirectUris: form.allowInsecureWildcardRedirectUris }
+          ? {
+              allowInsecureWildcardRedirectUris:
+                form.allowInsecureWildcardRedirectUris,
+            }
           : {}),
         webOrigins: form.webOrigins
           .split('\n')
@@ -128,6 +142,7 @@ export default function ClientDetailPage() {
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
         // Empty clears it: the client is then no longer a resource server.
         resourceIdentifier: form.resourceIdentifier.trim() || null,
+        baseUrl: form.baseUrl.trim() || null,
         policyEnforcementMode: form.policyEnforcementMode,
       }),
     onSuccess: () => {
@@ -152,7 +167,8 @@ export default function ClientDetailPage() {
   });
 
   const addDefaultScopeMutation = useMutation({
-    mutationFn: (scopeId: string) => assignClientDefaultScope(name!, id!, scopeId),
+    mutationFn: (scopeId: string) =>
+      assignClientDefaultScope(name!, id!, scopeId),
     onSuccess: () => {
       refetchDefaults();
       setSelectedDefaultScope('');
@@ -160,12 +176,14 @@ export default function ClientDetailPage() {
   });
 
   const removeDefaultScopeMutation = useMutation({
-    mutationFn: (scopeId: string) => removeClientDefaultScope(name!, id!, scopeId),
+    mutationFn: (scopeId: string) =>
+      removeClientDefaultScope(name!, id!, scopeId),
     onSuccess: () => refetchDefaults(),
   });
 
   const addOptionalScopeMutation = useMutation({
-    mutationFn: (scopeId: string) => assignClientOptionalScope(name!, id!, scopeId),
+    mutationFn: (scopeId: string) =>
+      assignClientOptionalScope(name!, id!, scopeId),
     onSuccess: () => {
       refetchOptionals();
       setSelectedOptionalScope('');
@@ -173,7 +191,8 @@ export default function ClientDetailPage() {
   });
 
   const removeOptionalScopeMutation = useMutation({
-    mutationFn: (scopeId: string) => removeClientOptionalScope(name!, id!, scopeId),
+    mutationFn: (scopeId: string) =>
+      removeClientOptionalScope(name!, id!, scopeId),
     onSuccess: () => refetchOptionals(),
   });
 
@@ -202,8 +221,10 @@ export default function ClientDetailPage() {
   const assignedDefaultIds = new Set(defaultScopes?.map((s) => s.id) ?? []);
   const assignedOptionalIds = new Set(optionalScopes?.map((s) => s.id) ?? []);
   const assignedAll = new Set([...assignedDefaultIds, ...assignedOptionalIds]);
-  const availableForDefault = allScopes?.filter((s) => !assignedAll.has(s.id)) ?? [];
-  const availableForOptional = allScopes?.filter((s) => !assignedAll.has(s.id)) ?? [];
+  const availableForDefault =
+    allScopes?.filter((s) => !assignedAll.has(s.id)) ?? [];
+  const availableForOptional =
+    allScopes?.filter((s) => !assignedAll.has(s.id)) ?? [];
 
   return (
     <div className="space-y-8">
@@ -235,22 +256,38 @@ export default function ClientDetailPage() {
             )}
           </p>
         </div>
-        {canWrite && (
-          <button
-            onClick={() => setShowDelete(true)}
-            className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
+        <div className="flex items-center gap-3">
+          <Link
+            to={`/console/realms/${name}/clients/${id}/roles`}
+            className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Delete Client
-          </button>
-        )}
+            Client roles
+          </Link>
+          {canWrite && (
+            <button
+              onClick={() => setShowDelete(true)}
+              className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
+            >
+              Delete Client
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Settings form */}
-      <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+      <form
+        onSubmit={handleSubmit}
+        className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+      >
         <h2 className="text-lg font-semibold text-fg">Settings</h2>
 
         <div>
-          <label htmlFor="field-client-clientId" className="mb-1.5 block text-sm font-medium text-muted">Client ID</label>
+          <label
+            htmlFor="field-client-clientId"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Client ID
+          </label>
           <input
             id="field-client-clientId"
             type="text"
@@ -261,7 +298,12 @@ export default function ClientDetailPage() {
         </div>
 
         <div>
-          <label htmlFor="field-client-clientType" className="mb-1.5 block text-sm font-medium text-muted">Client Type</label>
+          <label
+            htmlFor="field-client-clientType"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Client Type
+          </label>
           <input
             id="field-client-clientType"
             type="text"
@@ -273,7 +315,12 @@ export default function ClientDetailPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-client-name" className="mb-1.5 block text-sm font-medium text-muted">Name</label>
+            <label
+              htmlFor="field-client-name"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Name
+            </label>
             <input
               id="field-client-name"
               type="text"
@@ -283,19 +330,29 @@ export default function ClientDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="field-client-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+            <label
+              htmlFor="field-client-description"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
+              Description
+            </label>
             <input
               id="field-client-description"
               type="text"
               value={form.description}
-              onChange={(e) => setForm({ ...form, description: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, description: e.target.value })
+              }
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
         </div>
 
         <div>
-          <label htmlFor="field-client-redirectUris" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="field-client-redirectUris"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             Redirect URIs (one per line)
           </label>
           <textarea
@@ -307,8 +364,8 @@ export default function ClientDetailPage() {
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Each URI must match the one your app sends exactly. A loopback URI
-            (<code>http://127.0.0.1/callback</code>) matches on any port.
+            Each URI must match the one your app sends exactly. A loopback URI (
+            <code>http://127.0.0.1/callback</code>) matches on any port.
           </p>
           {client?.allowInsecureWildcardRedirectUris && (
             <Alert
@@ -318,17 +375,20 @@ export default function ClientDetailPage() {
               data-testid="wildcard-opt-in-warning"
             >
               <p>
-                This client keeps the pre-0.11.0 behaviour: a redirect URI ending in{' '}
-                <code>/*</code> matches any path below it, so any page there can receive
-                authorization codes. Replace each wildcard with the exact callback URL, then
-                turn this off.
+                This client keeps the pre-0.11.0 behaviour: a redirect URI
+                ending in <code>/*</code> matches any path below it, so any page
+                there can receive authorization codes. Replace each wildcard
+                with the exact callback URL, then turn this off.
               </p>
               <label className="mt-2 flex items-center gap-2 font-medium">
                 <input
                   type="checkbox"
                   checked={form.allowInsecureWildcardRedirectUris}
                   onChange={(e) =>
-                    setForm({ ...form, allowInsecureWildcardRedirectUris: e.target.checked })
+                    setForm({
+                      ...form,
+                      allowInsecureWildcardRedirectUris: e.target.checked,
+                    })
                   }
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
@@ -350,7 +410,10 @@ export default function ClientDetailPage() {
         </div>
 
         <div>
-          <label htmlFor="field-client-webOrigins" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="field-client-webOrigins"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             Web Origins (one per line)
           </label>
           <textarea
@@ -363,7 +426,10 @@ export default function ClientDetailPage() {
         </div>
 
         <div>
-          <label htmlFor="field-client-grantTypes" className="mb-1.5 block text-sm font-medium text-muted">
+          <label
+            htmlFor="field-client-grantTypes"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
             Grant Types (comma-separated)
           </label>
           <input
@@ -381,10 +447,15 @@ export default function ClientDetailPage() {
               type="checkbox"
               id="requireConsent"
               checked={form.requireConsent}
-              onChange={(e) => setForm({ ...form, requireConsent: e.target.checked })}
+              onChange={(e) =>
+                setForm({ ...form, requireConsent: e.target.checked })
+              }
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="requireConsent" className="text-sm font-medium text-muted">
+            <label
+              htmlFor="requireConsent"
+              className="text-sm font-medium text-muted"
+            >
               Require Consent
             </label>
           </div>
@@ -402,64 +473,118 @@ export default function ClientDetailPage() {
           </div>
         </div>
 
+        <div>
+          <label
+            htmlFor="field-client-baseUrl"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Home URL
+          </label>
+          <input
+            id="field-client-baseUrl"
+            type="url"
+            value={form.baseUrl}
+            onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
+            placeholder="https://app.example.com"
+            className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+          />
+          <p className="mt-1 text-xs text-subtle">
+            The application&apos;s home page. Users who may use this client see
+            it, with this link, on the &quot;My applications&quot; page of their
+            account console. Leave empty to keep the client off that page.
+          </p>
+        </div>
+
         <div className="border-t border-line pt-4">
-          <h3 className="mb-3 text-sm font-semibold text-fg">API (resource server)</h3>
+          <h3 className="mb-3 text-sm font-semibold text-fg">
+            API (resource server)
+          </h3>
           <div>
-            <label htmlFor="field-client-resourceIdentifier" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-client-resourceIdentifier"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               Resource identifier
             </label>
             <input
               id="field-client-resourceIdentifier"
               type="url"
               value={form.resourceIdentifier}
-              onChange={(e) => setForm({ ...form, resourceIdentifier: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, resourceIdentifier: e.target.value })
+              }
               placeholder="https://api.example.com"
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <p className="mt-1 text-xs text-subtle">
-              Set this when the client is an API. A token requested with <code>resource</code> set to this URI has it
-              as its audience, and this client may introspect such tokens. Leave empty for an ordinary client.
+              Set this when the client is an API. A token requested with{' '}
+              <code>resource</code> set to this URI has it as its audience, and
+              this client may introspect such tokens. Leave empty for an
+              ordinary client.
             </p>
           </div>
         </div>
 
         <div className="border-t border-line pt-4">
-          <h3 className="mb-3 text-sm font-semibold text-fg">Authorization policies</h3>
+          <h3 className="mb-3 text-sm font-semibold text-fg">
+            Authorization policies
+          </h3>
           <div>
-            <label htmlFor="field-client-policyEnforcementMode" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-client-policyEnforcementMode"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               Policy enforcement at sign-in
             </label>
             <select
               id="field-client-policyEnforcementMode"
               value={form.policyEnforcementMode}
               onChange={(e) =>
-                setForm({ ...form, policyEnforcementMode: e.target.value as PolicyEnforcementMode })
+                setForm({
+                  ...form,
+                  policyEnforcementMode: e.target
+                    .value as PolicyEnforcementMode,
+                })
               }
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="DISABLED">Disabled: policies are not checked</option>
-              <option value="PERMISSIVE">Permissive: refuse when a policy denies</option>
-              <option value="ENFORCING">Enforcing: allow only when a policy permits</option>
+              <option value="DISABLED">
+                Disabled: policies are not checked
+              </option>
+              <option value="PERMISSIVE">
+                Permissive: refuse when a policy denies
+              </option>
+              <option value="ENFORCING">
+                Enforcing: allow only when a policy permits
+              </option>
             </select>
             <p className="mt-1 text-xs text-subtle">
-              Checks the realm&apos;s authorization policies (global, and those scoped to this client) with action{' '}
-              <code>token</code> before this client gets a code or tokens for a user, refresh included. A refused user
-              gets <code>access_denied</code>.
+              Checks the realm&apos;s authorization policies (global, and those
+              scoped to this client) with action <code>token</code> before this
+              client gets a code or tokens for a user, refresh included. A
+              refused user gets <code>access_denied</code>.
             </p>
           </div>
         </div>
 
         <div className="border-t border-line pt-4">
-          <h3 className="mb-3 text-sm font-semibold text-fg">Backchannel Logout</h3>
+          <h3 className="mb-3 text-sm font-semibold text-fg">
+            Backchannel Logout
+          </h3>
           <div>
-            <label htmlFor="field-client-backchannelLogoutUri" className="mb-1.5 block text-sm font-medium text-muted">
+            <label
+              htmlFor="field-client-backchannelLogoutUri"
+              className="mb-1.5 block text-sm font-medium text-muted"
+            >
               Backchannel Logout URI
             </label>
             <input
               id="field-client-backchannelLogoutUri"
               type="url"
               value={form.backchannelLogoutUri}
-              onChange={(e) => setForm({ ...form, backchannelLogoutUri: e.target.value })}
+              onChange={(e) =>
+                setForm({ ...form, backchannelLogoutUri: e.target.value })
+              }
               placeholder="https://example.com/backchannel-logout"
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
@@ -472,10 +597,18 @@ export default function ClientDetailPage() {
               type="checkbox"
               id="backchannelLogoutSessionRequired"
               checked={form.backchannelLogoutSessionRequired}
-              onChange={(e) => setForm({ ...form, backchannelLogoutSessionRequired: e.target.checked })}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  backchannelLogoutSessionRequired: e.target.checked,
+                })
+              }
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="backchannelLogoutSessionRequired" className="text-sm font-medium text-muted">
+            <label
+              htmlFor="backchannelLogoutSessionRequired"
+              className="text-sm font-medium text-muted"
+            >
               Include session ID in logout token
             </label>
           </div>
@@ -494,12 +627,18 @@ export default function ClientDetailPage() {
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">
+            Read-only: your admin role can't change this realm.
+          </p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
             type="submit"
-            disabled={!canWrite || updateMutation.isPending || redirectProblems.length > 0}
+            disabled={
+              !canWrite ||
+              updateMutation.isPending ||
+              redirectProblems.length > 0
+            }
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
             {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
@@ -512,7 +651,8 @@ export default function ClientDetailPage() {
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-fg">Credentials</h2>
           <p className="text-sm text-muted">
-            This is a confidential client. You can regenerate the client secret below.
+            This is a confidential client. You can regenerate the client secret
+            below.
           </p>
 
           {newSecret && (
@@ -539,7 +679,9 @@ export default function ClientDetailPage() {
             disabled={!canWrite || regenerateMutation.isPending}
             className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
           >
-            {regenerateMutation.isPending ? 'Regenerating...' : 'Regenerate Secret'}
+            {regenerateMutation.isPending
+              ? 'Regenerating...'
+              : 'Regenerate Secret'}
           </button>
         </div>
       )}
@@ -568,8 +710,12 @@ export default function ClientDetailPage() {
 
         {/* Default Scopes */}
         <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">Default Scopes</h3>
-          <p className="mb-2 text-xs text-subtle">Always included in token requests for this client.</p>
+          <h3 className="mb-2 text-sm font-medium text-muted">
+            Default Scopes
+          </h3>
+          <p className="mb-2 text-xs text-subtle">
+            Always included in token requests for this client.
+          </p>
           {defaultScopes && defaultScopes.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {defaultScopes.map((scope) => (
@@ -581,11 +727,23 @@ export default function ClientDetailPage() {
                   {canWrite && (
                     <button
                       type="button"
-                      onClick={() => removeDefaultScopeMutation.mutate(scope.id)}
+                      onClick={() =>
+                        removeDefaultScopeMutation.mutate(scope.id)
+                      }
                       className="ml-1 text-accent hover:text-accent"
                     >
-                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      <svg
+                        className="h-3.5 w-3.5"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6 18L18 6M6 6l12 12"
+                        />
                       </svg>
                     </button>
                   )}
@@ -600,7 +758,12 @@ export default function ClientDetailPage() {
         {availableForDefault.length > 0 && (
           <div className="flex items-end gap-3 border-t border-line pt-4">
             <div className="flex-1">
-              <label htmlFor="field-client-addDefaultScope" className="mb-1.5 block text-sm font-medium text-muted">Add Default Scope</label>
+              <label
+                htmlFor="field-client-addDefaultScope"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                Add Default Scope
+              </label>
               <select
                 id="field-client-addDefaultScope"
                 value={selectedDefaultScope}
@@ -609,14 +772,23 @@ export default function ClientDetailPage() {
               >
                 <option value="">Select a scope...</option>
                 {availableForDefault.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
                 ))}
               </select>
             </div>
             <button
               type="button"
-              onClick={() => selectedDefaultScope && addDefaultScopeMutation.mutate(selectedDefaultScope)}
-              disabled={!canWrite || !selectedDefaultScope || addDefaultScopeMutation.isPending}
+              onClick={() =>
+                selectedDefaultScope &&
+                addDefaultScopeMutation.mutate(selectedDefaultScope)
+              }
+              disabled={
+                !canWrite ||
+                !selectedDefaultScope ||
+                addDefaultScopeMutation.isPending
+              }
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               Assign
@@ -626,8 +798,12 @@ export default function ClientDetailPage() {
 
         {/* Optional Scopes */}
         <div className="border-t border-line pt-4">
-          <h3 className="mb-2 text-sm font-medium text-muted">Optional Scopes</h3>
-          <p className="mb-2 text-xs text-subtle">Included only when explicitly requested in the scope parameter.</p>
+          <h3 className="mb-2 text-sm font-medium text-muted">
+            Optional Scopes
+          </h3>
+          <p className="mb-2 text-xs text-subtle">
+            Included only when explicitly requested in the scope parameter.
+          </p>
           {optionalScopes && optionalScopes.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {optionalScopes.map((scope) => (
@@ -639,11 +815,23 @@ export default function ClientDetailPage() {
                   {canWrite && (
                     <button
                       type="button"
-                      onClick={() => removeOptionalScopeMutation.mutate(scope.id)}
+                      onClick={() =>
+                        removeOptionalScopeMutation.mutate(scope.id)
+                      }
                       className="ml-1 text-amber-400 hover:text-warning"
                     >
-                      <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                      <svg
+                        className="h-3.5 w-3.5"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M6 18L18 6M6 6l12 12"
+                        />
                       </svg>
                     </button>
                   )}
@@ -658,7 +846,12 @@ export default function ClientDetailPage() {
         {availableForOptional.length > 0 && (
           <div className="flex items-end gap-3 border-t border-line pt-4">
             <div className="flex-1">
-              <label htmlFor="field-client-addOptionalScope" className="mb-1.5 block text-sm font-medium text-muted">Add Optional Scope</label>
+              <label
+                htmlFor="field-client-addOptionalScope"
+                className="mb-1.5 block text-sm font-medium text-muted"
+              >
+                Add Optional Scope
+              </label>
               <select
                 id="field-client-addOptionalScope"
                 value={selectedOptionalScope}
@@ -667,14 +860,23 @@ export default function ClientDetailPage() {
               >
                 <option value="">Select a scope...</option>
                 {availableForOptional.map((s) => (
-                  <option key={s.id} value={s.id}>{s.name}</option>
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
                 ))}
               </select>
             </div>
             <button
               type="button"
-              onClick={() => selectedOptionalScope && addOptionalScopeMutation.mutate(selectedOptionalScope)}
-              disabled={!canWrite || !selectedOptionalScope || addOptionalScopeMutation.isPending}
+              onClick={() =>
+                selectedOptionalScope &&
+                addOptionalScopeMutation.mutate(selectedOptionalScope)
+              }
+              disabled={
+                !canWrite ||
+                !selectedOptionalScope ||
+                addOptionalScopeMutation.isPending
+              }
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
               Assign
@@ -688,12 +890,15 @@ export default function ClientDetailPage() {
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-fg">Service Account</h2>
           <p className="text-sm text-muted">
-            This client supports client_credentials grant. A service account user is linked to this client.
+            This client supports client_credentials grant. A service account
+            user is linked to this client.
           </p>
           {serviceAccount ? (
             <div className="flex items-center gap-4">
               <div>
-                <p className="text-sm font-medium text-fg">{serviceAccount.username}</p>
+                <p className="text-sm font-medium text-fg">
+                  {serviceAccount.username}
+                </p>
                 <p className="text-xs text-subtle">ID: {serviceAccount.id}</p>
               </div>
               <Link
@@ -704,7 +909,9 @@ export default function ClientDetailPage() {
               </Link>
             </div>
           ) : (
-            <p className="text-sm text-subtle">No service account user found.</p>
+            <p className="text-sm text-subtle">
+              No service account user found.
+            </p>
           )}
         </div>
       )}

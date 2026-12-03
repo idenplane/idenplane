@@ -8,6 +8,8 @@ describe('BrokerController', () => {
     initiateLogin: jest.Mock;
     handleCallback: jest.Mock;
     readState: jest.Mock;
+    fetchExternalIdentity?: jest.Mock;
+    completeAccountLink?: jest.Mock;
   };
   let themeRender: { render: jest.Mock };
   let loginFlow: { continueAfterPrimaryAuth: jest.Mock };
@@ -250,6 +252,132 @@ describe('BrokerController', () => {
         }),
         req,
       );
+    });
+  });
+
+  describe('account linking callback', () => {
+    const idp = { id: 'idp-1', alias: 'google', displayName: 'Google' };
+    const identity = { idp, external: { sub: 'google-sub-1' } };
+    const link = {
+      userId: 'user-1',
+      session: 'sess-hash',
+      nonce: 'nonce-hash',
+    };
+    const res = () => ({
+      redirect: jest.fn(),
+      clearCookie: jest.fn(),
+      status: jest.fn().mockReturnThis(),
+    });
+    const req = {
+      cookies: { IDENPLANE_IDP_LINK: 'link-nonce' },
+      headers: {},
+      socket: { remoteAddress: '203.0.113.7' },
+    };
+
+    beforeEach(() => {
+      brokerService.readState.mockResolvedValue({
+        realmId: 'realm-1',
+        alias: 'google',
+        link,
+        upstream: { v: 'verifier' },
+      });
+      brokerService.fetchExternalIdentity = jest
+        .fn()
+        .mockResolvedValue(identity);
+      brokerService.completeAccountLink = jest.fn().mockResolvedValue({
+        ok: true,
+        provider: 'Google',
+        alreadyLinked: false,
+      });
+    });
+
+    it('links the account and returns to the linked accounts page, never signing in', async () => {
+      const r = res();
+      await controller.callback(
+        realm,
+        'google',
+        'ext-code',
+        'state',
+        req as any,
+        r as any,
+      );
+
+      expect(brokerService.fetchExternalIdentity).toHaveBeenCalledWith(
+        realm,
+        'google',
+        'ext-code',
+        { v: 'verifier' },
+      );
+      expect(brokerService.completeAccountLink).toHaveBeenCalledWith(
+        realm,
+        expect.objectContaining({ link }),
+        identity,
+        'link-nonce',
+        expect.any(Object),
+      );
+      expect(r.clearCookie).toHaveBeenCalledWith(
+        'IDENPLANE_IDP_LINK',
+        expect.objectContaining({ path: '/realms/test-realm/broker/google' }),
+      );
+      expect(decodeURIComponent(r.redirect.mock.calls[0][0])).toBe(
+        '/realms/test-realm/account/linked-accounts?success=Google has been linked to your account.',
+      );
+      expect(brokerService.handleCallback).not.toHaveBeenCalled();
+      expect(loginFlow.continueAfterPrimaryAuth).not.toHaveBeenCalled();
+    });
+
+    it('says why a link was refused', async () => {
+      brokerService.completeAccountLink!.mockResolvedValue({
+        ok: false,
+        reason: 'other_user',
+        provider: 'Google',
+      });
+      const r = res();
+      await controller.callback(
+        realm,
+        'google',
+        'ext-code',
+        'state',
+        req as any,
+        r as any,
+      );
+      expect(decodeURIComponent(r.redirect.mock.calls[0][0])).toBe(
+        '/realms/test-realm/account/linked-accounts?error=That Google account is already linked to another user.',
+      );
+    });
+
+    it('sends the browser to sign in when the session ended', async () => {
+      brokerService.completeAccountLink!.mockResolvedValue({
+        ok: false,
+        reason: 'session',
+        provider: 'Google',
+      });
+      const r = res();
+      await controller.callback(
+        realm,
+        'google',
+        'ext-code',
+        'state',
+        req as any,
+        r as any,
+      );
+      expect(r.redirect.mock.calls[0][0]).toMatch(
+        /^\/realms\/test-realm\/login\?error=/,
+      );
+    });
+
+    it('renders an error page when the provider sent no code', async () => {
+      const r = res();
+      await controller.callback(
+        realm,
+        'google',
+        '' as any,
+        'state',
+        req as any,
+        r as any,
+      );
+      expect(brokerService.fetchExternalIdentity).not.toHaveBeenCalled();
+      expect(themeRender.render).toHaveBeenCalled();
     });
   });
 });

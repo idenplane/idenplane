@@ -46,6 +46,7 @@ const LOGIN_EVENT_DESCRIPTIONS: Record<LoginEventTypeValue, string | null> = {
   UPDATE_EMAIL: 'A user changed their email address',
   SEND_UPDATE_EMAIL: 'A user asked to change their email address',
   REVOKE_GRANT: "A user revoked an application's access",
+  FEDERATED_IDENTITY_LINK: 'A user linked an identity provider account',
   REMOVE_FEDERATED_IDENTITY: 'A user unlinked an identity provider account',
   CLIENT_REGISTER: 'A client registered itself (dynamic client registration)',
   CLIENT_REGISTER_ERROR:

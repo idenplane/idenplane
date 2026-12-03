@@ -12,6 +12,11 @@ import { SessionsModule } from '../sessions/sessions.module.js';
 import { DataExportService } from './data-export.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
+import { AccountLauncherService } from './account-launcher.service.js';
+import { BrokerCoreModule } from '../broker/broker-core.module.js';
+import { AuthorizationCoreModule } from '../authorization/authorization-core.module.js';
+import { CustomAttributesModule } from '../custom-attributes/custom-attributes.module.js';
+import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 
 @Module({
   imports: [
@@ -20,6 +25,10 @@ import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
     WebAuthnCoreModule,
     SessionsModule,
     OrganizationsModule,
+    OrganizationsCoreModule,
+    BrokerCoreModule,
+    AuthorizationCoreModule,
+    CustomAttributesModule,
   ],
   controllers: [
     AccountController,
@@ -32,6 +41,7 @@ import { AccountDeletionScheduler } from './account-deletion.scheduler.js';
     AccountDeletionService,
     AccountDeletionScheduler,
     AccountPortalService,
+    AccountLauncherService,
   ],
 })
 export class AccountModule {}

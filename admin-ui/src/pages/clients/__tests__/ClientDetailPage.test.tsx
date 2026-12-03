@@ -20,9 +20,15 @@ describe('ClientDetailPage: resource identifier', () => {
   beforeEach(() => {
     saved = null;
     server.use(
-      http.get('/admin/realms/:name/client-scopes', () => HttpResponse.json([])),
-      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () => HttpResponse.json([])),
-      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
       http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
         saved = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json(makeClient());
@@ -33,13 +39,56 @@ describe('ClientDetailPage: resource identifier', () => {
   it('shows the stored resource identifier', async () => {
     server.use(
       http.get('/admin/realms/:name/clients/:id', () =>
-        HttpResponse.json(makeClient({ clientId: 'orders-api', resourceIdentifier: 'https://api.example.com' })),
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            resourceIdentifier: 'https://api.example.com',
+          }),
+        ),
       ),
     );
     renderPage();
 
     const field = await screen.findByLabelText(/^resource identifier$/i);
     await waitFor(() => expect(field).toHaveValue('https://api.example.com'));
+  });
+
+  it('saves the home URL, and null when it is emptied', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            baseUrl: 'https://old.example.com',
+          }),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const field = await screen.findByLabelText(/^home url$/i);
+    await waitFor(() => expect(field).toHaveValue('https://old.example.com'));
+
+    await user.clear(field);
+    await user.type(field, 'https://app.example.com');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['baseUrl']).toBe('https://app.example.com');
+
+    saved = null;
+    await user.clear(field);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['baseUrl']).toBeNull();
+  });
+
+  it('links to the client roles page', async () => {
+    renderPage();
+    const link = await screen.findByRole('link', { name: 'Client roles' });
+    expect(link).toHaveAttribute(
+      'href',
+      '/console/realms/test-realm/clients/orders-api/roles',
+    );
   });
 
   it('saves a new resource identifier', async () => {
@@ -59,7 +108,12 @@ describe('ClientDetailPage: resource identifier', () => {
     const user = userEvent.setup();
     server.use(
       http.get('/admin/realms/:name/clients/:id', () =>
-        HttpResponse.json(makeClient({ clientId: 'orders-api', resourceIdentifier: 'https://api.example.com' })),
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            resourceIdentifier: 'https://api.example.com',
+          }),
+        ),
       ),
     );
     renderPage();
@@ -79,9 +133,15 @@ describe('ClientDetailPage: policy enforcement', () => {
   beforeEach(() => {
     saved = null;
     server.use(
-      http.get('/admin/realms/:name/client-scopes', () => HttpResponse.json([])),
-      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () => HttpResponse.json([])),
-      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () => HttpResponse.json([])),
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
       http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
         saved = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json(makeClient());
@@ -92,7 +152,9 @@ describe('ClientDetailPage: policy enforcement', () => {
   it('is Disabled for a client without the setting, and saves the chosen mode', async () => {
     const user = userEvent.setup();
     renderPage();
-    const field = await screen.findByLabelText(/policy enforcement at sign-in/i);
+    const field = await screen.findByLabelText(
+      /policy enforcement at sign-in/i,
+    );
     await screen.findByDisplayValue('My Application');
     expect(field).toHaveValue('DISABLED');
 
@@ -110,7 +172,9 @@ describe('ClientDetailPage: policy enforcement', () => {
       ),
     );
     renderPage();
-    const field = await screen.findByLabelText(/policy enforcement at sign-in/i);
+    const field = await screen.findByLabelText(
+      /policy enforcement at sign-in/i,
+    );
     await waitFor(() => expect(field).toHaveValue('PERMISSIVE'));
   });
 });

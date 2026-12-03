@@ -24,7 +24,12 @@ import type { Realm } from '@prisma/client';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
-import { BrokerService, type ExternalIdentity } from './broker.service.js';
+import {
+  ACCOUNT_LINK_COOKIE,
+  BrokerService,
+  type AccountLinkRefusal,
+  type ExternalIdentity,
+} from './broker.service.js';
 import type { BrokerState } from './broker.service.js';
 import {
   SAML_BROKER_COOKIE,
@@ -41,6 +46,7 @@ import { LoginFlowService } from '../login/login-flow.service.js';
 import { FlowRuntimeService } from '../auth-flow/flow-runtime.service.js';
 import { isEnforceAcrOnFreshLoginEnabled } from '../authn-core/acr-enforcement.js';
 import { serverText } from '../theme/server-messages.js';
+import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 
 /** A single string query parameter, or undefined. */
 function queryString(req: Request, name: string): string | undefined {
@@ -140,6 +146,27 @@ export class BrokerController {
         alias,
         typeof state === 'string' ? state : '',
       );
+      // An account link the account console started: the provider vouches
+      // for an account, which is linked to the signed-in user.
+      if (brokerState.link) {
+        if (typeof code !== 'string' || !code) {
+          throw new UnauthorizedException(serverText('msgIdpDidNotSignIn'));
+        }
+        const identity = await this.brokerService.fetchExternalIdentity(
+          realm,
+          alias,
+          code,
+          brokerState.upstream,
+        );
+        return await this.finishLink(
+          realm,
+          alias,
+          brokerState,
+          identity,
+          req,
+          res,
+        );
+      }
       if (brokerState.flow) {
         const handled = await this.flowRuntime.dispatch(
           realm,
@@ -290,7 +317,7 @@ export class BrokerController {
         SAML_BROKER_COOKIE,
         this.samlBroker.cookieOptions(realm, alias),
       );
-      if (identity && upstream) {
+      if (identity && upstream && !state.link) {
         // For Single Logout: joins the SSO session this sign-in leads to.
         await this.samlBrokerLogout.recordSignIn(
           realm,
@@ -389,6 +416,12 @@ export class BrokerController {
     req: Request,
     res: Response,
   ): Promise<void> {
+    if (state.link) {
+      if (!identity) {
+        throw new UnauthorizedException(serverText('msgIdpDidNotSignIn'));
+      }
+      return this.finishLink(realm, alias, state, identity, req, res);
+    }
     if (state.flow) {
       const handled = await this.flowRuntime.dispatch(
         realm,
@@ -423,6 +456,60 @@ export class BrokerController {
   }
 
   /** A broker failure as the themed error page (the user's browser is here). */
+  /**
+   * After a provider vouched for an account the account console asked to
+   * link: link it (BrokerService.completeAccountLink checks the browser and
+   * the session), then back to the linked accounts page with the outcome.
+   */
+  private async finishLink(
+    realm: Realm,
+    alias: string,
+    state: BrokerState,
+    identity: ExternalIdentity,
+    req: Request,
+    res: Response,
+  ): Promise<void> {
+    const cookie = (req.cookies as Record<string, unknown> | undefined)?.[
+      ACCOUNT_LINK_COOKIE
+    ];
+    res.clearCookie(ACCOUNT_LINK_COOKIE, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: `/realms/${realm.name}/broker/${alias}`,
+    });
+    const result = await this.brokerService.completeAccountLink(
+      realm,
+      state,
+      identity,
+      typeof cookie === 'string' ? cookie : undefined,
+      { ipAddress: resolveClientIp(req) },
+    );
+    const page = `/realms/${realm.name}/account/linked-accounts`;
+    if (result.ok) {
+      const message = serverText(
+        result.alreadyLinked ? 'msgAccountAlreadyLinked' : 'msgAccountLinked',
+        result.provider,
+      );
+      return res.redirect(`${page}?success=${encodeURIComponent(message)}`);
+    }
+    const messages: Record<AccountLinkRefusal, string> = {
+      browser: serverText('msgAccountLinkOtherBrowser'),
+      session: serverText('msgAccountLinkSessionEnded'),
+      other_user: serverText('msgAccountLinkedElsewhere', result.provider),
+      provider_linked: serverText('msgProviderAlreadyLinked', result.provider),
+    };
+    // The session that started it is gone: the sign-in page says so.
+    if (result.reason === 'session') {
+      return res.redirect(
+        `/realms/${realm.name}/login?error=${encodeURIComponent(messages.session)}`,
+      );
+    }
+    return res.redirect(
+      `${page}?error=${encodeURIComponent(messages[result.reason])}`,
+    );
+  }
+
   private renderBrokerError(
     realm: Realm,
     err: unknown,

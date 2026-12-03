@@ -54,6 +54,7 @@ import {
   MAX_ROTATION_DAYS,
 } from '../signing-key-schedule.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import { isClientBaseUrl } from '../../clients/client-base-url.js';
 import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
 import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
@@ -559,6 +560,20 @@ export function validateV2Import(payload: Item): ValidatedImport {
         allowWildcard,
       );
       if (problem) fail(`${path}.${field}`, problem);
+    }
+
+    // The home URL is a link on the account console: http(s) only.
+    const baseUrl = c['baseUrl'];
+    if (
+      baseUrl !== undefined &&
+      baseUrl !== null &&
+      baseUrl !== '' &&
+      !isClientBaseUrl(baseUrl)
+    ) {
+      fail(
+        `${path}.baseUrl`,
+        'must be an absolute http(s) URL without credentials',
+      );
     }
 
     // Token exchange audiences must be clients of the imported realm.

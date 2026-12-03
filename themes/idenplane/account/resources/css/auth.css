@@ -82,7 +82,8 @@ body {
 
 .form-group input[type="text"],
 .form-group input[type="password"],
-.form-group input[type="email"] {
+.form-group input[type="email"],
+.form-group select {
   padding: 0.625rem 0.75rem;
   border: 1px solid var(--input-border-color, #d1d5db);
   border-radius: 6px;

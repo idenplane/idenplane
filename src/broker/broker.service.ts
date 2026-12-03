@@ -7,8 +7,10 @@ import {
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
+import { timingSafeEqual } from 'node:crypto';
 import type { Realm, IdentityProvider, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { isIdleExpired } from '../sessions/session-lifetime.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { IdentityProvidersService } from '../identity-providers/identity-providers.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -90,6 +92,40 @@ export interface BrokerFlowState {
   nonce: string;
 }
 
+/**
+ * A link of an external account to a signed-in user, started from the
+ * account console (Keycloak's account linking). The callback links the
+ * account the provider vouches for to `userId` only when the browser still
+ * holds the link cookie whose hash is `nonce`, and the SSO session whose
+ * token hash is `session` is still that user's and still active.
+ */
+export interface BrokerLinkState {
+  userId: string;
+  /** SHA-256 of the SSO session token of the browser that started it. */
+  session: string;
+  /** SHA-256 of the random value of its {@link ACCOUNT_LINK_COOKIE}. */
+  nonce: string;
+}
+
+/**
+ * The cookie that binds an account link to the browser that started it.
+ * `SameSite=Lax` (the provider sends the browser back with a cross-site
+ * redirect, which the `Strict` SSO cookie does not survive), path-scoped
+ * to the provider's broker endpoints, ten minutes.
+ */
+export const ACCOUNT_LINK_COOKIE = 'IDENPLANE_IDP_LINK';
+
+/** Why an account link was refused. */
+export type AccountLinkRefusal =
+  /** Another browser, or the link cookie is gone. */
+  | 'browser'
+  /** The session that started it ended, or belongs to someone else. */
+  | 'session'
+  /** The external account is linked to another user. */
+  | 'other_user'
+  /** The user is linked to this provider through another external account. */
+  | 'provider_linked';
+
 export interface BrokerState {
   realmId: string;
   realmName: string;
@@ -113,6 +149,8 @@ export interface BrokerState {
   claims?: string;
   /** Set when a flow's social step started the sign-in. */
   flow?: BrokerFlowState;
+  /** Set when the account console started an account link. */
+  link?: BrokerLinkState;
   /** PKCE and nonce of the request to the provider (absent for SAML). */
   upstream?: UpstreamAuth;
 }
@@ -360,6 +398,164 @@ export class BrokerService {
       600, // 10 minutes, as the login transaction
     );
     return this.authorizationUrl(realm, idp, stateJwt, upstream.params);
+  }
+
+  /**
+   * The provider's sign-in URL for linking an external account to a
+   * signed-in user (see {@link BrokerLinkState}). The caller has checked the
+   * user's session and set the link cookie.
+   */
+  async initiateAccountLink(
+    realm: Realm,
+    alias: string,
+    link: BrokerLinkState,
+  ): Promise<string> {
+    const idp = await this.idpService.findByAlias(realm, alias);
+    if (!idp.enabled) {
+      throw new BadRequestException(`Identity provider '${alias}' is disabled`);
+    }
+    return this.startUpstream(
+      realm,
+      idp,
+      { realmId: realm.id, realmName: realm.name, alias, link },
+      undefined,
+    );
+  }
+
+  /**
+   * Links the external account a provider vouched for to the user who
+   * started the link (`state.link`), after checking that this is the
+   * browser that started it and that its session is still theirs. Never
+   * moves a link from another user, and never replaces the user's link to
+   * the same provider. `linkCookie` is the value of
+   * {@link ACCOUNT_LINK_COOKIE} the callback request carried.
+   */
+  async completeAccountLink(
+    realm: Realm,
+    state: BrokerState,
+    identity: ExternalIdentity,
+    linkCookie: string | undefined,
+    context: { ipAddress?: string } = {},
+  ): Promise<
+    | { ok: true; provider: string; alreadyLinked: boolean }
+    | { ok: false; reason: AccountLinkRefusal; provider: string }
+  > {
+    const { idp, external } = identity;
+    const provider = idp.displayName || idp.alias;
+    const link = state.link;
+    if (!link) return { ok: false, reason: 'browser', provider };
+
+    // The browser that started it: the link cookie matches the state.
+    const presented =
+      typeof linkCookie === 'string' && linkCookie
+        ? Buffer.from(this.crypto.sha256(linkCookie), 'utf8')
+        : null;
+    const expected = Buffer.from(link.nonce, 'utf8');
+    if (
+      !presented ||
+      presented.length !== expected.length ||
+      !timingSafeEqual(presented, expected)
+    ) {
+      return { ok: false, reason: 'browser', provider };
+    }
+
+    // Its SSO session is still the user's and still active.
+    const now = new Date();
+    const session = await this.prisma.loginSession.findUnique({
+      where: { tokenHash: link.session },
+      select: {
+        realmId: true,
+        userId: true,
+        expiresAt: true,
+        lastActivityAt: true,
+        rememberMe: true,
+        user: true,
+      },
+    });
+    if (
+      !session ||
+      session.realmId !== realm.id ||
+      session.userId !== link.userId ||
+      session.expiresAt < now ||
+      isIdleExpired(realm, session.lastActivityAt, now, session.rememberMe) ||
+      !session.user.enabled
+    ) {
+      return { ok: false, reason: 'session', provider };
+    }
+    const user = session.user;
+
+    const byExternal = await this.prisma.federatedIdentity.findUnique({
+      where: {
+        identityProviderId_externalUserId: {
+          identityProviderId: idp.id,
+          externalUserId: external.sub,
+        },
+      },
+      select: { userId: true },
+    });
+    if (byExternal) {
+      if (byExternal.userId !== user.id) {
+        return { ok: false, reason: 'other_user', provider };
+      }
+      return { ok: true, provider, alreadyLinked: true };
+    }
+    const byUser = await this.prisma.federatedIdentity.findUnique({
+      where: {
+        userId_identityProviderId: {
+          userId: user.id,
+          identityProviderId: idp.id,
+        },
+      },
+      select: { id: true },
+    });
+    if (byUser) return { ok: false, reason: 'provider_linked', provider };
+
+    try {
+      await this.prisma.federatedIdentity.create({
+        data: {
+          userId: user.id,
+          identityProviderId: idp.id,
+          externalUserId: external.sub,
+          externalUsername: external.preferredUsername,
+          externalEmail: external.email,
+        },
+      });
+    } catch (err) {
+      if ((err as { code?: string }).code !== 'P2002') throw err;
+      // A concurrent link or sign-in got there first: say which.
+      const now2 = await this.prisma.federatedIdentity.findUnique({
+        where: {
+          identityProviderId_externalUserId: {
+            identityProviderId: idp.id,
+            externalUserId: external.sub,
+          },
+        },
+        select: { userId: true },
+      });
+      if (now2?.userId === user.id) {
+        return { ok: true, provider, alreadyLinked: true };
+      }
+      return {
+        ok: false,
+        reason: now2 ? 'other_user' : 'provider_linked',
+        provider,
+      };
+    }
+    // As for a first federated sign-in that links an account.
+    await this.applyMappers(idp, external, user, true);
+    await this.events?.recordLoginEvent({
+      realmId: realm.id,
+      userId: user.id,
+      type: LoginEventType.FEDERATED_IDENTITY_LINK,
+      ipAddress: context.ipAddress,
+      details: {
+        via: 'account_console',
+        identityProvider: idp.alias,
+        providerType: idp.providerType,
+        externalUserId: external.sub,
+      },
+    });
+    return { ok: true, provider, alreadyLinked: false };
   }
 
   /** Verifies the signed broker state of a callback for `alias`. */

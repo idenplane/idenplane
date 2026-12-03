@@ -264,6 +264,16 @@ describe('validateV2Import', () => {
     expect(paths(p)).toEqual(['clients[0].tokenExchangeAudiences[1]']);
   });
 
+  it("checks a client's home URL like the client API", () => {
+    const p = base();
+    p['clients'][0].baseUrl = 'https://app.example.com/';
+    expect(validateV2Import(p).problems).toEqual([]);
+    p['clients'][0].baseUrl = null;
+    expect(validateV2Import(p).problems).toEqual([]);
+    p['clients'][0].baseUrl = 'javascript:alert(1)';
+    expect(paths(p)).toEqual(['clients[0].baseUrl']);
+  });
+
   it('requires the fields without a default', () => {
     const p = base();
     delete p['clients'][0].clientId;

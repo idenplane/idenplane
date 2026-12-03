@@ -282,6 +282,7 @@ export const EXPORT_MODELS = {
       jwks: 'Json?',
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
+      baseUrl: 'String?',
       policyEnforcementMode: 'PolicyEnforcementMode @default',
       tokenExchangeAudiences: 'String[] @default',
       dynamicallyRegistered: 'Boolean @default',

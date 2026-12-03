@@ -62,6 +62,10 @@ export interface KeycloakClient {
   serviceAccountsEnabled?: boolean;
   consentRequired?: boolean;
   protocol?: string;
+  /** "Root URL": what a relative `baseUrl` is resolved against. */
+  rootUrl?: string;
+  /** "Home URL": the application's home page, absolute or relative to `rootUrl`. */
+  baseUrl?: string;
   /** A SAML client's "Master SAML Processing URL". */
   adminUrl?: string;
   /** A SAML client's front-channel (browser) logout; Keycloak's default is true. */

@@ -294,6 +294,18 @@ export const SERVER_MESSAGES = {
   msgLinkedAccountNotFound: 'That linked account was not found.',
   msgCannotUnlinkLast:
     'This account is your only way to sign in, so it cannot be unlinked.',
+  pageTitleMyApplications: 'My applications',
+  msgAccountLinked: '{0} has been linked to your account.',
+  msgAccountAlreadyLinked: '{0} is already linked to your account.',
+  msgAccountLinkOtherBrowser:
+    'The account could not be linked: start again from this browser, and finish within ten minutes.',
+  msgAccountLinkSessionEnded:
+    'Your session ended before the account was linked. Sign in and try again.',
+  msgAccountLinkedElsewhere:
+    'That {0} account is already linked to another user.',
+  msgProviderAlreadyLinked:
+    'Your account is already linked to a different {0} account. Unlink it first.',
+  msgIdentityProviderUnavailable: 'That identity provider is not available.',
   pageTitleOrganizationAdmin: 'Manage organizations',
   pageTitleOrganizationSso: 'Organization single sign-on',
   msgOrgAdminNotFound:

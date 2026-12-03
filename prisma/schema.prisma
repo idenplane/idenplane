@@ -552,6 +552,11 @@ model Client {
   /// the realm; null for an ordinary client.
   resourceIdentifier String? @map("resource_identifier")
 
+  /// The application's home page (Keycloak's "Home URL", `baseUrl`): an
+  /// absolute http(s) URL. The account console's "My applications" page
+  /// links to it; a client without one is not listed there.
+  baseUrl String? @map("base_url")
+
   /// Whether the realm's authorization policies decide if this client may
   /// get tokens (and authorization codes) for a user. DISABLED for every
   /// existing and new client until an admin turns it on.

@@ -1,0 +1,22 @@
+<h2 class="auth-subtitle">{{msg "pageTitleMyApplications"}}</h2>
+<p style="color: #6b7280; margin-bottom: 1.25rem; font-size: 0.9rem;">{{msg "myAppsIntro"}}</p>
+
+{{#if applications}}
+  {{#each applications}}
+  <div class="account-launch-app" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+      <div style="min-width: 0;">
+        <div style="font-weight: 500; color: #111827;">{{this.name}}</div>
+        {{#if this.description}}<div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{this.description}}</div>{{/if}}
+      </div>
+      <a href="{{this.url}}" target="_blank" rel="noopener noreferrer" style="border: 1px solid #c7d2fe; color: #4f46e5; border-radius: 4px; padding: 0.3rem 0.75rem; font-size: 0.85rem; text-decoration: none; white-space: nowrap;">{{msg "myAppsOpen"}}</a>
+    </div>
+  </div>
+  {{/each}}
+{{else}}
+<p style="color: #6b7280; font-size: 0.875rem; font-style: italic;">{{msg "myAppsNone"}}</p>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account" style="color: #4f46e5; text-decoration: none;">{{msg "deleteAccountBack"}}</a>
+</p>

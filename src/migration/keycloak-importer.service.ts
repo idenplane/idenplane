@@ -26,6 +26,7 @@ import {
 } from '../scopes/scope-names.js';
 import { keycloakClientAuth } from './keycloak-client-auth.js';
 import {
+  keycloakHomeUrl,
   keycloakRegistrationPolicy,
   keycloakTokenExchange,
 } from './keycloak-client-registration.js';
@@ -856,6 +857,7 @@ export class KeycloakImporterService {
               }),
               grantTypes,
               requireConsent: client.consentRequired ?? false,
+              baseUrl: keycloakHomeUrl(client),
               ...(auth.tokenEndpointAuthMethod
                 ? {
                     tokenEndpointAuthMethod: auth.tokenEndpointAuthMethod,

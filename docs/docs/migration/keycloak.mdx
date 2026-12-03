@@ -286,6 +286,7 @@ A link is left out, counted in `summary.federatedIdentities.skipped` and named i
 | `standardFlowEnabled` | Authorization code flow |
 | `implicitFlowEnabled` | Implicit flow |
 | `directAccessGrantsEnabled` | Direct access grants |
+| `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
 
 ### Wildcard redirect URIs
 

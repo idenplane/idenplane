@@ -36,6 +36,14 @@ import {
   AccountPortalService,
   type RequestContext,
 } from './account-portal.service.js';
+import { AccountLauncherService } from './account-launcher.service.js';
+import {
+  ACCOUNT_LINK_COOKIE,
+  BrokerService,
+} from '../broker/broker.service.js';
+
+/** How long the provider may take before the link must start again. */
+const ACCOUNT_LINK_TTL_MS = 10 * 60 * 1000;
 
 /** Dates on these pages: unambiguous whatever the page language. */
 function formatTime(date: Date): string {
@@ -44,7 +52,8 @@ function formatTime(date: Date): string {
 
 /**
  * The account console pages for a signed-in user's sessions, applications
- * (consents), email address and linked identity provider accounts.
+ * (consents), the applications they may open, email address and linked
+ * identity provider accounts.
  *
  * As on the rest of the account console: the user is the one of the SSO
  * session cookie, every form carries the double-submit CSRF token, and a
@@ -65,6 +74,8 @@ export class AccountPortalController {
     private readonly csrfService: CsrfService,
     private readonly themeRender: ThemeRenderService,
     private readonly portal: AccountPortalService,
+    private readonly launcher: AccountLauncherService,
+    private readonly broker: BrokerService,
     @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
@@ -375,6 +386,39 @@ export class AccountPortalController {
     );
   }
 
+  // ─── My applications ──────────────────────────────────────
+
+  /**
+   * The applications the user may open: forward-auth applications whose
+   * access rules let them in, and clients with a home URL, each as a link.
+   */
+  @Get('my-applications')
+  async showMyApplications(
+    @CurrentRealm() realm: Realm,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const user = await this.getSessionUser(realm, req);
+    if (!user) return this.toLogin(realm, res);
+
+    const applications = await this.launcher.listApplications(realm, user);
+    this.themeRender.render(
+      res,
+      realm,
+      'account',
+      'my-applications',
+      {
+        pageTitle: serverText('pageTitleMyApplications'),
+        applications: applications.map((a) => ({
+          name: a.name,
+          description: a.description ?? '',
+          url: a.url,
+        })),
+      },
+      req,
+    );
+  }
+
   // ─── Email address ────────────────────────────────────────
 
   @Get('email')
@@ -500,7 +544,10 @@ export class AccountPortalController {
     const user = await this.getSessionUser(realm, req);
     if (!user) return this.toLogin(realm, res);
 
-    const links = await this.portal.listLinkedAccounts(realm, user);
+    const [links, providers] = await Promise.all([
+      this.portal.listLinkedAccounts(realm, user),
+      this.portal.listLinkableProviders(realm, user),
+    ]);
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
@@ -516,12 +563,72 @@ export class AccountPortalController {
           linkedAt: formatTime(l.linkedAt),
           canUnlink: l.canUnlink,
         })),
+        providers,
         requirePassword: !!user.passwordHash,
         ...this.notices(req),
         csrfToken,
       },
       req,
     );
+  }
+
+  /**
+   * Starts linking an account at an identity provider (Keycloak's account
+   * linking): with the CSRF token and, for a user with a password, the
+   * password, as for unlinking. The browser goes to the provider; its
+   * callback links the account it vouches for only in this browser (the
+   * link cookie) and while this session is still the user's.
+   */
+  @Post('linked-accounts/link')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async linkAccount(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const user = await this.getSessionUser(realm, req);
+    const sessionHash = this.currentTokenHash(req);
+    if (!user || !sessionHash) return this.toLogin(realm, res);
+
+    const fail = (message: string) =>
+      this.back(realm, res, 'linked-accounts', 'error', message);
+    const alias = typeof body['alias'] === 'string' ? body['alias'] : '';
+    const providers = await this.portal.listLinkableProviders(realm, user);
+    if (!providers.some((p) => p.alias === alias)) {
+      return fail(serverText('msgIdentityProviderUnavailable'));
+    }
+    if (user.passwordHash) {
+      const passwordError = await this.passwordError(
+        realm,
+        user,
+        body['currentPassword'],
+        req,
+      );
+      if (passwordError) return fail(passwordError);
+    }
+
+    const nonce = this.crypto.generateSecret(32);
+    let providerUrl: string;
+    try {
+      providerUrl = await this.broker.initiateAccountLink(realm, alias, {
+        userId: user.id,
+        session: sessionHash,
+        nonce: this.crypto.sha256(nonce),
+      });
+    } catch {
+      return fail(serverText('msgIdentityProviderUnavailable'));
+    }
+    res.cookie(ACCOUNT_LINK_COOKIE, nonce, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'lax',
+      path: `/realms/${realm.name}/broker/${alias}`,
+      maxAge: ACCOUNT_LINK_TTL_MS,
+    });
+    return res.redirect(providerUrl);
   }
 
   @Post('linked-accounts/unlink')
