@@ -365,7 +365,13 @@ export interface SamlIdpConfig {
   wantAssertionsSigned: boolean;
   wantResponseSigned: boolean;
   allowSha1: boolean;
+  /** Refuse assertions that are not encrypted (default false). */
+  wantAssertionsEncrypted: boolean;
+  /** Accept RSA PKCS#1 v1.5 key transport in encrypted assertions (default false). */
+  allowRsa15KeyTransport: boolean;
   sloUrl: string | null;
+  /** How logout messages reach `sloUrl` (default `redirect`). */
+  sloBinding: 'redirect' | 'post';
   clockSkewSeconds: number;
   subjectAttribute: string | null;
   usernameSource: 'nameId' | 'email' | 'attribute';
@@ -382,6 +388,8 @@ export interface SamlSpEndpoints {
   entityId: string;
   acsUrl: string;
   metadataUrl: string;
+  /** Single Logout endpoint (older servers do not send it). */
+  sloUrl?: string;
 }
 
 /** What IdP metadata fills in, from POST …/identity-providers/saml-metadata. */
@@ -392,6 +400,7 @@ export interface SamlMetadataFields {
   signingCertificates: string[];
   nameIdFormat: string;
   sloUrl: string | null;
+  sloBinding?: 'redirect' | 'post';
   signAuthnRequests?: boolean;
 }
 

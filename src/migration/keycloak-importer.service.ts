@@ -1112,15 +1112,6 @@ export class KeycloakImporterService {
           message: `Identity provider '${idp.alias}': ${note}`,
         });
       }
-      if (
-        plan.providerType === 'saml' &&
-        config['wantAssertionsEncrypted'] === 'true'
-      ) {
-        report.warnings.push({
-          entity: 'identity_provider',
-          message: `Identity provider '${idp.alias}' expected encrypted assertions in Keycloak. Idenplane does not decrypt assertions: turn assertion encryption off for this application at the IdP.`,
-        });
-      }
       try {
         const existing = await db.identityProvider.findFirst({
           where: { realmId, alias: idp.alias },
@@ -1432,6 +1423,21 @@ export function keycloakSamlConfig(
   } else if (principalType !== 'SUBJECT' && principalType !== 'ATTRIBUTE') {
     unsupported = `Keycloak principalType '${principalType}' is not supported.`;
   }
+  // Logout: Keycloak sends LogoutRequests over HTTP-POST when
+  // postBindingLogout is on; back-channel (SOAP) logout has no equivalent.
+  if (config['backchannelSupported'] === 'true') {
+    notes.push(
+      'Keycloak supported back-channel (SOAP) logout with it; Idenplane does Single Logout through the browser (HTTP-Redirect and HTTP-POST) only.',
+    );
+  }
+  if (
+    config['wantAssertionsEncrypted'] === 'true' ||
+    config['encryptionAlgorithm']
+  ) {
+    notes.push(
+      'It encrypts assertions: register Idenplane’s SP metadata (with its encryption certificate) at the identity provider, since Keycloak’s encryption key is not carried over.',
+    );
+  }
   const saml: Record<string, unknown> = {
     entityId: str('idpEntityId'),
     ssoUrl: str('singleSignOnServiceUrl'),
@@ -1441,7 +1447,16 @@ export function keycloakSamlConfig(
     nameIdFormat: str('nameIDPolicyFormat'),
     signAuthnRequests: flag('wantAuthnRequestsSigned'),
     wantAssertionsSigned: flag('wantAssertionsSigned'),
+    wantAssertionsEncrypted: flag('wantAssertionsEncrypted'),
+    // Keycloak's SP key transport choice: RSA1_5 needs the opt-in.
+    allowRsa15KeyTransport:
+      str('encryptionAlgorithm') === 'RSA1_5' ? true : undefined,
     sloUrl: str('singleLogoutServiceUrl'),
+    sloBinding: str('singleLogoutServiceUrl')
+      ? config['postBindingLogout'] === 'true'
+        ? 'post'
+        : 'redirect'
+      : undefined,
     clockSkewSeconds:
       Number.isInteger(skew) && skew >= 0 ? Math.min(skew, 600) : undefined,
     subjectAttribute:

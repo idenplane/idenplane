@@ -96,9 +96,34 @@ export class SamlConfigDto {
 
   @ApiProperty({
     required: false,
-    description: 'Stored only; SAML logout is not supported',
+    default: false,
+    description:
+      'Refuse an assertion that is not encrypted to the SP encryption certificate (published in the SP metadata). Signatures are checked either way.',
+  })
+  wantAssertionsEncrypted?: boolean;
+
+  @ApiProperty({
+    required: false,
+    default: false,
+    description:
+      'Accept RSA PKCS#1 v1.5 key transport (rsa-1_5) in an encrypted assertion, for an IdP that cannot use RSA-OAEP (not recommended)',
+  })
+  allowRsa15KeyTransport?: boolean;
+
+  @ApiProperty({
+    required: false,
+    description:
+      'The IdP Single Logout URL (https). Set: signing out of Idenplane sends the IdP a signed LogoutRequest, and LogoutRequests from the IdP to the SP SLO endpoint end the matching sessions',
   })
   sloUrl?: string;
+
+  @ApiProperty({
+    required: false,
+    enum: ['redirect', 'post'],
+    default: 'redirect',
+    description: 'How logout messages reach sloUrl',
+  })
+  sloBinding?: 'redirect' | 'post';
 
   @ApiProperty({
     required: false,

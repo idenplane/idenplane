@@ -1,7 +1,8 @@
 /**
  * The messages Idenplane sends as a SAML service provider: the AuthnRequest
  * (HTTP-Redirect or HTTP-POST binding) and the SP metadata. And the reader
- * for the IdP metadata an admin imports.
+ * for the IdP metadata an admin imports. (Logout messages are built with
+ * the IdP side's builders, saml/saml-messages.ts.)
  */
 import { randomBytes, sign as cryptoSign } from 'node:crypto';
 import { deflateRawSync } from 'node:zlib';
@@ -13,6 +14,10 @@ import {
   type SamlIdpConfig,
 } from '../../identity-providers/saml-config.js';
 import { pemBody } from './saml-sp-credentials.js';
+import {
+  KEY_TRANSPORT,
+  PUBLISHED_DATA_ALGORITHMS,
+} from './saml-xml-encryption.js';
 
 export const BINDING_REDIRECT =
   'urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect';
@@ -28,6 +33,8 @@ export interface SpEndpoints {
   entityId: string;
   acsUrl: string;
   metadataUrl: string;
+  /** Single Logout: LogoutRequests and LogoutResponses from the IdP. */
+  sloUrl: string;
 }
 
 export function spEndpoints(
@@ -42,6 +49,7 @@ export function spEndpoints(
     entityId: `${base}/metadata`,
     acsUrl: `${base}/acs`,
     metadataUrl: `${base}/metadata`,
+    sloUrl: `${base}/slo`,
   };
 }
 
@@ -185,26 +193,57 @@ export function postBindingCsp(ssoUrl: string, nonce: string): string {
   ].join('; ');
 }
 
-/** The SP metadata of a `saml` identity provider. */
+/**
+ * The SP metadata of a `saml` identity provider: the signing certificate
+ * (the realm's key), the encryption certificate (the provider's own key
+ * pair) with the algorithms the broker decrypts, the ACS and, when the
+ * provider has a Single Logout URL, the SLO endpoint in both bindings.
+ */
 export function buildSpMetadata(input: {
   sp: SpEndpoints;
   certificatePem: string;
+  /** The provider's SP encryption certificate; null publishes none. */
+  encryptionCertificatePem?: string | null;
   config: Pick<
     SamlIdpConfig,
     'signAuthnRequests' | 'wantAssertionsSigned' | 'nameIdFormat'
-  >;
+  > &
+    Partial<Pick<SamlIdpConfig, 'sloUrl' | 'allowRsa15KeyTransport'>>;
 }): string {
   const { sp, certificatePem, config } = input;
+  const keyInfo = (pem: string) => `<ds:KeyInfo xmlns:ds="${DS_NS}">
+        <ds:X509Data>
+          <ds:X509Certificate>${pemBody(pem)}</ds:X509Certificate>
+        </ds:X509Data>
+      </ds:KeyInfo>`;
+  const encryptionMethods = [
+    ...PUBLISHED_DATA_ALGORITHMS,
+    KEY_TRANSPORT.rsaOaepMgf1p,
+    KEY_TRANSPORT.rsaOaep,
+    ...(config.allowRsa15KeyTransport ? [KEY_TRANSPORT.rsa15] : []),
+  ]
+    .map(
+      (alg) => `
+      <md:EncryptionMethod Algorithm="${alg}"/>`,
+    )
+    .join('');
+  const encryption = input.encryptionCertificatePem
+    ? `
+    <md:KeyDescriptor use="encryption">
+      ${keyInfo(input.encryptionCertificatePem)}${encryptionMethods}
+    </md:KeyDescriptor>`
+    : '';
+  const slo = config.sloUrl
+    ? `
+    <md:SingleLogoutService Binding="${BINDING_REDIRECT}" Location="${escapeXml(sp.sloUrl)}"/>
+    <md:SingleLogoutService Binding="${BINDING_POST}" Location="${escapeXml(sp.sloUrl)}"/>`
+    : '';
   return `<?xml version="1.0" encoding="UTF-8"?>
 <md:EntityDescriptor xmlns:md="${MD_NS}" entityID="${escapeXml(sp.entityId)}">
   <md:SPSSODescriptor AuthnRequestsSigned="${config.signAuthnRequests}" WantAssertionsSigned="${config.wantAssertionsSigned}" protocolSupportEnumeration="urn:oasis:names:tc:SAML:2.0:protocol">
     <md:KeyDescriptor use="signing">
-      <ds:KeyInfo xmlns:ds="${DS_NS}">
-        <ds:X509Data>
-          <ds:X509Certificate>${pemBody(certificatePem)}</ds:X509Certificate>
-        </ds:X509Data>
-      </ds:KeyInfo>
-    </md:KeyDescriptor>
+      ${keyInfo(certificatePem)}
+    </md:KeyDescriptor>${encryption}${slo}
     <md:NameIDFormat>${escapeXml(config.nameIdFormat)}</md:NameIDFormat>
     <md:AssertionConsumerService Binding="${BINDING_POST}" Location="${escapeXml(sp.acsUrl)}" index="0" isDefault="true"/>
   </md:SPSSODescriptor>
@@ -228,7 +267,12 @@ export const MAX_METADATA_SIZE = 1024 * 1024;
 export type IdpMetadataFields = Pick<
   SamlIdpConfig,
   'entityId' | 'ssoUrl' | 'ssoBinding' | 'signingCertificates' | 'nameIdFormat'
-> & { sloUrl: string | null; signAuthnRequests?: boolean };
+> & {
+  sloUrl: string | null;
+  /** The binding of `sloUrl` (HTTP-Redirect preferred), when there is one. */
+  sloBinding?: SamlIdpConfig['sloBinding'];
+  signAuthnRequests?: boolean;
+};
 
 const NAMEID_PREFERENCE = [
   NAMEID_FORMATS.persistent,
@@ -315,11 +359,14 @@ export function parseIdpMetadata(xml: string): IdpMetadataFields {
       'The metadata has no SingleSignOnService with the HTTP-Redirect or HTTP-POST binding.',
     );
   }
-  const slo = direct(idp, 'SingleLogoutService').find(
-    (s) =>
-      s.getAttribute('Binding') === BINDING_REDIRECT ||
-      s.getAttribute('Binding') === BINDING_POST,
+  // Single Logout over the browser: HTTP-Redirect preferred, then
+  // HTTP-POST (a SOAP-only endpoint is back-channel, not supported).
+  const sloServices = direct(idp, 'SingleLogoutService').filter((s) =>
+    s.getAttribute('Location')?.trim(),
   );
+  const slo =
+    sloServices.find((s) => s.getAttribute('Binding') === BINDING_REDIRECT) ??
+    sloServices.find((s) => s.getAttribute('Binding') === BINDING_POST);
 
   const formats = direct(idp, 'NameIDFormat').map((f) =>
     (f.textContent ?? '').trim(),
@@ -336,6 +383,10 @@ export function parseIdpMetadata(xml: string): IdpMetadataFields {
     nameIdFormat,
     sloUrl: slo?.getAttribute('Location')?.trim() || null,
   };
+  if (slo) {
+    fields.sloBinding =
+      slo.getAttribute('Binding') === BINDING_POST ? 'post' : 'redirect';
+  }
   if (idp.getAttribute('WantAuthnRequestsSigned') === 'true') {
     fields.signAuthnRequests = true;
   }

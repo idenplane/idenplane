@@ -18,3 +18,29 @@ data:
   {{- end }}
   SESSION_STORE: {{ .Values.env.SESSION_STORE | quote }}
   USAGE_ACTIVITY_RETENTION_MONTHS: {{ .Values.env.USAGE_ACTIVITY_RETENTION_MONTHS | default "13" | quote }}
+  {{- with .Values.secretsKms }}
+  {{- if .provider }}
+  # Envelope encryption of stored secrets with an external KMS.
+  SECRETS_KMS_PROVIDER: {{ .provider | quote }}
+  SECRETS_KMS_KEY_ID: {{ required "secretsKms.keyId must name the KMS key" .keyId | quote }}
+  SECRETS_KMS_ACTIVE: {{ ternary "true" "false" (ne .active false) | quote }}
+  SECRETS_KMS_CACHE_TTL_SECONDS: {{ .cacheTtlSeconds | default 3600 | int | toString | quote }}
+  {{- if eq .provider "aws-kms" }}
+  {{- with .aws.region }}
+  SECRETS_KMS_AWS_REGION: {{ . | quote }}
+  {{- end }}
+  {{- with .aws.endpoint }}
+  SECRETS_KMS_AWS_ENDPOINT: {{ . | quote }}
+  {{- end }}
+  {{- else }}
+  SECRETS_KMS_VAULT_ADDR: {{ required "secretsKms.vault.address must be the URL of Vault" .vault.address | quote }}
+  SECRETS_KMS_VAULT_MOUNT: {{ .vault.mount | default "transit" | quote }}
+  {{- with .vault.namespace }}
+  SECRETS_KMS_VAULT_NAMESPACE: {{ . | quote }}
+  {{- end }}
+  {{- with .vault.tokenFile }}
+  SECRETS_KMS_VAULT_TOKEN_FILE: {{ . | quote }}
+  {{- end }}
+  {{- end }}
+  {{- end }}
+  {{- end }}

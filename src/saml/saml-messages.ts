@@ -299,23 +299,39 @@ export function readLogoutResponse(root: Element): SamlLogoutResponse {
   };
 }
 
-/** A LogoutRequest the IdP sends to a session participant, unsigned. */
+/**
+ * A LogoutRequest, unsigned: from the IdP to a session participant, or
+ * from the broker (as SP) to an upstream IdP. The NameID is written as the
+ * assertion carried it: Format and qualifiers only when it had them.
+ */
 export function buildLogoutRequest(input: {
   id: string;
   issueInstant: Date;
   issuer: string;
   destination: string;
   nameId: string;
-  nameIdFormat: string;
-  sessionIndex: string;
+  nameIdFormat: string | null;
+  nameQualifier?: string | null;
+  spNameQualifier?: string | null;
+  sessionIndex: string | null;
 }): string {
+  const nameIdAttrs =
+    (input.nameQualifier
+      ? ` NameQualifier="${escapeXml(input.nameQualifier)}"`
+      : '') +
+    (input.spNameQualifier
+      ? ` SPNameQualifier="${escapeXml(input.spNameQualifier)}"`
+      : '') +
+    (input.nameIdFormat ? ` Format="${escapeXml(input.nameIdFormat)}"` : '');
   return (
     `<samlp:LogoutRequest xmlns:samlp="${SAML_PROTOCOL_NS}" xmlns:saml="${SAML_ASSERTION_NS}"` +
     ` ID="${escapeXml(input.id)}" Version="2.0" IssueInstant="${input.issueInstant.toISOString()}"` +
     ` Destination="${escapeXml(input.destination)}">` +
     `<saml:Issuer>${escapeXml(input.issuer)}</saml:Issuer>` +
-    `<saml:NameID Format="${escapeXml(input.nameIdFormat)}">${escapeXml(input.nameId)}</saml:NameID>` +
-    `<samlp:SessionIndex>${escapeXml(input.sessionIndex)}</samlp:SessionIndex>` +
+    `<saml:NameID${nameIdAttrs}>${escapeXml(input.nameId)}</saml:NameID>` +
+    (input.sessionIndex
+      ? `<samlp:SessionIndex>${escapeXml(input.sessionIndex)}</samlp:SessionIndex>`
+      : '') +
     `</samlp:LogoutRequest>`
   );
 }

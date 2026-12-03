@@ -429,6 +429,8 @@ describe('IdentityProvidersService', () => {
           'https://iam.example.com/realms/test-realm/broker/okta/saml/acs',
         metadataUrl:
           'https://iam.example.com/realms/test-realm/broker/okta/saml/metadata',
+        sloUrl:
+          'https://iam.example.com/realms/test-realm/broker/okta/saml/slo',
       });
       delete process.env['BASE_URL'];
     });

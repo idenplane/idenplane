@@ -959,6 +959,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   EncryptionKeyCheck:
     'proves which key this instance encrypts secrets with; never leaves the instance',
   MaintenanceTask: 'progress of instance start-up data tasks, not realm data',
+  EncryptionDataKey:
+    'KMS-wrapped data keys that encrypt this instance secrets at rest; never leave the instance',
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',
@@ -1005,6 +1007,11 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     RUNTIME,
   SamlBrokerRequest: 'SAML sign-ins in progress; ' + RUNTIME,
   SamlBrokerAssertionId: 'SAML broker replay check; ' + RUNTIME,
+  SamlBrokerSession:
+    'the SAML identity provider session (NameID, SessionIndex) of a browser SSO session, for Single Logout; ' +
+    RUNTIME,
+  SamlBrokerEncryptionKey:
+    'SP encryption keys of SAML identity providers (encrypted at rest) never leave the instance, like signing keys; the target makes a new key pair on first use, so an IdP that encrypts must get the SP metadata again',
   ClientAssertionJti:
     'private_key_jwt client assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,

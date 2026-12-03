@@ -355,6 +355,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'deployment/secrets-encryption-keys',
+          label: 'Secrets Encryption Keys',
+        },
+        {
+          type: 'doc',
           id: 'deployment/upgrading',
           label: 'Upgrading',
         },

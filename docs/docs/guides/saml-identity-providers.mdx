@@ -25,6 +25,7 @@ IdP     ──▶ /realms/{realm}/broker/{alias}/saml/acs     Assertion Consumer
 |---|---|
 | `GET /realms/{realm}/broker/{alias}/saml/metadata` | The SP metadata to give the IdP. Its URL is also Idenplane's **SP entity ID** (the audience). |
 | `POST /realms/{realm}/broker/{alias}/saml/acs` | The **ACS URL** (also called reply URL or single sign-on URL at some IdPs). |
+| `GET`, `POST /realms/{realm}/broker/{alias}/saml/slo` | The **SP Single Logout URL** (HTTP-Redirect and HTTP-POST), in the metadata when the provider has an `sloUrl`. See [Single Logout](#single-logout). |
 
 ## Set it up
 
@@ -59,7 +60,7 @@ curl -X POST "$BASE/admin/realms/my-realm/identity-providers" \
   }'
 ```
 
-`GET /admin/realms/{realm}/identity-providers/{alias}` returns the provider with `samlSp` (`entityId`, `acsUrl`, `metadataUrl`).
+`GET /admin/realms/{realm}/identity-providers/{alias}` returns the provider with `samlSp` (`entityId`, `acsUrl`, `metadataUrl`, `sloUrl`).
 
 A metadata **URL** is fetched with the same SSRF protections as webhooks: only public addresses, re-checked on every redirect, at most 1 MiB. For an IdP on your internal network (ADFS often is), paste the metadata XML instead, or allow private targets with `WEBHOOK_ALLOW_PRIVATE_TARGETS=true`.
 
@@ -77,7 +78,10 @@ A metadata **URL** is fetched with the same SSRF protections as webhooks: only p
 | `wantResponseSigned` | `false` | Require a valid signature on the Response. |
 | `allowSha1` | `false` | Accept RSA-SHA1 signatures and SHA-1 digests. Leave it off unless an old IdP cannot sign with SHA-256. |
 | `clockSkewSeconds` | `60` | Allowed clock difference with the IdP, 0 to 600. |
-| `sloUrl` | — | Stored only (see [Not supported](#not-supported)). |
+| `wantAssertionsEncrypted` | `false` | Refuse assertions that are not encrypted. See [Encrypted assertions](#encrypted-assertions). |
+| `allowRsa15KeyTransport` | `false` | Accept RSA PKCS#1 v1.5 key transport (`rsa-1_5`) in encrypted assertions. Only for an IdP that cannot use RSA-OAEP. |
+| `sloUrl` | — | The IdP's Single Logout URL. Set it to turn on [Single Logout](#single-logout). |
+| `sloBinding` | `redirect` | How logout messages are sent to `sloUrl`: `redirect` or `post`. |
 | `subjectAttribute` | — | The attribute that identifies the user (the link key). Empty: the NameID. |
 | `usernameSource` | `email` | Username of a new account: `email`, `nameId`, or `attribute` (`attributes.username`). |
 | `attributes` | — | Attribute names for `email`, `firstName`, `lastName` and `username`. |
@@ -94,6 +98,31 @@ Whatever the two "want … signed" settings say, a response is only accepted whe
 - **One link per provider.** A local account is linked to a provider through one external account. When a sign-in brings a *different* subject (NameID or subject attribute) whose trusted email belongs to an account already linked to this provider, it is **refused**, never relinked: moving the link would hand the account to whoever controls the second external account. The user sees *"Your account is already linked to … through a different … account"* (HTTP 409; in a custom flow the `social` step fails and its fallback can run), and a `LOGIN_ERROR` login event with error `federated_identity_conflict` names the provider, the new subject and the linked one. To move a user to a new external account on purpose, an admin removes the old link first. The same rule applies to OpenID Connect providers.
 - **Do not change** `nameIdFormat` or `subjectAttribute` once users have signed in: the link key changes with them, so every returning user brings a new subject and is refused as above (or, without a trusted email, gets a new account).
 
+## Encrypted assertions
+
+An IdP can encrypt the assertion (`EncryptedAssertion`) to Idenplane. Each SAML identity provider has its own **encryption key pair** (RSA 3072), made the first time its SP metadata is read and published there as `<KeyDescriptor use="encryption">` with the algorithms Idenplane decrypts. Give the IdP the SP metadata (or the certificate in it), then turn on encryption at the IdP. Encrypted assertions are always accepted; `wantAssertionsEncrypted` also refuses plain ones.
+
+| | Supported |
+|---|---|
+| Content | AES-128/192/256-GCM (`xmlenc11#aes*-gcm`, preferred), AES-128/192/256-CBC (`xmlenc#aes*-cbc`) |
+| Key transport | RSA-OAEP (`xmlenc#rsa-oaep-mgf1p`, and `xmlenc11#rsa-oaep` with its MGF), SHA-1, SHA-256, SHA-384 or SHA-512 digests. RSA PKCS#1 v1.5 (`rsa-1_5`) only with `allowRsa15KeyTransport` |
+| Key placement | The `EncryptedKey` inside `EncryptedData/KeyInfo` or next to it in the `EncryptedAssertion` |
+
+Not supported: 3DES, key wrap (`kw-aes`), `CipherReference`, and encrypting only the NameID (`EncryptedID`) or attributes (`EncryptedAttribute`).
+
+Encryption is not a signature: anyone can encrypt to a public key. The same signature rules apply as to a plain assertion: a valid signature by a configured certificate must cover the assertion, either the Response signature (which covers the ciphertext, and is checked before anything is decrypted) or the assertion's own signature inside the ciphertext. Until the decrypted assertion is authenticated, every failure (a ciphertext that does not decrypt, a bad padding, a missing or invalid signature) gets the same message, so an attacker learns nothing from the answers.
+
+The private key is stored encrypted with the stored-secrets key, and re-encrypted when that key rotates. It is not in realm exports: after an import, the target makes a new key pair, so give the IdP the SP metadata again. To change the key, delete the provider and add it again.
+
+## Single Logout
+
+With the IdP's **Single Logout URL** (`sloUrl`, filled in from IdP metadata when it has a `SingleLogoutService` with the HTTP-Redirect or HTTP-POST binding), Idenplane takes part in SAML Single Logout as the SP, over the browser. The SP metadata then lists Idenplane's **SP Single Logout URL** (`/realms/{realm}/broker/{alias}/saml/slo`, both bindings): register it at the IdP.
+
+- **Signing out of Idenplane signs the user out at the IdP.** At sign-in, Idenplane keeps the assertion's NameID (with its format and qualifiers) and `SessionIndex` with the SSO session. When that session ends in the browser (the account console's **Sign out**, OpenID Connect RP-initiated logout at `/protocol/openid-connect/logout`, or SAML Single Logout where Idenplane is the IdP), the browser goes to the IdP with a `LogoutRequest` signed with the realm's key, in `sloBinding`, and comes back to where the sign-out was going when the IdP answers. The SSO session has already ended by then: an IdP that answers with an error, or not at all, does not keep the user signed in to Idenplane (the server logs it).
+- **Signing out at the IdP signs the user out of Idenplane.** A `LogoutRequest` from the IdP at the SP Single Logout URL must be signed by a configured certificate (in the query string for HTTP-Redirect, enveloped for HTTP-POST; RSA-SHA256 or RSA-SHA512), come from the IdP's entity ID, name the SP Single Logout URL as `Destination`, be at most 5 minutes old and is accepted once. Every Idenplane session that signed in through this IdP with that NameID (and one of its `SessionIndex` values, when it names any) ends, and the IdP gets a signed `LogoutResponse`. The sessions' applications are not told: tokens already issued stay valid until they expire.
+
+An IdP signs logout messages with the same certificate as assertions, and Idenplane signs its own with the realm's signing key (RSA; the certificate is in the SP metadata).
+
 ## Identity provider notes
 
 ### Microsoft Entra ID (Azure AD)
@@ -102,7 +131,7 @@ Whatever the two "want … signed" settings say, a response is only accepted whe
 2. **Single sign-on → SAML**. In **Basic SAML Configuration** set **Identifier (Entity ID)** to the SP entity ID and **Reply URL (Assertion Consumer Service URL)** to the ACS URL. You can also **Upload metadata file** with Idenplane's SP metadata.
 3. In **Attributes & Claims**, set the **Unique User Identifier (Name ID)** to a persistent value (for example `user.objectid` with the *Persistent* format), or keep the default and set `subjectAttribute` to `http://schemas.microsoft.com/identity/claims/objectidentifier`.
 4. Copy the **App Federation Metadata Url** into Idenplane's metadata import.
-5. Entra signs the assertion only by default (the Idenplane default). Keep the signing algorithm at SHA-256. Do not turn on **Token encryption**.
+5. Entra signs the assertion only by default (the Idenplane default). Keep the signing algorithm at SHA-256. **Token encryption** works: upload the certificate from Idenplane’s SP metadata (`use="encryption"`).
 6. Assign users or groups to the application.
 
 ### Okta
@@ -110,14 +139,14 @@ Whatever the two "want … signed" settings say, a response is only accepted whe
 1. **Applications → Create App Integration → SAML 2.0**.
 2. **Single sign-on URL**: the ACS URL (keep "Use this for Recipient URL and Destination URL" checked). **Audience URI (SP Entity ID)**: the SP entity ID.
 3. **Name ID format**: `Persistent` (or `EmailAddress`, with `nameIdFormat` set to match). Add attribute statements `email` → `user.email`, `firstName` → `user.firstName`, `lastName` → `user.lastName`.
-4. Okta signs the Response and the assertion by default; both pass. Leave **Assertion Encryption** unencrypted.
+4. Okta signs the Response and the assertion by default; both pass. To turn on **Assertion Encryption**, choose AES-256-GCM (or AES-256-CBC) with RSA-OAEP and upload the encryption certificate from Idenplane’s SP metadata. For Single Logout, set **Enable Single Logout**, with the SP Single Logout URL and Idenplane’s signing certificate.
 5. Copy the **Metadata URL** from the Sign On tab into Idenplane's metadata import.
 
 ### ADFS
 
 1. **Relying Party Trusts → Add Relying Party Trust → Claims aware**, and import Idenplane's SP metadata from its URL, or a file if ADFS cannot reach Idenplane.
 2. Add claim issuance rules, for example **Send LDAP Attributes as Claims**: `E-Mail-Addresses` → *E-Mail Address*, `Given-Name` → *Given Name*, `Surname` → *Surname*, and a **Transform an Incoming Claim** rule that issues a persistent **Name ID** (for example from `objectGUID` or the UPN).
-3. On the trust's **Advanced** tab keep **SHA-256**. Do not add an encryption certificate (Idenplane's metadata publishes none).
+3. On the trust's **Advanced** tab keep **SHA-256**. ADFS encrypts to the encryption certificate it reads from Idenplane’s metadata (AES-256-CBC with RSA-OAEP by default); this works.
 4. ADFS's metadata is at `https://<adfs-host>/FederationMetadata/2007-06/FederationMetadata.xml`. ADFS is often internal: paste the XML if the URL is not reachable from the public internet.
 5. ADFS signs only the assertion by default (`SamlResponseSignature` = `AssertionOnly`), which matches the defaults.
 
@@ -127,7 +156,7 @@ Whatever the two "want … signed" settings say, a response is only accepted whe
 
 ### Keycloak
 
-**Clients → Create client → SAML**, with **Client ID** = the SP entity ID and **Valid redirect URIs** / **Assertion Consumer Service POST Binding URL** = the ACS URL. Turn off **Encrypt assertions**. The realm's IdP metadata is at `/realms/<realm>/protocol/saml/descriptor`.
+**Clients → Create client → SAML**, with **Client ID** = the SP entity ID and **Valid redirect URIs** / **Assertion Consumer Service POST Binding URL** = the ACS URL. **Encrypt assertions** works with the encryption certificate from Idenplane’s SP metadata (Keycloak’s default RSA-OAEP). The realm's IdP metadata is at `/realms/<realm>/protocol/saml/descriptor`.
 
 ## Security
 
@@ -140,12 +169,13 @@ Every response is checked as follows, and refused (with the reason in the server
 - Each assertion ID is accepted once, and each sign-in finishes once, across every Idenplane process.
 - The sign-in is bound to the browser that started it (an HttpOnly cookie): a response obtained by someone else cannot be finished in your browser (login CSRF).
 - The RelayState is a short random value; the sign-in's state stays on the server.
+- An encrypted assertion is decrypted with Node’s crypto only, for the algorithms listed in [Encrypted assertions](#encrypted-assertions); the plaintext is parsed as strictly as a response and must be exactly one assertion, with at most its own signature. A signed Response is verified before decryption, and the ciphertext decrypted is the one it signs. Errors before the plaintext is authenticated all read the same (no padding oracle), and RSA 1.5 key transport is off by default.
 
 ## Not supported
 
-- **Encrypted assertions** (`EncryptedAssertion`, `EncryptedID`, `EncryptedAttribute`): refused with a message asking to turn assertion encryption off at the IdP. The SP metadata publishes no encryption key. TLS protects the assertion in transit.
+- **Encrypted NameIDs and attributes** (`EncryptedID`, `EncryptedAttribute`): refused. Have the IdP encrypt the whole assertion instead.
 - **IdP-initiated sign-in** (a response with no `InResponseTo`, or no RelayState): refused. Users start at the application, or at the realm's login page.
-- **Single logout** (SAML SLO), initiated by the IdP or by Idenplane: not supported. Signing out of Idenplane does not sign the user out at the IdP. `sloUrl` is stored for later use.
+- **SOAP (back-channel) Single Logout**: only the browser bindings are supported. A logout started at the IdP ends the Idenplane sessions but is not passed on to the applications that signed in through them.
 - **Artifact binding** (HTTP-Artifact) for requests or responses, and the SOAP back channel.
 - Signing keys other than RSA, and IdP signing certificates under 2048 bits.
 
@@ -164,4 +194,7 @@ The [Keycloak](/migration/keycloak#4-check-identity-providers) importer brings S
 | *Sign-in must start at Idenplane* | The IdP sent an unsolicited (IdP-initiated) response. |
 | *This sign-in can only be finished in the browser where it started.* | The ACS redirect reached another browser, or cookies are blocked. |
 | *Your account is already linked to … through a different … account* (409) | The IdP sent another subject for an account already linked to it: the NameID format or subject attribute changed, or a second IdP account has the same email. See the `federated_identity_conflict` login event. |
+| *The identity provider’s encrypted assertion could not be decrypted and verified.* | The IdP encrypts to another certificate (give it Idenplane's SP metadata again, for example after a realm import), uses an algorithm not listed in [Encrypted assertions](#encrypted-assertions), or the assertion inside is not signed. The server log has the reason. |
+| *… did not encrypt the assertion, and this provider requires encrypted assertions.* | Turn on encryption at the IdP, or turn off `wantAssertionsEncrypted`. |
+| *The identity provider’s LogoutRequest is not signed* | The IdP sends unsigned logout requests: turn on signing of logout messages there. |
 | HTTP 413 at the ACS | The SAMLResponse is over 512 KB (the ACS accepts form bodies up to 600 KB; other endpoints 100 KB). Send fewer attributes, for example group claims. |
