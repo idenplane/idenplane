@@ -1009,6 +1009,1028 @@ paths:
       summary: Get usage metrics for a service account
       tags:
         - Service Accounts
+  /admin/realms/{realmName}/nhi:
+    post:
+      operationId: NhiController_create
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNhiIdentityDto'
+      responses:
+        '201':
+          description: NHI identity created
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '409':
+          description: NHI identity already exists
+      security:
+        - admin-api-key: []
+      summary: Create an NHI identity in a realm
+      tags:
+        - NHI Identities
+    get:
+      operationId: NhiController_findAll
+      parameters: []
+      responses:
+        '200':
+          description: List of NHI identities
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List NHI identities in a realm
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/devices/bulk-register:
+    post:
+      operationId: NhiController_bulkRegistration
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BulkRegistrationDto'
+      responses:
+        '201':
+          description: Bulk registration completed
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Bulk register devices for fleet management
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/device-certificates:
+    post:
+      operationId: NhiController_generateDeviceCertificate
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GenerateCertificateDto'
+      responses:
+        '201':
+          description: Certificate generated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Generate a device certificate (self-signed)
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/credential-policies:
+    post:
+      operationId: NhiController_createPolicy
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNhiCredentialPolicyDto'
+      responses:
+        '201':
+          description: Credential policy created
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '409':
+          description: Credential policy already exists
+      security:
+        - admin-api-key: []
+      summary: Create a credential rotation policy
+      tags:
+        - NHI Identities
+    get:
+      operationId: NhiController_listPolicies
+      parameters: []
+      responses:
+        '200':
+          description: List of credential policies
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List credential rotation policies in a realm
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/credential-policies/{policyId}:
+    get:
+      operationId: NhiController_getPolicy
+      parameters:
+        - name: policyId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Credential policy details
+        '401':
+          description: Unauthorized
+        '404':
+          description: Credential policy not found
+      security:
+        - admin-api-key: []
+      summary: Get a credential rotation policy by ID
+      tags:
+        - NHI Identities
+    put:
+      operationId: NhiController_updatePolicy
+      parameters:
+        - name: policyId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNhiCredentialPolicyDto'
+      responses:
+        '200':
+          description: Credential policy updated
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: Credential policy not found
+        '409':
+          description: Credential policy name already taken
+      security:
+        - admin-api-key: []
+      summary: Update a credential rotation policy
+      tags:
+        - NHI Identities
+    delete:
+      operationId: NhiController_deletePolicy
+      parameters:
+        - name: policyId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Credential policy deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: Credential policy not found
+      security:
+        - admin-api-key: []
+      summary: Delete a credential rotation policy
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/credential-policies/{policyId}/rotation-status:
+    get:
+      operationId: NhiController_getPolicyRotationStatus
+      parameters:
+        - name: policyId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Rotation status for policy credentials
+        '401':
+          description: Unauthorized
+        '404':
+          description: Credential policy not found
+      security:
+        - admin-api-key: []
+      summary: Get rotation status for all credentials under a policy
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/rotation-status:
+    get:
+      operationId: NhiController_getRotationStatusSummary
+      parameters: []
+      responses:
+        '200':
+          description: Credentials requiring rotation summary
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Get summary of all credentials requiring rotation in the realm
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/audit-logs:
+    get:
+      operationId: NhiController_queryAuditLogs
+      parameters:
+        - name: nhiIdentityId
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: action
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: success
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: dateFrom
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: dateTo
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: first
+          required: true
+          in: query
+          schema:
+            type: string
+        - name: max
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of NHI audit logs
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Query NHI audit logs
+      tags:
+        - NHI Identities
+    delete:
+      operationId: NhiController_clearAuditLogs
+      parameters:
+        - name: nhiIdentityId
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '204':
+          description: NHI audit logs cleared
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Clear NHI audit logs
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}:
+    get:
+      operationId: NhiController_findOne
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: NHI identity details
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Get an NHI identity by ID
+      tags:
+        - NHI Identities
+    put:
+      operationId: NhiController_update
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateNhiIdentityDto'
+      responses:
+        '200':
+          description: NHI identity updated
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+        '409':
+          description: NHI identity name already taken
+      security:
+        - admin-api-key: []
+      summary: Update an NHI identity
+      tags:
+        - NHI Identities
+    delete:
+      operationId: NhiController_remove
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: NHI identity deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Delete an NHI identity (its credentials and OAuth client too)
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/suspend:
+    post:
+      operationId: NhiController_suspend
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: NHI identity suspended
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Suspend an NHI identity
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/reactivate:
+    post:
+      operationId: NhiController_reactivate
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: NHI identity reactivated
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+        '409':
+          description: Identity is not suspended
+      security:
+        - admin-api-key: []
+      summary: Reactivate a suspended NHI identity
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/decommission:
+    post:
+      operationId: NhiController_decommission
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: NHI identity decommissioned
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Decommission an NHI identity (revokes all credentials)
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/credentials:
+    post:
+      operationId: NhiController_createCredential
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateNhiCredentialDto'
+      responses:
+        '201':
+          description: Credential created
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Create a credential for an NHI identity
+      tags:
+        - NHI Identities
+    get:
+      operationId: NhiController_listCredentials
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of credentials
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: List credentials for an NHI identity
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/revoke:
+    post:
+      operationId: NhiController_revokeCredential
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: credentialId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Credential revoked
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity or credential not found
+      security:
+        - admin-api-key: []
+      summary: Revoke a credential
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/rotate:
+    post:
+      operationId: NhiController_rotateCredential
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: credentialId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RotateNhiCredentialDto'
+      responses:
+        '200':
+          description: Credential rotated
+        '400':
+          description: Invalid certificate or rule
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity or credential not found
+        '409':
+          description: Not rotatable (type, already rotated or revoked), or the identity holds 10 live certificates
+      security:
+        - admin-api-key: []
+      summary: Rotate a credential. An API key is replaced and revoked at once; a certificate credential is replaced and the old one keeps authenticating for the overlap (rotationGraceUntil).
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/oauth-client:
+    post:
+      operationId: NhiController_ensureOAuthClient
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NhiOAuthClientDto'
+      responses:
+        '200':
+          description: The existing OAuth client
+        '201':
+          description: OAuth client created
+        '400':
+          description: No method given and none implied by the credentials
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+        '409':
+          description: Decommissioned identity, clientId taken, or a different method/clientId than the existing client
+      security:
+        - admin-api-key: []
+      summary: Create the identity's OAuth client, or return the one it has. CONFIDENTIAL, client_credentials only, no secret; authenticates at the token endpoint with the identity's certificate credentials and always receives certificate-bound tokens.
+      tags:
+        - NHI Identities
+    get:
+      operationId: NhiController_getOAuthClient
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The OAuth client
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found, or it has no OAuth client
+      security:
+        - admin-api-key: []
+      summary: Get the identity's OAuth client
+      tags:
+        - NHI Identities
+    delete:
+      operationId: NhiController_removeOAuthClient
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: OAuth client deleted
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found, or it has no OAuth client
+      security:
+        - admin-api-key: []
+      summary: Delete the identity's OAuth client. Its access tokens stop introspecting as active.
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/certificate:
+    post:
+      operationId: NhiController_setCertificate
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetCertificateDto'
+      responses:
+        '200':
+          description: Certificate set
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Set certificate for an NHI identity
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/nhi/{id}/stats:
+    get:
+      operationId: NhiController_getUsageStats
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: NHI identity usage statistics
+        '401':
+          description: Unauthorized
+        '404':
+          description: NHI identity not found
+      security:
+        - admin-api-key: []
+      summary: Get usage statistics for an NHI identity
+      tags:
+        - NHI Identities
+  /admin/realms/{realmName}/webhooks:
+    post:
+      operationId: WebhooksController_create
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWebhookDto'
+      responses:
+        '201':
+          description: Webhook created successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Create a webhook in a realm
+      tags:
+        - Webhooks
+    get:
+      operationId: WebhooksController_findAll
+      parameters: []
+      responses:
+        '200':
+          description: List of webhooks
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List webhooks in a realm
+      tags:
+        - Webhooks
+  /admin/realms/{realmName}/webhooks/event-types:
+    get:
+      description: Each entry has the event `type`, its `category` (login, registration, admin, nhi) and a `description`. A webhook's `eventTypes` can also hold a wildcard such as `user.*`, or `*`.
+      operationId: WebhooksController_eventTypes
+      parameters: []
+      responses:
+        '200':
+          description: List of event types
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List the event types a webhook can subscribe to
+      tags:
+        - Webhooks
+  /admin/realms/{realmName}/webhooks/{id}:
+    get:
+      operationId: WebhooksController_findOne
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Webhook details
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: Get a webhook by ID
+      tags:
+        - Webhooks
+    put:
+      operationId: WebhooksController_update
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookDto'
+      responses:
+        '200':
+          description: Webhook updated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: Update a webhook
+      tags:
+        - Webhooks
+    patch:
+      operationId: WebhooksController_partialUpdate
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateWebhookDto'
+      responses:
+        '200':
+          description: Webhook updated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: Partially update a webhook
+      tags:
+        - Webhooks
+    delete:
+      operationId: WebhooksController_remove
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Webhook deleted successfully
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: Delete a webhook
+      tags:
+        - Webhooks
+  /admin/realms/{realmName}/webhooks/{id}/test:
+    post:
+      operationId: WebhooksController_test
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Test event dispatched
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: Send a test event to the webhook
+      tags:
+        - Webhooks
+  /admin/realms/{realmName}/webhooks/{id}/deliveries:
+    get:
+      operationId: WebhooksController_deliveries
+      parameters:
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of webhook delivery logs
+        '401':
+          description: Unauthorized
+        '404':
+          description: Webhook not found
+      security:
+        - admin-api-key: []
+      summary: List delivery logs for a webhook
+      tags:
+        - Webhooks
+  /admin/realms/{realmName}/clients:
+    post:
+      operationId: ClientsController_create
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateClientDto'
+      responses:
+        '201':
+          description: Client created successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: Create a client in a realm
+      tags:
+        - Clients
+    get:
+      operationId: ClientsController_findAll
+      parameters: []
+      responses:
+        '200':
+          description: List of clients
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List clients in a realm
+      tags:
+        - Clients
+  /admin/realms/{realmName}/clients/{clientId}:
+    get:
+      operationId: ClientsController_findOne
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Client details
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client not found
+      security:
+        - admin-api-key: []
+      summary: Get a client by ID
+      tags:
+        - Clients
+    put:
+      operationId: ClientsController_update
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientDto'
+      responses:
+        '200':
+          description: Client updated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client not found
+      security:
+        - admin-api-key: []
+      summary: Update a client
+      tags:
+        - Clients
+    patch:
+      operationId: ClientsController_partialUpdate
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateClientDto'
+      responses:
+        '200':
+          description: Client updated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client not found
+      security:
+        - admin-api-key: []
+      summary: Partially update a client
+      tags:
+        - Clients
+    delete:
+      operationId: ClientsController_remove
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Client deleted successfully
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client not found
+      security:
+        - admin-api-key: []
+      summary: Delete a client
+      tags:
+        - Clients
+  /admin/realms/{realmName}/clients/{clientId}/regenerate-secret:
+    post:
+      operationId: ClientsController_regenerateSecret
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Client secret regenerated
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client not found
+      security:
+        - admin-api-key: []
+      summary: Regenerate client secret
+      tags:
+        - Clients
+  /admin/realms/{realmName}/clients/{clientId}/service-account-user:
+    get:
+      operationId: ClientsController_getServiceAccount
+      parameters:
+        - name: clientId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Service account user details
+        '401':
+          description: Unauthorized
+        '404':
+          description: Client or service account not found
+      security:
+        - admin-api-key: []
+      summary: Get service account user for a client
+      tags:
+        - Clients
   /realms/{realmName}/step-up/challenge:
     get:
       operationId: StepUpController_challenge
@@ -2453,180 +3475,6 @@ paths:
       summary: Remove client roles from a user
       tags:
         - Roles
-  /admin/realms/{realmName}/clients:
-    post:
-      operationId: ClientsController_create
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateClientDto'
-      responses:
-        '201':
-          description: Client created successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Create a client in a realm
-      tags:
-        - Clients
-    get:
-      operationId: ClientsController_findAll
-      parameters: []
-      responses:
-        '200':
-          description: List of clients
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List clients in a realm
-      tags:
-        - Clients
-  /admin/realms/{realmName}/clients/{clientId}:
-    get:
-      operationId: ClientsController_findOne
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Client details
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client not found
-      security:
-        - admin-api-key: []
-      summary: Get a client by ID
-      tags:
-        - Clients
-    put:
-      operationId: ClientsController_update
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateClientDto'
-      responses:
-        '200':
-          description: Client updated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client not found
-      security:
-        - admin-api-key: []
-      summary: Update a client
-      tags:
-        - Clients
-    patch:
-      operationId: ClientsController_partialUpdate
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateClientDto'
-      responses:
-        '200':
-          description: Client updated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client not found
-      security:
-        - admin-api-key: []
-      summary: Partially update a client
-      tags:
-        - Clients
-    delete:
-      operationId: ClientsController_remove
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Client deleted successfully
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client not found
-      security:
-        - admin-api-key: []
-      summary: Delete a client
-      tags:
-        - Clients
-  /admin/realms/{realmName}/clients/{clientId}/regenerate-secret:
-    post:
-      operationId: ClientsController_regenerateSecret
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Client secret regenerated
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client not found
-      security:
-        - admin-api-key: []
-      summary: Regenerate client secret
-      tags:
-        - Clients
-  /admin/realms/{realmName}/clients/{clientId}/service-account-user:
-    get:
-      operationId: ClientsController_getServiceAccount
-      parameters:
-        - name: clientId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Service account user details
-        '401':
-          description: Unauthorized
-        '404':
-          description: Client or service account not found
-      security:
-        - admin-api-key: []
-      summary: Get service account user for a client
-      tags:
-        - Clients
   /admin/realms/{realmName}/groups:
     post:
       operationId: GroupsController_create
@@ -10828,195 +11676,6 @@ paths:
       summary: Delete an audit log stream
       tags:
         - Events
-  /admin/realms/{realmName}/webhooks:
-    post:
-      operationId: WebhooksController_create
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateWebhookDto'
-      responses:
-        '201':
-          description: Webhook created successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Create a webhook in a realm
-      tags:
-        - Webhooks
-    get:
-      operationId: WebhooksController_findAll
-      parameters: []
-      responses:
-        '200':
-          description: List of webhooks
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List webhooks in a realm
-      tags:
-        - Webhooks
-  /admin/realms/{realmName}/webhooks/event-types:
-    get:
-      description: Each entry has the event `type`, its `category` (login, registration, admin, nhi) and a `description`. A webhook's `eventTypes` can also hold a wildcard such as `user.*`, or `*`.
-      operationId: WebhooksController_eventTypes
-      parameters: []
-      responses:
-        '200':
-          description: List of event types
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List the event types a webhook can subscribe to
-      tags:
-        - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}:
-    get:
-      operationId: WebhooksController_findOne
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Webhook details
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: Get a webhook by ID
-      tags:
-        - Webhooks
-    put:
-      operationId: WebhooksController_update
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateWebhookDto'
-      responses:
-        '200':
-          description: Webhook updated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: Update a webhook
-      tags:
-        - Webhooks
-    patch:
-      operationId: WebhooksController_partialUpdate
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateWebhookDto'
-      responses:
-        '200':
-          description: Webhook updated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: Partially update a webhook
-      tags:
-        - Webhooks
-    delete:
-      operationId: WebhooksController_remove
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Webhook deleted successfully
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: Delete a webhook
-      tags:
-        - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}/test:
-    post:
-      operationId: WebhooksController_test
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Test event dispatched
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: Send a test event to the webhook
-      tags:
-        - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}/deliveries:
-    get:
-      operationId: WebhooksController_deliveries
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of webhook delivery logs
-        '401':
-          description: Unauthorized
-        '404':
-          description: Webhook not found
-      security:
-        - admin-api-key: []
-      summary: List delivery logs for a webhook
-      tags:
-        - Webhooks
   /admin/metrics:
     get:
       operationId: MetricsController_getMetrics
@@ -12952,665 +13611,6 @@ paths:
       summary: Get SCIM provisioning status for the realm
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/nhi:
-    post:
-      operationId: NhiController_create
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateNhiIdentityDto'
-      responses:
-        '201':
-          description: NHI identity created
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '409':
-          description: NHI identity already exists
-      security:
-        - admin-api-key: []
-      summary: Create an NHI identity in a realm
-      tags:
-        - NHI Identities
-    get:
-      operationId: NhiController_findAll
-      parameters: []
-      responses:
-        '200':
-          description: List of NHI identities
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List NHI identities in a realm
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/devices/bulk-register:
-    post:
-      operationId: NhiController_bulkRegistration
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/BulkRegistrationDto'
-      responses:
-        '201':
-          description: Bulk registration completed
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Bulk register devices for fleet management
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/device-certificates:
-    post:
-      operationId: NhiController_generateDeviceCertificate
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/GenerateCertificateDto'
-      responses:
-        '201':
-          description: Certificate generated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Generate a device certificate (self-signed)
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies:
-    post:
-      operationId: NhiController_createPolicy
-      parameters: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateNhiCredentialPolicyDto'
-      responses:
-        '201':
-          description: Credential policy created
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '409':
-          description: Credential policy already exists
-      security:
-        - admin-api-key: []
-      summary: Create a credential rotation policy
-      tags:
-        - NHI Identities
-    get:
-      operationId: NhiController_listPolicies
-      parameters: []
-      responses:
-        '200':
-          description: List of credential policies
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List credential rotation policies in a realm
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies/{policyId}:
-    get:
-      operationId: NhiController_getPolicy
-      parameters:
-        - name: policyId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Credential policy details
-        '401':
-          description: Unauthorized
-        '404':
-          description: Credential policy not found
-      security:
-        - admin-api-key: []
-      summary: Get a credential rotation policy by ID
-      tags:
-        - NHI Identities
-    put:
-      operationId: NhiController_updatePolicy
-      parameters:
-        - name: policyId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateNhiCredentialPolicyDto'
-      responses:
-        '200':
-          description: Credential policy updated
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: Credential policy not found
-        '409':
-          description: Credential policy name already taken
-      security:
-        - admin-api-key: []
-      summary: Update a credential rotation policy
-      tags:
-        - NHI Identities
-    delete:
-      operationId: NhiController_deletePolicy
-      parameters:
-        - name: policyId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Credential policy deleted
-        '401':
-          description: Unauthorized
-        '404':
-          description: Credential policy not found
-      security:
-        - admin-api-key: []
-      summary: Delete a credential rotation policy
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies/{policyId}/rotation-status:
-    get:
-      operationId: NhiController_getPolicyRotationStatus
-      parameters:
-        - name: policyId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Rotation status for policy credentials
-        '401':
-          description: Unauthorized
-        '404':
-          description: Credential policy not found
-      security:
-        - admin-api-key: []
-      summary: Get rotation status for all credentials under a policy
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/rotation-status:
-    get:
-      operationId: NhiController_getRotationStatusSummary
-      parameters: []
-      responses:
-        '200':
-          description: Credentials requiring rotation summary
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Get summary of all credentials requiring rotation in the realm
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/audit-logs:
-    get:
-      operationId: NhiController_queryAuditLogs
-      parameters:
-        - name: nhiIdentityId
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: action
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: success
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: dateFrom
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: dateTo
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: first
-          required: true
-          in: query
-          schema:
-            type: string
-        - name: max
-          required: true
-          in: query
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of NHI audit logs
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Query NHI audit logs
-      tags:
-        - NHI Identities
-    delete:
-      operationId: NhiController_clearAuditLogs
-      parameters:
-        - name: nhiIdentityId
-          required: true
-          in: query
-          schema:
-            type: string
-      responses:
-        '204':
-          description: NHI audit logs cleared
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: Clear NHI audit logs
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}:
-    get:
-      operationId: NhiController_findOne
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: NHI identity details
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Get an NHI identity by ID
-      tags:
-        - NHI Identities
-    put:
-      operationId: NhiController_update
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateNhiIdentityDto'
-      responses:
-        '200':
-          description: NHI identity updated
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-        '409':
-          description: NHI identity name already taken
-      security:
-        - admin-api-key: []
-      summary: Update an NHI identity
-      tags:
-        - NHI Identities
-    delete:
-      operationId: NhiController_remove
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: NHI identity deleted
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Delete an NHI identity (its credentials and OAuth client too)
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/suspend:
-    post:
-      operationId: NhiController_suspend
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: NHI identity suspended
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Suspend an NHI identity
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/reactivate:
-    post:
-      operationId: NhiController_reactivate
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: NHI identity reactivated
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-        '409':
-          description: Identity is not suspended
-      security:
-        - admin-api-key: []
-      summary: Reactivate a suspended NHI identity
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/decommission:
-    post:
-      operationId: NhiController_decommission
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: NHI identity decommissioned
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Decommission an NHI identity (revokes all credentials)
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials:
-    post:
-      operationId: NhiController_createCredential
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateNhiCredentialDto'
-      responses:
-        '201':
-          description: Credential created
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Create a credential for an NHI identity
-      tags:
-        - NHI Identities
-    get:
-      operationId: NhiController_listCredentials
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of credentials
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: List credentials for an NHI identity
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/revoke:
-    post:
-      operationId: NhiController_revokeCredential
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: credentialId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Credential revoked
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity or credential not found
-      security:
-        - admin-api-key: []
-      summary: Revoke a credential
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/rotate:
-    post:
-      operationId: NhiController_rotateCredential
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: credentialId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RotateNhiCredentialDto'
-      responses:
-        '200':
-          description: Credential rotated
-        '400':
-          description: Invalid certificate or rule
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity or credential not found
-        '409':
-          description: Not rotatable (type, already rotated or revoked), or the identity holds 10 live certificates
-      security:
-        - admin-api-key: []
-      summary: Rotate a credential. An API key is replaced and revoked at once; a certificate credential is replaced and the old one keeps authenticating for the overlap (rotationGraceUntil).
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/oauth-client:
-    post:
-      operationId: NhiController_ensureOAuthClient
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/NhiOAuthClientDto'
-      responses:
-        '200':
-          description: The existing OAuth client
-        '201':
-          description: OAuth client created
-        '400':
-          description: No method given and none implied by the credentials
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-        '409':
-          description: Decommissioned identity, clientId taken, or a different method/clientId than the existing client
-      security:
-        - admin-api-key: []
-      summary: Create the identity's OAuth client, or return the one it has. CONFIDENTIAL, client_credentials only, no secret; authenticates at the token endpoint with the identity's certificate credentials and always receives certificate-bound tokens.
-      tags:
-        - NHI Identities
-    get:
-      operationId: NhiController_getOAuthClient
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: The OAuth client
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found, or it has no OAuth client
-      security:
-        - admin-api-key: []
-      summary: Get the identity's OAuth client
-      tags:
-        - NHI Identities
-    delete:
-      operationId: NhiController_removeOAuthClient
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: OAuth client deleted
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found, or it has no OAuth client
-      security:
-        - admin-api-key: []
-      summary: Delete the identity's OAuth client. Its access tokens stop introspecting as active.
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/certificate:
-    post:
-      operationId: NhiController_setCertificate
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/SetCertificateDto'
-      responses:
-        '200':
-          description: Certificate set
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Set certificate for an NHI identity
-      tags:
-        - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/stats:
-    get:
-      operationId: NhiController_getUsageStats
-      parameters:
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: NHI identity usage statistics
-        '401':
-          description: Unauthorized
-        '404':
-          description: NHI identity not found
-      security:
-        - admin-api-key: []
-      summary: Get usage statistics for an NHI identity
-      tags:
-        - NHI Identities
   /admin/realms/{realmName}/continuous-verification/events:
     get:
       operationId: ContinuousVerificationController_listRiskEvents
@@ -14817,6 +14817,7 @@ components:
             - authorization_code
             - urn:ietf:params:oauth:grant-type:device_code
             - urn:idenplane:params:oauth:grant-type:api-key
+            - urn:ietf:params:oauth:grant-type:jwt-bearer
           example: client_credentials
         client_id:
           type: string
@@ -14852,7 +14853,10 @@ components:
           description: Device code (for device_code grant)
         api_key:
           type: string
-          description: A service account's API key (for the urn:idenplane:params:oauth:grant-type:api-key grant)
+          description: The API key of a service account or of an NHI identity (for the urn:idenplane:params:oauth:grant-type:api-key grant)
+        assertion:
+          type: string
+          description: A JWT signed by an NHI identity with a key of one of its JWT credentials (for the urn:ietf:params:oauth:grant-type:jwt-bearer grant, RFC 7523)
         scope:
           type: string
           description: Requested scopes (space-separated)
@@ -15199,6 +15203,846 @@ components:
             - 2001:db8::/32
           nullable: true
           description: 'Allowed IP ranges: IPv4 or IPv6 addresses or CIDR blocks. Replaces the whole list. An invalid entry is refused (400).'
+    CreateNhiIdentityDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: device-sensor-001
+          description: Unique name for the NHI identity
+        description:
+          type: string
+          example: IoT temperature sensor for warehouse A
+        identityType:
+          type: string
+          enum:
+            - MACHINE_TO_MACHINE
+            - IOT_DEVICE
+            - SERVICE
+            - AI_AGENT
+          example: IOT_DEVICE
+        lifecycleStatus:
+          type: string
+          enum:
+            - PROVISIONING
+            - ACTIVE
+            - SUSPENDED
+            - DECOMMISSIONED
+          example: PROVISIONING
+        enabled:
+          type: boolean
+          default: true
+        agentPurpose:
+          type: string
+          example: temperature-monitoring
+        permissionScopes:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+          example:
+            location: warehouse-a
+            model: sensor-v2
+        tags:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+    BulkDeviceItemDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: warehouse-sensor-001
+          description: Unique name/identifier for the device
+        description:
+          type: string
+          example: Temperature sensor in warehouse A
+        enabled:
+          type: boolean
+          default: true
+        metadata:
+          type: object
+          example:
+            firmwareVersion: 2.1.0
+            hardwareModel: SensorV3
+        tags:
+          type: array
+          items:
+            type: string
+        permissionScopes:
+          example:
+            - read:telemetry
+            - write:sensor-data
+          type: array
+          items:
+            type: string
+        environment:
+          type: string
+          example: production
+        generateCertificate:
+          type: boolean
+          description: Generate a certificate for this device during bulk registration
+        certificateKeyAlgorithm:
+          type: string
+          description: Key algorithm for generated certificate (if generateCertificate is true)
+          example: ECDSA_P256
+        certificateValidityDays:
+          type: number
+          description: Validity in days for generated certificate
+          example: 365
+      required:
+        - name
+    BulkRegistrationDto:
+      type: object
+      properties:
+        devices:
+          description: Array of devices to register
+          example:
+            - name: warehouse-sensor-001
+              description: Temperature sensor in warehouse A
+              tags:
+                - warehouse-a
+                - temperature
+              permissionScopes:
+                - read:telemetry
+            - name: warehouse-sensor-002
+              description: Temperature sensor in warehouse B
+              tags:
+                - warehouse-b
+                - temperature
+              permissionScopes:
+                - read:telemetry
+          type: array
+          items:
+            $ref: '#/components/schemas/BulkDeviceItemDto'
+        maxItems:
+          type: number
+          description: Number of successful registrations
+          example: 0
+      required:
+        - devices
+    GenerateCertificateDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: device-01.cert
+        subjectCommonName:
+          type: string
+          example: My Device
+          description: Subject Common Name (CN)
+        subjectCountry:
+          type: string
+          example: US
+          description: Subject Country
+        subjectState:
+          type: string
+          example: California
+          description: Subject State
+        subjectLocality:
+          type: string
+          example: San Francisco
+          description: Subject Locality
+        subjectOrganization:
+          type: string
+          example: ACME Corp
+          description: Subject Organization
+        subjectOrganizationalUnit:
+          type: string
+          example: Engineering
+          description: Subject Organizational Unit
+        keyAlgorithm:
+          type: string
+          enum:
+            - RSA_2048
+            - RSA_4096
+            - ECDSA_P256
+            - ECDSA_P384
+          example: ECDSA_P256
+        validityDays:
+          type: number
+          example: 365
+          description: Certificate validity in days
+        subjectAlternativeNames:
+          type: string
+          example: DNS:device.internal,IP:192.168.1.100
+          description: Subject Alternative Names
+        isCertificateAuthority:
+          type: boolean
+          example: true
+          description: Include CA basic constraints
+        format:
+          type: string
+          enum:
+            - PEM
+            - DER
+            - PKCS12
+          example: PEM
+        enabled:
+          type: boolean
+          default: true
+        expiresAt:
+          type: string
+          example: '2027-05-10T00:00:00.000Z'
+          description: Custom expiration date
+      required:
+        - name
+    CreateNhiCredentialPolicyDto:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Name of the credential policy
+        description:
+          type: string
+          description: Description of the policy
+        enabled:
+          type: boolean
+          description: Whether the policy is enabled
+          default: true
+        priority:
+          type: number
+          description: Priority of the policy (lower numbers have higher priority)
+          default: 0
+        credentialType:
+          type: string
+          description: Type of credential this policy applies to
+          enum:
+            - API_KEY
+            - CERTIFICATE
+            - JWT
+            - OAUTH
+            - MTLS
+          default: API_KEY
+        rotationIntervalDays:
+          type: number
+          description: Number of days between credential rotations
+          default: 90
+        rotationBeforeDays:
+          type: number
+          description: Number of days before rotation date to start warning
+          default: 7
+        autoRotate:
+          type: boolean
+          description: Whether to automatically rotate credentials
+          default: false
+        maxCredentialAgeDays:
+          type: number
+          description: Maximum age of credentials in days
+          default: 365
+        maxRequestsPerDay:
+          type: object
+          description: Maximum requests per day (null = no limit)
+        maxRequestsPerMonth:
+          type: object
+          description: Maximum requests per month (null = no limit)
+        rateLimitPerMinute:
+          type: object
+          description: Rate limit per minute (null = no limit)
+        requireCertificate:
+          type: boolean
+          description: Whether to require certificate authentication
+          default: false
+        requireIpRestriction:
+          type: boolean
+          description: Whether to require IP restriction
+          default: false
+        requireAuditLogging:
+          type: boolean
+          description: Whether to require audit logging
+          default: true
+        rotationOverlapSeconds:
+          type: number
+          description: How long, in seconds, a rotated certificate credential keeps authenticating after its replacement is created (0 to 30 days). Default 86400.
+          minimum: 0
+          maximum: 2592000
+      required:
+        - name
+    UpdateNhiCredentialPolicyDto:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Name of the credential policy
+        description:
+          type: string
+          description: Description of the policy
+        enabled:
+          type: boolean
+          description: Whether the policy is enabled
+        priority:
+          type: number
+          description: Priority of the policy (lower numbers have higher priority)
+        credentialType:
+          type: string
+          description: Type of credential this policy applies to
+          enum:
+            - API_KEY
+            - CERTIFICATE
+            - JWT
+            - OAUTH
+            - MTLS
+        rotationIntervalDays:
+          type: number
+          description: Number of days between credential rotations
+        rotationBeforeDays:
+          type: number
+          description: Number of days before rotation date to start warning
+        autoRotate:
+          type: boolean
+          description: Whether to automatically rotate credentials
+        maxCredentialAgeDays:
+          type: number
+          description: Maximum age of credentials in days
+        maxRequestsPerDay:
+          type: object
+          description: Maximum requests per day (null = no limit)
+        maxRequestsPerMonth:
+          type: object
+          description: Maximum requests per month (null = no limit)
+        rateLimitPerMinute:
+          type: object
+          description: Rate limit per minute (null = no limit)
+        requireCertificate:
+          type: boolean
+          description: Whether to require certificate authentication
+        requireIpRestriction:
+          type: boolean
+          description: Whether to require IP restriction
+        requireAuditLogging:
+          type: boolean
+          description: Whether to require audit logging
+        rotationOverlapSeconds:
+          type: number
+          description: How long, in seconds, a rotated certificate credential keeps authenticating after its replacement is created (0 to 30 days). Default 86400.
+          minimum: 0
+          maximum: 2592000
+    UpdateNhiIdentityDto:
+      type: object
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        identityType:
+          type: string
+          enum:
+            - MACHINE_TO_MACHINE
+            - IOT_DEVICE
+            - SERVICE
+            - AI_AGENT
+        enabled:
+          type: boolean
+        lifecycleStatus:
+          type: string
+          enum:
+            - PROVISIONING
+            - ACTIVE
+            - SUSPENDED
+            - DECOMMISSIONED
+        agentPurpose:
+          type: string
+        permissionScopes:
+          type: array
+          items:
+            type: string
+        metadata:
+          type: object
+        tags:
+          type: array
+          items:
+            type: string
+    CreateNhiCredentialDto:
+      type: object
+      properties:
+        tlsClientAuthSubjectDn:
+          type: string
+          description: 'PKI: the certificate subject as an RFC 4514 string, e.g. "CN=device-1,O=Example". Compared as parsed RDNs.'
+        tlsClientAuthSanDns:
+          type: string
+          description: 'PKI: a dNSName the certificate must carry.'
+        tlsClientAuthSanUri:
+          type: string
+          description: 'PKI: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
+        tlsClientAuthSanIp:
+          type: string
+          description: 'PKI: an iPAddress the certificate must carry.'
+        tlsClientAuthSanEmail:
+          type: string
+          description: 'PKI: an rfc822Name the certificate must carry.'
+        name:
+          type: string
+          example: Production API Key
+        credentialType:
+          type: string
+          enum:
+            - API_KEY
+            - CERTIFICATE
+            - JWT
+            - OAUTH
+            - MTLS
+          example: API_KEY
+        tlsAuthMode:
+          type: string
+          enum:
+            - SELF_SIGNED
+            - PKI
+          description: 'RFC 8705 client authentication for the identity''s OAuth client. SELF_SIGNED: certificatePem is the device''s certificate, matched by its x5t#S256 (self_signed_tls_client_auth). PKI: exactly one tlsClientAuth* rule; any certificate the realm''s trust anchors issue that matches it authenticates (tls_client_auth). Omitted: the credential never authenticates a client. Implies credentialType CERTIFICATE when that is omitted.'
+        certificatePem:
+          type: string
+          description: One PEM certificate. For CERTIFICATE and MTLS credentials it must be exactly one certificate and no private key.
+        certificateChain:
+          type: string
+        privateKeyPem:
+          type: string
+          description: 'Refused for CERTIFICATE and MTLS credentials: the device keeps its private key.'
+        jwtSigningAlgorithm:
+          type: string
+          enum:
+            - RS256
+            - PS256
+            - ES256
+          description: 'JWT credentials: the only `alg` the identity signs its assertions with. Default: any of RS256, PS256 and ES256.'
+        jwtIssuer:
+          type: string
+          description: 'JWT credentials: the `iss` the identity''s assertions carry. Default: the identity''s id (which is always their `sub`).'
+        jwtAudience:
+          type: string
+          description: 'JWT credentials: the `aud` the identity''s assertions must carry. Default: the realm''s issuer or token endpoint URL.'
+        jwks:
+          type: object
+          description: 'JWT credentials: the public keys the identity''s assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri and publicKeyPem.'
+          example:
+            keys:
+              - kty: EC
+                crv: P-256
+                x: …
+                'y': …
+        jwksUri:
+          type: string
+          description: 'JWT credentials: an https URL serving the identity''s JWK Set, fetched when an assertion is checked and cached for five minutes.'
+          example: https://workload.example.com/jwks.json
+        publicKeyPem:
+          type: string
+          description: 'JWT credentials: one PEM public key (SPKI), stored as a JWK Set. Never the private key.'
+        expiresAt:
+          type: string
+          example: '2027-05-10T00:00:00.000Z'
+        rotationRequired:
+          type: boolean
+        enabled:
+          type: boolean
+          default: true
+        allowedIpRanges:
+          type: array
+          items:
+            type: string
+      required:
+        - name
+    RotateNhiCredentialDto:
+      type: object
+      properties:
+        tlsClientAuthSubjectDn:
+          type: string
+          description: 'PKI: the certificate subject as an RFC 4514 string, e.g. "CN=device-1,O=Example". Compared as parsed RDNs.'
+        tlsClientAuthSanDns:
+          type: string
+          description: 'PKI: a dNSName the certificate must carry.'
+        tlsClientAuthSanUri:
+          type: string
+          description: 'PKI: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
+        tlsClientAuthSanIp:
+          type: string
+          description: 'PKI: an iPAddress the certificate must carry.'
+        tlsClientAuthSanEmail:
+          type: string
+          description: 'PKI: an rfc822Name the certificate must carry.'
+        name:
+          type: string
+          description: 'Name of the new credential. Default: "<old name> (rotated <time>)".'
+        certificatePem:
+          type: string
+          description: 'SELF_SIGNED: the new certificate (PEM, exactly one certificate, no private key).'
+        overlapSeconds:
+          type: number
+          description: 'Seconds the old certificate keeps authenticating (0 to 30 days). Default: the applicable policy''s rotationOverlapSeconds, else 86400.'
+          minimum: 0
+          maximum: 2592000
+    NhiOAuthClientDto:
+      type: object
+      properties:
+        tokenEndpointAuthMethod:
+          type: string
+          enum:
+            - self_signed_tls_client_auth
+            - tls_client_auth
+            - client_secret_basic
+            - client_secret_post
+          description: 'How the identity authenticates: self_signed_tls_client_auth against its SELF_SIGNED credentials, tls_client_auth against its PKI credentials, or client_secret_basic / client_secret_post with the secret of one of its OAUTH credentials. Default: the mode of the identity''s live certificate credentials; with none, client_secret_basic when it has an OAUTH credential (400 if it has neither, or both certificate modes).'
+        clientId:
+          type: string
+          description: 'The client_id. Default: "nhi-<identity id>".'
+          example: nhi-sensor-0042
+        name:
+          type: string
+          description: 'Display name. Default: the identity''s name.'
+    SetCertificateDto:
+      type: object
+      properties:
+        certificatePem:
+          type: string
+          description: PEM-encoded certificate
+        privateKeyPem:
+          type: string
+          description: PEM-encoded private key
+        certificateChain:
+          type: string
+          description: PEM-encoded certificate chain (intermediate + root CA)
+      required:
+        - certificatePem
+    CreateWebhookDto:
+      type: object
+      properties:
+        url:
+          type: string
+          example: https://example.com/webhook
+        secret:
+          type: string
+          example: my-signing-secret
+          minLength: 8
+        eventTypes:
+          example:
+            - user.login
+            - user.created
+            - role.*
+          description: Event types to subscribe to. Each entry is an event type name ('user.login'), a wildcard covering every type under a prefix ('user.*', 'nhi.*'), or '*' for every event. The list of event types is served by GET /admin/realms/{realm}/webhooks/event-types.
+          type: array
+          items:
+            type: string
+        events:
+          example:
+            - user.login
+            - user.created
+          description: Alias for eventTypes. Used when eventTypes is not provided.
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+          example: My webhook for user events
+        enabled:
+          type: boolean
+          example: true
+          default: true
+      required:
+        - url
+        - secret
+        - eventTypes
+    UpdateWebhookDto:
+      type: object
+      properties:
+        url:
+          type: string
+          example: https://example.com/webhook
+        secret:
+          type: string
+          example: new-signing-secret
+          minLength: 8
+        eventTypes:
+          example:
+            - user.login
+            - user.created
+            - role.*
+          description: Event types to subscribe to. Each entry is an event type name ('user.login'), a wildcard covering every type under a prefix ('user.*', 'nhi.*'), or '*' for every event. The list of event types is served by GET /admin/realms/{realm}/webhooks/event-types.
+          type: array
+          items:
+            type: string
+        description:
+          type: string
+          example: Updated description
+        enabled:
+          type: boolean
+          example: true
+    CreateClientDto:
+      type: object
+      properties:
+        clientId:
+          type: string
+          example: my-frontend
+        name:
+          type: string
+          example: My Frontend App
+        description:
+          type: string
+        clientType:
+          type: string
+          enum:
+            - CONFIDENTIAL
+            - PUBLIC
+          default: CONFIDENTIAL
+        publicClient:
+          type: boolean
+          description: 'Shorthand for clientType: ''PUBLIC''. Ignored when clientType is set.'
+          example: true
+        enabled:
+          type: boolean
+          default: true
+        redirectUris:
+          example:
+            - http://localhost:3000/callback
+          description: Matched exactly (RFC 9700), except that a loopback IP URI (http://127.0.0.1/..., http://[::1]/...) matches on any port (RFC 8252). No fragments. A trailing `/*` wildcard is accepted only with allowInsecureWildcardRedirectUris.
+          type: array
+          items:
+            type: string
+        postLogoutRedirectUris:
+          description: Allowed post_logout_redirect_uri values for RP-Initiated Logout, matched exactly. Falls back to redirectUris when empty.
+          example:
+            - http://localhost:3000/after-logout
+          type: array
+          items:
+            type: string
+        allowInsecureWildcardRedirectUris:
+          type: boolean
+          default: false
+          description: INSECURE, for migration only. Since 0.11.0 redirect URIs (and post-logout redirect URIs) must match a registered value exactly (RFC 9700). When true, a registered entry ending in `/*` also matches any path below it, as before 0.11.0, so any page under that path can receive authorization codes. Set by the 0.11.0 upgrade on clients that already had such an entry; turn it off once they are registered with exact URIs.
+        webOrigins:
+          example:
+            - http://localhost:3000
+          type: array
+          items:
+            type: string
+        grantTypes:
+          example:
+            - authorization_code
+            - client_credentials
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          type: array
+          items:
+            type: string
+        requireConsent:
+          type: boolean
+          default: false
+        backchannelLogoutUri:
+          type: string
+          example: https://example.com/backchannel-logout
+        backchannelLogoutSessionRequired:
+          type: boolean
+          default: true
+        resourceIdentifier:
+          type: object
+          description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
+          example: https://api.example.com
+          nullable: true
+        policyEnforcementMode:
+          type: string
+          enum:
+            - DISABLED
+            - PERMISSIVE
+            - ENFORCING
+          default: DISABLED
+          description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
+        requiredAcr:
+          type: object
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          example: urn:idenplane:acr:mfa
+        stepUpCacheDuration:
+          type: number
+          description: How long (seconds) a satisfied step-up ACR can be re-used before a fresh challenge is required.
+          example: 300
+        tokenEndpointAuthMethod:
+          type: string
+          enum:
+            - client_secret_basic
+            - client_secret_post
+            - none
+            - tls_client_auth
+            - self_signed_tls_client_auth
+            - private_key_jwt
+          nullable: true
+          description: 'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled. private_key_jwt (RFC 7523) needs exactly one of jwks and jwksUri.'
+        tlsClientAuthSubjectDn:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: the certificate subject, as an RFC 4514 string (most specific RDN first), e.g. "CN=device-1,O=Example,C=US". Compared as parsed RDNs.'
+        tlsClientAuthSanDns:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: a dNSName the certificate must carry.'
+        tlsClientAuthSanUri:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
+        tlsClientAuthSanIp:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: an iPAddress the certificate must carry.'
+        tlsClientAuthSanEmail:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: an rfc822Name the certificate must carry.'
+        tlsClientCertificateBoundAccessTokens:
+          type: boolean
+          default: false
+          description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        jwks:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
+        jwksUri:
+          type: object
+          nullable: true
+          example: https://app.example.com/.well-known/jwks.json
+          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
+        tokenExchangeAudiences:
+          default: []
+          example:
+            - orders-api
+          description: 'Token exchange (RFC 8693): the client_ids of the clients of the realm this client may exchange an access token for a token to (its `audience`). Empty (the default): it may not exchange. It also needs urn:ietf:params:oauth:grant-type:token-exchange in grantTypes and must be CONFIDENTIAL. Each must be a client of the realm. At most 50.'
+          type: array
+          items:
+            type: string
+      required:
+        - clientId
+    UpdateClientDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: My Frontend App
+        description:
+          type: string
+        clientType:
+          type: string
+          enum:
+            - CONFIDENTIAL
+            - PUBLIC
+          default: CONFIDENTIAL
+        publicClient:
+          type: boolean
+          description: 'Shorthand for clientType: ''PUBLIC''. Ignored when clientType is set.'
+          example: true
+        enabled:
+          type: boolean
+          default: true
+        redirectUris:
+          example:
+            - http://localhost:3000/callback
+          description: Matched exactly (RFC 9700), except that a loopback IP URI (http://127.0.0.1/..., http://[::1]/...) matches on any port (RFC 8252). No fragments. A trailing `/*` wildcard is accepted only with allowInsecureWildcardRedirectUris.
+          type: array
+          items:
+            type: string
+        postLogoutRedirectUris:
+          description: Allowed post_logout_redirect_uri values for RP-Initiated Logout, matched exactly. Falls back to redirectUris when empty.
+          example:
+            - http://localhost:3000/after-logout
+          type: array
+          items:
+            type: string
+        allowInsecureWildcardRedirectUris:
+          type: boolean
+          default: false
+          description: INSECURE, for migration only. Since 0.11.0 redirect URIs (and post-logout redirect URIs) must match a registered value exactly (RFC 9700). When true, a registered entry ending in `/*` also matches any path below it, as before 0.11.0, so any page under that path can receive authorization codes. Set by the 0.11.0 upgrade on clients that already had such an entry; turn it off once they are registered with exact URIs.
+        webOrigins:
+          example:
+            - http://localhost:3000
+          type: array
+          items:
+            type: string
+        grantTypes:
+          example:
+            - authorization_code
+            - client_credentials
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          type: array
+          items:
+            type: string
+        requireConsent:
+          type: boolean
+          default: false
+        backchannelLogoutUri:
+          type: string
+          example: https://example.com/backchannel-logout
+        backchannelLogoutSessionRequired:
+          type: boolean
+          default: true
+        resourceIdentifier:
+          type: object
+          description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
+          example: https://api.example.com
+          nullable: true
+        policyEnforcementMode:
+          type: string
+          enum:
+            - DISABLED
+            - PERMISSIVE
+            - ENFORCING
+          default: DISABLED
+          description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
+        requiredAcr:
+          type: object
+          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
+          example: urn:idenplane:acr:mfa
+        stepUpCacheDuration:
+          type: number
+          description: How long (seconds) a satisfied step-up ACR can be re-used before a fresh challenge is required.
+          example: 300
+        tokenEndpointAuthMethod:
+          type: string
+          enum:
+            - client_secret_basic
+            - client_secret_post
+            - none
+            - tls_client_auth
+            - self_signed_tls_client_auth
+            - private_key_jwt
+          nullable: true
+          description: 'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled. private_key_jwt (RFC 7523) needs exactly one of jwks and jwksUri.'
+        tlsClientAuthSubjectDn:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: the certificate subject, as an RFC 4514 string (most specific RDN first), e.g. "CN=device-1,O=Example,C=US". Compared as parsed RDNs.'
+        tlsClientAuthSanDns:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: a dNSName the certificate must carry.'
+        tlsClientAuthSanUri:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
+        tlsClientAuthSanIp:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: an iPAddress the certificate must carry.'
+        tlsClientAuthSanEmail:
+          type: object
+          nullable: true
+          description: 'tls_client_auth: an rfc822Name the certificate must carry.'
+        tlsClientCertificateBoundAccessTokens:
+          type: boolean
+          default: false
+          description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        jwks:
+          type: object
+          nullable: true
+          additionalProperties: true
+          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
+        jwksUri:
+          type: object
+          nullable: true
+          example: https://app.example.com/.well-known/jwks.json
+          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
+        tokenExchangeAudiences:
+          default: []
+          example:
+            - orders-api
+          description: 'Token exchange (RFC 8693): the client_ids of the clients of the realm this client may exchange an access token for a token to (its `audience`). Empty (the default): it may not exchange. It also needs urn:ietf:params:oauth:grant-type:token-exchange in grantTypes and must be CONFIDENTIAL. Each must be a client of the realm. At most 50.'
+          type: array
+          items:
+            type: string
     CreateThemeDto:
       type: object
       properties:
@@ -15690,283 +16534,6 @@ components:
             - id: abc
               name: user
           description: Keycloak-compatible role list (alternative to roleNames)
-          type: array
-          items:
-            type: string
-    CreateClientDto:
-      type: object
-      properties:
-        clientId:
-          type: string
-          example: my-frontend
-        name:
-          type: string
-          example: My Frontend App
-        description:
-          type: string
-        clientType:
-          type: string
-          enum:
-            - CONFIDENTIAL
-            - PUBLIC
-          default: CONFIDENTIAL
-        publicClient:
-          type: boolean
-          description: 'Shorthand for clientType: ''PUBLIC''. Ignored when clientType is set.'
-          example: true
-        enabled:
-          type: boolean
-          default: true
-        redirectUris:
-          example:
-            - http://localhost:3000/callback
-          description: Matched exactly (RFC 9700), except that a loopback IP URI (http://127.0.0.1/..., http://[::1]/...) matches on any port (RFC 8252). No fragments. A trailing `/*` wildcard is accepted only with allowInsecureWildcardRedirectUris.
-          type: array
-          items:
-            type: string
-        postLogoutRedirectUris:
-          description: Allowed post_logout_redirect_uri values for RP-Initiated Logout, matched exactly. Falls back to redirectUris when empty.
-          example:
-            - http://localhost:3000/after-logout
-          type: array
-          items:
-            type: string
-        allowInsecureWildcardRedirectUris:
-          type: boolean
-          default: false
-          description: INSECURE, for migration only. Since 0.11.0 redirect URIs (and post-logout redirect URIs) must match a registered value exactly (RFC 9700). When true, a registered entry ending in `/*` also matches any path below it, as before 0.11.0, so any page under that path can receive authorization codes. Set by the 0.11.0 upgrade on clients that already had such an entry; turn it off once they are registered with exact URIs.
-        webOrigins:
-          example:
-            - http://localhost:3000
-          type: array
-          items:
-            type: string
-        grantTypes:
-          example:
-            - authorization_code
-            - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
-          type: array
-          items:
-            type: string
-        requireConsent:
-          type: boolean
-          default: false
-        backchannelLogoutUri:
-          type: string
-          example: https://example.com/backchannel-logout
-        backchannelLogoutSessionRequired:
-          type: boolean
-          default: true
-        resourceIdentifier:
-          type: object
-          description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
-          example: https://api.example.com
-          nullable: true
-        policyEnforcementMode:
-          type: string
-          enum:
-            - DISABLED
-            - PERMISSIVE
-            - ENFORCING
-          default: DISABLED
-          description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
-        requiredAcr:
-          type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
-          example: urn:idenplane:acr:mfa
-        stepUpCacheDuration:
-          type: number
-          description: How long (seconds) a satisfied step-up ACR can be re-used before a fresh challenge is required.
-          example: 300
-        tokenEndpointAuthMethod:
-          type: string
-          enum:
-            - client_secret_basic
-            - client_secret_post
-            - none
-            - tls_client_auth
-            - self_signed_tls_client_auth
-            - private_key_jwt
-          nullable: true
-          description: 'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled. private_key_jwt (RFC 7523) needs exactly one of jwks and jwksUri.'
-        tlsClientAuthSubjectDn:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: the certificate subject, as an RFC 4514 string (most specific RDN first), e.g. "CN=device-1,O=Example,C=US". Compared as parsed RDNs.'
-        tlsClientAuthSanDns:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: a dNSName the certificate must carry.'
-        tlsClientAuthSanUri:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
-        tlsClientAuthSanIp:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: an iPAddress the certificate must carry.'
-        tlsClientAuthSanEmail:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: an rfc822Name the certificate must carry.'
-        tlsClientCertificateBoundAccessTokens:
-          type: boolean
-          default: false
-          description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
-        jwks:
-          type: object
-          nullable: true
-          additionalProperties: true
-          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
-        jwksUri:
-          type: object
-          nullable: true
-          example: https://app.example.com/.well-known/jwks.json
-          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
-        tokenExchangeAudiences:
-          default: []
-          example:
-            - orders-api
-          description: 'Token exchange (RFC 8693): the client_ids of the clients of the realm this client may exchange an access token for a token to (its `audience`). Empty (the default): it may not exchange. It also needs urn:ietf:params:oauth:grant-type:token-exchange in grantTypes and must be CONFIDENTIAL. Each must be a client of the realm. At most 50.'
-          type: array
-          items:
-            type: string
-      required:
-        - clientId
-    UpdateClientDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: My Frontend App
-        description:
-          type: string
-        clientType:
-          type: string
-          enum:
-            - CONFIDENTIAL
-            - PUBLIC
-          default: CONFIDENTIAL
-        publicClient:
-          type: boolean
-          description: 'Shorthand for clientType: ''PUBLIC''. Ignored when clientType is set.'
-          example: true
-        enabled:
-          type: boolean
-          default: true
-        redirectUris:
-          example:
-            - http://localhost:3000/callback
-          description: Matched exactly (RFC 9700), except that a loopback IP URI (http://127.0.0.1/..., http://[::1]/...) matches on any port (RFC 8252). No fragments. A trailing `/*` wildcard is accepted only with allowInsecureWildcardRedirectUris.
-          type: array
-          items:
-            type: string
-        postLogoutRedirectUris:
-          description: Allowed post_logout_redirect_uri values for RP-Initiated Logout, matched exactly. Falls back to redirectUris when empty.
-          example:
-            - http://localhost:3000/after-logout
-          type: array
-          items:
-            type: string
-        allowInsecureWildcardRedirectUris:
-          type: boolean
-          default: false
-          description: INSECURE, for migration only. Since 0.11.0 redirect URIs (and post-logout redirect URIs) must match a registered value exactly (RFC 9700). When true, a registered entry ending in `/*` also matches any path below it, as before 0.11.0, so any page under that path can receive authorization codes. Set by the 0.11.0 upgrade on clients that already had such an entry; turn it off once they are registered with exact URIs.
-        webOrigins:
-          example:
-            - http://localhost:3000
-          type: array
-          items:
-            type: string
-        grantTypes:
-          example:
-            - authorization_code
-            - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
-          type: array
-          items:
-            type: string
-        requireConsent:
-          type: boolean
-          default: false
-        backchannelLogoutUri:
-          type: string
-          example: https://example.com/backchannel-logout
-        backchannelLogoutSessionRequired:
-          type: boolean
-          default: true
-        resourceIdentifier:
-          type: object
-          description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
-          example: https://api.example.com
-          nullable: true
-        policyEnforcementMode:
-          type: string
-          enum:
-            - DISABLED
-            - PERMISSIVE
-            - ENFORCING
-          default: DISABLED
-          description: 'Whether the realm''s authorization policies decide if this client gets tokens for a user. DISABLED (the default): they are not checked. PERMISSIVE: an authorization code or token is refused with `access_denied` when a policy denies the user (DENY). ENFORCING: refused unless a policy permits the user (PERMIT); no matching policy refuses too. The policies evaluated are the realm''s global ones and those scoped to this client, with action `token` and resource `{ type: ''client'', id: <clientId> }`. Checked at the authorization endpoint and at every user grant of the token endpoint, refresh included.'
-        requiredAcr:
-          type: object
-          description: Minimum Authentication Context Class Reference required before issuing a code for this client. When set, /authorize will redirect a session that does not satisfy it to the step-up challenge. Use `null` (or omit) for no enforcement.
-          example: urn:idenplane:acr:mfa
-        stepUpCacheDuration:
-          type: number
-          description: How long (seconds) a satisfied step-up ACR can be re-used before a fresh challenge is required.
-          example: 300
-        tokenEndpointAuthMethod:
-          type: string
-          enum:
-            - client_secret_basic
-            - client_secret_post
-            - none
-            - tls_client_auth
-            - self_signed_tls_client_auth
-            - private_key_jwt
-          nullable: true
-          description: 'RFC 7591 token_endpoint_auth_method. null (default) infers it from clientType: client_secret_basic or client_secret_post for CONFIDENTIAL, none for PUBLIC. tls_client_auth and self_signed_tls_client_auth (RFC 8705) also need MTLS_ENABLED and the realm’s mtlsClientAuthEnabled. private_key_jwt (RFC 7523) needs exactly one of jwks and jwksUri.'
-        tlsClientAuthSubjectDn:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: the certificate subject, as an RFC 4514 string (most specific RDN first), e.g. "CN=device-1,O=Example,C=US". Compared as parsed RDNs.'
-        tlsClientAuthSanDns:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: a dNSName the certificate must carry.'
-        tlsClientAuthSanUri:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
-        tlsClientAuthSanIp:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: an iPAddress the certificate must carry.'
-        tlsClientAuthSanEmail:
-          type: object
-          nullable: true
-          description: 'tls_client_auth: an rfc822Name the certificate must carry.'
-        tlsClientCertificateBoundAccessTokens:
-          type: boolean
-          default: false
-          description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
-        jwks:
-          type: object
-          nullable: true
-          additionalProperties: true
-          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
-        jwksUri:
-          type: object
-          nullable: true
-          example: https://app.example.com/.well-known/jwks.json
-          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
-        tokenExchangeAudiences:
-          default: []
-          example:
-            - orders-api
-          description: 'Token exchange (RFC 8693): the client_ids of the clients of the realm this client may exchange an access token for a token to (its `audience`). Empty (the default): it may not exchange. It also needs urn:ietf:params:oauth:grant-type:token-exchange in grantTypes and must be CONFIDENTIAL. Each must be a client of the realm. At most 50.'
           type: array
           items:
             type: string
@@ -17866,69 +18433,6 @@ components:
             - tcp
         syslogFacility:
           type: number
-    CreateWebhookDto:
-      type: object
-      properties:
-        url:
-          type: string
-          example: https://example.com/webhook
-        secret:
-          type: string
-          example: my-signing-secret
-          minLength: 8
-        eventTypes:
-          example:
-            - user.login
-            - user.created
-            - role.*
-          description: Event types to subscribe to. Each entry is an event type name ('user.login'), a wildcard covering every type under a prefix ('user.*', 'nhi.*'), or '*' for every event. The list of event types is served by GET /admin/realms/{realm}/webhooks/event-types.
-          type: array
-          items:
-            type: string
-        events:
-          example:
-            - user.login
-            - user.created
-          description: Alias for eventTypes. Used when eventTypes is not provided.
-          type: array
-          items:
-            type: string
-        description:
-          type: string
-          example: My webhook for user events
-        enabled:
-          type: boolean
-          example: true
-          default: true
-      required:
-        - url
-        - secret
-        - eventTypes
-    UpdateWebhookDto:
-      type: object
-      properties:
-        url:
-          type: string
-          example: https://example.com/webhook
-        secret:
-          type: string
-          example: new-signing-secret
-          minLength: 8
-        eventTypes:
-          example:
-            - user.login
-            - user.created
-            - role.*
-          description: Event types to subscribe to. Each entry is an event type name ('user.login'), a wildcard covering every type under a prefix ('user.*', 'nhi.*'), or '*' for every event. The list of event types is served by GET /admin/realms/{realm}/webhooks/event-types.
-          type: array
-          items:
-            type: string
-        description:
-          type: string
-          example: Updated description
-        enabled:
-          type: boolean
-          example: true
     CreateSamlSpDto:
       type: object
       properties:
@@ -18813,481 +19317,6 @@ components:
     Function:
       type: object
       properties: {}
-    CreateNhiIdentityDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: device-sensor-001
-          description: Unique name for the NHI identity
-        description:
-          type: string
-          example: IoT temperature sensor for warehouse A
-        identityType:
-          type: string
-          enum:
-            - MACHINE_TO_MACHINE
-            - IOT_DEVICE
-            - SERVICE
-            - AI_AGENT
-          example: IOT_DEVICE
-        lifecycleStatus:
-          type: string
-          enum:
-            - PROVISIONING
-            - ACTIVE
-            - SUSPENDED
-            - DECOMMISSIONED
-          example: PROVISIONING
-        enabled:
-          type: boolean
-          default: true
-        agentPurpose:
-          type: string
-          example: temperature-monitoring
-        permissionScopes:
-          type: array
-          items:
-            type: string
-        metadata:
-          type: object
-          example:
-            location: warehouse-a
-            model: sensor-v2
-        tags:
-          type: array
-          items:
-            type: string
-      required:
-        - name
-    BulkDeviceItemDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: warehouse-sensor-001
-          description: Unique name/identifier for the device
-        description:
-          type: string
-          example: Temperature sensor in warehouse A
-        enabled:
-          type: boolean
-          default: true
-        metadata:
-          type: object
-          example:
-            firmwareVersion: 2.1.0
-            hardwareModel: SensorV3
-        tags:
-          type: array
-          items:
-            type: string
-        permissionScopes:
-          example:
-            - read:telemetry
-            - write:sensor-data
-          type: array
-          items:
-            type: string
-        environment:
-          type: string
-          example: production
-        generateCertificate:
-          type: boolean
-          description: Generate a certificate for this device during bulk registration
-        certificateKeyAlgorithm:
-          type: string
-          description: Key algorithm for generated certificate (if generateCertificate is true)
-          example: ECDSA_P256
-        certificateValidityDays:
-          type: number
-          description: Validity in days for generated certificate
-          example: 365
-      required:
-        - name
-    BulkRegistrationDto:
-      type: object
-      properties:
-        devices:
-          description: Array of devices to register
-          example:
-            - name: warehouse-sensor-001
-              description: Temperature sensor in warehouse A
-              tags:
-                - warehouse-a
-                - temperature
-              permissionScopes:
-                - read:telemetry
-            - name: warehouse-sensor-002
-              description: Temperature sensor in warehouse B
-              tags:
-                - warehouse-b
-                - temperature
-              permissionScopes:
-                - read:telemetry
-          type: array
-          items:
-            $ref: '#/components/schemas/BulkDeviceItemDto'
-        maxItems:
-          type: number
-          description: Number of successful registrations
-          example: 0
-      required:
-        - devices
-    GenerateCertificateDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: device-01.cert
-        subjectCommonName:
-          type: string
-          example: My Device
-          description: Subject Common Name (CN)
-        subjectCountry:
-          type: string
-          example: US
-          description: Subject Country
-        subjectState:
-          type: string
-          example: California
-          description: Subject State
-        subjectLocality:
-          type: string
-          example: San Francisco
-          description: Subject Locality
-        subjectOrganization:
-          type: string
-          example: ACME Corp
-          description: Subject Organization
-        subjectOrganizationalUnit:
-          type: string
-          example: Engineering
-          description: Subject Organizational Unit
-        keyAlgorithm:
-          type: string
-          enum:
-            - RSA_2048
-            - RSA_4096
-            - ECDSA_P256
-            - ECDSA_P384
-          example: ECDSA_P256
-        validityDays:
-          type: number
-          example: 365
-          description: Certificate validity in days
-        subjectAlternativeNames:
-          type: string
-          example: DNS:device.internal,IP:192.168.1.100
-          description: Subject Alternative Names
-        isCertificateAuthority:
-          type: boolean
-          example: true
-          description: Include CA basic constraints
-        format:
-          type: string
-          enum:
-            - PEM
-            - DER
-            - PKCS12
-          example: PEM
-        enabled:
-          type: boolean
-          default: true
-        expiresAt:
-          type: string
-          example: '2027-05-10T00:00:00.000Z'
-          description: Custom expiration date
-      required:
-        - name
-    CreateNhiCredentialPolicyDto:
-      type: object
-      properties:
-        name:
-          type: string
-          description: Name of the credential policy
-        description:
-          type: string
-          description: Description of the policy
-        enabled:
-          type: boolean
-          description: Whether the policy is enabled
-          default: true
-        priority:
-          type: number
-          description: Priority of the policy (lower numbers have higher priority)
-          default: 0
-        credentialType:
-          type: string
-          description: Type of credential this policy applies to
-          enum:
-            - API_KEY
-            - CERTIFICATE
-            - JWT
-            - OAUTH
-            - MTLS
-          default: API_KEY
-        rotationIntervalDays:
-          type: number
-          description: Number of days between credential rotations
-          default: 90
-        rotationBeforeDays:
-          type: number
-          description: Number of days before rotation date to start warning
-          default: 7
-        autoRotate:
-          type: boolean
-          description: Whether to automatically rotate credentials
-          default: false
-        maxCredentialAgeDays:
-          type: number
-          description: Maximum age of credentials in days
-          default: 365
-        maxRequestsPerDay:
-          type: object
-          description: Maximum requests per day (null = no limit)
-        maxRequestsPerMonth:
-          type: object
-          description: Maximum requests per month (null = no limit)
-        rateLimitPerMinute:
-          type: object
-          description: Rate limit per minute (null = no limit)
-        requireCertificate:
-          type: boolean
-          description: Whether to require certificate authentication
-          default: false
-        requireIpRestriction:
-          type: boolean
-          description: Whether to require IP restriction
-          default: false
-        requireAuditLogging:
-          type: boolean
-          description: Whether to require audit logging
-          default: true
-        rotationOverlapSeconds:
-          type: number
-          description: How long, in seconds, a rotated certificate credential keeps authenticating after its replacement is created (0 to 30 days). Default 86400.
-          minimum: 0
-          maximum: 2592000
-      required:
-        - name
-    UpdateNhiCredentialPolicyDto:
-      type: object
-      properties:
-        name:
-          type: string
-          description: Name of the credential policy
-        description:
-          type: string
-          description: Description of the policy
-        enabled:
-          type: boolean
-          description: Whether the policy is enabled
-        priority:
-          type: number
-          description: Priority of the policy (lower numbers have higher priority)
-        credentialType:
-          type: string
-          description: Type of credential this policy applies to
-          enum:
-            - API_KEY
-            - CERTIFICATE
-            - JWT
-            - OAUTH
-            - MTLS
-        rotationIntervalDays:
-          type: number
-          description: Number of days between credential rotations
-        rotationBeforeDays:
-          type: number
-          description: Number of days before rotation date to start warning
-        autoRotate:
-          type: boolean
-          description: Whether to automatically rotate credentials
-        maxCredentialAgeDays:
-          type: number
-          description: Maximum age of credentials in days
-        maxRequestsPerDay:
-          type: object
-          description: Maximum requests per day (null = no limit)
-        maxRequestsPerMonth:
-          type: object
-          description: Maximum requests per month (null = no limit)
-        rateLimitPerMinute:
-          type: object
-          description: Rate limit per minute (null = no limit)
-        requireCertificate:
-          type: boolean
-          description: Whether to require certificate authentication
-        requireIpRestriction:
-          type: boolean
-          description: Whether to require IP restriction
-        requireAuditLogging:
-          type: boolean
-          description: Whether to require audit logging
-        rotationOverlapSeconds:
-          type: number
-          description: How long, in seconds, a rotated certificate credential keeps authenticating after its replacement is created (0 to 30 days). Default 86400.
-          minimum: 0
-          maximum: 2592000
-    UpdateNhiIdentityDto:
-      type: object
-      properties:
-        name:
-          type: string
-        description:
-          type: string
-        identityType:
-          type: string
-          enum:
-            - MACHINE_TO_MACHINE
-            - IOT_DEVICE
-            - SERVICE
-            - AI_AGENT
-        enabled:
-          type: boolean
-        lifecycleStatus:
-          type: string
-          enum:
-            - PROVISIONING
-            - ACTIVE
-            - SUSPENDED
-            - DECOMMISSIONED
-        agentPurpose:
-          type: string
-        permissionScopes:
-          type: array
-          items:
-            type: string
-        metadata:
-          type: object
-        tags:
-          type: array
-          items:
-            type: string
-    CreateNhiCredentialDto:
-      type: object
-      properties:
-        tlsClientAuthSubjectDn:
-          type: string
-          description: 'PKI: the certificate subject as an RFC 4514 string, e.g. "CN=device-1,O=Example". Compared as parsed RDNs.'
-        tlsClientAuthSanDns:
-          type: string
-          description: 'PKI: a dNSName the certificate must carry.'
-        tlsClientAuthSanUri:
-          type: string
-          description: 'PKI: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
-        tlsClientAuthSanIp:
-          type: string
-          description: 'PKI: an iPAddress the certificate must carry.'
-        tlsClientAuthSanEmail:
-          type: string
-          description: 'PKI: an rfc822Name the certificate must carry.'
-        name:
-          type: string
-          example: Production API Key
-        credentialType:
-          type: string
-          enum:
-            - API_KEY
-            - CERTIFICATE
-            - JWT
-            - OAUTH
-            - MTLS
-          example: API_KEY
-        tlsAuthMode:
-          type: string
-          enum:
-            - SELF_SIGNED
-            - PKI
-          description: 'RFC 8705 client authentication for the identity''s OAuth client. SELF_SIGNED: certificatePem is the device''s certificate, matched by its x5t#S256 (self_signed_tls_client_auth). PKI: exactly one tlsClientAuth* rule; any certificate the realm''s trust anchors issue that matches it authenticates (tls_client_auth). Omitted: the credential never authenticates a client. Implies credentialType CERTIFICATE when that is omitted.'
-        certificatePem:
-          type: string
-          description: One PEM certificate. For CERTIFICATE and MTLS credentials it must be exactly one certificate and no private key.
-        certificateChain:
-          type: string
-        privateKeyPem:
-          type: string
-          description: 'Refused for CERTIFICATE and MTLS credentials: the device keeps its private key.'
-        jwtSigningAlgorithm:
-          type: string
-        jwtIssuer:
-          type: string
-        jwtAudience:
-          type: string
-        expiresAt:
-          type: string
-          example: '2027-05-10T00:00:00.000Z'
-        rotationRequired:
-          type: boolean
-        enabled:
-          type: boolean
-          default: true
-        allowedIpRanges:
-          type: array
-          items:
-            type: string
-      required:
-        - name
-    RotateNhiCredentialDto:
-      type: object
-      properties:
-        tlsClientAuthSubjectDn:
-          type: string
-          description: 'PKI: the certificate subject as an RFC 4514 string, e.g. "CN=device-1,O=Example". Compared as parsed RDNs.'
-        tlsClientAuthSanDns:
-          type: string
-          description: 'PKI: a dNSName the certificate must carry.'
-        tlsClientAuthSanUri:
-          type: string
-          description: 'PKI: a uniformResourceIdentifier the certificate must carry, e.g. a SPIFFE ID.'
-        tlsClientAuthSanIp:
-          type: string
-          description: 'PKI: an iPAddress the certificate must carry.'
-        tlsClientAuthSanEmail:
-          type: string
-          description: 'PKI: an rfc822Name the certificate must carry.'
-        name:
-          type: string
-          description: 'Name of the new credential. Default: "<old name> (rotated <time>)".'
-        certificatePem:
-          type: string
-          description: 'SELF_SIGNED: the new certificate (PEM, exactly one certificate, no private key).'
-        overlapSeconds:
-          type: number
-          description: 'Seconds the old certificate keeps authenticating (0 to 30 days). Default: the applicable policy''s rotationOverlapSeconds, else 86400.'
-          minimum: 0
-          maximum: 2592000
-    NhiOAuthClientDto:
-      type: object
-      properties:
-        tokenEndpointAuthMethod:
-          type: string
-          enum:
-            - self_signed_tls_client_auth
-            - tls_client_auth
-          description: 'How the identity authenticates: self_signed_tls_client_auth against its SELF_SIGNED credentials, or tls_client_auth against its PKI credentials. Default: the mode of the identity''s live certificate credentials (400 if they have none or both).'
-        clientId:
-          type: string
-          description: 'The client_id. Default: "nhi-<identity id>".'
-          example: nhi-sensor-0042
-        name:
-          type: string
-          description: 'Display name. Default: the identity''s name.'
-    SetCertificateDto:
-      type: object
-      properties:
-        certificatePem:
-          type: string
-          description: PEM-encoded certificate
-        privateKeyPem:
-          type: string
-          description: PEM-encoded private key
-        certificateChain:
-          type: string
-          description: PEM-encoded certificate chain (intermediate + root CA)
-      required:
-        - certificatePem
     UpgradeRequestDto:
       type: object
       properties:
