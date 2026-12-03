@@ -50,6 +50,13 @@ const credential = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+const KNOWN_RESOURCES = new Set([
+  'https://api.example.com',
+  'https://api.example.com/orders',
+  'https://api.example.com/a',
+  'https://api.example.com/b',
+]);
+
 describe('NhiTokenService', () => {
   let prisma: {
     nhiCredential: {
@@ -89,7 +96,7 @@ describe('NhiTokenService', () => {
       client: {
         findMany: jest.fn(async ({ where }: any) =>
           (where.resourceIdentifier.in as string[])
-            .filter((r) => r.startsWith('https://api.example.com'))
+            .filter((r) => KNOWN_RESOURCES.has(r))
             .map((resourceIdentifier) => ({ resourceIdentifier })),
         ),
       },

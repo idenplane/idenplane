@@ -122,7 +122,9 @@ async function discoverJwksUri(issuer: string | undefined): Promise<string> {
       `jwksFromIssuer needs an https jwtIssuer: ${issuerProblem.replace('jwksUri', 'it')}`,
     );
   }
-  const url = `${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`;
+  let base = issuer;
+  while (base.endsWith('/')) base = base.slice(0, -1);
+  const url = `${base}/.well-known/openid-configuration`;
   let config: Record<string, unknown>;
   try {
     const response = await safeGet(
