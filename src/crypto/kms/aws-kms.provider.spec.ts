@@ -79,8 +79,13 @@ describe('AwsKmsProvider', () => {
 
   it('reports a missing SDK clearly, and tries again on the next call', async () => {
     const factory = jest
-      .fn(async (_config: AwsKmsConfig): Promise<AwsKmsClient> => fakeKms().client)
-      .mockRejectedValueOnce(new Error('needs the @aws-sdk/client-kms package'));
+      .fn(
+        async (_config: AwsKmsConfig): Promise<AwsKmsClient> =>
+          fakeKms().client,
+      )
+      .mockRejectedValueOnce(
+        new Error('needs the @aws-sdk/client-kms package'),
+      );
     const provider = new AwsKmsProvider(config, factory);
     await expect(provider.generateDataKey()).rejects.toThrow(
       '@aws-sdk/client-kms',

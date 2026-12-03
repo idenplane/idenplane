@@ -20,8 +20,14 @@ const base: VaultTransitConfig = {
 const KEY = Buffer.alloc(32, 9).toString('base64');
 
 /** A Vault that answers the transit endpoints; records every request. */
-function fakeVault(answer?: (path: string) => { status: number; body: string }) {
-  const requests: Array<{ url: string; headers: Record<string, string>; body: unknown }> = [];
+function fakeVault(
+  answer?: (path: string) => { status: number; body: string },
+) {
+  const requests: Array<{
+    url: string;
+    headers: Record<string, string>;
+    body: unknown;
+  }> = [];
   const fetchFn: VaultFetch = jest.fn(async (url, init) => {
     requests.push({ url, headers: init.headers, body: JSON.parse(init.body) });
     const path = url.slice(url.indexOf('/v1/') + 4);
@@ -113,7 +119,9 @@ describe('VaultTransitProvider', () => {
       base,
       fakeVault(() => ({ status: 200, body: '{"data":{}}' })).fetchFn,
     );
-    await expect(noKey.generateDataKey()).rejects.toThrow(/no wrapped data key/);
+    await expect(noKey.generateDataKey()).rejects.toThrow(
+      /no wrapped data key/,
+    );
     const short = new VaultTransitProvider(
       base,
       fakeVault(() => ({
