@@ -1019,6 +1019,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     'SP encryption keys of SAML identity providers (encrypted at rest) never leave the instance, like signing keys; the target makes a new key pair on first use, so an IdP that encrypts must get the SP metadata again',
   ClientAssertionJti:
     'private_key_jwt client assertion replay check; ' + RUNTIME,
+  NhiAssertionJti: 'NHI JWT assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,
   OtpAttempt: RUNTIME,
   ImpersonationSession: RUNTIME,

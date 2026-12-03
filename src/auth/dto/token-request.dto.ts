@@ -8,6 +8,7 @@ export enum GrantTypeEnum {
   AUTHORIZATION_CODE = 'authorization_code',
   DEVICE_CODE = 'urn:ietf:params:oauth:grant-type:device_code',
   API_KEY = 'urn:idenplane:params:oauth:grant-type:api-key',
+  JWT_BEARER = 'urn:ietf:params:oauth:grant-type:jwt-bearer',
 }
 
 export class TokenRequestDto {
@@ -20,6 +21,7 @@ export class TokenRequestDto {
       'authorization_code',
       'urn:ietf:params:oauth:grant-type:device_code',
       'urn:idenplane:params:oauth:grant-type:api-key',
+      'urn:ietf:params:oauth:grant-type:jwt-bearer',
     ],
     example: 'client_credentials',
   })
@@ -78,9 +80,15 @@ export class TokenRequestDto {
 
   @ApiPropertyOptional({
     description:
-      "A service account's API key (for the urn:idenplane:params:oauth:grant-type:api-key grant)",
+      'The API key of a service account or of an NHI identity (for the urn:idenplane:params:oauth:grant-type:api-key grant)',
   })
   api_key?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'A JWT signed by an NHI identity with a key of one of its JWT credentials (for the urn:ietf:params:oauth:grant-type:jwt-bearer grant, RFC 7523)',
+  })
+  assertion?: string;
 
   @ApiPropertyOptional({
     description: 'Requested scopes (space-separated)',

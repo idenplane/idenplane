@@ -7,6 +7,11 @@ describe('ClientAssertionReplayCache', () => {
       updateMany: jest.Mock;
       deleteMany: jest.Mock;
     };
+    nhiAssertionJti: {
+      create: jest.Mock;
+      updateMany: jest.Mock;
+      deleteMany: jest.Mock;
+    };
   };
   let redis: { setIfAbsent: jest.Mock };
   let leader: { isLeader: jest.Mock };
@@ -17,6 +22,11 @@ describe('ClientAssertionReplayCache', () => {
   beforeEach(() => {
     prisma = {
       clientAssertionJti: {
+        create: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      nhiAssertionJti: {
         create: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -99,10 +109,65 @@ describe('ClientAssertionReplayCache', () => {
     });
   });
 
+  describe('claimForNhiIdentity', () => {
+    it('uses its own Redis namespace, apart from the clients', async () => {
+      redis.setIfAbsent.mockResolvedValue(true);
+      await cache.claim('same-id', 'jti-1', until());
+      await cache.claimForNhiIdentity('same-id', 'jti-1', until());
+      const [a, b] = redis.setIfAbsent.mock.calls.map((c) => c[0] as string);
+      expect(a).toMatch(/^client_assertion:jti:/);
+      expect(b).toMatch(/^nhi_assertion:jti:[A-Za-z0-9_-]{43}$/);
+    });
+
+    it('is a replay when Redis has the key', async () => {
+      redis.setIfAbsent.mockResolvedValue(false);
+      await expect(
+        cache.claimForNhiIdentity('n-1', 'jti-1', until()),
+      ).resolves.toBe(false);
+    });
+
+    it('claims by inserting the (identity, jti) row without Redis', async () => {
+      const expiresAt = until();
+      await expect(
+        cache.claimForNhiIdentity('n-1', 'jti-1', expiresAt),
+      ).resolves.toBe(true);
+      expect(prisma.nhiAssertionJti.create).toHaveBeenCalledWith({
+        data: { nhiIdentityId: 'n-1', jti: 'jti-1', expiresAt },
+      });
+      expect(prisma.clientAssertionJti.create).not.toHaveBeenCalled();
+    });
+
+    it('is a replay when the row exists and has not expired', async () => {
+      prisma.nhiAssertionJti.create.mockRejectedValue(unique);
+      await expect(
+        cache.claimForNhiIdentity('n-1', 'jti-1', until()),
+      ).resolves.toBe(false);
+      expect(prisma.nhiAssertionJti.updateMany).toHaveBeenCalledWith({
+        where: {
+          nhiIdentityId: 'n-1',
+          jti: 'jti-1',
+          expiresAt: { lte: expect.any(Date) },
+        },
+        data: { expiresAt: expect.any(Date), createdAt: expect.any(Date) },
+      });
+    });
+
+    it('takes over an expired row', async () => {
+      prisma.nhiAssertionJti.create.mockRejectedValue(unique);
+      prisma.nhiAssertionJti.updateMany.mockResolvedValue({ count: 1 });
+      await expect(
+        cache.claimForNhiIdentity('n-1', 'jti-1', until()),
+      ).resolves.toBe(true);
+    });
+  });
+
   describe('cleanupExpired', () => {
     it('deletes expired rows on the leader only', async () => {
       await cache.cleanupExpired();
       expect(prisma.clientAssertionJti.deleteMany).toHaveBeenCalledWith({
+        where: { expiresAt: { lt: expect.any(Date) } },
+      });
+      expect(prisma.nhiAssertionJti.deleteMany).toHaveBeenCalledWith({
         where: { expiresAt: { lt: expect.any(Date) } },
       });
       prisma.clientAssertionJti.deleteMany.mockClear();

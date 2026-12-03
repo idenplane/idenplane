@@ -73,7 +73,8 @@ Idenplane fills that gap with a complete, self-hosted solution with Docker Compo
 
 | Feature | Description |
 |---------|-------------|
-| **Prometheus Metrics** | `/admin/metrics` endpoint for Grafana dashboards (needs admin credentials) |
+| **Prometheus Metrics** | `/metrics` with a scrape-only token, or `/admin/metrics` with admin credentials; Helm ServiceMonitor |
+| **OpenTelemetry Tracing** | Traces over OTLP with W3C trace context, trace ids in the logs (optional) |
 | **Health Checks** | `/health/live` and `/health/ready` |
 | **Structured Logging** | JSON logging with Pino |
 | **Rate Limiting** | Configurable throttling per endpoint/client/user |

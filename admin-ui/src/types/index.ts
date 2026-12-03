@@ -630,6 +630,8 @@ export interface NhiCredential {
   name: string;
   credentialType: NhiCredentialType;
   keyPrefix: string | null;
+  /** API_KEY and OAUTH secrets: returned once, by create and rotate only. */
+  plainKey?: string;
   expiresAt: string | null;
   revoked: boolean;
   enabled: boolean;

@@ -472,27 +472,27 @@ Idenplane provides health check endpoints:
 |----------|-------------|
 | `http://localhost:3000/health/live` | Liveness check |
 | `http://localhost:3000/health/ready` | Readiness check (includes database) |
-| `http://localhost:3000/admin/metrics` | Prometheus metrics (needs admin credentials) |
+| `http://localhost:3000/metrics` | Prometheus metrics (needs `METRICS_TOKEN`; `/admin/metrics` with admin credentials) |
 
 systemd has no built-in HTTP health check; poll `/health/ready` from your monitoring.
 
 ### Prometheus Metrics
 
-The metrics endpoint is `/admin/metrics`. It needs admin credentials: the `x-admin-api-key` header or an admin bearer token. With Prometheus 3, send the API key with `http_headers`, read from a file only Prometheus can read:
+Give the scraper a token that reads metrics only: set `METRICS_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`) in Idenplane's environment, put the same value in a file only Prometheus can read, and scrape `/metrics` with it:
 
 ```yaml
 # /etc/prometheus/prometheus.yml
 scrape_configs:
   - job_name: 'idenplane'
-    metrics_path: '/admin/metrics'
-    http_headers:
-      x-admin-api-key:
-        files: ['/etc/prometheus/idenplane-admin-api-key']
+    metrics_path: '/metrics'
+    authorization:
+      type: Bearer
+      credentials_file: /etc/prometheus/idenplane-metrics-token
     static_configs:
       - targets: ['localhost:3000']
 ```
 
-Prometheus 2 cannot send custom headers; put a reverse proxy in front that adds the header for the scraper only, and never expose that proxy publicly.
+This works with Prometheus 2 and 3. The same metrics stay available at `/admin/metrics` with admin credentials. See [Observability](observability.md) for the metrics, and for OpenTelemetry tracing.
 
 ### Logs
 

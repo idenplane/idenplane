@@ -39,6 +39,14 @@ import {
   ClientCertificateResolverRegistry,
 } from '../client-auth/client-certificate-resolver.js';
 import { isAccessTokenPayload } from './access-token-type.js';
+import {
+  NHI_CREDENTIAL_CLAIM,
+  nhiIdentityIdOfSubject,
+} from '../nhi/nhi-token-grants.js';
+import {
+  authenticates,
+  nhiCredentialStatus,
+} from '../nhi/nhi-credential-status.js';
 
 @Injectable()
 export class TokensService {
@@ -106,7 +114,24 @@ export class TokensService {
       const azp = payload['azp'] as string | undefined;
       const client = azp ? await this.lookups.client(realm.id, azp) : null;
 
-      if (client?.nhiIdentityId) {
+      const nhiIdentityId = nhiIdentityIdOfSubject(sub);
+      if (nhiIdentityId) {
+        // A token an NHI identity got with an API_KEY, JWT or OAUTH
+        // credential: active while that credential (nhi_cid) still
+        // authenticates, and for OAUTH while its client is enabled.
+        if (
+          azp !== sub &&
+          (!client?.enabled || client.nhiIdentityId !== nhiIdentityId)
+        ) {
+          return { active: false };
+        }
+        const credentialLive = await this.nhiCredentialActive(
+          realm.id,
+          nhiIdentityId,
+          payload[NHI_CREDENTIAL_CLAIM],
+        );
+        if (!credentialLive) return { active: false };
+      } else if (client?.nhiIdentityId) {
         // A token of an NHI-backed client (RFC 8705 NHI binding). Its subject
         // is the client, never a user, so no user is looked up. It is active
         // while the client is enabled and its certificate binding still
@@ -163,6 +188,36 @@ export class TokensService {
       // refresh token must report active:true, not false.
       return this.introspectRefreshToken(realm, token);
     }
+  }
+
+  /**
+   * Whether the NHI credential a token names still authenticates: its
+   * computed status is active (or in its rotation grace period) and its
+   * identity is enabled and ACTIVE. A token without the claim is not active.
+   */
+  private async nhiCredentialActive(
+    realmId: string,
+    nhiIdentityId: string,
+    credentialId: unknown,
+  ): Promise<boolean> {
+    if (typeof credentialId !== 'string') return false;
+    const credential = await this.prisma.nhiCredential.findFirst({
+      where: { id: credentialId, realmId, nhiIdentityId },
+      select: {
+        enabled: true,
+        revoked: true,
+        expiresAt: true,
+        certNotBefore: true,
+        certNotAfter: true,
+        supersededById: true,
+        rotationGraceUntil: true,
+        nhiIdentity: { select: { enabled: true, lifecycleStatus: true } },
+      },
+    });
+    if (!credential) return false;
+    return authenticates(
+      nhiCredentialStatus(credential, credential.nhiIdentity),
+    );
   }
 
   private async introspectRefreshToken(realm: Realm, token: string) {

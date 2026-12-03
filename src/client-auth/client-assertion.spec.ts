@@ -445,3 +445,50 @@ describe('unverifiedAssertionSubject', () => {
     expect(unverifiedAssertionSubject(unsigned({ sub: '' }))).toBeUndefined();
   });
 });
+
+describe('verifyClientAssertion with an issuer apart from the subject', () => {
+  const ISSUER_URL = 'https://id.example.com/realms/acme';
+  const audiences = [ISSUER_URL];
+  let privateKey: CryptoKey;
+  let keys: ClientKeyResolver;
+
+  beforeAll(async () => {
+    const pair = await generateKeyPair('ES256', { extractable: true });
+    privateKey = pair.privateKey;
+    const jwk = await exportJWK(pair.publicKey);
+    keys = async () => ({
+      getKey: createLocalJWKSet({ keys: [jwk] }),
+      refreshable: false,
+    });
+  });
+
+  const assertion = (iss: string) =>
+    new SignJWT({ iss, sub: 'nhi-1', aud: ISSUER_URL, jti: `j-${iss}` })
+      .setProtectedHeader({ alg: 'ES256' })
+      .setExpirationTime('2m')
+      .sign(privateKey);
+
+  it('requires iss to be the given issuer, not the subject', async () => {
+    await expect(
+      verifyClientAssertion({
+        type: JWT_BEARER_ASSERTION_TYPE,
+        assertion: await assertion('workload-ca'),
+        clientId: 'nhi-1',
+        issuer: 'workload-ca',
+        audiences,
+        keys,
+      }),
+    ).resolves.toMatchObject({ jti: 'j-workload-ca' });
+
+    await expect(
+      verifyClientAssertion({
+        type: JWT_BEARER_ASSERTION_TYPE,
+        assertion: await assertion('nhi-1'),
+        clientId: 'nhi-1',
+        issuer: 'workload-ca',
+        audiences,
+        keys,
+      }),
+    ).rejects.toMatchObject({ rejection: 'issuer_mismatch' });
+  });
+});

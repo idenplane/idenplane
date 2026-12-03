@@ -1,11 +1,18 @@
+// First: OpenTelemetry instruments modules as they load (tracing/tracing.ts).
+import './tracing/preload.js';
 import { NestFactory } from '@nestjs/core';
-import {
-  Logger as NestLogger,
-  ValidationPipe,
-  VersioningType,
-} from '@nestjs/common';
-import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
+import { Logger as NestLogger, ValidationPipe } from '@nestjs/common';
+import { SwaggerModule } from '@nestjs/swagger';
 import { swaggerEnabled } from './common/swagger-enabled.js';
+import {
+  API_VERSIONING,
+  createOpenApiDocument,
+} from './common/openapi/openapi-document.js';
+import { reportTracingStartup } from './tracing/tracing-startup.js';
+import {
+  loadMetricsToken,
+  MetricsTokenConfigError,
+} from './metrics/metrics-token.js';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { Logger } from 'nestjs-pino';
 import cookieParser from 'cookie-parser';
@@ -32,7 +39,6 @@ import {
   PwnedPasswordsConfigError,
 } from './password-policy/breached-password.service.js';
 import { startCertificateListener } from './realtime/certificate-listener.js';
-import { APP_VERSION } from './versioning/app-version.js';
 import {
   exitOnStartupFailure,
   startupLogger,
@@ -150,11 +156,29 @@ function checkPwnedPasswordsConfig(): void {
   }
 }
 
+/**
+ * METRICS_TOKEN: refuse to start on a token too short to keep the metrics
+ * private, rather than serve them with it.
+ */
+function checkMetricsToken(): void {
+  try {
+    loadMetricsToken(process.env);
+  } catch (err) {
+    if (err instanceof MetricsTokenConfigError) {
+      throw new Error(`[SECURITY] FATAL: ${err.message}`, { cause: err });
+    }
+    throw err;
+  }
+}
+
 async function bootstrap() {
+  // How tracing started (tracing/preload.ts); a bad OTEL_* value stops here.
+  reportTracingStartup(startupLogger());
   validateAdminApiKey();
   const mtlsConfig = checkMtlsConfig();
   checkUsageRetentionConfig();
   checkPwnedPasswordsConfig();
+  checkMetricsToken();
 
   // The application's own logger from the first line on (startup-logger.ts),
   // so a start that fails still reports why, in the usual format. A module
@@ -291,7 +315,7 @@ async function bootstrap() {
   // Enable URI-based versioning: versioned routes are accessible at /api/v{N}/...
   // Unversioned routes continue to work (backward-compatible) but carry
   // Deprecation + Sunset headers injected by DeprecationInterceptor.
-  app.enableVersioning({ type: VersioningType.URI, prefix: 'api/v' });
+  app.enableVersioning(API_VERSIONING);
 
   // helmet (CSP, HSTS, COOP, CORP, ...) and Permissions-Policy; shared with
   // the e2e test application so the suite sees what production sends.
@@ -390,20 +414,9 @@ async function bootstrap() {
   // Swagger UI (/api) and the OpenAPI document (/api-json): off in
   // production unless SWAGGER_ENABLED=true (see common/swagger-enabled.ts).
   const publishSwagger = swaggerEnabled();
+  // The document is the one in docs/docs/api/openapi.yaml (openapi-document.ts).
   if (publishSwagger) {
-    const config = new DocumentBuilder()
-      .setTitle('Idenplane')
-      .setDescription('Open-source Identity and Access Management Server')
-      .setVersion(APP_VERSION)
-      .addApiKey(
-        { type: 'apiKey', name: 'x-admin-api-key', in: 'header' },
-        'admin-api-key',
-      )
-      .addBearerAuth()
-      .build();
-
-    const document = SwaggerModule.createDocument(app, config);
-    SwaggerModule.setup('api', app, document);
+    SwaggerModule.setup('api', app, createOpenApiDocument(app));
   }
 
   // Preload CORS origin cache before accepting requests

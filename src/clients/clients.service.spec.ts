@@ -701,7 +701,11 @@ describe('ClientsService', () => {
   });
 
   describe('NHI-backed clients', () => {
-    const nhiClient = { ...mockClient, nhiIdentityId: 'nhi-1' };
+    const nhiClient = {
+      ...mockClient,
+      nhiIdentityId: 'nhi-1',
+      tlsClientCertificateBoundAccessTokens: true,
+    };
 
     it('creates a client_credentials client with no secret, no service account and bound tokens', async () => {
       prisma.client.create.mockResolvedValue({ ...nhiClient, id: 'c-nhi' });
@@ -765,6 +769,50 @@ describe('ClientsService', () => {
         tlsClientCertificateBoundAccessTokens: true,
       } as never);
       expect(prisma.client.update).toHaveBeenCalled();
+    });
+
+    it('creates a secret-method client (OAUTH credentials) with unbound tokens and still no secret', async () => {
+      prisma.client.create.mockResolvedValue({ ...nhiClient, id: 'c-nhi' });
+
+      await service.createForNhiIdentity(mockRealm, {
+        clientId: 'nhi-worker',
+        name: 'worker',
+        nhiIdentityId: 'nhi-1',
+        tokenEndpointAuthMethod: 'client_secret_basic',
+      });
+
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientSecret: null,
+            tokenEndpointAuthMethod: 'client_secret_basic',
+            tlsClientCertificateBoundAccessTokens: false,
+          }),
+        }),
+      );
+      expect(cryptoService.generateSecret).not.toHaveBeenCalled();
+    });
+
+    it("compares tlsClientCertificateBoundAccessTokens with the client's own value", async () => {
+      const secretClient = {
+        ...nhiClient,
+        tokenEndpointAuthMethod: 'client_secret_basic',
+        tlsClientCertificateBoundAccessTokens: false,
+      };
+      prisma.client.findUnique.mockResolvedValue(secretClient);
+      prisma.client.update.mockResolvedValue(secretClient);
+      await service.update(mockRealm, 'my-app', {
+        tlsClientCertificateBoundAccessTokens: false,
+      } as never);
+      expect(prisma.client.update).toHaveBeenCalled();
+
+      prisma.client.update.mockClear();
+      await expect(
+        service.update(mockRealm, 'my-app', {
+          tlsClientCertificateBoundAccessTokens: true,
+        } as never),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.client.update).not.toHaveBeenCalled();
     });
 
     it('never gives it a secret', async () => {
