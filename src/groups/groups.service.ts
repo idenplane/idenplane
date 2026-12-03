@@ -3,15 +3,25 @@ import {
   Injectable,
   NotFoundException,
   ConflictException,
+  Optional,
 } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateGroupDto } from './dto/create-group.dto.js';
 import type { UpdateGroupDto } from './dto/update-group.dto.js';
+import {
+  LdapWriteService,
+  ldapWriteFailed,
+  type FederatedUserRef,
+  type LdapUndo,
+} from '../user-federation/ldap-write.service.js';
 
 @Injectable()
 export class GroupsService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
+  ) {}
 
   async create(realm: Realm, dto: CreateGroupDto) {
     const existing = await this.prisma.group.findFirst({
@@ -140,23 +150,76 @@ export class GroupsService {
     if (!user) throw new NotFoundException('User not found');
     if (!group) throw new NotFoundException('Group not found');
 
-    await this.prisma.userGroup.upsert({
-      where: { userId_groupId: { userId, groupId } },
-      create: { userId, groupId },
-      update: {},
-    });
+    // A user of a WRITABLE LDAP provider, in a group a group mapper reads:
+    // the membership is written to LDAP first (else the next sync would
+    // take it away); if LDAP refuses, nothing changes here.
+    const ldap = await this.writeMembership(user, group.name, 'add');
+    try {
+      await this.prisma.userGroup.upsert({
+        where: { userId_groupId: { userId, groupId } },
+        create: { userId, groupId },
+        update: {},
+      });
+    } catch (err) {
+      await ldap?.undo();
+      throw err;
+    }
   }
 
   async removeUserFromGroup(realm: Realm, userId: string, groupId: string) {
     // Both ids must be of this realm: either could name another realm's.
-    await this.prisma.userGroup.deleteMany({
+    const membership = await this.prisma.userGroup.findFirst({
       where: {
         userId,
         groupId,
         user: { realmId: realm.id },
         group: { realmId: realm.id },
       },
+      select: {
+        id: true,
+        user: {
+          select: {
+            id: true,
+            username: true,
+            federationLink: true,
+            federationExternalId: true,
+          },
+        },
+        group: { select: { name: true } },
+      },
     });
+    if (!membership) return;
+    const ldap = await this.writeMembership(
+      membership.user,
+      membership.group.name,
+      'remove',
+    );
+    try {
+      await this.prisma.userGroup.deleteMany({
+        where: { id: membership.id },
+      });
+    } catch (err) {
+      await ldap?.undo();
+      throw err;
+    }
+  }
+
+  /** The LDAP write-back of a membership change (WRITABLE providers). */
+  private async writeMembership(
+    user: FederatedUserRef,
+    groupName: string,
+    operation: 'add' | 'remove',
+  ): Promise<LdapUndo | null> {
+    if (!user.federationLink || !this.ldapWrite) return null;
+    try {
+      return await this.ldapWrite.writeGroupMembership(
+        user,
+        groupName,
+        operation,
+      );
+    } catch (err) {
+      throw ldapWriteFailed(err);
+    }
   }
 
   async getUserGroups(realm: Realm, userId: string) {

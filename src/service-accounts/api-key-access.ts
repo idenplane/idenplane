@@ -15,7 +15,21 @@ export const API_KEY_GRANT_TYPE =
  * OAuth client id, which are bare UUIDs in the same realm.
  */
 export function serviceAccountSubject(serviceAccountId: string): string {
-  return `service-account:${serviceAccountId}`;
+  return `${SERVICE_ACCOUNT_SUBJECT_PREFIX}${serviceAccountId}`;
+}
+
+const SERVICE_ACCOUNT_SUBJECT_PREFIX = 'service-account:';
+
+/** The service account id of a {@link serviceAccountSubject}, or `null` for any other `sub`. */
+export function serviceAccountIdOfSubject(sub: unknown): string | null {
+  if (
+    typeof sub !== 'string' ||
+    !sub.startsWith(SERVICE_ACCOUNT_SUBJECT_PREFIX)
+  ) {
+    return null;
+  }
+  const id = sub.slice(SERVICE_ACCOUNT_SUBJECT_PREFIX.length);
+  return id === '' ? null : id;
 }
 
 export type ApiKeyRejection =

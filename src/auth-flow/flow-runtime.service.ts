@@ -85,6 +85,7 @@ import {
   type EmailOtpStepInput,
   type MagicLinkStepInput,
   type PasswordStepInput,
+  type PluginStepInput,
   type SocialStepInput,
   type TotpStepInput,
   type WebAuthnStepInput,
@@ -108,6 +109,10 @@ import {
   type CaptchaWidget,
 } from '../captcha/captcha-config.js';
 import { serverText } from '../theme/server-messages.js';
+import {
+  PluginManagerService,
+  authProviderFields,
+} from '../plugins/plugin-manager.service.js';
 
 /** A submission to one of the existing login endpoints. */
 export type FlowSubmission =
@@ -124,7 +129,8 @@ export type FlowSubmission =
   | ({ endpoint: 'webauthn'; clientId?: string } & WebAuthnStepInput)
   | ({ endpoint: 'email_otp' } & EmailOtpStepInput)
   | ({ endpoint: 'magic_link' } & MagicLinkStepInput)
-  | ({ endpoint: 'social' } & SocialStepInput);
+  | ({ endpoint: 'social' } & SocialStepInput)
+  | ({ endpoint: 'plugin' } & PluginStepInput);
 
 /**
  * Endpoints that exist only for a flow step and are bound to the browser's
@@ -134,6 +140,7 @@ const FLOW_ONLY_ENDPOINTS: ReadonlySet<LoginEndpoint> = new Set([
   'email_otp',
   'magic_link',
   'social',
+  'plugin',
 ]);
 
 /** Sign-in links one transaction may send, and the wait between two. */
@@ -249,6 +256,7 @@ export class FlowRuntimeService {
     private readonly magicLinks: MagicLinkService,
     private readonly broker: BrokerService,
     @Optional() private readonly loginCaptcha?: LoginCaptchaService,
+    @Optional() private readonly plugins?: PluginManagerService,
   ) {}
 
   // ─── Entry: the authorization endpoint ─────────────────────
@@ -1162,6 +1170,8 @@ export class FlowRuntimeService {
         return this.handlers.magicLink(submission, txn.state.magicLink, pinned);
       case 'social':
         return this.handlers.social(realm, step, submission, pinned);
+      case 'plugin':
+        return this.handlers.plugin(realm, step, submission, pinned, ip);
     }
   }
 
@@ -1354,6 +1364,10 @@ export class FlowRuntimeService {
         return this.emailOtp.canDeliver(realm, user);
       case 'social':
         return this.hasProviderLink(realm, step, user);
+      case 'plugin':
+        // What the plugin checks is its own business: the step is offered,
+        // and the plugin answers (an optional step is never skipped).
+        return true;
     }
   }
 
@@ -1974,6 +1988,45 @@ export class FlowRuntimeService {
           maskedEmail: pinned?.email
             ? EmailOtpService.maskEmail(pinned.email)
             : '',
+        },
+        req,
+      );
+      return;
+    }
+
+    if (step.type === 'plugin') {
+      const name = step.config?.['plugin'];
+      const plugin =
+        typeof name === 'string'
+          ? (this.plugins?.getAuthProvider(name) ?? null)
+          : null;
+      if (!plugin) {
+        // Not enabled (on this instance): no page to show, and a POST would
+        // end the sign-in. Fail closed with the misconfiguration page.
+        this.logger.error(
+          `Flow step '${step.id}' names auth-provider plugin '${String(name)}', which is not enabled here`,
+        );
+        this.renderError(realm, this.misconfiguredReply(), req, res);
+        return;
+      }
+      const heading =
+        typeof plugin.displayName === 'string' && plugin.displayName.trim()
+          ? plugin.displayName.slice(0, 100)
+          : plugin.name;
+      this.themeRender.render(
+        res,
+        realm,
+        'login',
+        'plugin-step',
+        {
+          pageTitle: serverText('pageTitleSignIn'),
+          error: messages.error,
+          info: messages.info,
+          csrfToken,
+          // The plugin's own text, escaped by the template like any value.
+          stepTitle: heading,
+          fields: authProviderFields(plugin),
+          username: pinned?.username ?? '',
         },
         req,
       );

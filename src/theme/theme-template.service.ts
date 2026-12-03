@@ -26,11 +26,11 @@ export class ThemeTemplateService {
     templateName: string,
   ): string {
     const chain = this.themeService.getInheritanceChain(themeName);
-    const themesDir = this.themeService.getThemesDir();
 
     for (const theme of chain) {
+      // The themes directory, or where a theme plugin's theme was written.
       const candidatePath = join(
-        themesDir,
+        this.themeService.getThemeRoot(theme),
         theme,
         themeType,
         'templates',

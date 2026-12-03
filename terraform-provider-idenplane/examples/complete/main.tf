@@ -89,6 +89,8 @@ resource "idenplane_client" "web_app" {
 
   redirect_uris = ["https://app.example.com/callback"]
   web_origins   = ["https://app.example.com"]
+  # Listed on the account console's "My applications" page.
+  base_url = "https://app.example.com"
 
   require_consent = false
 }

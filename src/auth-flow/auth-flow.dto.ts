@@ -59,6 +59,8 @@ export class FlowStepDto {
       'social',
       'ldap',
       'email_otp',
+      'magic_link',
+      'plugin',
       'consent',
     ],
   })
@@ -70,6 +72,8 @@ export class FlowStepDto {
     'social',
     'ldap',
     'email_otp',
+    'magic_link',
+    'plugin',
     'consent',
   ])
   type!: string;

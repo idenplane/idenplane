@@ -62,19 +62,24 @@ describe('access log (LOG_ACCESS)', () => {
   });
 
   describe('through pino-http', () => {
-    // The first test pays for loading pino-http and starting a real server,
-    // which took over jest's 5 s default on a busy macOS runner.
-    jest.setTimeout(30_000);
     const env = { ...process.env };
     afterEach(() => {
       process.env = { ...env };
     });
 
+    // Loaded once, before the tests, so loading is not billed to whichever
+    // test runs first.
+    let pinoHttp: typeof import('pino-http').default;
+    let Writable: typeof import('node:stream').Writable;
+    let http: typeof import('node:http');
+    beforeAll(async () => {
+      pinoHttp = (await import('pino-http')).default;
+      ({ Writable } = await import('node:stream'));
+      http = await import('node:http');
+    }, 30_000);
+
     /** Serves one request per status code and returns the logged lines. */
     const linesFor = async (statuses: number[]) => {
-      const pinoHttp = (await import('pino-http')).default;
-      const { Writable } = await import('node:stream');
-      const http = await import('node:http');
       const lines: Array<{ msg: string; res?: { statusCode: number } }> = [];
       const sink = new Writable({
         write(chunk: Buffer, _enc, done) {
@@ -96,7 +101,10 @@ describe('access log (LOG_ACCESS)', () => {
       });
       await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
       const { port } = server.address() as { port: number };
-      for (const s of statuses) await fetch(`http://127.0.0.1:${port}/${s}`);
+      for (const s of statuses) {
+        // Read the (empty) body so each response is complete before the next.
+        await (await fetch(`http://127.0.0.1:${port}/${s}`)).arrayBuffer();
+      }
       // fetch keeps the connection alive; drop it so close() returns at once
       // instead of waiting for the keep-alive timeout.
       server.closeAllConnections();

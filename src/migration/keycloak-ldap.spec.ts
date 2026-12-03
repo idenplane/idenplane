@@ -132,6 +132,23 @@ describe('keycloakLdapProviders', () => {
     );
   });
 
+  it('keeps "sync registrations" for a WRITABLE provider only', () => {
+    const [off] = keycloakLdapProviders(realmWith(adProvider()), new Set());
+    expect(off.data.syncRegistrations).toBe(false);
+    const [on] = keycloakLdapProviders(
+      realmWith(adProvider({ syncRegistrations: 'true' })),
+      new Set(),
+    );
+    expect(on.data.syncRegistrations).toBe(true);
+    const [readOnly] = keycloakLdapProviders(
+      realmWith(
+        adProvider({ syncRegistrations: 'true', editMode: 'READ_ONLY' }),
+      ),
+      new Set(),
+    );
+    expect(readOnly.data.syncRegistrations).toBe(false);
+  });
+
   it('imports a provider with a masked or vaulted credential disabled', () => {
     for (const bindCredential of ['**********', '${vault.ldap_pw}']) {
       const [p] = keycloakLdapProviders(

@@ -14,6 +14,15 @@
  * (or contains it, for a list), when it has any value (`claimValue` unset),
  * or at every sign-in (`claim` unset: a "hardcoded" mapper).
  *
+ * With `claimValueRegex`, `claimValue` is a regular expression a value
+ * must match in full (as Keycloak's advanced mappers' "regex claim values"):
+ * a role or group mapper applies when one of the claim's values matches, an
+ * attribute mapper copies the first value that matches. Patterns run on
+ * common/linear-regex.ts, an engine whose time is linear in the value, so a
+ * claim cannot stall a sign-in (ReDoS) whatever the pattern; they are at
+ * most 256 characters, and only the first 100 values of a
+ * claim, of at most 2048 characters each, are tested.
+ *
  * Sync modes: `FORCE` (the default) applies the mapper at every sign-in and
  * takes back what it gave once it no longer applies, so a user removed from
  * a group at the provider loses the role here at their next sign-in.
@@ -23,6 +32,11 @@
  * A mapper only ever grants the role or group the admin configured: the
  * claim's values are compared, never used as role or group names.
  */
+
+import {
+  compileLinearRegex,
+  linearRegexProblem,
+} from '../common/linear-regex.js';
 
 export const IDP_MAPPER_TYPES = ['role', 'group', 'attribute'] as const;
 export type IdpMapperType = (typeof IDP_MAPPER_TYPES)[number];
@@ -49,6 +63,10 @@ export const MAX_MAPPER_CLAIM_LENGTH = 1024;
 export const MAX_MAPPED_VALUE_LENGTH = 1024;
 /** The most values of one claim compared. */
 const MAX_CLAIM_VALUES = 1000;
+/** The most values of one claim tested against a pattern. */
+export const MAX_REGEX_CLAIM_VALUES = 100;
+/** Longer values never match a pattern. */
+export const MAX_REGEX_SUBJECT_LENGTH = 2048;
 
 /** The settings of a mapper, as stored and as the admin API takes them. */
 export interface IdpMapperFields {
@@ -57,6 +75,7 @@ export interface IdpMapperFields {
   syncMode?: string | null;
   claim?: string | null;
   claimValue?: string | null;
+  claimValueRegex?: boolean | null;
   target: string;
   targetClientId?: string | null;
 }
@@ -68,6 +87,7 @@ export interface IdpMapperSettings {
   syncMode: IdpMapperSyncMode;
   claim: string | null;
   claimValue: string | null;
+  claimValueRegex: boolean;
   target: string;
   targetClientId: string | null;
 }
@@ -147,16 +167,36 @@ export function checkIdpMapper(
     problems,
   );
 
+  const rawRegex = input['claimValueRegex'];
+  if (
+    rawRegex !== undefined &&
+    rawRegex !== null &&
+    typeof rawRegex !== 'boolean'
+  ) {
+    problems.push('claimValueRegex must be a boolean');
+  }
+  const claimValueRegex = rawRegex === true;
+
   if (claimValue !== null && claim === null) {
     problems.push('claimValue needs a claim');
+  }
+  if (claimValueRegex) {
+    if (claimValue === null) {
+      problems.push('claimValueRegex needs a claimValue (the pattern)');
+    } else {
+      const problem = linearRegexProblem(claimValue);
+      if (problem) problems.push(`claimValue: ${problem}`);
+    }
   }
   if (mapperType === 'group' && targetClientId !== null) {
     problems.push('targetClientId is for role mappers only');
   }
   if (mapperType === 'attribute') {
     if (claim === null) problems.push('an attribute mapper needs a claim');
-    if (claimValue !== null) {
-      problems.push('claimValue is for role and group mappers only');
+    if (claimValue !== null && !claimValueRegex) {
+      problems.push(
+        'an attribute mapper takes a claimValue only as a pattern (claimValueRegex)',
+      );
     }
     if (targetClientId !== null) {
       problems.push('targetClientId is for role mappers only');
@@ -172,6 +212,7 @@ export function checkIdpMapper(
       syncMode: rawMode as IdpMapperSyncMode,
       claim,
       claimValue,
+      claimValueRegex,
       target: target!,
       targetClientId,
     },
@@ -226,24 +267,57 @@ export function claimValues(
   return scalarStrings(current);
 }
 
+/**
+ * A test for whole values against an accepted pattern, or null when the
+ * pattern is refused (a mapper stored before it was checked): such a mapper
+ * matches nothing.
+ */
+function fullMatcher(pattern: string): ((value: string) => boolean) | null {
+  const compiled = compileLinearRegex(pattern);
+  if (!compiled.ok) return null;
+  return (value) =>
+    value.length <= MAX_REGEX_SUBJECT_LENGTH && compiled.test(value);
+}
+
+/** The claim's values that match the mapper's claimValue. */
+function matchingValues(
+  mapper: Pick<IdpMapperSettings, 'claimValue'> & {
+    claimValueRegex?: boolean | null;
+  },
+  values: string[],
+): string[] {
+  if (mapper.claimValue === null) return values;
+  if (!mapper.claimValueRegex) {
+    return values.filter((v) => v === mapper.claimValue);
+  }
+  const matches = fullMatcher(mapper.claimValue);
+  return matches ? values.slice(0, MAX_REGEX_CLAIM_VALUES).filter(matches) : [];
+}
+
 /** Whether a role or group mapper applies to these claims. */
 export function mapperApplies(
-  mapper: Pick<IdpMapperSettings, 'claim' | 'claimValue'>,
+  mapper: Pick<IdpMapperSettings, 'claim' | 'claimValue'> & {
+    claimValueRegex?: boolean | null;
+  },
   claims: Record<string, unknown> | undefined,
 ): boolean {
   if (mapper.claim === null) return true;
-  const values = claimValues(claims, mapper.claim);
-  if (mapper.claimValue === null) return values.length > 0;
-  return values.includes(mapper.claimValue);
+  return matchingValues(mapper, claimValues(claims, mapper.claim)).length > 0;
 }
 
 /** The value an attribute mapper copies, or undefined when there is none. */
 export function mappedValue(
-  mapper: Pick<IdpMapperSettings, 'claim'>,
+  mapper: Pick<IdpMapperSettings, 'claim'> & {
+    claimValue?: string | null;
+    claimValueRegex?: boolean | null;
+  },
   claims: Record<string, unknown> | undefined,
 ): string | undefined {
   if (mapper.claim === null) return undefined;
-  const value = claimValues(claims, mapper.claim)[0];
+  const value = matchingValues(
+    { ...mapper, claimValue: mapper.claimValue ?? null },
+    claimValues(claims, mapper.claim),
+  )[0];
   return value === undefined
     ? undefined
     : value.slice(0, MAX_MAPPED_VALUE_LENGTH);

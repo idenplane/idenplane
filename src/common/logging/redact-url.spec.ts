@@ -1,4 +1,5 @@
 import { redactUrl } from './redact-url.js';
+import { growthRatio, LINEAR_GROWTH_LIMIT } from '../__mocks__/linear-time.js';
 
 describe('redactUrl', () => {
   it('hides the invitation token in the accept path', () => {
@@ -44,10 +45,13 @@ describe('redactUrl', () => {
   });
 
   it('stays fast on hostile input', () => {
-    const hostile =
-      '/a' + '/invitations/x'.repeat(20000) + '?' + 'a=b&'.repeat(20000);
-    const started = Date.now();
-    redactUrl(hostile);
-    expect(Date.now() - started).toBeLessThan(2000);
+    const hostile = (n: number) =>
+      '/a' + '/invitations/x'.repeat(n) + '?' + 'a=b&'.repeat(n);
+    // Linear in the input: eight times the input, about eight times the
+    // time. Compared with itself rather than with a fixed limit, which the
+    // slow macOS runner exceeded (4 s for what takes 17 ms on Linux).
+    expect(growthRatio((n) => redactUrl(hostile(n)), 2500)).toBeLessThan(
+      LINEAR_GROWTH_LIMIT(),
+    );
   });
 });

@@ -158,7 +158,23 @@ describe('FederationDetailPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save Changes' }));
 
     await waitFor(() => expect(saved).not.toBeNull());
-    expect(saved).toMatchObject({ editMode: 'WRITABLE', startTls: true });
+    expect(saved).toMatchObject({ editMode: 'WRITABLE', startTls: true, syncRegistrations: false });
+  });
+
+  it('offers sync registrations only for a writable provider', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    expect(screen.queryByLabelText('Sync Registrations')).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText('Edit Mode'), 'WRITABLE');
+    await user.click(screen.getByLabelText('Start TLS'));
+    const sync = screen.getByLabelText('Sync Registrations');
+    expect(sync).not.toBeChecked();
+    await user.click(sync);
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ editMode: 'WRITABLE', syncRegistrations: true });
   });
 
   it('shows the sync error the server returns', async () => {

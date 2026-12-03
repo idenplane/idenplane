@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { relative } from 'path';
+import { isAbsolute, relative, sep } from 'path';
 import { randomBytes } from 'crypto';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
@@ -212,10 +212,18 @@ export class ThemeRenderService {
     const pageData = withoutReservedLocals(data);
     localizeThemeData(pageData, messages, locale);
 
-    // Convert absolute paths to relative (relative to themes dir) for Express view resolution
+    // Convert absolute paths to relative (relative to themes dir) for Express
+    // view resolution. A theme plugin's theme lives elsewhere: its absolute
+    // path, which the view engine accepts in its plugin-themes directory.
     const themesDir = this.themeService.getThemesDir();
-    const relativeTemplate = relative(themesDir, templatePath);
-    const relativeLayout = relative(themesDir, layoutPath);
+    const toView = (path: string): string => {
+      const rel = relative(themesDir, path);
+      return rel === '..' || rel.startsWith('..' + sep) || isAbsolute(rel)
+        ? path
+        : rel;
+    };
+    const relativeTemplate = toView(templatePath);
+    const relativeLayout = toView(layoutPath);
 
     // Build the language switcher data: list of supported locales for the dropdown
     // Only the locales the realm accepts; no switcher when there is one.

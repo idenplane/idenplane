@@ -39,6 +39,12 @@ type ClientDataSourceModel struct {
 	BackchannelLogoutUri             types.String `tfsdk:"backchannel_logout_uri"`
 	BackchannelLogoutSessionRequired types.Bool   `tfsdk:"backchannel_logout_session_required"`
 	ServiceAccountUserID             types.String `tfsdk:"service_account_user_id"`
+	BaseURL                          types.String `tfsdk:"base_url"`
+	ResourceIdentifier               types.String `tfsdk:"resource_identifier"`
+	PolicyEnforcementMode            types.String `tfsdk:"policy_enforcement_mode"`
+	TokenExchangeAudiences           types.List   `tfsdk:"token_exchange_audiences"`
+	JwksURI                          types.String `tfsdk:"jwks_uri"`
+	Jwks                             types.String `tfsdk:"jwks"`
 	CreatedAt                        types.String `tfsdk:"created_at"`
 	UpdatedAt                        types.String `tfsdk:"updated_at"`
 }
@@ -117,6 +123,31 @@ func (d *ClientDataSource) Schema(ctx context.Context, req datasource.SchemaRequ
 			},
 			"service_account_user_id": schema.StringAttribute{
 				MarkdownDescription: "Service account user ID (if client is a service account)",
+				Computed:            true,
+			},
+			"base_url": schema.StringAttribute{
+				MarkdownDescription: "The application's home page (Keycloak's *Home URL*); empty when unset",
+				Computed:            true,
+			},
+			"resource_identifier": schema.StringAttribute{
+				MarkdownDescription: "The RFC 8707 resource identifier of a resource server client; empty when unset",
+				Computed:            true,
+			},
+			"policy_enforcement_mode": schema.StringAttribute{
+				MarkdownDescription: "DISABLED, PERMISSIVE or ENFORCING",
+				Computed:            true,
+			},
+			"token_exchange_audiences": schema.ListAttribute{
+				MarkdownDescription: "The client_ids this client may exchange a token for a token to",
+				Computed:            true,
+				ElementType:         types.StringType,
+			},
+			"jwks_uri": schema.StringAttribute{
+				MarkdownDescription: "private_key_jwt: the URL of the client's JWK Set; empty when unset",
+				Computed:            true,
+			},
+			"jwks": schema.StringAttribute{
+				MarkdownDescription: "private_key_jwt: the client's JWK Set as JSON; empty when unset",
 				Computed:            true,
 			},
 			"created_at": schema.StringAttribute{
@@ -211,6 +242,14 @@ func (d *ClientDataSource) Read(ctx context.Context, req datasource.ReadRequest,
 	state.ServiceAccountUserID = types.StringValue(clientData.ServiceAccountUserID)
 	state.CreatedAt = types.StringValue(clientData.CreatedAt)
 	state.UpdatedAt = types.StringValue(clientData.UpdatedAt)
+	var settings ClientResourceModel
+	mapClientSettingsSince019ToState(ctx, clientData, &settings)
+	state.BaseURL = settings.BaseURL
+	state.ResourceIdentifier = settings.ResourceIdentifier
+	state.PolicyEnforcementMode = settings.PolicyEnforcementMode
+	state.TokenExchangeAudiences = settings.TokenExchangeAudiences
+	state.JwksURI = settings.JwksURI
+	state.Jwks = settings.Jwks
 
 	// Handle list types
 	if len(clientData.RedirectUris) > 0 {

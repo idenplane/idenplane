@@ -2,7 +2,9 @@ import type { UpstreamAuth } from '../broker/upstream-oidc.js';
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import type { Realm, User } from '@prisma/client';
@@ -29,6 +31,7 @@ import { STEP_AMR, type StepOutcome } from '../authn-core/flow-contracts.js';
 import type { RuntimeStep } from './flow-graph.js';
 import { EmailOtpService } from './email-otp.service.js';
 import { serverText } from '../theme/server-messages.js';
+import { PluginManagerService } from '../plugins/plugin-manager.service.js';
 
 /** A password-endpoint submission (password and ldap steps). */
 export interface PasswordStepInput {
@@ -76,6 +79,11 @@ export interface SocialStepInput {
   upstream?: UpstreamAuth;
 }
 
+/** The fields an auth-provider plugin's step page posted. */
+export interface PluginStepInput {
+  fields: Record<string, string>;
+}
+
 const LOCKED_MESSAGE = serverText('msgAccountTemporarilyLocked');
 
 /**
@@ -85,6 +93,8 @@ const LOCKED_MESSAGE = serverText('msgAccountTemporarilyLocked');
  */
 @Injectable()
 export class FlowStepHandlers {
+  private readonly logger = new Logger(FlowStepHandlers.name);
+
   constructor(
     private readonly loginService: LoginService,
     private readonly secondFactorVerifier: SecondFactorVerifier,
@@ -92,6 +102,7 @@ export class FlowStepHandlers {
     private readonly emailOtps: EmailOtpService,
     private readonly magicLinks: MagicLinkService,
     private readonly broker: BrokerService,
+    @Optional() private readonly plugins?: PluginManagerService,
   ) {}
 
   /**
@@ -438,5 +449,87 @@ export class FlowStepHandlers {
       }
       throw err;
     }
+  }
+
+  /**
+   * `plugin` steps: the fields the page posted, checked by the enabled
+   * auth-provider plugin the step names (see
+   * PluginManagerService.authenticateWithProvider, which throws, ending the
+   * sign-in, when the plugin is not enabled or misbehaves). The plugin
+   * answers with an account id; the account must be in this realm and
+   * enabled, and once the user is identified it must be that user. The
+   * brute-force lockouts apply as on a passkey step: a blocked IP is
+   * refused before the plugin is called, a locked account once the plugin
+   * vouched for it.
+   */
+  async plugin(
+    realm: Realm,
+    step: RuntimeStep,
+    input: PluginStepInput,
+    pinned: User | null,
+    ip: string,
+  ): Promise<StepOutcome & { user?: User }> {
+    const name = step.config?.['plugin'];
+    if (typeof name !== 'string' || !name || !this.plugins) {
+      throw new Error('A plugin step needs an enabled auth-provider plugin');
+    }
+    try {
+      await this.loginService.assertIpNotLocked(realm, ip);
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        return { kind: 'failed', message: INVALID_CREDENTIALS_MESSAGE };
+      }
+      throw err;
+    }
+
+    const result = await this.plugins.authenticateWithProvider(
+      name,
+      input.fields,
+      {
+        realmId: realm.id,
+        realmName: realm.name,
+        user: pinned
+          ? { id: pinned.id, username: pinned.username, email: pinned.email }
+          : null,
+        ipAddress: ip,
+      },
+    );
+    if (!result.success) {
+      if (result.error) {
+        this.logger.log(
+          `Auth-provider plugin '${name}' refused a sign-in: ${result.error}`,
+        );
+      }
+      return result.locked
+        ? { kind: 'locked', message: serverText('msgInvalidCredentials') }
+        : { kind: 'failed', message: serverText('msgInvalidCredentials') };
+    }
+
+    if (pinned && result.userId !== pinned.id) return { kind: 'user_mismatch' };
+    const user =
+      pinned ?? (await this.loginService.findUserById(result.userId as string));
+    if (!user || user.realmId !== realm.id) {
+      this.logger.warn(
+        `Auth-provider plugin '${name}' answered with an account that is not in realm '${realm.name}'`,
+      );
+      return { kind: 'failed', message: serverText('msgInvalidCredentials') };
+    }
+    if (!user.enabled) {
+      return { kind: 'failed', message: serverText('msgAccountDisabled') };
+    }
+    try {
+      this.loginService.assertAccountNotLocked(realm, user);
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        return { kind: 'locked', message: err.message };
+      }
+      throw err;
+    }
+    return {
+      kind: 'passed',
+      userId: user.id,
+      amr: [...STEP_AMR.plugin],
+      user,
+    };
   }
 }

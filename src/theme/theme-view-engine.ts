@@ -44,21 +44,35 @@ const reservedLocals = new Set([
   'body',
 ]);
 
-function within(root: string, filename: string): void {
+function isWithin(root: string, filename: string): boolean {
   const path = relative(root, filename);
-  if (path === '..' || path.startsWith('..' + sep) || isAbsolute(path)) {
+  return !(path === '..' || path.startsWith('..' + sep) || isAbsolute(path));
+}
+
+function within(root: string, filename: string): void {
+  if (!isWithin(root, filename)) {
     throw new Error(
       'Theme template must remain inside the configured themes directory',
     );
   }
 }
 
-/** Express adapter with server-owned file resolution and fixed compiler options. */
+/**
+ * Express adapter with server-owned file resolution and fixed compiler
+ * options. `themesDirectories`: the themes directory, and optionally more
+ * (where the themes of enabled theme plugins are written); a template must
+ * be inside one of them, before and after symbolic links are resolved.
+ */
 export function createThemeViewEngine(
-  themesDirectory: string,
+  themesDirectories: string | readonly string[],
   config: EngineConfig = {},
 ): ThemeViewEngine {
-  const root = resolve(themesDirectory);
+  const roots = (
+    typeof themesDirectories === 'string'
+      ? [themesDirectories]
+      : [...themesDirectories]
+  ).map((dir) => resolve(dir));
+  if (roots.length === 0) throw new Error('No themes directory configured');
   const useCache = config.cache ?? process.env['NODE_ENV'] === 'production';
   const maxEntries = config.maxCacheEntries ?? 128;
   if (!Number.isInteger(maxEntries) || maxEntries < 1 || maxEntries > 1024) {
@@ -70,8 +84,13 @@ export function createThemeViewEngine(
   >();
 
   async function load(filename: string): Promise<HandlebarsTemplateDelegate> {
-    const selected = resolve(root, filename);
-    within(root, selected);
+    const selected = resolve(roots[0], filename);
+    const root = roots.find((r) => isWithin(r, selected));
+    if (!root) {
+      throw new Error(
+        'Theme template must remain inside the configured themes directory',
+      );
+    }
     if (extname(selected).toLowerCase() !== '.hbs') {
       throw new Error('Only Handlebars theme templates can be rendered');
     }

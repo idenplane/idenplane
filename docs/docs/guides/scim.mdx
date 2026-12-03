@@ -98,6 +98,43 @@ The SCIM profile is SCIM's own copy: the admin console and the rest of Idenplane
 | `members` | Group membership | `value` is the Idenplane user ID; ids that are not users of the realm are skipped. Only users can be members. |
 | `externalId` | its own column | Stored, returned and filterable (case-sensitive) |
 
+### Attribute Mappings
+
+An attribute mapping copies a SCIM User attribute into a user field or a custom attribute of the realm whenever SCIM creates or updates a user (`POST`, `PUT`, `PATCH`, and the same in `/Bulk`), as Okta's and Keycloak's SCIM mappings do. Use it for what the standard mapping above keeps only in the SCIM profile, or for an attribute of your client's own extension schema.
+
+| Field | Values |
+|---|---|
+| `resourceType` | `User` (a SCIM Group has no attributes to map) |
+| `scimAttribute` | A SCIM attribute path, as in a PATCH `path`: `title`, `name.middleName`, `phoneNumbers[type eq "mobile"].value`, `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department`, or an attribute of another extension schema the client sends (`urn:ietf:params:scim:schemas:extension:acme:2.0:User:costCode`). Not `password`, `id`, `meta` or `groups`. |
+| `idenplaneAttribute` | `firstName`, `lastName`, `email`, `locale`, or `attributes.<name>` for the realm's custom attribute `<name>` |
+| `direction` | `inbound` (default) or `bidirectional` apply when SCIM writes a user. `outbound` is stored but not applied yet. |
+| `enabled` | `true` (default); a disabled mapping is kept but not applied |
+
+How the value is read:
+
+- from the user **as SCIM returns it once the request is applied**, so `POST`, `PUT` and `PATCH` read an attribute the same way. Only what Idenplane keeps can be read this way: the attributes in the field mapping table above (one email, the primary one);
+- an attribute of **another extension schema** is read from the request: the body of a `POST` or `PUT`, or the operations of a `PATCH` (its path `urn:…:User:costCode`, the whole extension `urn:…:User`, or its key in a path-less value). A `PATCH` on an extension schema no mapping reads is still refused with `invalidPath`;
+- a multi-valued attribute without a filter gives its primary value, else its first; a complex value without a sub-attribute (`manager`) gives its `value`.
+
+What is written:
+
+- a **user field** is set when the attribute has a value, and otherwise keeps what the standard mapping gives it. A mapped value wins over the standard one (`nickName` → `firstName` replaces `name.givenName`);
+- a **custom attribute** gets the value; when the attribute has no value, a `PUT` or `PATCH` removes the stored value (the SCIM client owns it). A `PATCH` that does not touch a mapped extension leaves its value alone;
+- every value is checked before anything is written, and a value the target refuses fails the request with `400 invalidValue` naming the mapping: a custom attribute's type and options (as the admin API checks them), an email address for `email`, one of the realm's languages for `locale` (`fr-FR` is read as `fr`).
+
+Mappings are checked when they are saved (`400` with every problem; `409` when the realm already maps that SCIM attribute) and when a realm is imported. A stored mapping that is not valid (saved before 0.26.0 checked them) is skipped with a warning in the server log.
+
+```bash
+# The enterprise department → custom attribute "department"
+curl -X POST http://localhost:3000/admin/realms/my-realm/scim/attribute-mappings \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "resourceType": "User",
+    "scimAttribute": "urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department",
+    "idenplaneAttribute": "attributes.department"
+  }'
+```
+
 ### Create and Replace
 
 `POST /Users` and `PUT /Users/{id}` read the same attributes as PATCH. A PUT **replaces** the user (RFC 7644 §3.5.1): a stored attribute the body leaves out is cleared, except `active` (kept, so a PUT without it never disables the user) and `password` (kept unless sent). `id`, `meta`, `groups` and attributes outside the schema are ignored in these bodies. `PUT /Groups/{id}` replaces the group, members included: a body without `members` leaves the group empty.
@@ -213,7 +250,7 @@ SCIM request bodies may be up to **1 MiB** (other endpoints keep 100 KB), enough
 - **SCIM Provisioning** toggle (`scimEnabled`) — must be on, or every `/Users`/`/Groups`/`/Bulk` call returns 401
 - **User Autocreate** and **Group Sync** toggles (`scimUserAutocreate`, `scimGroupSyncEnabled`) — stored on the realm and shown on the status view, but not currently read by the user/group provisioning logic; user creation and group membership updates behave the same regardless of these two toggle values today
 - **Tokens** — create with a name, optional description, optional expiry date, and optional scopes (see the scopes caveat above); the plaintext token is shown once
-- **Attribute Mappings** — a `resourceType`/`scimAttribute`/`idenplaneAttribute`/`direction` table you can populate for your own reference
+- **Attribute Mappings** — copy SCIM attributes into user fields and custom attributes when SCIM writes a user (see *Attribute Mappings*)
 
 ### Admin API
 
@@ -229,8 +266,8 @@ Token and status management lives under `/admin/realms/{realm}/scim`, protected 
 | `PUT` | `/admin/realms/{realm}/scim/tokens/{tokenId}/disable` | Disable |
 | `DELETE` | `/admin/realms/{realm}/scim/tokens/{tokenId}` | Delete |
 | `GET` | `/admin/realms/{realm}/scim/status` | `enabled`, `userAutocreate`, `groupSyncEnabled`, `activeTokens`, `totalUsers`, `totalGroups` |
-| `GET` / `POST` | `/admin/realms/{realm}/scim/attribute-mappings` | List and add entries in the reference mapping table |
-| `DELETE` | `/admin/realms/{realm}/scim/attribute-mappings/{mappingId}` | Remove an entry |
+| `GET` / `POST` | `/admin/realms/{realm}/scim/attribute-mappings` | List and add attribute mappings (see *Attribute Mappings*) |
+| `DELETE` | `/admin/realms/{realm}/scim/attribute-mappings/{mappingId}` | Remove a mapping |
 
 ```bash
 curl -X POST http://localhost:3000/admin/realms/my-realm/scim/tokens \

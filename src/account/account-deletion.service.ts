@@ -4,8 +4,10 @@ import {
   ConflictException,
   BadRequestException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { LdapWriteService } from '../user-federation/ldap-write.service.js';
 import { serverText } from '../theme/server-messages.js';
 
 export interface DeletionStatus {
@@ -38,7 +40,10 @@ export interface ProcessDeletionResult {
 export class AccountDeletionService {
   private readonly logger = new Logger(AccountDeletionService.name);
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
+  ) {}
 
   /**
    * Request account deletion with a grace period.
@@ -269,6 +274,8 @@ export class AccountDeletionService {
             id: true,
             username: true,
             realmId: true,
+            federationLink: true,
+            federationExternalId: true,
           },
         },
       },
@@ -290,6 +297,12 @@ export class AccountDeletionService {
           data: { status: 'processing' },
         });
         if (claimed.count === 0) continue;
+
+        // A user of a provider that syncs registrations: their entry goes
+        // first; if LDAP refuses, the deletion is retried later.
+        if (deletion.user.federationLink && this.ldapWrite) {
+          await this.ldapWrite.deleteEntry(deletion.user);
+        }
 
         // Delete the user (this will cascade to related records due to FK constraints)
         await this.prisma.user.delete({

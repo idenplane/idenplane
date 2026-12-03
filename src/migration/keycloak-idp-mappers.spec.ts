@@ -184,13 +184,66 @@ describe('Keycloak identity provider mappers', () => {
     ]);
   });
 
+  it('carries "regex claim values" over as claimValueRegex', () => {
+    const { mappers, notes } = convert([
+      {
+        name: 'regex-role',
+        identityProviderMapper: 'oidc-advanced-role-idp-mapper',
+        config: {
+          claims: '[{"key":"groups","value":"eng-.*"}]',
+          'are.claim.values.regex': 'true',
+          role: 'developer',
+        },
+      },
+      {
+        name: 'regex-group',
+        identityProviderMapper: 'saml-advanced-group-idp-mapper',
+        config: {
+          attributes: '[{"key":"dept","value":"(sales|support)"}]',
+          'are.attribute.values.regex': 'true',
+          group: '/customers',
+        },
+      },
+      {
+        name: 'plain',
+        identityProviderMapper: 'oidc-advanced-role-idp-mapper',
+        config: {
+          claims: '[{"key":"groups","value":"ops"}]',
+          'are.claim.values.regex': 'false',
+          role: 'operator',
+        },
+      },
+    ]);
+    expect(notes).toEqual([]);
+    expect(mappers).toEqual([
+      expect.objectContaining({
+        name: 'regex-role',
+        mapperType: 'role',
+        claim: 'groups',
+        claimValue: 'eng-.*',
+        claimValueRegex: true,
+        target: 'developer',
+      }),
+      expect.objectContaining({
+        name: 'regex-group',
+        mapperType: 'group',
+        claim: 'dept',
+        claimValue: '(sales|support)',
+        claimValueRegex: true,
+        target: 'customers',
+      }),
+      expect.objectContaining({ name: 'plain', claimValue: 'ops' }),
+    ]);
+    expect(mappers[2]).not.toHaveProperty('claimValueRegex');
+  });
+
   it('names what it cannot carry over', () => {
     const { mappers, notes } = convert([
       {
         name: 'regex',
         identityProviderMapper: 'oidc-advanced-role-idp-mapper',
         config: {
-          claims: '[{"key":"a","value":"b.*"}]',
+          claims: '[{"key":"a","value":"(?<=x)b"}]',
           'are.claim.values.regex': 'true',
           role: 'r',
         },
@@ -227,7 +280,7 @@ describe('Keycloak identity provider mappers', () => {
     expect(mappers).toEqual([]);
     expect(notes).toEqual([
       expect.stringContaining(
-        "'regex' was not imported: it matches values with regular expressions",
+        "'regex' was not imported: its regular expression is not accepted: invalid regular expression: lookarounds",
       ),
       expect.stringContaining(
         "'two' was not imported: it requires several claims",
@@ -365,6 +418,7 @@ describe('Keycloak identity provider mappers', () => {
           syncMode: 'FORCE',
           claim: 'groups',
           claimValue: 'eng',
+          claimValueRegex: false,
           target: 'developer',
           targetClientId: null,
           identityProviderId: 'idp-1',

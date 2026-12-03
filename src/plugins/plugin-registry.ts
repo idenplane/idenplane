@@ -17,6 +17,26 @@ export interface PluginRegistryEntry {
 export class PluginRegistry {
   private readonly logger = new Logger(PluginRegistry.name);
   private readonly entries = new Map<string, PluginRegistryEntry>();
+  private readonly listeners: Array<() => void> = [];
+
+  /**
+   * Calls `listener` after every change: a plugin registered, unregistered,
+   * enabled or disabled (here, or followed from another instance). Used by
+   * extension points that keep state of their own, such as plugin themes.
+   */
+  onChange(listener: () => void): void {
+    this.listeners.push(listener);
+  }
+
+  private changed(): void {
+    for (const listener of this.listeners) {
+      try {
+        listener();
+      } catch (err) {
+        this.logger.warn(`A plugin change listener threw: ${String(err)}`);
+      }
+    }
+  }
 
   /** Register a plugin in the in-memory registry. */
   register(plugin: IdenplanePlugin, enabled = true): void {
@@ -29,12 +49,14 @@ export class PluginRegistry {
     this.logger.debug(
       `Registered plugin '${plugin.name}' (v${plugin.version})`,
     );
+    this.changed();
   }
 
   /** Unregister a plugin by name. Returns true if it existed. */
   unregister(name: string): boolean {
     const existed = this.entries.has(name);
     this.entries.delete(name);
+    if (existed) this.changed();
     return existed;
   }
 
@@ -44,7 +66,9 @@ export class PluginRegistry {
     if (!entry) {
       throw new Error(`Plugin '${name}' is not registered`);
     }
+    if (entry.enabled === enabled) return;
     entry.enabled = enabled;
+    this.changed();
   }
 
   /** Return the registry entry for the given plugin name, or undefined. */

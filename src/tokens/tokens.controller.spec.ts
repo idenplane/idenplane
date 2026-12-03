@@ -524,5 +524,75 @@ describe('TokensController', () => {
         active: false,
       });
     });
+
+    describe('tokens of NHI identities and service accounts (no client of their own)', () => {
+      const nhiToken = (aud: unknown) => ({
+        active: true,
+        sub: 'nhi:nhi-1',
+        azp: 'nhi:nhi-1',
+        client_id: 'nhi:nhi-1',
+        aud,
+      });
+      const apiKeyToken = (aud: unknown) => ({
+        active: true,
+        sub: 'service-account:sa-1',
+        azp: 'service-account:sa-1',
+        client_id: 'service-account:sa-1',
+        aud,
+      });
+
+      it.each([
+        ['an NHI token', nhiToken(API)],
+        ['a service-account API key token', apiKeyToken(API)],
+        ['an NHI token for several APIs', nhiToken([API, 'https://b.example'])],
+      ])('answers the resource server %s names in aud', async (_n, token) => {
+        mockTokensService.introspect.mockResolvedValue(token);
+        await expect(introspectAs(apiClient)).resolves.toEqual(token);
+      });
+
+      it.each([
+        ['an NHI token', nhiToken(API)],
+        ['a service-account API key token', apiKeyToken(API)],
+      ])(
+        'tells a client %s does not name that it is inactive',
+        async (_n, token) => {
+          mockTokensService.introspect.mockResolvedValue(token);
+          await expect(
+            introspectAs({
+              ...apiClient,
+              clientId: 'third-party',
+              resourceIdentifier: 'https://other.example.com',
+            }),
+          ).resolves.toEqual({ active: false });
+        },
+      );
+
+      it('does not let a public client named in aud introspect without a credential', async () => {
+        mockTokensService.introspect.mockResolvedValue(
+          nhiToken(['public-app']),
+        );
+        await expect(introspectAs(publicClient, false)).resolves.toEqual({
+          active: false,
+        });
+      });
+
+      it.each([
+        ['nhi:nhi-1', nhiToken('nhi:nhi-1'), true],
+        ['nhi:nhi-1', nhiToken('nhi:nhi-1'), false],
+        ['service-account:sa-1', apiKeyToken('service-account:sa-1'), true],
+        ['service-account:sa-1', apiKeyToken('service-account:sa-1'), false],
+      ])(
+        'never takes a client whose client_id is spelled %s for the token’s own',
+        async (clientId, token, confidential) => {
+          mockTokensService.introspect.mockResolvedValue(token);
+          const caller = confidential
+            ? { ...apiClient, clientId, resourceIdentifier: null }
+            : { ...publicClient, clientId };
+          await expect(introspectAs(caller, confidential)).resolves.toEqual({
+            active: false,
+          });
+        },
+      );
+    });
   });
 });

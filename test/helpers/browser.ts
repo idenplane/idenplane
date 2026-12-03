@@ -7,6 +7,7 @@ import {
   createThemeViewEngine,
   type ThemeViewEngine,
 } from '../../src/theme/theme-view-engine.js';
+import { pluginThemesRoot } from '../../src/theme/plugin-themes-dir.js';
 
 /**
  * A browser for the hosted pages. Auth cookies are `Secure`, which
@@ -84,7 +85,10 @@ export function useThemeViews(app: INestApplication<App>): void {
     engine: (extension: string, engine: ThemeViewEngine) => void;
   };
   express.set('views', join(process.cwd(), 'themes'));
-  express.engine('hbs', createThemeViewEngine(join(process.cwd(), 'themes')));
+  express.engine(
+    'hbs',
+    createThemeViewEngine([join(process.cwd(), 'themes'), pluginThemesRoot()]),
+  );
   express.set('view engine', 'hbs');
   registerHandlebarsHelpers();
 }

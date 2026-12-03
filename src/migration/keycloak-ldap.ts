@@ -50,6 +50,7 @@ export interface KeycloakLdapProvider {
     syncPeriod: number;
     importEnabled: boolean;
     editMode: string;
+    syncRegistrations: boolean;
     removeMissing: string;
     pageSize: number;
   };
@@ -66,6 +67,8 @@ export interface KeycloakLdapProvider {
  *   (`uuidLDAPAttribute`: entryUUID, objectGUID, nsuniqueid...);
  * - `editMode`: READ_ONLY and WRITABLE are kept (WRITABLE only over
  *   ldaps:// or StartTLS); UNSYNCED becomes READ_ONLY;
+ * - `syncRegistrations` is kept for a WRITABLE provider (Idenplane also
+ *   deletes and renames entries with it, as Keycloak does in WRITABLE);
  * - periodic sync: a changed-users period wins over a full one;
  * - mappers: attribute mappers to email, firstName, lastName or a custom
  *   attribute of the realm; group mappers with their strategy, the
@@ -195,6 +198,8 @@ function ldapProvider(
       syncPeriod,
       importEnabled: bool('importEnabled', true),
       editMode,
+      syncRegistrations:
+        editMode === 'WRITABLE' && bool('syncRegistrations', false),
       removeMissing: 'disable',
       pageSize: bool('pagination', true)
         ? Math.min(10000, Math.max(1, int('batchSizeForSync') ?? 500))

@@ -128,6 +128,15 @@ export class CreateUserFederationDto {
   editMode?: string;
 
   @ApiPropertyOptional({
+    default: false,
+    description:
+      'Keycloak\'s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  syncRegistrations?: boolean;
+
+  @ApiPropertyOptional({
     default: 'disable',
     enum: ['disable', 'ignore'],
     description:

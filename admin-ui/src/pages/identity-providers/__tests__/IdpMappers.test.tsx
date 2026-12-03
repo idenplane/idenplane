@@ -128,9 +128,54 @@ describe('identity provider mappers in the admin console', () => {
       syncMode: 'FORCE',
       claim: 'groups',
       claimValue: 'operations',
+      claimValueRegex: false,
       target: 'ops',
       targetClientId: null,
     });
+  });
+
+  it('adds a regular-expression mapper, attribute mappers included', async () => {
+    let created: Record<string, unknown> | null = null;
+    server.use(
+      http.post(`${IDP}/mappers`, async ({ request }) => {
+        created = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(mapper({ id: 'm-4', ...created }), {
+          status: 201,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByText('groups = engineering → role developer');
+
+    await user.click(screen.getByRole('button', { name: 'Add Mapper' }));
+    await user.type(screen.getByLabelText('Mapper Name *'), 'corp-mail');
+    await user.selectOptions(screen.getByLabelText('Type'), 'attribute');
+    expect(screen.queryByLabelText('Value')).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText('Regular expression'));
+    await user.type(screen.getByLabelText('Claim *'), 'emails');
+    await user.type(screen.getByLabelText('Pattern *'), '.+@corp[[.]example');
+    await user.type(screen.getByLabelText('User Attribute *'), 'workEmail');
+    await user.click(screen.getByRole('button', { name: 'Add' }));
+
+    await waitFor(() => expect(created).not.toBeNull());
+    expect(created).toMatchObject({
+      mapperType: 'attribute',
+      claim: 'emails',
+      claimValue: '.+@corp[.]example',
+      claimValueRegex: true,
+      target: 'workEmail',
+    });
+  });
+
+  it('describes a regular-expression mapper', async () => {
+    mappers = [
+      mapper({ claimValue: 'eng-.*', claimValueRegex: true }),
+    ];
+    renderDetail();
+    expect(
+      await screen.findByText('groups matches /eng-.*/ → role developer'),
+    ).toBeInTheDocument();
   });
 
   it("shows the server's refusal", async () => {

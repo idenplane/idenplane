@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, type OnModuleInit } from '@nestjs/common';
+import { Inject, Injectable, type OnModuleInit } from '@nestjs/common';
 import { X509Certificate } from 'node:crypto';
 import type { Client } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -86,8 +86,11 @@ const NOT_AUDITED = new Set([
  * also the certificate's issuer and serial, `nhi_crt`), so introspection
  * checks exactly that credential.
  *
- * A use updates the credential's `lastUsedAt`/`requestCount` and the NHI
- * audit log (ACCESS_GRANTED / ACCESS_DENIED), without delaying the answer.
+ * A refused certificate is an NHI audit entry (ACCESS_DENIED with the
+ * reason), without delaying the answer. An accepted one decides nothing
+ * more: the token request then runs the identity's credential policy, scope
+ * and IP checks (NhiTokenService.certificateGrant), which record the grant
+ * or the refusal like those of the other credential types.
  *
  * Every query is scoped by the realm. Registers itself on startup; returns
  * `null` for any client that is not NHI-backed.
@@ -97,7 +100,6 @@ export class NhiClientCertificateResolver
   implements ClientCertificateResolver, OnModuleInit
 {
   readonly name = 'nhi';
-  private readonly logger = new Logger(NhiClientCertificateResolver.name);
 
   constructor(
     private readonly prisma: PrismaService,
@@ -122,7 +124,7 @@ export class NhiClientCertificateResolver
       (input.method === 'self_signed_tls_client_auth'
         ? await this.selfSigned(input)
         : await this.pki(input));
-    this.recordUse(input, result);
+    this.recordRejection(input, result);
     if ('rejected' in result) return result;
     return {
       clientId: client.clientId,
@@ -301,48 +303,27 @@ export class NhiClientCertificateResolver
   }
 
   /**
-   * Records a decision without delaying it: the credential's use (one
-   * update) and an NHI audit entry. Failures are logged, never thrown.
+   * Records a refused certificate as an NHI audit entry, without delaying
+   * the answer. An accepted one is recorded by the token request it
+   * authenticates (NhiTokenService.certificateGrant), once its checks pass.
    */
-  private recordUse(
+  private recordRejection(
     input: ClientCertificateResolveInput,
     result: Accepted | Rejection,
   ): void {
+    if (!('rejected' in result) || NOT_AUDITED.has(result.rejected)) return;
     const { client, realm, method, certificate } = input;
-    const base = {
+    void this.audit.recordAudit({
       realmId: realm.id,
       nhiIdentityId: client.nhiIdentityId!,
+      action: 'ACCESS_DENIED',
+      success: false,
+      errorCode: result.rejected,
       details: {
         clientId: client.clientId,
         method,
         x5tS256: certificate.x5tS256,
       },
-    };
-    if ('rejected' in result) {
-      if (NOT_AUDITED.has(result.rejected)) return;
-      void this.audit.recordAudit({
-        ...base,
-        action: 'ACCESS_DENIED',
-        success: false,
-        errorCode: result.rejected,
-      });
-      return;
-    }
-    void this.prisma.nhiCredential
-      .update({
-        where: { id: result.credentialId, realmId: realm.id },
-        data: { lastUsedAt: new Date(), requestCount: { increment: 1 } },
-        select: { id: true },
-      })
-      .catch((err: Error) =>
-        this.logger.warn(
-          `Could not record the use of NHI credential ${result.credentialId}: ${err.message}`,
-        ),
-      );
-    void this.audit.recordAudit({
-      ...base,
-      action: 'ACCESS_GRANTED',
-      credentialId: result.credentialId,
     });
   }
 }

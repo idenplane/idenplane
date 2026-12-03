@@ -56,6 +56,22 @@ export function realmAcceptedLocales(
   return SUPPORTED_LOCALES.filter((l) => listed.includes(l));
 }
 
+/**
+ * Why `locale` cannot be saved as a user's language in this realm, or null
+ * when it can: it must be one of the realm's accepted locales
+ * ({@link realmAcceptedLocales}). Shared by the admin API, SCIM attribute
+ * mappings and the importers. A value saved before the realm narrowed its
+ * languages stays readable: it is only checked when it is written.
+ */
+export function userLocaleProblem(
+  locale: string,
+  realm?: Pick<Realm, 'defaultLocale' | 'supportedLocales'> | null,
+): string | null {
+  const accepted = realmAcceptedLocales(realm);
+  if (accepted.includes(locale)) return null;
+  return `locale '${locale}' is not one of the realm's languages (${accepted.join(', ')})`;
+}
+
 /** RTL (right-to-left) locales. */
 const RTL_LOCALES = new Set<string>(['ar']);
 

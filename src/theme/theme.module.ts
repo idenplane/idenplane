@@ -9,10 +9,12 @@ import { ThemeEmailService } from './theme-email.service.js';
 import { ThemeUploadService } from './theme-upload.service.js';
 import { I18nService } from './i18n.service.js';
 import { ThemeController } from './theme.controller.js';
+import { ThemeAssetsController } from './theme-assets.controller.js';
+import { PluginThemeService } from './plugin-theme.service.js';
 
 @Module({
   imports: [PrismaModule],
-  controllers: [ThemeController],
+  controllers: [ThemeController, ThemeAssetsController],
   providers: [
     ThemeService,
     ThemePreviewService,
@@ -22,6 +24,7 @@ import { ThemeController } from './theme.controller.js';
     ThemeEmailService,
     ThemeUploadService,
     I18nService,
+    PluginThemeService,
   ],
   exports: [
     ThemeService,

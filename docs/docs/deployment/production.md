@@ -140,7 +140,7 @@ Use a connection pooler in _session_ mode, or connect directly. Transaction mode
 
 ## 4. Backups stored off the host
 
-The built-in backup (`BACKUP_DIR`, the chart's `backups.enabled`) writes dumps next to the server. It exists for upgrade rollbacks. It is not a backup strategy: it is lost together with the disk or the cluster.
+The built-in backup (`BACKUP_DIR`, the chart's `backups.enabled`) writes dumps next to the server. It exists for upgrade rollbacks. It is not a backup strategy: it is lost together with the disk or the cluster. With several instances, `BACKUP_DIR` must be a volume they all share (see [upgrading](./upgrading.mdx)). Uploaded theme assets, by contrast, are stored in the database since 0.26.0 and need no shared volume.
 
 Schedule `pg_dump` to storage in another failure domain, encrypt it, and keep several generations. A Kubernetes example, which uploads a custom-format dump to S3 every night:
 

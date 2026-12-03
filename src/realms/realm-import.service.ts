@@ -22,11 +22,13 @@ import {
   type FieldProblem,
 } from './export/field-codec.js';
 import {
+  importedRealmLocales,
   validateV2Import,
   type RoleRef,
   type ValidatedImport,
 } from './export/realm-import.validator.js';
 import { importV1, v1Clients } from './export/realm-import.v1.js';
+import { userLocaleProblem } from '../theme/i18n.service.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
 import {
   encryptEmailProviderConfig,
@@ -946,6 +948,9 @@ export class RealmImportService {
         data: {
           ...createData(spec['UserFederation'], f),
           editMode,
+          // Creating and deleting entries needs a WRITABLE provider.
+          syncRegistrations:
+            editMode === 'WRITABLE' && f['syncRegistrations'] === true,
           ...(hasSecret
             ? {
                 bindCredential: federationSecrets.forCreate(
@@ -1118,19 +1123,29 @@ export class RealmImportService {
         .filter((c) => c.password)
         .map((c) => [c.username, c.password!]),
     );
+    const importedLocales = importedRealmLocales(realmItem);
     if (users.length) {
       await tx.user.createMany({
         data: many<Prisma.UserCreateManyInput>('User', users, (u) => {
           const password = passwordOf.get(u['username'] as string);
-          return password
-            ? {
-                passwordHash: password.hash,
-                passwordAlgorithm: password.algorithm,
-                passwordChangedAt: password.changedAt
-                  ? new Date(password.changedAt)
-                  : null,
-              }
-            : {};
+          // A saved language the realm does not offer is left out (the
+          // validator warns): pages and emails would ignore it anyway.
+          const locale = u['locale'];
+          const dropLocale =
+            typeof locale === 'string' &&
+            userLocaleProblem(locale, importedLocales) !== null;
+          return {
+            ...(dropLocale ? { locale: null } : {}),
+            ...(password
+              ? {
+                  passwordHash: password.hash,
+                  passwordAlgorithm: password.algorithm,
+                  passwordChangedAt: password.changedAt
+                    ? new Date(password.changedAt)
+                    : null,
+                }
+              : {}),
+          };
         }),
       });
       const rows = await tx.user.findMany({

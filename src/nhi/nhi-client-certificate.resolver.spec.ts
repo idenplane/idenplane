@@ -530,21 +530,12 @@ describe('NhiClientCertificateResolver', () => {
   });
 
   describe('usage and audit', () => {
-    it('records a successful use: one update of the credential and ACCESS_GRANTED', async () => {
-      await resolveSelfSigned();
-      expect(prisma.nhiCredential.update).toHaveBeenCalledWith({
-        where: { id: 'self-1', realmId: realm.id },
-        data: { lastUsedAt: expect.any(Date), requestCount: { increment: 1 } },
-        select: { id: true },
+    it('records nothing for an accepted certificate: the token request does, once its policy checks pass', async () => {
+      await expect(resolveSelfSigned()).resolves.toMatchObject({
+        bindingClaims: { nhi_cid: 'self-1' },
       });
-      expect(audit.recordAudit).toHaveBeenCalledWith(
-        expect.objectContaining({
-          realmId: realm.id,
-          nhiIdentityId: 'nhi-1',
-          action: 'ACCESS_GRANTED',
-          credentialId: 'self-1',
-        }),
-      );
+      expect(prisma.nhiCredential.update).not.toHaveBeenCalled();
+      expect(audit.recordAudit).not.toHaveBeenCalled();
     });
 
     it('records a refusal as ACCESS_DENIED with the reason', async () => {
@@ -564,13 +555,6 @@ describe('NhiClientCertificateResolver', () => {
       config.enabled = false;
       await resolveSelfSigned();
       expect(audit.recordAudit).not.toHaveBeenCalled();
-    });
-
-    it('a failed usage update never fails the authentication', async () => {
-      prisma.nhiCredential.update.mockRejectedValueOnce(new Error('db down'));
-      await expect(resolveSelfSigned()).resolves.toMatchObject({
-        bindToCertificate: true,
-      });
     });
   });
 

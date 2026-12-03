@@ -64,5 +64,114 @@ export function openApiConfig(): Omit<OpenAPIObject, 'paths'> {
 
 /** The OpenAPI document of `app` (versioning already enabled on it). */
 export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
-  return SwaggerModule.createDocument(app, openApiConfig());
+  return declarePathParameters(
+    SwaggerModule.createDocument(app, openApiConfig()),
+  );
+}
+
+const HTTP_METHODS = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+] as const;
+
+/** Descriptions of path parameters that no decorator declares. */
+const PATH_PARAMETER_DESCRIPTIONS: Readonly<Record<string, string>> = {
+  realmName: 'Realm name',
+};
+
+type Parameter = { name?: string; in?: string };
+
+/** The `{name}` placeholders of an OpenAPI path, in order. */
+export function pathTemplateParameters(path: string): string[] {
+  return [...path.matchAll(/\{([^{}]+)\}/g)].map((m) => m[1]);
+}
+
+/** Each operation of `document` with its path and method. */
+function operations(document: OpenAPIObject) {
+  return Object.entries(document.paths ?? {}).flatMap(([path, item]) =>
+    HTTP_METHODS.filter((method) => item[method]).map((method) => ({
+      path,
+      method,
+      shared: (item.parameters ?? []) as Parameter[],
+      operation: item[method] as { parameters?: Parameter[] },
+    })),
+  );
+}
+
+function declaredInPath(params: Parameter[]): Set<string> {
+  return new Set(
+    params.filter((p) => p.in === 'path').map((p) => p.name ?? ''),
+  );
+}
+
+/**
+ * Makes each operation's path parameters match its path template, as OpenAPI
+ * requires and client generators rely on.
+ *
+ * Nest documents a path parameter only where a handler reads it with
+ * `@Param()` or `@ApiParam()`. A controller prefix such as
+ * `admin/realms/:realmName`, read by RealmGuard and `@CurrentRealm()`, left
+ * `{realmName}` undeclared in most admin operations: every one that is
+ * missing is declared, as a required string, before the operation's other
+ * parameters. The other way round, a controller-wide `@ApiParam()` also lands
+ * on the controller's routes without that placeholder (`/scim/v2/Schemas`):
+ * a path parameter that is not in the path is dropped.
+ */
+export function declarePathParameters(document: OpenAPIObject): OpenAPIObject {
+  for (const { path, shared, operation } of operations(document)) {
+    const template = new Set(pathTemplateParameters(path));
+    if (operation.parameters) {
+      operation.parameters = operation.parameters.filter(
+        (p) => p.in !== 'path' || template.has(p.name ?? ''),
+      );
+    }
+    const declared = declaredInPath([
+      ...shared,
+      ...(operation.parameters ?? []),
+    ]);
+    const missing = [...template]
+      .filter((name) => !declared.has(name))
+      .map((name) => ({
+        name,
+        required: true,
+        in: 'path',
+        ...(PATH_PARAMETER_DESCRIPTIONS[name]
+          ? { description: PATH_PARAMETER_DESCRIPTIONS[name] }
+          : {}),
+        schema: { type: 'string' },
+      }));
+    if (missing.length) {
+      operation.parameters = [...missing, ...(operation.parameters ?? [])];
+    }
+  }
+  return document;
+}
+
+/**
+ * Every mismatch between an operation's path template and its declared path
+ * parameters, one line each; empty when they all match.
+ */
+export function pathParameterProblems(document: OpenAPIObject): string[] {
+  return operations(document).flatMap(({ path, method, shared, operation }) => {
+    const op = `${method.toUpperCase()} ${path}`;
+    const template = pathTemplateParameters(path);
+    const declared = declaredInPath([
+      ...shared,
+      ...(operation.parameters ?? []),
+    ]);
+    return [
+      ...template
+        .filter((name) => !declared.has(name))
+        .map((name) => `${op}: {${name}} is not declared`),
+      ...[...declared]
+        .filter((name) => !template.includes(name))
+        .map((name) => `${op}: declares "${name}", which is not in the path`),
+    ];
+  });
 }

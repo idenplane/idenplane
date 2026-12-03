@@ -11,7 +11,8 @@ export type FlowStepType =
   | 'webauthn'
   | 'email_otp'
   | 'magic_link'
-  | 'social';
+  | 'social'
+  | 'plugin';
 
 /**
  * The login endpoints a flow step is submitted to. Themes hard-code the
@@ -21,10 +22,18 @@ export type FlowStepType =
  * - `webauthn`: `POST /webauthn/authenticate/verify`;
  * - `email_otp`: `POST /login/email-otp` (a code sent by email);
  * - `magic_link`: `GET /login/magic-link?token=…` (the link in the email);
- * - `social`: `GET /broker/{alias}/callback` (back from the provider).
+ * - `social`: `GET /broker/{alias}/callback` (back from the provider);
+ * - `plugin`: `POST /login/plugin` (the fields an auth-provider plugin
+ *   asks for).
  */
 export type LoginEndpoint =
-  'password' | 'totp' | 'webauthn' | 'email_otp' | 'magic_link' | 'social';
+  | 'password'
+  | 'totp'
+  | 'webauthn'
+  | 'email_otp'
+  | 'magic_link'
+  | 'social'
+  | 'plugin';
 
 /** Which endpoint runs each step type. */
 export const STEP_ENDPOINT: Readonly<Record<FlowStepType, LoginEndpoint>> = {
@@ -35,15 +44,21 @@ export const STEP_ENDPOINT: Readonly<Record<FlowStepType, LoginEndpoint>> = {
   email_otp: 'email_otp',
   magic_link: 'magic_link',
   social: 'social',
+  plugin: 'plugin',
 };
 
-/** Step types that establish who the user is. */
+/**
+ * Step types that establish who the user is. An auth-provider plugin
+ * (`plugin`) answers with an account, so it can be the first step; after
+ * identification it must answer for the same account.
+ */
 export const IDENTIFYING_STEP_TYPES: readonly FlowStepType[] = [
   'password',
   'ldap',
   'webauthn',
   'magic_link',
   'social',
+  'plugin',
 ];
 
 /** A step type that establishes who the user is. */
@@ -62,6 +77,8 @@ export function isIdentifyingType(type: FlowStepType): boolean {
  *   link and an emailed code never count as two factors.
  * - `social`: none, as for the built-in federated sign-in: the methods the
  *   external provider used are not known here.
+ * - `plugin`: none either: what an auth-provider plugin checks is not
+ *   known to the server, and only registered values are used.
  */
 export const STEP_AMR: Readonly<Record<FlowStepType, readonly string[]>> = {
   password: ['pwd'],
@@ -71,6 +88,7 @@ export const STEP_AMR: Readonly<Record<FlowStepType, readonly string[]>> = {
   email_otp: ['otp'],
   magic_link: ['otp'],
   social: [],
+  plugin: [],
 };
 
 /**

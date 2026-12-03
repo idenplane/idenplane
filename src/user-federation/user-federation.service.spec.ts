@@ -668,10 +668,15 @@ describe('UserFederationService', () => {
       uuid,
       attributes: { mail: [`${uid}@example.com`] },
     });
-    const ldapClient = (verified: ReturnType<typeof entry> | null) => ({
+    // `found`: the entry the username search finds; `passwordOk`: the
+    // result of the bind as it.
+    const ldapClient = (
+      found: ReturnType<typeof entry> | null,
+      passwordOk = true,
+    ) => ({
       testConnection: jest.fn(),
-      authenticateEntry: jest.fn().mockResolvedValue(verified),
-      searchUser: jest.fn(),
+      searchUser: jest.fn().mockResolvedValue(found),
+      verifyPassword: jest.fn().mockResolvedValue(passwordOk),
       searchUsers: jest.fn(),
     });
 
@@ -828,6 +833,54 @@ describe('UserFederationService', () => {
       await expect(
         service.authenticateViaFederation('realm-1', 'Alice', 'pw'),
       ).resolves.toEqual({ authenticated: true, userId: 'user-1' });
+      expect(ldapSync.importUser).not.toHaveBeenCalled();
+    });
+
+    it('checks the lockout of a user renamed in LDAP before the password, and counts a wrong one', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      prisma.user.findFirst.mockResolvedValue(linkedUser);
+      prisma.user.findUnique.mockResolvedValue(null);
+      const locked = new Error('locked');
+      const client = ldapClient(entry('alice.smith'));
+      MockLdapClientWrapper.mockImplementationOnce(() => client as never);
+      const beforePasswordCheck = jest.fn().mockRejectedValue(locked);
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice.smith', 'pw', {
+          beforePasswordCheck,
+        }),
+      ).rejects.toBe(locked);
+      expect(beforePasswordCheck).toHaveBeenCalledWith(linkedUser);
+      expect(client.verifyPassword).not.toHaveBeenCalled();
+
+      const wrong = ldapClient(entry('alice.smith'), false);
+      MockLdapClientWrapper.mockImplementationOnce(() => wrong as never);
+      const onWrongPassword = jest.fn().mockResolvedValue(undefined);
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice.smith', 'bad', {
+          beforePasswordCheck: jest.fn(),
+          onWrongPassword,
+        }),
+      ).resolves.toEqual({ authenticated: false });
+      expect(wrong.verifyPassword).toHaveBeenCalledWith(
+        'uid=alice.smith,ou=users,dc=example,dc=com',
+        'bad',
+      );
+      expect(onWrongPassword).toHaveBeenCalledWith(linkedUser);
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('imports no one on a wrong password, and binds with no empty password', async () => {
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      prisma.user.findUnique.mockResolvedValue(null);
+      MockLdapClientWrapper.mockImplementationOnce(
+        () => ldapClient(entry(), false) as never,
+      );
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice', 'bad'),
+      ).resolves.toEqual({ authenticated: false });
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice', ''),
+      ).resolves.toEqual({ authenticated: false });
       expect(ldapSync.importUser).not.toHaveBeenCalled();
     });
 

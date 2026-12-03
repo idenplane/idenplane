@@ -28,6 +28,11 @@ import {
   UpdateRegistrationFieldDto,
 } from './dto/registration-field.dto.js';
 import type { Realm } from '@prisma/client';
+import {
+  LdapWriteService,
+  ldapWriteFailed,
+  type CreatedLdapEntry,
+} from '../user-federation/ldap-write.service.js';
 
 export interface PendingRegistration {
   id: string;
@@ -56,6 +61,7 @@ export class RegistrationService {
     private readonly config: ConfigService,
     @Optional()
     private readonly organizations?: OrganizationHomeRealmService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
@@ -129,23 +135,57 @@ export class RegistrationService {
     }
 
     // Check password history
-    const passwordHash = await this.crypto.hashPassword(dto.password);
     const requiresApproval = realm.registrationApprovalRequired;
     const userEnabled = !requiresApproval;
 
-    const user = await this.prisma.user.create({
-      data: {
-        realmId: realm.id,
-        username: dto.username,
-        email: dto.email,
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        enabled: userEnabled,
-        passwordHash,
-        passwordChangedAt: new Date(),
-        emailVerified: !realm.requireEmailVerification, // Skip verification if disabled in realm
-      },
-    });
+    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
+    // is created first, with the password (kept only there).
+    let entry: CreatedLdapEntry | null;
+    try {
+      entry =
+        (await this.ldapWrite?.createEntry(
+          realm.id,
+          {
+            username: dto.username,
+            email: dto.email,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            custom: dto.attributes,
+          },
+          dto.password,
+        )) ?? null;
+    } catch (err) {
+      throw ldapWriteFailed(err);
+    }
+    const passwordHash = entry
+      ? null
+      : await this.crypto.hashPassword(dto.password);
+
+    let user;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          realmId: realm.id,
+          username: dto.username,
+          email: dto.email,
+          firstName: dto.firstName,
+          lastName: dto.lastName,
+          enabled: userEnabled,
+          passwordHash,
+          passwordChangedAt: passwordHash ? new Date() : null,
+          emailVerified: !realm.requireEmailVerification, // Skip verification if disabled in realm
+          ...(entry
+            ? {
+                federationLink: entry.federationId,
+                federationExternalId: entry.externalId,
+              }
+            : {}),
+        },
+      });
+    } catch (err) {
+      await entry?.undo();
+      throw err;
+    }
 
     // Store custom attributes if provided (resolve attribute name → CustomAttribute.id)
     if (dto.attributes && Object.keys(dto.attributes).length > 0) {
@@ -173,7 +213,7 @@ export class RegistrationService {
     }
 
     // Record password history
-    if (realm.passwordHistoryCount > 0) {
+    if (passwordHash && realm.passwordHistoryCount > 0) {
       await this.passwordPolicyService.recordHistory(
         user.id,
         realm.id,
@@ -512,6 +552,16 @@ export class RegistrationService {
 
     if (!user) {
       throw new NotFoundException('Pending registration not found');
+    }
+
+    // A user of a provider that syncs registrations: their entry goes
+    // first; if LDAP refuses, the registration is kept.
+    if (user.federationLink && this.ldapWrite) {
+      try {
+        await this.ldapWrite.deleteEntry(user);
+      } catch (err) {
+        throw ldapWriteFailed(err);
+      }
     }
 
     // Delete the user

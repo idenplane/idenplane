@@ -1,6 +1,7 @@
 import { ScimFilterParserService } from './filter-parser.service';
 import { getPatchOperations } from './patch-request';
 import { ScimException } from './scim-errors';
+import { LdapOperationError } from '../user-federation/ldap.client';
 import { ScimUsersService } from './scim-users.service';
 import { PasswordPolicyService } from '../password-policy/password-policy.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -52,6 +53,11 @@ const hash = (password: string) => `hashed:${password}`;
 function setup(
   user: Record<string, unknown> = makeUser(),
   realmOverrides: Record<string, unknown> = {},
+  ldapWrite?: unknown,
+  mapped: {
+    mappings?: Array<Record<string, unknown>>;
+    attributes?: Array<Record<string, unknown>>;
+  } = {},
 ) {
   let stored: Record<string, unknown> = { ...user };
   const history: Array<{ passwordHash: string }> = [];
@@ -72,6 +78,27 @@ function setup(
     realm: {
       findUnique: jest.fn(() => Promise.resolve(realmRow(realmOverrides))),
     },
+    scimAttributeMapping: {
+      findMany: jest.fn(() =>
+        Promise.resolve(
+          (mapped.mappings ?? []).map((m, i) => ({
+            id: `map-${i}`,
+            resourceType: 'User',
+            enabled: true,
+            direction: 'inbound',
+            ...m,
+          })),
+        ),
+      ),
+    },
+    customAttribute: {
+      findMany: jest.fn(() => Promise.resolve(mapped.attributes ?? [])),
+    },
+    userAttribute: {
+      upsert: jest.fn((args: unknown) => Promise.resolve(args)),
+      deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
+    },
+    $transaction: jest.fn((list: Array<Promise<unknown>>) => Promise.all(list)),
     passwordHistory: {
       findMany: jest.fn(() => Promise.resolve([...history])),
       findFirst: jest.fn(() => Promise.resolve(history[0] ?? null)),
@@ -116,6 +143,7 @@ function setup(
     passwords as unknown as PasswordVerificationService,
     policy,
     bruteForce as unknown as BruteForceService,
+    ldapWrite as never,
   );
   return {
     service,
@@ -640,5 +668,427 @@ describe('ScimUsersService federated (LDAP) users', () => {
     >;
     expect(data).toEqual({ firstName: 'Janet' });
     expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScimUsersService and a WRITABLE LDAP provider', () => {
+  const federated = (overrides: Record<string, unknown> = {}) =>
+    makeUser({
+      federationLink: 'ldap-provider-1',
+      federationExternalId: 'uuid-jdoe',
+      passwordHash: null,
+      ...overrides,
+    });
+  const ref = {
+    id: 'user-1',
+    username: 'jdoe',
+    federationLink: 'ldap-provider-1',
+    federationExternalId: 'uuid-jdoe',
+  };
+  const ldap = () => ({
+    writableProvider: jest.fn().mockResolvedValue({ id: 'ldap-provider-1' }),
+    verifyPassword: jest.fn().mockResolvedValue(false),
+    writePassword: jest.fn().mockResolvedValue(true),
+    renameEntry: jest.fn().mockResolvedValue(null),
+    createEntry: jest.fn().mockResolvedValue(null),
+  });
+
+  it('sets a PATCHed password in LDAP, never as a local hash, and signs the user out', async () => {
+    const ldapWrite = ldap();
+    const { service, prisma, sessions, bruteForce } = setup(
+      federated(),
+      {},
+      ldapWrite,
+    );
+    await service.patch(
+      realm,
+      'user-1',
+      ops([{ op: 'replace', path: 'password', value: 'N3w-password' }]),
+    );
+    expect(ldapWrite.writePassword).toHaveBeenCalledWith(ref, 'N3w-password');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).toHaveBeenCalled();
+    expect(bruteForce.resetFailures).toHaveBeenCalledWith(realm.id, 'user-1');
+  });
+
+  it('treats the directory’s current password as no change (Okta sends it on every PUT)', async () => {
+    const ldapWrite = ldap();
+    ldapWrite.verifyPassword.mockResolvedValue(true);
+    const { service, sessions } = setup(federated(), {}, ldapWrite);
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      name: { givenName: 'Jane', familyName: 'Doe' },
+      emails: [{ value: 'jdoe@example.com', primary: true }],
+      password: 'Current-passw0rd',
+    });
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+
+  it('checks the realm policy, and changes nothing when LDAP refuses (502)', async () => {
+    const ldapWrite = ldap();
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    const weak = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: 'password', value: 'no-digits-here' }]),
+      ),
+    );
+    expect(weak).toMatchObject({ status: 400, scimType: 'invalidValue' });
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+
+    ldapWrite.writePassword.mockRejectedValue(
+      new LdapOperationError(
+        'write',
+        'constraint violation (LDAP result 19)',
+        19,
+      ),
+    );
+    const refused = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([
+          { op: 'replace', path: 'title', value: 'Engineer' },
+          { op: 'replace', path: 'password', value: 'N3w-password' },
+        ]),
+      ),
+    );
+    expect(refused.status).toBe(502);
+    expect(refused.detail).toContain('constraint violation');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('renames the entry first, and back when the local rename fails', async () => {
+    const ldapWrite = ldap();
+    const undo = jest.fn().mockResolvedValue(undefined);
+    ldapWrite.renameEntry.mockResolvedValue({ undo });
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    prisma.user.update.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: 'userName', value: 'jane.doe' }]),
+      ),
+    ).rejects.toThrow('db down');
+    expect(ldapWrite.renameEntry).toHaveBeenCalledWith(ref, 'jane.doe');
+    expect(undo).toHaveBeenCalled();
+  });
+
+  it('creates a user in LDAP first when the provider syncs registrations', async () => {
+    const ldapWrite = ldap();
+    ldapWrite.createEntry.mockResolvedValue({
+      federationId: 'ldap-provider-1',
+      externalId: 'uuid-new',
+      dn: 'uid=nina,ou=people',
+      undo: jest.fn(),
+    });
+    const { service, prisma } = setup(makeUser(), {}, ldapWrite);
+    await service.create(realm, {
+      schemas: [],
+      userName: 'nina',
+      password: 'N1na-password',
+    });
+    expect(ldapWrite.createEntry).toHaveBeenCalledWith(
+      realm.id,
+      expect.objectContaining({ username: 'nina' }),
+      'N1na-password',
+    );
+    const data = prisma.user.create.mock.calls[0][0].data as Record<
+      string,
+      unknown
+    >;
+    expect(data).toMatchObject({
+      federationLink: 'ldap-provider-1',
+      federationExternalId: 'uuid-new',
+    });
+    expect(data).not.toHaveProperty('passwordHash');
+  });
+
+  it('checks mapped values before creating the entry, and stores them on the linked user', async () => {
+    const mapped = {
+      mappings: [{ scimAttribute: 'locale', idenplaneAttribute: 'locale' }],
+    };
+    const realmLocales = {
+      defaultLocale: 'en',
+      supportedLocales: ['en', 'de'],
+    };
+
+    const refused = ldap();
+    const first = setup(makeUser(), realmLocales, refused, mapped);
+    const error = await scimErrorOf(
+      first.service.create(realm, {
+        schemas: [],
+        userName: 'nina',
+        password: 'N1na-password',
+        locale: 'ja',
+      } as never),
+    );
+    expect(error.scimType).toBe('invalidValue');
+    expect(refused.createEntry).not.toHaveBeenCalled();
+    expect(first.prisma.user.create).not.toHaveBeenCalled();
+
+    const ldapWrite = ldap();
+    ldapWrite.createEntry.mockResolvedValue({
+      federationId: 'ldap-provider-1',
+      externalId: 'uuid-new',
+      dn: 'uid=nina,ou=people',
+      undo: jest.fn(),
+    });
+    const { service, prisma } = setup(
+      makeUser(),
+      realmLocales,
+      ldapWrite,
+      mapped,
+    );
+    await service.create(realm, {
+      schemas: [],
+      userName: 'nina',
+      password: 'N1na-password',
+      locale: 'de',
+    } as never);
+    expect(ldapWrite.createEntry).toHaveBeenCalled();
+    expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
+      locale: 'de',
+      federationLink: 'ldap-provider-1',
+    });
+  });
+});
+
+describe('ScimUsersService attribute mappings', () => {
+  const ACME = 'urn:ietf:params:scim:schemas:extension:acme:2.0:User';
+  const department = {
+    id: 'attr-dept',
+    name: 'department',
+    displayName: 'Department',
+    type: 'text',
+    options: null,
+  };
+  const level = {
+    id: 'attr-level',
+    name: 'level',
+    displayName: 'Level',
+    type: 'select',
+    options: ['junior', 'senior'],
+  };
+
+  it('copies SCIM attributes into custom attributes and user fields on create', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ENTERPRISE}:department`,
+          idenplaneAttribute: 'attributes.department',
+        },
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+        { scimAttribute: 'nickName', idenplaneAttribute: 'firstName' },
+        { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
+      ],
+      attributes: [department, level],
+    });
+    await service.create(realm, {
+      schemas: [],
+      userName: 'new.user',
+      nickName: 'Nick',
+      name: { givenName: 'Nicholas' },
+      emails: [{ value: 'nick@home.example', type: 'home' }],
+      preferredLanguage: 'fr-FR',
+      [ENTERPRISE]: { department: 'Sales' },
+      [ACME]: { level: 'senior' },
+    } as never);
+
+    const data = prisma.user.create.mock.calls[0][0].data as Record<
+      string,
+      unknown
+    >;
+    expect(data).toMatchObject({
+      username: 'new.user',
+      firstName: 'Nick',
+      email: 'nick@home.example',
+      locale: 'fr',
+    });
+    expect(prisma.userAttribute.upsert).toHaveBeenCalledWith({
+      where: {
+        userId_attributeId: { userId: 'user-2', attributeId: 'attr-dept' },
+      },
+      create: { userId: 'user-2', attributeId: 'attr-dept', value: 'Sales' },
+      update: { value: 'Sales' },
+    });
+    expect(prisma.userAttribute.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: {
+          userId: 'user-2',
+          attributeId: 'attr-level',
+          value: 'senior',
+        },
+      }),
+    );
+  });
+
+  it('refuses a value the custom attribute does not accept, before writing', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'title', idenplaneAttribute: 'attributes.level' },
+      ],
+      attributes: [level],
+    });
+    const error = await scimErrorOf(
+      service.create(realm, {
+        schemas: [],
+        userName: 'x',
+        title: 'CEO',
+      } as never),
+    );
+    expect(error).toMatchObject({ status: 400, scimType: 'invalidValue' });
+    expect(error.detail).toContain("'Level' must be one of: junior, senior");
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it("refuses a language that is not one of the realm's", async () => {
+    const { service, prisma } = setup(
+      makeUser(),
+      { defaultLocale: 'en', supportedLocales: ['en', 'de'] },
+      undefined,
+      {
+        mappings: [{ scimAttribute: 'locale', idenplaneAttribute: 'locale' }],
+      },
+    );
+    const error = await scimErrorOf(
+      service.create(realm, {
+        schemas: [],
+        userName: 'x',
+        locale: 'ja',
+      } as never),
+    );
+    expect(error.scimType).toBe('invalidValue');
+    expect(error.detail).toContain(
+      "locale 'ja' is not one of the realm's languages",
+    );
+    expect(prisma.user.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a mapped email that is not an email address', async () => {
+    const { service } = setup(makeUser(), {}, undefined, {
+      mappings: [{ scimAttribute: 'nickName', idenplaneAttribute: 'email' }],
+    });
+    const error = await scimErrorOf(
+      service.create(realm, {
+        schemas: [],
+        userName: 'x',
+        nickName: 'nope',
+      } as never),
+    );
+    expect(error.detail).toContain('is not an email address');
+  });
+
+  it('a PUT without the attribute removes the mapped value', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ENTERPRISE}:department`,
+          idenplaneAttribute: 'attributes.department',
+        },
+      ],
+      attributes: [department],
+    });
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      emails: [{ value: 'jdoe@example.com', primary: true }],
+    });
+    expect(prisma.userAttribute.deleteMany).toHaveBeenCalledWith({
+      where: { userId: 'user-1', attributeId: 'attr-dept' },
+    });
+  });
+
+  it('a PATCH of a mapped extension is accepted and feeds the mapping only', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+      ],
+      attributes: [level],
+    });
+    await service.patch(
+      realm,
+      'user-1',
+      ops([{ op: 'replace', path: `${ACME}:level`, value: 'junior' }]),
+    );
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(prisma.userAttribute.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({ update: { value: 'junior' } }),
+    );
+  });
+
+  it('a PATCH that does not touch a mapped extension leaves its value', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+      ],
+      attributes: [level],
+    });
+    await service.patch(
+      realm,
+      'user-1',
+      ops([{ op: 'replace', path: 'name.givenName', value: 'Janet' }]),
+    );
+    expect(prisma.userAttribute.upsert).not.toHaveBeenCalled();
+    expect(prisma.userAttribute.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it('a PATCH of an unmapped extension is still refused', async () => {
+    const { service } = setup();
+    const error = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: `${ACME}:level`, value: 'junior' }]),
+      ),
+    );
+    expect(error.scimType).toBe('invalidPath');
+  });
+
+  it('sets the locale through a mapping on PATCH', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
+      ],
+    });
+    await service.patch(
+      realm,
+      'user-1',
+      ops([{ op: 'replace', path: 'preferredLanguage', value: 'de' }]),
+    );
+    expect(prisma.user.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ locale: 'de' }),
+      }),
+    );
+  });
+
+  it('ignores a stored mapping that is not valid', async () => {
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'password', idenplaneAttribute: 'firstName' },
+      ],
+    });
+    await service.create(realm, {
+      schemas: [],
+      userName: 'x',
+      password: 'Long enough passw0rd',
+    } as never);
+    expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
+      firstName: null,
+    });
   });
 });

@@ -63,6 +63,7 @@ export class IdpMappersService {
       syncMode: pick('syncMode'),
       claim: pick('claim'),
       claimValue: pick('claimValue'),
+      claimValueRegex: pick('claimValueRegex'),
       target: pick('target'),
       targetClientId: pick('targetClientId'),
     });

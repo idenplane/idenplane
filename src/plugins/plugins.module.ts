@@ -15,6 +15,7 @@ import { PluginRegistry } from './plugin-registry.js';
 @Module({
   controllers: [PluginsController],
   providers: [PluginRegistry, PluginLoaderService, PluginManagerService],
-  exports: [PluginManagerService],
+  // The registry too: plugin themes follow its changes (ThemeModule).
+  exports: [PluginManagerService, PluginRegistry],
 })
 export class PluginsModule {}
