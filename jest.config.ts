@@ -52,4 +52,12 @@ module.exports = {
   // dependency ts-jest rewrites to CommonJS while its package.json still
   // says "type": "module" fails with "exports is not defined".
   transformIgnorePatterns: ['/node_modules/'],
+  // A worker's heap grows with every test file it runs (module registries
+  // under --experimental-vm-modules are not released): from 0.6 GB to over
+  // 2.2 GB across the suite with two workers. On the 7 GB macOS runner of
+  // the dev-setup job, next to the backend and the console it has started,
+  // that ended in swapping: test files took nine times longer at the end of
+  // the run than at the start, and a different test hit the 30 s limit each
+  // time. A worker whose heap passes 1 GB after a test file is replaced.
+  workerIdleMemoryLimit: '1GB',
 };

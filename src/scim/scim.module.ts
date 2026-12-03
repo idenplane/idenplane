@@ -25,10 +25,17 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { EventsModule } from '../events/events.module.js';
 import { CryptoModule } from '../crypto/crypto.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 
 @Global()
 @Module({
-  imports: [PrismaModule, EventsModule, CryptoModule, SessionsModule],
+  imports: [
+    PrismaModule,
+    EventsModule,
+    CryptoModule,
+    SessionsModule,
+    LdapWriteModule,
+  ],
   controllers: [ScimController, ScimProvisioningController],
   providers: [
     ScimServiceProviderConfigService,

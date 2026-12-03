@@ -9,6 +9,7 @@ import { PasswordPolicyModule } from '../password-policy/password-policy.module.
 import { ThemeModule } from '../theme/theme.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 
 @Module({
   imports: [
@@ -20,6 +21,7 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
     ThemeModule,
     CaptchaModule,
     OrganizationsCoreModule,
+    LdapWriteModule,
   ],
   controllers: [RegistrationController],
   providers: [RegistrationService],

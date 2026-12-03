@@ -26,6 +26,7 @@ import { parseAttributeQuery } from './user-search.js';
 import {
   LdapWriteService,
   ldapWriteFailed,
+  type CreatedLdapEntry,
 } from '../user-federation/ldap-write.service.js';
 
 /** The admin users list's filters; every one given must match. */
@@ -138,6 +139,27 @@ export class UsersService {
       passwordHash = await this.crypto.hashPassword(dto.password);
     }
 
+    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
+    // is created first (with the password, kept only there) and the user
+    // linked to it; if LDAP refuses, no user is created.
+    let entry: CreatedLdapEntry | null;
+    try {
+      entry =
+        (await this.ldapWrite?.createEntry(
+          realm.id,
+          {
+            username: dto.username,
+            email: dto.email,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+          },
+          dto.password,
+        )) ?? null;
+    } catch (err) {
+      throw ldapWriteFailed(err);
+    }
+    if (entry) passwordHash = undefined;
+
     let user;
     try {
       user = await this.prisma.user.create({
@@ -152,10 +174,17 @@ export class UsersService {
           locale: dto.locale || undefined,
           passwordHash,
           passwordChangedAt: passwordHash ? new Date() : undefined,
+          ...(entry
+            ? {
+                federationLink: entry.federationId,
+                federationExternalId: entry.externalId,
+              }
+            : {}),
         },
         select: USER_SELECT,
       });
     } catch (error) {
+      await entry?.undo();
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -454,6 +483,16 @@ export class UsersService {
 
   async remove(realm: Realm, userId: string) {
     await this.findById(realm, userId);
+    // A user of a provider that syncs registrations: their entry is
+    // deleted first; if LDAP refuses, the user is kept.
+    const ref = this.ldapWrite ? await this.federationRef(userId) : null;
+    if (ref) {
+      try {
+        await this.ldapWrite!.deleteEntry(ref);
+      } catch (err) {
+        throw ldapWriteFailed(err);
+      }
+    }
     // End the user's sessions first, rather than leaving them to the delete's
     // cascade: that also tells the apps they were used with (back-channel
     // logout) and ends a master realm user's admin console tokens.

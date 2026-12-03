@@ -64,6 +64,8 @@ describe('AccountPortalController', () => {
       revokeApplication: jest.fn().mockResolvedValue('Billing'),
       pendingEmailChange: jest.fn().mockResolvedValue(null),
       emailChangeBlocked: jest.fn().mockReturnValue(null),
+      directoryManaged: jest.fn().mockResolvedValue(false),
+      verifyDirectoryPassword: jest.fn().mockResolvedValue(false),
       checkNewEmail: jest.fn((_r, _u, email: string) => ({ email })),
       requestEmailChange: jest.fn().mockResolvedValue({ ok: true }),
       confirmEmailChange: jest.fn(),
@@ -397,6 +399,34 @@ describe('AccountPortalController', () => {
       );
       expect(location()).toBe(
         `/realms/acme/account/email?success=${serverText('msgEmailChangeSent', 'new@example.com')}`,
+      );
+    });
+
+    it('checks the directory password of a user of a WRITABLE LDAP provider', async () => {
+      const ldapUser = {
+        ...user,
+        passwordHash: null,
+        federationLink: 'ldap-1',
+      };
+      loginService.validateLoginSession.mockResolvedValue(ldapUser);
+      portal.directoryManaged.mockResolvedValue(true);
+      portal.verifyDirectoryPassword.mockResolvedValueOnce(false);
+      await post({ email: 'new@example.com', currentPassword: 'nope' });
+      expect(bruteForce.recordFailure).toHaveBeenCalled();
+      expect(portal.requestEmailChange).not.toHaveBeenCalled();
+
+      portal.verifyDirectoryPassword.mockResolvedValueOnce(true);
+      await post({ email: 'new@example.com', currentPassword: 'ldap-pw' });
+      expect(portal.verifyDirectoryPassword).toHaveBeenLastCalledWith(
+        ldapUser,
+        'ldap-pw',
+      );
+      expect(passwords.verifyUserPassword).not.toHaveBeenCalled();
+      expect(portal.requestEmailChange).toHaveBeenCalledWith(
+        realm,
+        ldapUser,
+        'new@example.com',
+        expect.any(Object),
       );
     });
 

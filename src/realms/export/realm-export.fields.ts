@@ -511,6 +511,7 @@ export const EXPORT_MODELS = {
       syncPeriod: 'Int @default',
       importEnabled: 'Boolean @default',
       editMode: 'String @default',
+      syncRegistrations: 'Boolean @default',
       removeMissing: 'String @default',
       pageSize: 'Int @default',
     },

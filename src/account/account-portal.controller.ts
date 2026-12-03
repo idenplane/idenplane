@@ -136,10 +136,17 @@ export class AccountPortalController {
     if (this.bruteForce.checkLocked(realm, user).locked) {
       return serverText('msgAccountLockedAttempts');
     }
-    if (!password || !user.passwordHash) {
+    if (!password) return serverText('msgPasswordIncorrect');
+    let valid: boolean;
+    if (user.passwordHash) {
+      valid = await this.passwords.verifyUserPassword(user, password);
+    } else if (await this.portal.directoryManaged(user)) {
+      // A user of a WRITABLE LDAP provider: checked with a bind as them.
+      valid = await this.portal.verifyDirectoryPassword(user, password);
+    } else {
       return serverText('msgPasswordIncorrect');
     }
-    if (!(await this.passwords.verifyUserPassword(user, password))) {
+    if (!valid) {
       await this.bruteForce.recordFailure(realm, user.id, resolveClientIp(req));
       return serverText('msgPasswordIncorrect');
     }
@@ -432,7 +439,7 @@ export class AccountPortalController {
     if (!user) return this.toLogin(realm, res);
 
     const pending = await this.portal.pendingEmailChange(user.id);
-    const blocked = this.portal.emailChangeBlocked(user);
+    const blocked = await this.portal.emailChangeBlocked(user);
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
       res,
@@ -473,7 +480,7 @@ export class AccountPortalController {
 
     const fail = (message: string) =>
       this.back(realm, res, 'email', 'error', message);
-    const blocked = this.portal.emailChangeBlocked(user);
+    const blocked = await this.portal.emailChangeBlocked(user);
     if (blocked) return fail(blocked);
     const checked = this.portal.checkNewEmail(realm, user, body['email']);
     if ('error' in checked) return fail(checked.error);

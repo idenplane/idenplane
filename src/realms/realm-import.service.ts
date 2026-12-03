@@ -946,6 +946,9 @@ export class RealmImportService {
         data: {
           ...createData(spec['UserFederation'], f),
           editMode,
+          // Creating and deleting entries needs a WRITABLE provider.
+          syncRegistrations:
+            editMode === 'WRITABLE' && f['syncRegistrations'] === true,
           ...(hasSecret
             ? {
                 bindCredential: federationSecrets.forCreate(

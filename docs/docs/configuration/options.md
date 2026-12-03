@@ -522,7 +522,8 @@ Client roles have the same `composites` endpoints under `/admin/realms/{realm}/c
 | `removeMissing` | string | `disable` | What a full sync does with linked users LDAP no longer returns: `disable` (never deletes) or `ignore`. Providers created before 0.21.0 have `ignore` |
 | `pageSize` | integer | `500` | Page size of the LDAP paged results control (RFC 2696), 1 to 10000 |
 | `importEnabled` | boolean | `true` | Import users into Idenplane (sync and first sign-in) |
-| `editMode` | string | `READ_ONLY` | `READ_ONLY`: Idenplane never writes to LDAP. `WRITABLE`: profile, password changes and resets of linked users are written to LDAP; see [Writable providers](#writable-ldap-providers). `WRITABLE` needs `ldaps://` or `startTls` |
+| `editMode` | string | `READ_ONLY` | `READ_ONLY`: Idenplane never writes to LDAP. `WRITABLE`: profile, password, email and group membership changes of linked users are written to LDAP; see [Writable providers](#writable-ldap-providers). `WRITABLE` needs `ldaps://` or `startTls` |
+| `syncRegistrations` | boolean | `false` | With `WRITABLE` only: users created in the realm get an LDAP entry, deleting a linked user deletes it, and a username change renames it (Keycloak's "Sync Registrations"); see [Sync registrations](#sync-registrations) |
 
 ### Renamed LDAP entries
 
@@ -534,10 +535,25 @@ With `editMode: WRITABLE`, changes to a linked user are written to LDAP **first*
 
 - **Profile**: the attributes a `user-attribute-ldap-mapper` maps (`email`, `firstName`, `lastName`, custom attributes), changed through the admin API (`PUT /users/{id}`, `PUT /users/{id}/attributes`) or the account page. A cleared value removes the LDAP attribute. Unmapped fields stay local.
 - **Password**: the admin's reset (`PUT /users/{id}/reset-password`), the user's change on the account page (the current password is checked with a bind as the user) and the reset by email link. The realm's password policy applies first. The password is set in LDAP only, never stored in Idenplane: on Active Directory as `unicodePwd` (AD accepts it only over TLS), elsewhere with the password modify extended operation (RFC 3062) when the server offers it, so the server hashes it by its own policy, else as `userPassword`. The user's sessions end, as for any password reset.
+- **Email address** in the account console: the user confirms the change with their directory password, and the confirmed address (from the link in the email) is written to the mapped attribute (`mail`) before it is kept. If LDAP refuses, the address stays as it was and the user asks again. Users of a `READ_ONLY` provider still cannot change it.
+- **Password through SCIM**: a SCIM `password` (create, `PUT` or `PATCH`) for a linked user is set in LDAP like an admin reset. A password the directory already accepts for the user (checked with a bind) is left alone.
+- **Group memberships**: adding a linked user to, or removing them from, a group a group mapper reads (`PUT`/`DELETE /users/{id}/groups/{groupId}` and the admin console) changes the group's membership attribute in LDAP first: the user's DN in `member`/`uniqueMember`, or their username in `memberUid` with `membershipAttrType: UID`; with `retrieveStrategy: memberOf`, the group's `member` (the directory keeps `memberOf`). A `groupOfNames` or `groupOfUniqueNames` that loses its last member gets Keycloak's placeholder member `cn=empty-membership-placeholder`, which the next member replaces. A group no mapper reads stays local.
 - Writes are refused over plain `ldap://` without `startTls`, both when the provider is saved and when a write is attempted.
-- The bind DN needs write access to those attributes and the password (`userPassword` or `unicodePwd`). Password history is the directory's own policy; Idenplane keeps none for these users.
+- The bind DN needs write access to those attributes, the password (`userPassword` or `unicodePwd`) and the groups' membership attribute. Password history is the directory's own policy; Idenplane keeps none for these users.
 
-Not written back: group memberships, a username change, new users (users created in Idenplane stay local), deletions, and SCIM changes (SCIM still refuses to set a federated user's password). The account console's email change stays off for federated users.
+Not written back: other SCIM profile changes of a linked user, SCIM group membership changes, and a username change confirmed by email (the username of a federated user does not follow its email).
+
+#### Sync registrations
+
+`syncRegistrations: true` (off by default, and only with `WRITABLE`) is Keycloak's "Sync Registrations": the provider also creates, deletes and renames entries.
+
+- **Create**: a user created through the admin API, self-registration (the sign-up page and `POST /realms/{realm}/registration/register`) or SCIM first gets an entry `{rdnLdapAttr}={username},{usersDn}`, with `objectClass` (`userObjectClass` and its superclasses, plus the classes `searchFilter` names), the username, the mapped attributes, `cn` (the full name, else the username) and `sn` (the last name, else a single space, which reads back as no last name), and the password. The user is linked to it by its UUID and keeps no password in Idenplane. A name the directory already has is refused (`409`, or a message on the sign-up page); if LDAP refuses, the user is not created. On Active Directory the account is created disabled (`userAccountControl` 546) and enabled (512) once the password is set. With several such providers, the first by `priority` gets new users.
+- **Delete**: deleting a linked user (admin API, a rejected registration, a scheduled account deletion) deletes the entry first; when LDAP refuses, the user is kept (a scheduled deletion is retried).
+- **Rename**: a SCIM `userName` change renames the entry first: a modify DN when the username attribute is the RDN, else a change of that attribute.
+
+Creating users needs the bind DN's right to add entries under `usersDn`, deleting them the right to delete. Users brokered from an identity provider stay local.
+
+A sync sends the same webhook events as the admin API for what it changes (`user.created`, `user.updated`, also for a user it disables, `group.created`, `group.member_added`, `group.member_removed`), queued in the webhook outbox a page of users at a time, with `resourceType` `USER_FEDERATION` and `adminUserId` `system:ldap-sync` for a scheduled sync. Like the admin API's, they are sent only while the realm records admin events.
 
 Scheduled syncs run on one instance of a cluster (the elected leader). A sync can be run now with `POST /admin/realms/{realm}/user-federation/{id}/sync` (`?mode=changed` for a changed-users sync); a connection, bind or search failure answers `502` with the LDAP error.
 

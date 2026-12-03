@@ -15,9 +15,14 @@
 //
 // Every other alert, of any risk level, fails the run. Every accept and
 // ignore must say why, in rules.tsv, where it is reviewed.
+//
+// One check needs no rule: an SSTI (90035) instance whose alleged result
+// occurs in the proof page only inside hex hashes was not evaluated (see
+// ssti-hex-hash.mjs). It is listed in the summary, not failed.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStoredAdditionCollision } from './stored-ssti-collision.mjs';
+import { isResultOnlyInsideHexHash } from './ssti-hex-hash.mjs';
 
 const [dir, rulesFile, ...reports] = process.argv.slice(2);
 const ignore = new Set();
@@ -42,6 +47,7 @@ const risk = { 3: 'High', 2: 'Medium', 1: 'Low', 0: 'Info' };
 const out = ['## OWASP ZAP', ''];
 const failures = [];
 const accepted = new Map();
+const notEvaluated = [];
 for (const name of reports) {
   const file = join(dir, `${name}.json`);
   if (!existsSync(file)) {
@@ -57,6 +63,10 @@ for (const name of reports) {
     const remaining = (a.instances ?? []).filter((i) => {
       if (outOfScope.some((o) => o.id === a.pluginid && o.url.test(i.uri)))
         return false;
+      if (a.pluginid === '90035' && isResultOnlyInsideHexHash(i)) {
+        notEvaluated.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
+        return false;
+      }
       const acc = accepts.find(
         (x) =>
           x.ref === ref &&
@@ -109,6 +119,14 @@ if (accepted.size) {
   for (const [ref, v] of accepted)
     out.push(`| ${ref} | ${v.alert} | ${v.n} | ${v.reason} |`);
   out.push('');
+}
+if (notEvaluated.length) {
+  out.push(
+    '### Not evaluated: SSTI (90035) result found only inside hex hashes',
+    '',
+    ...notEvaluated.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
+    '',
+  );
 }
 out.push(
   failures.length

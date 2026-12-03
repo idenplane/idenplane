@@ -357,6 +357,105 @@ describe('TokensService', () => {
           service.introspect(mockRealm, 'nhi-token'),
         ).resolves.toEqual({ active: false });
       });
+
+      it('reports the resource servers it was issued for as aud', async () => {
+        jwkService.verifyJwt.mockResolvedValue(
+          token({ aud: 'https://api.example.com' }),
+        );
+        prisma.nhiCredential.findFirst.mockResolvedValue(liveCredential());
+        await expect(
+          service.introspect(mockRealm, 'nhi-token'),
+        ).resolves.toMatchObject({
+          active: true,
+          aud: 'https://api.example.com',
+          client_id: 'nhi:nhi-1',
+        });
+      });
+    });
+
+    describe('token of a service account API key', () => {
+      const token = (over: Record<string, unknown> = {}) => ({
+        sub: 'service-account:sa-1',
+        azp: 'service-account:sa-1',
+        client_id: 'service-account:sa-1',
+        aud: 'https://api.example.com',
+        scope: 'orders:read',
+        exp: Math.floor(Date.now() / 1000) + 300,
+        iat: Math.floor(Date.now() / 1000),
+        api_key_id: 'key-1',
+        ...over,
+      });
+      const liveKey = (over: Record<string, unknown> = {}) => ({
+        revoked: false,
+        expiresAt: null,
+        serviceAccount: { enabled: true },
+        ...over,
+      });
+
+      beforeEach(() => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        prisma.client.findUnique.mockResolvedValue(null);
+      });
+
+      it('is active while its key works, without a user lookup', async () => {
+        jwkService.verifyJwt.mockResolvedValue(token());
+        prisma.apiKey.findFirst.mockResolvedValue(liveKey());
+
+        await expect(
+          service.introspect(mockRealm, 'sa-token'),
+        ).resolves.toMatchObject({
+          active: true,
+          sub: 'service-account:sa-1',
+          client_id: 'service-account:sa-1',
+          aud: 'https://api.example.com',
+          scope: 'orders:read',
+        });
+        expect(prisma.apiKey.findFirst).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              id: 'key-1',
+              serviceAccountId: 'sa-1',
+              serviceAccount: { realmId: mockRealm.id },
+            },
+          }),
+        );
+        expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      });
+
+      it.each([
+        ['the key is revoked', liveKey({ revoked: true })],
+        [
+          'the key has expired',
+          liveKey({ expiresAt: new Date(Date.now() - 1000) }),
+        ],
+        [
+          'the service account is disabled',
+          liveKey({ serviceAccount: { enabled: false } }),
+        ],
+        ['the key is gone (or of another realm)', null],
+      ])('is inactive once %s', async (_n, row) => {
+        jwkService.verifyJwt.mockResolvedValue(token());
+        prisma.apiKey.findFirst.mockResolvedValue(row);
+        await expect(
+          service.introspect(mockRealm, 'sa-token'),
+        ).resolves.toEqual({ active: false });
+      });
+
+      it('is inactive without api_key_id, or with an azp that is not the service account', async () => {
+        jwkService.verifyJwt.mockResolvedValue(
+          token({ api_key_id: undefined }),
+        );
+        await expect(
+          service.introspect(mockRealm, 'sa-token'),
+        ).resolves.toEqual({ active: false });
+        expect(prisma.apiKey.findFirst).not.toHaveBeenCalled();
+
+        prisma.apiKey.findFirst.mockResolvedValue(liveKey());
+        jwkService.verifyJwt.mockResolvedValue(token({ azp: 'some-client' }));
+        await expect(
+          service.introspect(mockRealm, 'sa-token'),
+        ).resolves.toEqual({ active: false });
+      });
     });
 
     describe('token of an NHI-backed client (RFC 8705 NHI binding)', () => {

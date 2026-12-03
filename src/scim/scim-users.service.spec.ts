@@ -1,6 +1,7 @@
 import { ScimFilterParserService } from './filter-parser.service';
 import { getPatchOperations } from './patch-request';
 import { ScimException } from './scim-errors';
+import { LdapOperationError } from '../user-federation/ldap.client';
 import { ScimUsersService } from './scim-users.service';
 import { PasswordPolicyService } from '../password-policy/password-policy.service';
 import type { PrismaService } from '../prisma/prisma.service';
@@ -52,6 +53,7 @@ const hash = (password: string) => `hashed:${password}`;
 function setup(
   user: Record<string, unknown> = makeUser(),
   realmOverrides: Record<string, unknown> = {},
+  ldapWrite?: unknown,
 ) {
   let stored: Record<string, unknown> = { ...user };
   const history: Array<{ passwordHash: string }> = [];
@@ -116,6 +118,7 @@ function setup(
     passwords as unknown as PasswordVerificationService,
     policy,
     bruteForce as unknown as BruteForceService,
+    ldapWrite as never,
   );
   return {
     service,
@@ -640,5 +643,143 @@ describe('ScimUsersService federated (LDAP) users', () => {
     >;
     expect(data).toEqual({ firstName: 'Janet' });
     expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+});
+
+describe('ScimUsersService and a WRITABLE LDAP provider', () => {
+  const federated = (overrides: Record<string, unknown> = {}) =>
+    makeUser({
+      federationLink: 'ldap-provider-1',
+      federationExternalId: 'uuid-jdoe',
+      passwordHash: null,
+      ...overrides,
+    });
+  const ref = {
+    id: 'user-1',
+    username: 'jdoe',
+    federationLink: 'ldap-provider-1',
+    federationExternalId: 'uuid-jdoe',
+  };
+  const ldap = () => ({
+    writableProvider: jest.fn().mockResolvedValue({ id: 'ldap-provider-1' }),
+    verifyPassword: jest.fn().mockResolvedValue(false),
+    writePassword: jest.fn().mockResolvedValue(true),
+    renameEntry: jest.fn().mockResolvedValue(null),
+    createEntry: jest.fn().mockResolvedValue(null),
+  });
+
+  it('sets a PATCHed password in LDAP, never as a local hash, and signs the user out', async () => {
+    const ldapWrite = ldap();
+    const { service, prisma, sessions, bruteForce } = setup(
+      federated(),
+      {},
+      ldapWrite,
+    );
+    await service.patch(
+      realm,
+      'user-1',
+      ops([{ op: 'replace', path: 'password', value: 'N3w-password' }]),
+    );
+    expect(ldapWrite.writePassword).toHaveBeenCalledWith(ref, 'N3w-password');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).toHaveBeenCalled();
+    expect(bruteForce.resetFailures).toHaveBeenCalledWith(realm.id, 'user-1');
+  });
+
+  it('treats the directory’s current password as no change (Okta sends it on every PUT)', async () => {
+    const ldapWrite = ldap();
+    ldapWrite.verifyPassword.mockResolvedValue(true);
+    const { service, sessions } = setup(federated(), {}, ldapWrite);
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      name: { givenName: 'Jane', familyName: 'Doe' },
+      emails: [{ value: 'jdoe@example.com', primary: true }],
+      password: 'Current-passw0rd',
+    });
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+    expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+
+  it('checks the realm policy, and changes nothing when LDAP refuses (502)', async () => {
+    const ldapWrite = ldap();
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    const weak = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: 'password', value: 'no-digits-here' }]),
+      ),
+    );
+    expect(weak).toMatchObject({ status: 400, scimType: 'invalidValue' });
+    expect(ldapWrite.writePassword).not.toHaveBeenCalled();
+
+    ldapWrite.writePassword.mockRejectedValue(
+      new LdapOperationError(
+        'write',
+        'constraint violation (LDAP result 19)',
+        19,
+      ),
+    );
+    const refused = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([
+          { op: 'replace', path: 'title', value: 'Engineer' },
+          { op: 'replace', path: 'password', value: 'N3w-password' },
+        ]),
+      ),
+    );
+    expect(refused.status).toBe(502);
+    expect(refused.detail).toContain('constraint violation');
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('renames the entry first, and back when the local rename fails', async () => {
+    const ldapWrite = ldap();
+    const undo = jest.fn().mockResolvedValue(undefined);
+    ldapWrite.renameEntry.mockResolvedValue({ undo });
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    prisma.user.update.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.patch(
+        realm,
+        'user-1',
+        ops([{ op: 'replace', path: 'userName', value: 'jane.doe' }]),
+      ),
+    ).rejects.toThrow('db down');
+    expect(ldapWrite.renameEntry).toHaveBeenCalledWith(ref, 'jane.doe');
+    expect(undo).toHaveBeenCalled();
+  });
+
+  it('creates a user in LDAP first when the provider syncs registrations', async () => {
+    const ldapWrite = ldap();
+    ldapWrite.createEntry.mockResolvedValue({
+      federationId: 'ldap-provider-1',
+      externalId: 'uuid-new',
+      dn: 'uid=nina,ou=people',
+      undo: jest.fn(),
+    });
+    const { service, prisma } = setup(makeUser(), {}, ldapWrite);
+    await service.create(realm, {
+      schemas: [],
+      userName: 'nina',
+      password: 'N1na-password',
+    });
+    expect(ldapWrite.createEntry).toHaveBeenCalledWith(
+      realm.id,
+      expect.objectContaining({ username: 'nina' }),
+      'N1na-password',
+    );
+    const data = prisma.user.create.mock.calls[0][0].data as Record<
+      string,
+      unknown
+    >;
+    expect(data).toMatchObject({
+      federationLink: 'ldap-provider-1',
+      federationExternalId: 'uuid-new',
+    });
+    expect(data).not.toHaveProperty('passwordHash');
   });
 });

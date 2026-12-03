@@ -54,16 +54,22 @@ export interface CreateNhiCredentialDto
   tlsAuthMode?: NhiTlsAuthMode;
   /** The certificate only; a private key is refused. */
   certificatePem?: string;
-  /** JWT: exactly one of publicKeyPem, jwks and jwksUri. */
+  /** JWT: exactly one of publicKeyPem, jwks, jwksUri and jwksFromIssuer. */
   publicKeyPem?: string;
   jwks?: { keys: Record<string, unknown>[] };
   jwksUri?: string;
+  /** JWT: find the jwksUri by OpenID Connect discovery of jwtIssuer, when created. */
+  jwksFromIssuer?: boolean;
   /** JWT: RS256, PS256 or ES256; any of them when unset. */
   jwtSigningAlgorithm?: string;
   /** JWT: the iss the assertion must carry; the identity's id when unset. */
   jwtIssuer?: string;
   /** JWT: the aud the assertion must carry; the realm's issuer or token endpoint when unset. */
   jwtAudience?: string;
+  /** JWT: the sub the assertion carries (needs jwtIssuer); the identity's id when unset. */
+  jwtSubject?: string;
+  /** JWT: how far ahead exp may be, in seconds (60 to 86400); 300 when unset. */
+  jwtMaxAssertionLifetime?: number;
 }
 
 export interface RotateNhiCredentialDto

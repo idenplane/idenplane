@@ -556,6 +556,11 @@ export interface UserFederation {
   importEnabled: boolean;
   /** READ_ONLY | WRITABLE (writes profile and password changes to LDAP). */
   editMode: string;
+  /**
+   * With WRITABLE: new users get an LDAP entry, and deleting or renaming a
+   * linked user deletes or renames it (Keycloak's "sync registrations").
+   */
+  syncRegistrations?: boolean;
   /** disable | ignore: what a full sync does with users gone from LDAP. */
   removeMissing?: string;
   pageSize?: number;

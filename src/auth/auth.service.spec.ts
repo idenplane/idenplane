@@ -625,6 +625,42 @@ describe('AuthService', () => {
         ).not.toHaveBeenCalled();
       });
 
+      it('applies to a user renamed in LDAP, signing in with the new name', async () => {
+        setupValidClient();
+        prisma.user.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue([]);
+        type Hooks = {
+          beforePasswordCheck: (u: unknown) => Promise<void> | void;
+          onWrongPassword: (u: unknown) => Promise<unknown>;
+        };
+        const renamed = (authenticated: boolean) =>
+          userFederationService.authenticateViaFederation.mockImplementation(
+            async (_r: string, _u: string, _p: string, hooks: Hooks) => {
+              await hooks.beforePasswordCheck(ldapUser);
+              if (!authenticated) await hooks.onWrongPassword(ldapUser);
+              return { authenticated, userId: ldapUser.id };
+            },
+          );
+
+        bruteForceService.checkLocked.mockReturnValue({ locked: true });
+        renamed(true);
+        await expectOAuthError(
+          passwordGrant('placeholder-right'),
+          'invalid_grant',
+          400,
+        );
+        expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
+
+        bruteForceService.checkLocked.mockReturnValue({ locked: false });
+        renamed(false);
+        await passwordGrant('placeholder-wrong').catch(() => undefined);
+        expect(bruteForceService.recordFailure).toHaveBeenCalledWith(
+          realm,
+          ldapUser.id,
+          expect.anything(),
+        );
+      });
+
       it('is refused before the local password check', async () => {
         setupValidClient();
         prisma.user.findUnique.mockResolvedValue(dbUser);
@@ -1294,6 +1330,31 @@ describe('AuthService', () => {
 
       await expect(exchange()).rejects.toThrow('db down');
     });
+
+    it('puts a requested resource server in aud (RFC 8707), so it may introspect the token', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        { resourceIdentifier: 'https://api.example.com' },
+      ]);
+
+      await exchange({ resource: 'https://api.example.com' });
+
+      expect(claims()).toMatchObject({
+        aud: 'https://api.example.com',
+        azp: 'service-account:sa-1',
+        client_id: 'service-account:sa-1',
+      });
+    });
+
+    it('refuses a resource that is no resource server of the realm (invalid_target)', async () => {
+      prisma.client.findMany.mockResolvedValue([]);
+
+      await expectOAuthError(
+        exchange({ resource: 'https://elsewhere.example.com' }),
+        'invalid_target',
+        400,
+      );
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
   });
 
   describe('NHI credential grants (NhiTokenService)', () => {
@@ -1387,6 +1448,113 @@ describe('AuthService', () => {
         '203.0.113.7',
         'Basic eDp5',
       );
+    });
+
+    describe('an NHI client authenticated with a certificate credential', () => {
+      const deviceClient = {
+        id: 'device-row',
+        clientId: 'nhi-device',
+        realmId: realm.id,
+        enabled: true,
+        nhiIdentityId: 'nhi-1',
+        serviceAccountUserId: null,
+      };
+      const binding = {
+        x5tS256: 'thumb',
+        refreshToken: false,
+        claims: { nhi_cid: 'cert-1' },
+      };
+      let granted: jest.Mock;
+      const request = (extra: Record<string, string> = {}) =>
+        service.handleTokenRequest(
+          realm,
+          { grant_type: 'client_credentials', ...extra },
+          '203.0.113.7',
+        );
+      const claims = () =>
+        jwkService.signJwt.mock.calls[0][0] as Record<string, unknown>;
+
+      beforeEach(() => {
+        setupSigningKey();
+        granted = jest.fn();
+        (nhiTokens as any).certificateGrant = jest.fn().mockResolvedValue({
+          scopes: ['orders:read'],
+          resources: [],
+          granted,
+        });
+        jest
+          .spyOn(service as any, 'validateClientForTokens')
+          .mockResolvedValue({ client: deviceClient, binding });
+      });
+
+      it("runs the identity's checks, then signs a bound token with its scopes and records the grant", async () => {
+        const result = await request({ scope: 'orders:read' });
+
+        expect((nhiTokens as any).certificateGrant).toHaveBeenCalledWith(
+          realm,
+          deviceClient,
+          'cert-1',
+          expect.objectContaining({ scope: 'orders:read' }),
+          '203.0.113.7',
+        );
+        expect(result).toEqual({
+          access_token: FAKE_ACCESS_TOKEN,
+          token_type: 'Bearer',
+          expires_in: realm.accessTokenLifespan,
+          scope: 'orders:read',
+        });
+        expect(claims()).toMatchObject({
+          sub: 'device-row',
+          aud: 'nhi-device',
+          azp: 'nhi-device',
+          scope: 'orders:read',
+          cnf: { 'x5t#S256': 'thumb' },
+          nhi_cid: 'cert-1',
+        });
+        expect(granted).toHaveBeenCalledTimes(1);
+        // The NHI grant records the CLIENT_LOGIN event, with the identity.
+        expect(events.recordLoginEvent).not.toHaveBeenCalled();
+      });
+
+      it('puts the resources the checks resolved in aud', async () => {
+        (nhiTokens as any).certificateGrant.mockResolvedValue({
+          scopes: [],
+          resources: ['https://api.example.com'],
+          granted,
+        });
+
+        const result = await request({ resource: 'https://api.example.com' });
+
+        expect(claims()).toMatchObject({ aud: 'https://api.example.com' });
+        expect(claims()).not.toHaveProperty('scope');
+        expect(result.scope).toBeUndefined();
+      });
+
+      it('signs nothing when the checks refuse', async () => {
+        (nhiTokens as any).certificateGrant.mockRejectedValue(
+          new OAuthTokenError('unauthorized_client', 'not from there'),
+        );
+
+        await expectOAuthError(request(), 'unauthorized_client', 400);
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+        expect(granted).not.toHaveBeenCalled();
+      });
+
+      it('fails closed without the NHI module or without a certificate', async () => {
+        (service as any).validateClientForTokens.mockResolvedValue({
+          client: deviceClient,
+          binding: null,
+        });
+        await expectOAuthError(request(), 'unauthorized_client', 400);
+
+        (service as any).nhiTokens = undefined;
+        (service as any).validateClientForTokens.mockResolvedValue({
+          client: deviceClient,
+          binding,
+        });
+        await expectOAuthError(request(), 'unauthorized_client', 400);
+        expect(jwkService.signJwt).not.toHaveBeenCalled();
+      });
     });
   });
 

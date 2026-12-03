@@ -33,6 +33,8 @@ import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
+import { nhiIdentityIdOfSubject } from '../nhi/nhi-token-grants.js';
+import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
 
 /**
  * The `error_description` introspection and revocation have always sent for
@@ -95,6 +97,19 @@ function audienceList(aud: unknown): string[] {
 }
 
 /**
+ * Whether a token's `azp` or `aud` value is the subject of an NHI identity
+ * (`nhi:<id>`) or a service account (`service-account:<id>`) rather than a
+ * client: those tokens have no OAuth client of their own, and a client whose
+ * client_id happens to be spelled the same is not theirs.
+ */
+function isNonClientSubject(value: string): boolean {
+  return (
+    nhiIdentityIdOfSubject(value) !== null ||
+    serviceAccountIdOfSubject(value) !== null
+  );
+}
+
+/**
  * Whether the authenticated `caller` may see an active token's details
  * (RFC 7662 §4: the server decides which clients may introspect which
  * tokens):
@@ -106,6 +121,13 @@ function audienceList(aud: unknown): string[] {
  *   RFC 8707 `resource` put it there). This one must authenticate with a
  *   credential (a secret or a certificate), not a bare client_id, since it
  *   is not the token's own client.
+ *
+ * A token an NHI identity got with an API_KEY or JWT credential, or a
+ * service account with an API key (`azp` `nhi:<id>` or
+ * `service-account:<id>`), has no client of its own: only a resource server
+ * it names in `aud` (the token request's RFC 8707 `resource`) may
+ * introspect it. A client whose client_id is spelled like such a subject
+ * is never taken for one.
  */
 export function mayIntrospect(
   token: Record<string, unknown>,
@@ -116,13 +138,19 @@ export function mayIntrospect(
   const azp = typeof token['azp'] === 'string' ? token['azp'] : undefined;
   const aud = audienceList(token['aud']);
   const issuedTo = azp ? [azp] : aud;
-  if (issuedTo.length === 0 || issuedTo.includes(caller.clientId)) return true;
+  if (issuedTo.length === 0) return true;
+  if (
+    !isNonClientSubject(caller.clientId) &&
+    issuedTo.includes(caller.clientId)
+  ) {
+    return true;
+  }
 
   if (caller.method === 'none') return false;
   const names = [caller.clientId, caller.client.resourceIdentifier].filter(
     (n): n is string => !!n,
   );
-  return aud.some((a) => names.includes(a));
+  return aud.some((a) => !isNonClientSubject(a) && names.includes(a));
 }
 
 @ApiTags('Tokens')
