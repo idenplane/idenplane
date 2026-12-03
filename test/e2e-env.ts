@@ -58,3 +58,9 @@ process.env['WEBHOOK_RETRY_DELAYS_MS'] =
 // exercises the delivery pipeline, not the blocklist.
 process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] =
   process.env['WEBHOOK_ALLOW_PRIVATE_TARGETS'] ?? 'true';
+
+// Dynamic client registration has its own per-IP limit (default 20 a
+// minute). The registration specs register more clients than that from the
+// one loopback address; raise it for the test run only.
+process.env['CLIENT_REGISTRATION_RATE_LIMIT'] =
+  process.env['CLIENT_REGISTRATION_RATE_LIMIT'] ?? '1000000';

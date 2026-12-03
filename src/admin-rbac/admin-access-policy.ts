@@ -1,6 +1,7 @@
 import type { AdminRolesOptions } from '../common/decorators/require-admin-roles.decorator.js';
 import type { AdminRoutePolicy } from './admin-route-policy.js';
 import { ACR_MFA, ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
+import { keyCoversRealm, type ApiKeyScope } from './admin-permissions.js';
 
 export const SUPER_ADMIN = 'super-admin';
 export const REALM_ADMIN = 'realm-admin';
@@ -18,7 +19,10 @@ export const MASTER_REALM = 'master';
  * the database (roles and realm assignments), not from the token.
  */
 export interface AdminPrincipal {
-  /** `api-key`: the static admin API key or a session minted from it. */
+  /**
+   * `api-key`: the static admin API key, a session minted from it, or a
+   * scoped admin API key (then `apiKey` is set).
+   */
   kind: 'user' | 'api-key';
   userId: string;
   username: string | null;
@@ -35,6 +39,11 @@ export interface AdminPrincipal {
    * Always false for the API key.
    */
   mfaEnrolled?: boolean;
+  /**
+   * A scoped admin API key: its permissions and realms decide every request
+   * (`decideKeyAccess`), not roles. `roles` is empty for one.
+   */
+  apiKey?: ApiKeyScope;
 }
 
 export type AdminAccess = 'read' | 'write';
@@ -87,6 +96,7 @@ export function canReadRealm(
   principal: AdminPrincipal,
   realm: ResolvedRealm,
 ): boolean {
+  if (principal.apiKey) return keyCoversRealm(principal.apiKey, realm);
   if (isSuperAdmin(principal)) return true;
   if (realm.id === null) return false;
   if (principal.roles.includes(VIEW_ONLY)) return true;

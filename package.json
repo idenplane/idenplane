@@ -1,6 +1,6 @@
 {
   "name": "idenplane",
-  "version": "0.23.0",
+  "version": "0.24.0",
   "description": "",
   "author": "",
   "private": true,
@@ -131,5 +131,8 @@
   },
   "prisma": {
     "seed": "ts-node prisma/seed.ts"
+  },
+  "optionalDependencies": {
+    "@aws-sdk/client-kms": "^3.1184.0"
   }
 }

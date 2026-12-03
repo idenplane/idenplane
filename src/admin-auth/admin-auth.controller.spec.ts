@@ -305,4 +305,76 @@ describe('AdminAuthController', () => {
       await expect(controller.getMe(req)).rejects.toThrow('Not authenticated');
     });
   });
+
+  describe('getPermissions (who am I, in permissions)', () => {
+    const principal = (roles: string[]) => ({
+      kind: 'user',
+      userId: 'user-1',
+      username: 'sample-admin',
+      roles,
+      realmIds: new Set<string>(),
+    });
+
+    it('gives a scoped key exactly its own scope', async () => {
+      principals.realmNames.mockResolvedValue(['realm-a']);
+      const req = {
+        adminPrincipal: {
+          kind: 'api-key',
+          userId: 'api-key:key-1',
+          username: null,
+          roles: [],
+          realmIds: new Set(['id-a']),
+          apiKey: {
+            id: 'key-1',
+            name: 'mcp',
+            permissions: new Set(['users:write', 'groups:read']),
+            allRealms: false,
+            realmIds: new Set(['id-a']),
+            allowedIps: ['203.0.113.0/24'],
+            expiresAt: new Date('2027-01-01T00:00:00Z'),
+          },
+        },
+      } as any;
+      expect(await controller.getPermissions(req)).toEqual({
+        kind: 'api-key',
+        scoped: true,
+        apiKey: {
+          id: 'key-1',
+          name: 'mcp',
+          expiresAt: '2027-01-01T00:00:00.000Z',
+          allowedIps: ['203.0.113.0/24'],
+        },
+        permissions: ['users:read', 'users:write', 'groups:read'],
+        allRealms: false,
+        realms: ['realm-a'],
+      });
+    });
+
+    it('gives a super-admin (and the static key) every permission everywhere', async () => {
+      const res = await controller.getPermissions({
+        adminPrincipal: principal(['super-admin']),
+      } as any);
+      expect(res.scoped).toBe(false);
+      expect(res.allRealms).toBe(true);
+      expect(res.permissions).toContain('api-keys:write');
+      expect(res.permissions).toContain('system:write');
+    });
+
+    it('gives view-only every read and nothing else', async () => {
+      const res = await controller.getPermissions({
+        adminPrincipal: principal(['view-only']),
+      } as any);
+      expect(res.permissions.every((p: string) => p.endsWith(':read'))).toBe(
+        true,
+      );
+      expect(res.permissions).toContain('users:read');
+      expect(res.allRealms).toBe(true);
+    });
+
+    it('needs a resolved admin', async () => {
+      await expect(controller.getPermissions({} as any)).rejects.toThrow(
+        UnauthorizedException,
+      );
+    });
+  });
 });

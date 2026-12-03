@@ -2,6 +2,7 @@ import { http, HttpResponse } from 'msw';
 import { makeRealm, makeUser, makeClient, makeLoginEvent, makeAdminEvent, makeStats, makeFailedLoginHeatmap, makeAuthFlow, makeFlowBindings, makeUpgradeAuditEntry, makePreUpgradeValidationResult, makeUpgradeHealthResult, makeRollbackCapability, makeNhiIdentity, makeConsentCategory,
   makeProxyApplication,
   makeProxyApplicationView,
+  makeInitialAccessToken,
 } from './data';
 
 const BASE = '/admin';
@@ -54,6 +55,24 @@ export const handlers = [
       },
     ]);
   }),
+
+  // Scoped admin API keys
+  http.get(`${BASE}/api-keys`, () =>
+    HttpResponse.json([
+      {
+        id: 'key-1', name: 'mcp-reader', keyPrefix: 'iak_0a1b2c3d4e5f_', permissions: ['users:read', 'groups:read'],
+        allRealms: false, realms: ['test-realm'], allowedIps: ['203.0.113.0/24'], expiresAt: null,
+        lastUsedAt: '2026-11-30T10:00:00.000Z', createdAt: '2026-11-01T10:00:00.000Z', createdBy: 'admin-1',
+        revokedAt: null, status: 'active',
+      },
+      {
+        id: 'key-2', name: 'old-ci', keyPrefix: 'iak_ffeeddccbbaa_', permissions: ['clients:write'],
+        allRealms: true, realms: [], allowedIps: [], expiresAt: null, lastUsedAt: null,
+        createdAt: '2026-10-01T10:00:00.000Z', createdBy: 'api-key:admin', revokedAt: '2026-10-02T10:00:00.000Z',
+        status: 'revoked',
+      },
+    ]),
+  ),
 
   // Admin console MFA
   http.get(`${BASE}/admin-mfa/policy`, () =>
@@ -168,6 +187,31 @@ export const handlers = [
   }),
 
   http.delete(`${BASE}/realms/:name/clients/:id`, () => {
+    return new HttpResponse(null, { status: 204 });
+  }),
+
+  // Initial access tokens (dynamic client registration)
+  http.get(`${BASE}/realms/:name/clients-initial-access`, () => {
+    return HttpResponse.json([makeInitialAccessToken()]);
+  }),
+
+  http.post(`${BASE}/realms/:name/clients-initial-access`, async ({ request }) => {
+    const body = (await request.json()) as { expiration?: number; count?: number };
+    return HttpResponse.json(
+      {
+        ...makeInitialAccessToken({
+          id: 'iat-new',
+          count: body.count ?? 1,
+          remainingCount: body.count ?? 1,
+          expiration: body.expiration ?? 86400,
+        }),
+        token: 'iat-token-value',
+      },
+      { status: 201 },
+    );
+  }),
+
+  http.delete(`${BASE}/realms/:name/clients-initial-access/:id`, () => {
     return new HttpResponse(null, { status: 204 });
   }),
 

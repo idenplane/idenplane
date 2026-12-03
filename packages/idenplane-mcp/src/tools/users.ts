@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const UserSchema = z.object({
@@ -24,7 +24,8 @@ export type User = z.infer<typeof UserSchema>;
 export type UserListResponse = z.infer<typeof UserListResponseSchema>;
 
 /**
- * Registers user MCP tools on `server`:
+ * Registers user MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_users` (read-only) — List users in a realm with optional search and pagination.
  * - `get_user` (read-only) — Get full details for a specific user by ID.
@@ -32,8 +33,8 @@ export type UserListResponse = z.infer<typeof UserListResponseSchema>;
  * - `set_user_roles` (`[WRITE]`) — Replace a user's complete set of realm roles,
  *   removing existing assignments not in the given list (an empty array strips all roles).
  */
-export function registerUserTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('users:read').registerTool(
     'list_users',
     {
       description:
@@ -67,7 +68,7 @@ export function registerUserTools(server: McpServer, client: IdenplaneClient): v
     },
   );
 
-  server.registerTool(
+  gate.needs('users:read').registerTool(
     'get_user',
     {
       description: 'Get full details for a specific user by their ID.',
@@ -84,7 +85,7 @@ export function registerUserTools(server: McpServer, client: IdenplaneClient): v
     },
   );
 
-  server.registerTool(
+  gate.needs('users:write').registerTool(
     'create_user',
     {
       description:
@@ -117,7 +118,7 @@ export function registerUserTools(server: McpServer, client: IdenplaneClient): v
     },
   );
 
-  server.registerTool(
+  gate.needs('users:write').registerTool(
     'set_user_roles',
     {
       description:

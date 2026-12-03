@@ -8,6 +8,7 @@ import {
   type AdminRole,
 } from './admin-access-policy.js';
 import type { AdminRouteEntry } from './admin-route-inventory.js';
+import { routePermission } from './admin-permissions.js';
 
 /** What each kind of admin gets on a route, worked out by the real policy. */
 export interface AccessMatrixRow {
@@ -22,6 +23,8 @@ export interface AccessMatrixRow {
   /** In any other realm. */
   realmAdminOutOfScope: boolean;
   viewOnly: boolean;
+  /** What a scoped admin API key needs (admin-permissions.ts). */
+  keyPermission: string;
 }
 
 const IN_SCOPE = { id: 'realm-a-id', name: 'realm-a' };
@@ -46,7 +49,21 @@ export function accessMatrix(entries: AdminRouteEntry[]): AccessMatrixRow[] {
       entry.policy.scope.kind === 'realm'
         ? `realm (:${entry.policy.scope.param})`
         : entry.policy.scope.kind;
+    const route = routePermission(
+      entry.method,
+      entry.paths,
+      entry.policy.scope,
+    );
+    const keyPermission =
+      route.kind === 'permission'
+        ? `${route.resource}:${access}`
+        : route.kind === 'self'
+          ? 'any key'
+          : route.kind === 'admin-user-only'
+            ? 'admin users only'
+            : 'none (refused)';
     return {
+      keyPermission,
       controller: entry.controller,
       method: entry.method,
       path: entry.paths.join(', '),
@@ -67,12 +84,12 @@ export function accessMatrix(entries: AdminRouteEntry[]): AccessMatrixRow[] {
 export function accessMatrixMarkdown(rows: AccessMatrixRow[]): string {
   const mark = (v: boolean) => (v ? 'yes' : 'no');
   const lines = [
-    '| Controller | Method | Path | Policy | super-admin | API key | realm-admin (own realm) | realm-admin (other realm) | view-only |',
-    '|---|---|---|---|---|---|---|---|---|',
+    '| Controller | Method | Path | Policy | super-admin | API key | realm-admin (own realm) | realm-admin (other realm) | view-only | scoped key needs |',
+    '|---|---|---|---|---|---|---|---|---|---|',
   ];
   for (const r of rows) {
     lines.push(
-      `| ${r.controller} | ${r.method} | \`${r.path}\` | ${r.scope} | ${mark(r.superAdmin)} | ${mark(r.apiKey)} | ${mark(r.realmAdminInScope)} | ${mark(r.realmAdminOutOfScope)} | ${mark(r.viewOnly)} |`,
+      `| ${r.controller} | ${r.method} | \`${r.path}\` | ${r.scope} | ${mark(r.superAdmin)} | ${mark(r.apiKey)} | ${mark(r.realmAdminInScope)} | ${mark(r.realmAdminOutOfScope)} | ${mark(r.viewOnly)} | ${r.keyPermission} |`,
     );
   }
   return lines.join('\n');

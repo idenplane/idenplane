@@ -1,0 +1,137 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "pageTitleOrganizationSso"}}</h2>
+<p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{orgName}} &middot; {{msg "orgAdminSsoIntro"}}</p>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="register">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoRegister"}}</h3>
+  <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoRedirectUri"}}</div>
+  <code id="sp-redirect-uri" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.redirectUri}}</code>
+  <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoSpEntityId"}}</div>
+  <code id="sp-entity-id" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.entityId}}</code>
+  <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoAcsUrl"}}</div>
+  <code id="sp-acs-url" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.acsUrl}}</code>
+  <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoSpMetadata"}}</div>
+  <code id="sp-metadata-url" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{sp.metadataUrl}}</code>
+</div>
+
+{{#if connection}}
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="current">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoCurrent"}}</h3>
+  <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="font-weight: 500; color: #111827;">{{msg "orgSsoProtocol"}}: {{#if isOidc}}{{msg "orgSsoOidc"}}{{/if}}{{#if isSaml}}{{msg "orgSsoSaml"}}{{/if}}
+      {{#if connection.enabled}}<span style="font-size: 0.7rem; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOn"}}</span>{{else}}<span style="font-size: 0.7rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOff"}}</span>{{/if}}
+    </div>
+    {{#if isOidc}}
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoIssuer"}}</div>
+    <code dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{connection.issuer}}</code>
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoClientId"}}</div>
+    <code dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{connection.clientId}}</code>
+    {{/if}}
+    {{#if isSaml}}
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoIdpEntityId"}}</div>
+    <code dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{connection.entityId}}</code>
+    {{/if}}
+    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.75rem;">
+      <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/test" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{csrfToken}}">
+        <button type="submit" style="background: none; border: 1px solid #d1d5db; color: #374151; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "orgSsoTest"}}</button>
+      </form>
+      <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/enabled" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{csrfToken}}">
+        {{#if connection.enabled}}
+        <button type="submit" style="background: none; border: 1px solid #d1d5db; color: #374151; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "orgSsoTurnOff"}}</button>
+        {{else}}
+        <input type="hidden" name="enabled" value="on">
+        <button type="submit" style="background: none; border: 1px solid #d1d5db; color: #374151; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "orgSsoTurnOn"}}</button>
+        {{/if}}
+      </form>
+      <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/delete" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{csrfToken}}">
+        <button type="submit" style="background: none; border: 1px solid #fca5a5; color: #dc2626; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;" data-confirm-msg="{{msg "orgSsoDeleteConfirm"}}">{{msg "orgSsoDelete"}}</button>
+      </form>
+    </div>
+  </div>
+  <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoReplaces"}}</p>
+</div>
+{{/if}}
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="oidc">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoOidc"}}</h3>
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/oidc" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="discoveryUrl">{{msg "orgSsoDiscoveryUrl"}}</label>
+      <input type="url" id="discoveryUrl" name="discoveryUrl" required dir="ltr" placeholder="https://" value="{{connection.discoveryUrl}}">
+    </div>
+    <div class="form-group">
+      <label for="clientId">{{msg "orgSsoClientId"}}</label>
+      <input type="text" id="clientId" name="clientId" required maxlength="255" dir="ltr" value="{{connection.clientId}}" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label for="clientSecret">{{msg "orgSsoClientSecret"}}</label>
+      <input type="password" id="clientSecret" name="clientSecret" maxlength="2048" dir="ltr" autocomplete="new-password"{{#unless isOidc}} required{{/unless}}>
+      {{#if isOidc}}<p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoClientSecretKeep"}}</p>{{/if}}
+    </div>
+    <button type="submit" class="btn-primary">{{msg "orgSsoSaveOidc"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="saml">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoSaml"}}</h3>
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/saml" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="metadataUrl">{{msg "orgSsoMetadataUrl"}}</label>
+      <input type="url" id="metadataUrl" name="metadataUrl" dir="ltr" placeholder="https://" value="{{connection.metadataUrl}}">
+    </div>
+    <div class="form-group">
+      <label for="metadataXml">{{msg "orgSsoMetadataXml"}}</label>
+      <textarea id="metadataXml" name="metadataXml" rows="4" dir="ltr" style="width: 100%; font-family: monospace; font-size: 0.8rem;"></textarea>
+    </div>
+    <button type="submit" class="btn-primary">{{msg "orgSsoSaveSaml"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="routing">
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/sso/redirect" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-checkbox">
+      <input type="checkbox" id="ssoRedirect" name="ssoRedirect"{{#if ssoRedirect}} checked{{/if}}>
+      <label for="ssoRedirect">{{msg "orgSsoRedirect"}}</label>
+    </div>
+    {{#unless hasVerifiedDomains}}<p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoRedirectNeedsDomain"}}</p>{{/unless}}
+    <button type="submit" class="btn-primary">{{msg "orgAdminSave"}}</button>
+  </form>
+</div>
+
+{{#if otherConnections}}
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="other-connections">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgSsoOthers"}}</h3>
+  {{#each otherConnections}}
+  <div style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="font-weight: 500; color: #111827;">{{this.name}} <span style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">({{this.type}})</span>
+      {{#if this.enabled}}<span style="font-size: 0.7rem; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOn"}}</span>{{else}}<span style="font-size: 0.7rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOff"}}</span>{{/if}}
+    </div>
+  </div>
+  {{/each}}
+</div>
+{{/if}}
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account/organizations/{{slug}}" style="color: #4f46e5; text-decoration: none;">{{msg "orgAdminBack"}}</a>
+</p>
+
+<script nonce="{{scriptNonce}}">
+  document.querySelectorAll('button[data-confirm-msg]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      if (!confirm(btn.getAttribute('data-confirm-msg'))) { e.preventDefault(); }
+    });
+  });
+</script>

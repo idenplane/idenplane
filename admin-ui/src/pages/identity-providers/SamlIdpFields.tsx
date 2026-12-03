@@ -91,6 +91,9 @@ export default function SamlIdpFields({
           <CopyField id="saml-sp-entity" label="SP entity ID (audience)" value={sp.entityId} />
           <CopyField id="saml-sp-acs" label="ACS URL (reply URL)" value={sp.acsUrl} />
         </div>
+        {form.sloUrl.trim() && sp.sloUrl && (
+          <CopyField id="saml-sp-slo" label="SP single logout URL" value={sp.sloUrl} />
+        )}
       </div>
 
       {/* Metadata import */}
@@ -257,7 +260,25 @@ export default function SamlIdpFields({
             className={INPUT}
             disabled={disabled}
           />
-          <p className="mt-1 text-xs text-subtle">Stored only: SAML single logout is not supported yet.</p>
+          <p className="mt-1 text-xs text-subtle">
+            Set it to sign users out at the IdP when they sign out of Idenplane, and to accept the IdP’s own logout
+            requests (signed). Register the SLO URL above at the IdP.
+          </p>
+        </div>
+        <div>
+          <label htmlFor="saml-sloBinding" className={LABEL}>
+            Logout binding
+          </label>
+          <select
+            id="saml-sloBinding"
+            value={form.sloBinding}
+            onChange={(e) => set('sloBinding', e.target.value as SamlForm['sloBinding'])}
+            className={INPUT}
+            disabled={disabled}
+          >
+            <option value="redirect">HTTP-Redirect</option>
+            <option value="post">HTTP-POST</option>
+          </select>
         </div>
       </div>
 
@@ -305,7 +326,36 @@ export default function SamlIdpFields({
           <span className="text-sm text-muted">Accept SHA-1 signatures (not recommended)</span>
         </label>
         <p className="text-xs text-subtle">
-          Whatever is chosen, a response is only accepted when a valid signature by a listed certificate covers the assertion. Encrypted assertions are not supported.
+          Whatever is chosen, a response is only accepted when a valid signature by a listed certificate covers the assertion.
+        </p>
+      </div>
+
+      {/* Encryption */}
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-fg">Encryption</h3>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={form.wantAssertionsEncrypted}
+            onChange={(e) => set('wantAssertionsEncrypted', e.target.checked)}
+            className={CHECKBOX}
+            disabled={disabled}
+          />
+          <span className="text-sm text-muted">Require encrypted assertions</span>
+        </label>
+        <label className="flex items-center gap-2">
+          <input
+            type="checkbox"
+            checked={form.allowRsa15KeyTransport}
+            onChange={(e) => set('allowRsa15KeyTransport', e.target.checked)}
+            className={CHECKBOX}
+            disabled={disabled}
+          />
+          <span className="text-sm text-muted">Accept RSA 1.5 key transport (not recommended; only for IdPs without RSA-OAEP)</span>
+        </label>
+        <p className="text-xs text-subtle">
+          Encrypted assertions are always accepted. The IdP encrypts to the encryption certificate in the SP metadata
+          (RSA-OAEP with AES-GCM or AES-CBC); the signature checks above apply to the decrypted assertion too.
         </p>
       </div>
 

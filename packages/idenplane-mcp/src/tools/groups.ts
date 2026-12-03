@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const GroupSchema = z.object({
@@ -14,7 +14,8 @@ const GroupSchema = z.object({
 export type Group = z.infer<typeof GroupSchema>;
 
 /**
- * Registers group MCP tools on `server`:
+ * Registers group MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_groups` (read-only) — List all groups defined in a realm.
  * - `get_group` (read-only) — Get full details for a specific group by ID.
@@ -24,8 +25,8 @@ export type Group = z.infer<typeof GroupSchema>;
  * - `add_group_member` (`[WRITE]`) — Add a user to a group.
  * - `remove_group_member` (`[WRITE]`) — Remove a user from a group.
  */
-export function registerGroupTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerGroupTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('groups:read').registerTool(
     'list_groups',
     {
       description: 'List all groups defined in a realm.',
@@ -41,7 +42,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('groups:read').registerTool(
     'get_group',
     {
       description: 'Get full details for a specific group by its ID.',
@@ -58,7 +59,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('groups:write').registerTool(
     'create_group',
     {
       description:
@@ -81,7 +82,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('groups:write').registerTool(
     'update_group',
     {
       description:
@@ -109,7 +110,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('groups:write').registerTool(
     'delete_group',
     {
       description: '[WRITE] Delete a group from a realm. This cannot be undone.',
@@ -126,7 +127,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('users:write').registerTool(
     'add_group_member',
     {
       description: '[WRITE] Add a user to a group.',
@@ -144,7 +145,7 @@ export function registerGroupTools(server: McpServer, client: IdenplaneClient): 
     },
   );
 
-  server.registerTool(
+  gate.needs('users:write').registerTool(
     'remove_group_member',
     {
       description: '[WRITE] Remove a user from a group.',

@@ -1,0 +1,185 @@
+{{#if success}}
+<div class="auth-success">{{success}}</div>
+{{/if}}
+
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{orgName}}</h2>
+<p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "orgAdminYourRole"}}: {{#if_eq role "owner"}}{{msg "orgRoleOwner"}}{{/if_eq}}{{#if_eq role "admin"}}{{msg "orgRoleAdmin"}}{{/if_eq}}{{#if_eq role "member"}}{{msg "orgRoleMember"}}{{/if_eq}}</p>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="settings">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgAdminSettings"}}</h3>
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/settings" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="displayName">{{msg "orgAdminDisplayName"}}</label>
+      <input type="text" id="displayName" name="displayName" value="{{displayName}}" maxlength="128">
+    </div>
+    <div class="form-group">
+      <label for="description">{{msg "orgAdminDescription"}}</label>
+      <input type="text" id="description" name="description" value="{{description}}" maxlength="1000">
+    </div>
+    <div class="form-group">
+      <label for="logoUrl">{{msg "orgAdminLogoUrl"}}</label>
+      <input type="url" id="logoUrl" name="logoUrl" value="{{logoUrl}}" dir="ltr" placeholder="https://">
+    </div>
+    <div class="form-group">
+      <label for="primaryColor">{{msg "orgAdminPrimaryColor"}}</label>
+      <input type="text" id="primaryColor" name="primaryColor" value="{{primaryColor}}" dir="ltr" placeholder="#2563eb" pattern="#[0-9a-fA-F]{6}">
+    </div>
+    <button type="submit" class="btn-primary">{{msg "orgAdminSave"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="security">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgAdminSecurity"}}</h3>
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/mfa" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-checkbox">
+      <input type="checkbox" id="requireMfa" name="requireMfa"{{#if requireMfa}} checked{{/if}}>
+      <label for="requireMfa">{{msg "orgAdminRequireMfa"}}</label>
+    </div>
+    <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminRequireMfaHint"}}</p>
+    <button type="submit" class="btn-primary">{{msg "orgAdminSave"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="members">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgAdminMembers"}}</h3>
+  {{#each members}}
+  <div class="org-member" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="font-weight: 500; color: #111827;">
+      {{this.username}}{{#if this.self}} ({{msg "orgAdminYou"}}){{/if}}
+      <span style="font-size: 0.7rem; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{#if_eq this.role "owner"}}{{msg "orgRoleOwner"}}{{/if_eq}}{{#if_eq this.role "admin"}}{{msg "orgRoleAdmin"}}{{/if_eq}}{{#if_eq this.role "member"}}{{msg "orgRoleMember"}}{{/if_eq}}</span>
+    </div>
+    {{#if this.name}}<div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{this.name}}</div>{{/if}}
+    {{#if this.email}}<div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;" dir="ltr">{{this.email}}</div>{{/if}}
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msgArgs "orgAdminJoined" this.joinedAt}}</div>
+    {{#if this.canManage}}
+    <div style="display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; align-items: center;">
+      <form method="POST" action="/realms/{{../realmName}}/account/organizations/{{../slug}}/members/role" style="display: flex; gap: 0.4rem; align-items: center; margin: 0;">
+        <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+        <input type="hidden" name="userId" value="{{this.userId}}">
+        <label for="role-{{this.userId}}" style="font-size: 0.8rem;">{{msg "orgAdminRole"}}</label>
+        <select id="role-{{this.userId}}" name="role" style="padding: 0.3rem 0.5rem; border: 1px solid #d1d5db; border-radius: 4px; font-size: 0.85rem;">
+          {{#if ../isOwner}}<option value="owner"{{#if_eq this.role "owner"}} selected{{/if_eq}}>{{msg "orgRoleOwner"}}</option>{{/if}}
+          <option value="admin"{{#if_eq this.role "admin"}} selected{{/if_eq}}>{{msg "orgRoleAdmin"}}</option>
+          <option value="member"{{#if_eq this.role "member"}} selected{{/if_eq}}>{{msg "orgRoleMember"}}</option>
+        </select>
+        <button type="submit" style="background: none; border: 1px solid #d1d5db; color: #374151; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "orgAdminChangeRole"}}</button>
+      </form>
+      <form method="POST" action="/realms/{{../realmName}}/account/organizations/{{../slug}}/members/remove" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+        <input type="hidden" name="userId" value="{{this.userId}}">
+        <button type="submit" style="background: none; border: 1px solid #fca5a5; color: #dc2626; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;" data-confirm-msg="{{msg "orgAdminRemoveConfirm"}}">{{msg "orgAdminRemove"}}</button>
+      </form>
+    </div>
+    {{/if}}
+  </div>
+  {{/each}}
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="invitations">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgAdminInvitations"}}</h3>
+  {{#each invitations}}
+  <div class="org-invitation" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+      <div style="min-width: 0;">
+        <div style="font-weight: 500; color: #111827;" dir="ltr" style="text-align: start;">{{this.email}}</div>
+        <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{#if_eq this.role "owner"}}{{msg "orgRoleOwner"}}{{/if_eq}}{{#if_eq this.role "admin"}}{{msg "orgRoleAdmin"}}{{/if_eq}}{{#if_eq this.role "member"}}{{msg "orgRoleMember"}}{{/if_eq}} &middot; {{#if this.expired}}<span style="font-size: 0.7rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminInviteExpired"}}</span>{{else}}{{msgArgs "orgAdminInviteExpires" this.expiresAt}}{{/if}}</div>
+      </div>
+      <form method="POST" action="/realms/{{../realmName}}/account/organizations/{{../slug}}/invitations/revoke" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+        <input type="hidden" name="invitationId" value="{{this.id}}">
+        <button type="submit" style="background: none; border: 1px solid #fca5a5; color: #dc2626; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;">{{msg "orgAdminRevoke"}}</button>
+      </form>
+    </div>
+  </div>
+  {{else}}
+  <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminNoInvitations"}}</p>
+  {{/each}}
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/invitations" class="auth-form" style="margin-top: 0.75rem;">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="inviteEmail">{{msg "orgAdminInviteEmail"}}</label>
+      <input type="email" id="inviteEmail" name="email" required maxlength="254" dir="ltr" autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label for="inviteRole">{{msg "orgAdminRole"}}</label>
+      <select id="inviteRole" name="role" style="padding: 0.3rem 0.5rem; border: 1px solid #d1d5db; border-radius: 4px; font-size: 0.85rem;">
+        <option value="member" selected>{{msg "orgRoleMember"}}</option>
+        <option value="admin">{{msg "orgRoleAdmin"}}</option>
+        {{#if canInviteOwner}}<option value="owner">{{msg "orgRoleOwner"}}</option>{{/if}}
+      </select>
+    </div>
+    <button type="submit" class="btn-primary">{{msg "orgAdminInviteSend"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="domains">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "orgAdminDomains"}}</h3>
+  <p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "orgAdminDomainsIntro"}}</p>
+  {{#each domains}}
+  <div class="org-domain" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <div style="display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;">
+      <div style="font-weight: 500; color: #111827;" dir="ltr">{{this.name}}</div>
+      <form method="POST" action="/realms/{{../realmName}}/account/organizations/{{../slug}}/domains/remove" style="margin: 0;">
+        <input type="hidden" name="_csrf" value="{{../csrfToken}}">
+        <input type="hidden" name="domain" value="{{this.name}}">
+        <button type="submit" style="background: none; border: 1px solid #fca5a5; color: #dc2626; border-radius: 4px; padding: 0.3rem 0.75rem; cursor: pointer; font-size: 0.85rem; white-space: nowrap;" data-confirm-msg="{{msg "orgAdminDomainRemoveConfirm"}}">{{msg "orgAdminRemove"}}</button>
+      </form>
+    </div>
+  </div>
+  {{else}}
+  <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminNoDomains"}}</p>
+  {{/each}}
+
+  {{#if pendingDomain}}
+  <div class="org-domain-challenge" style="background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 6px; padding: 0.75rem 1rem; margin-bottom: 0.5rem;">
+    <p style="margin: 0 0 0.5rem 0; font-size: 0.9rem;">{{msgArgs "orgAdminDomainInstructions" pendingDomain.domain}}</p>
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminDomainHost"}}</div>
+    <code id="dns-host" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{pendingDomain.host}}</code>
+    <div style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminDomainValue"}}</div>
+    <code id="dns-value" dir="ltr" style="display: block; font-family: monospace; word-break: break-all; background: #f3f4f6; padding: 0.4rem 0.5rem; border-radius: 4px; font-size: 0.8rem; text-align: start;">{{pendingDomain.value}}</code>
+    <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/domains/verify" class="auth-form" style="margin-top: 0.75rem;">
+      <input type="hidden" name="_csrf" value="{{csrfToken}}">
+      <input type="hidden" name="domain" value="{{pendingDomain.domain}}">
+      <button type="submit" class="btn-primary">{{msg "orgAdminDomainVerify"}}</button>
+    </form>
+  </div>
+  {{/if}}
+
+  <form method="POST" action="/realms/{{realmName}}/account/organizations/{{slug}}/domains" class="auth-form" style="margin-top: 0.75rem;">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="domain">{{msg "orgAdminDomainName"}}</label>
+      <input type="text" id="domain" name="domain" required maxlength="253" dir="ltr" placeholder="example.com">
+    </div>
+    <button type="submit" class="btn-secondary">{{msg "orgAdminDomainAdd"}}</button>
+  </form>
+</div>
+
+<div class="account-section" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid #e5e7eb;" id="sso">
+  <h3 style="font-size: 1rem; font-weight: 600; margin: 0 0 0.75rem 0; color: #111827;">{{msg "pageTitleOrganizationSso"}}</h3>
+  <p style="color: #6b7280; margin-bottom: 1rem; font-size: 0.9rem;">{{msg "orgAdminSsoIntro"}}</p>
+  <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgSsoStatus"}}:
+    {{#if sso}}{{#if sso.enabled}}<span style="font-size: 0.7rem; color: #1e40af; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOn"}}</span>{{else}}<span style="font-size: 0.7rem; color: #92400e; background: #fffbeb; border: 1px solid #fde68a; border-radius: 3px; padding: 0.1rem 0.35rem; margin-inline-start: 0.4rem;">{{msg "orgAdminSsoOff"}}</span>{{/if}}{{else}}{{msg "orgAdminSsoNone"}}{{/if}}
+  </p>
+  <a href="/realms/{{realmName}}/account/organizations/{{slug}}/sso" class="btn-secondary" style="display: block; text-align: center; text-decoration: none; padding: 0.6rem 0.75rem; margin-top: 0.5rem;">{{msg "orgAdminSsoConfigure"}}</a>
+</div>
+
+<p style="text-align: center; margin-top: 1.5rem;">
+  <a href="/realms/{{realmName}}/account/organizations" style="color: #4f46e5; text-decoration: none;">{{msg "orgAdminAllOrganizations"}}</a>
+  &middot;
+  <a href="/realms/{{realmName}}/account" style="color: #4f46e5; text-decoration: none;">{{msg "deleteAccountBack"}}</a>
+</p>
+
+<script nonce="{{scriptNonce}}">
+  document.querySelectorAll('button[data-confirm-msg]').forEach(function(btn) {
+    btn.addEventListener('click', function(e) {
+      if (!confirm(btn.getAttribute('data-confirm-msg'))) { e.preventDefault(); }
+    });
+  });
+</script>

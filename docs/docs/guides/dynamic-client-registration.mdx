@@ -1,0 +1,183 @@
+---
+id: dynamic-client-registration
+title: Dynamic Client Registration
+description: Let applications register themselves as OAuth clients of a realm (RFC 7591) and manage their registration (RFC 7592), within a policy the realm sets.
+---
+
+# Dynamic Client Registration
+
+With dynamic client registration an application creates its own OAuth client in a realm, instead of an admin creating it in the console. It sends its metadata (redirect URIs, grant types, how it authenticates) to the realm's registration endpoint and gets back a `client_id`, a client secret when it needs one, and a **registration access token** to read, change or delete its registration later.
+
+Idenplane implements [RFC 7591](https://www.rfc-editor.org/rfc/rfc7591) (registration) and [RFC 7592](https://www.rfc-editor.org/rfc/rfc7592) (the client configuration endpoint), at Keycloak's path, so Keycloak's client registration tools and libraries work unchanged:
+
+```
+POST   /realms/{realm}/clients-registrations/openid-connect              register
+GET    /realms/{realm}/clients-registrations/openid-connect/{client_id}  read
+PUT    /realms/{realm}/clients-registrations/openid-connect/{client_id}  update
+DELETE /realms/{realm}/clients-registrations/openid-connect/{client_id}  delete
+```
+
+Registration is **off in every realm** until an admin turns it on. While it is off the endpoint answers `403` and the discovery document has no `registration_endpoint`.
+
+## 1. Turn it on and set the policy
+
+In the admin console open **Realm settings → Client registration**. Or with the Admin API:
+
+```bash
+curl -s -X PUT "http://localhost:3000/admin/realms/my-realm" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "clientRegistrationEnabled": true,
+    "clientRegistrationRedirectHosts": ["app.example.com", "*.partners.example.com"],
+    "clientRegistrationGrantTypes": ["authorization_code", "refresh_token"],
+    "clientRegistrationAuthMethods": ["private_key_jwt", "client_secret_basic"],
+    "clientRegistrationScopes": []
+  }'
+```
+
+The realm's discovery document now has `registration_endpoint`.
+
+The policy limits what a registered client can be:
+
+| Setting | Default | What a registration may ask for |
+|---|---|---|
+| `clientRegistrationGrantTypes` | `authorization_code`, `refresh_token` | Grant types, from `authorization_code`, `refresh_token`, `client_credentials` and `urn:ietf:params:oauth:grant-type:device_code`. The password, implicit, token exchange and API key grants are never offered. |
+| `clientRegistrationRedirectHosts` | none | Hosts of redirect URIs and post-logout redirect URIs. `*.example.com` matches the subdomains of `example.com`, not `example.com` itself. With none listed, a registered client cannot have redirect URIs, so it cannot use `authorization_code`. Loopback hosts (`127.0.0.1`, `[::1]`, `localhost`) must be listed like any other. |
+| `clientRegistrationAuthMethods` | `private_key_jwt`, `client_secret_basic` | Token endpoint auth methods, from `private_key_jwt`, `client_secret_basic`, `client_secret_post` and `none` (a public client). Certificate-based methods (`tls_client_auth`) are not offered. |
+| `clientRegistrationScopes` | none | Realm client scopes the client may ask for in `scope`, besides the built-in OpenID Connect scopes (`openid`, `profile`, `email`, ...). |
+| `clientRegistrationOpen` | `false` | Registration without an initial access token. See [Open registration](#open-registration). |
+
+Whatever the policy, a registered client:
+
+- needs the user's **consent** (`requireConsent` is on): no admin vetted it, so its users decide;
+- gets **no roles**: no realm roles, no client roles and no admin or realm management access, also for the service account `client_credentials` gives it;
+- is marked **Dynamically registered** in the console and has `dynamicallyRegistered: true` in the Admin API. An admin can still edit or delete it there.
+
+Changing the policy does not change clients registered before; it applies to the next registration or update.
+
+## 2. Create an initial access token
+
+A registration needs an **initial access token** in the `Authorization` header. An admin creates one for each application (or each batch of registrations) and hands it over:
+
+```bash
+curl -s -X POST "http://localhost:3000/admin/realms/my-realm/clients-initial-access" \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H "Content-Type: application/json" \
+  -d '{"expiration": 86400, "count": 1}'
+```
+
+| Field | Default | Meaning |
+|---|---|---|
+| `expiration` | `86400` | Seconds the token can be used, 60 to 2592000 (30 days). |
+| `count` | `1` | How many clients it can register, 1 to 1000. |
+
+The response's `token` is shown once; only its SHA-256 hash is stored. `GET …/clients-initial-access` lists the tokens (with `remainingCount`, `expiresAt` and `expired`, never the token), and `DELETE …/clients-initial-access/{id}` revokes one. In the console: **Initial Access Tokens**.
+
+A registration the policy refuses does not use up the token.
+
+## 3. Register
+
+```bash
+curl -s -X POST "http://localhost:3000/realms/my-realm/clients-registrations/openid-connect" \
+  -H "Authorization: Bearer $INITIAL_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{
+    "client_name": "Partner portal",
+    "redirect_uris": ["https://app.example.com/callback"],
+    "grant_types": ["authorization_code", "refresh_token"],
+    "response_types": ["code"],
+    "token_endpoint_auth_method": "client_secret_basic"
+  }'
+```
+
+The `201` response (RFC 7591 §3.2.1) is the client's registration:
+
+```json
+{
+  "client_id": "8f0d7a52-3c2e-4f5e-9d61-0b6f2f6ad0c1",
+  "client_secret": "…",
+  "client_secret_expires_at": 0,
+  "client_id_issued_at": 1796256000,
+  "registration_access_token": "…",
+  "registration_client_uri": "http://localhost:3000/realms/my-realm/clients-registrations/openid-connect/8f0d7a52-3c2e-4f5e-9d61-0b6f2f6ad0c1",
+  "client_name": "Partner portal",
+  "redirect_uris": ["https://app.example.com/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "client_secret_basic"
+}
+```
+
+Store `client_secret` and `registration_access_token`: neither is shown again. The `client_id` is chosen by Idenplane.
+
+### What a registration may contain
+
+| Member | Rules |
+|---|---|
+| `redirect_uris`, `post_logout_redirect_uris` | Absolute `https` URIs (`http` only on a loopback host), on a host the policy lists, without a fragment, user information or wildcard. At most 20 each. `authorization_code` needs at least one redirect URI. |
+| `grant_types` | Default `authorization_code`. Each must be in the policy. A public client (`none`) cannot use `client_credentials`. |
+| `response_types` | Only `code`, with `authorization_code`. |
+| `token_endpoint_auth_method` | Default `client_secret_basic`. Must be in the policy. |
+| `jwks`, `jwks_uri` | For `private_key_jwt`, which needs exactly one of them. `jwks_uri` must be `https`; Idenplane fetches it once at registration, through the SSRF-safe HTTP client (private addresses refused), and refuses the registration if it does not answer with a valid JWK Set. |
+| `scope` | Space-separated. Built-in scopes, and realm client scopes the policy lists. The listed ones become the client's optional scopes. |
+| `client_name`, `client_uri`, `logo_uri`, `tos_uri`, `policy_uri`, `contacts`, `software_id`, `software_version` | Stored and returned. The URLs must be `https`. |
+
+Other members are ignored (RFC 7591 §2). Web origins (CORS) are not registered: an admin adds them to the client if a browser application needs them.
+
+### Errors
+
+Errors have the RFC 7591 §3.2.2 form, `{"error": "...", "error_description": "..."}`:
+
+| Status | `error` | When |
+|---|---|---|
+| `400` | `invalid_redirect_uri` | A redirect URI breaks the rules above or the policy. |
+| `400` | `invalid_client_metadata` | Any other member breaks the rules or the policy. |
+| `401` | `invalid_token` | No initial access token (and registration is not open), or one that is unknown, expired, revoked or used up; on the configuration endpoint, a wrong registration access token. The response has a `WWW-Authenticate: Bearer` challenge. |
+| `403` | `access_denied` | Registration is off in the realm. |
+| `429` | | Too many requests (see [Rate limit](#rate-limit)). |
+
+## 4. Manage the registration
+
+The client uses its registration access token with `registration_client_uri`:
+
+```bash
+# Read
+curl -s "$REGISTRATION_CLIENT_URI" -H "Authorization: Bearer $REGISTRATION_ACCESS_TOKEN"
+
+# Update: send the whole registration, with client_id
+curl -s -X PUT "$REGISTRATION_CLIENT_URI" \
+  -H "Authorization: Bearer $REGISTRATION_ACCESS_TOKEN" -H "Content-Type: application/json" \
+  -d '{"client_id": "8f0d7a52-3c2e-4f5e-9d61-0b6f2f6ad0c1", "client_name": "Partner portal", "redirect_uris": ["https://app.example.com/callback", "https://app.example.com/silent"], "grant_types": ["authorization_code", "refresh_token"], "token_endpoint_auth_method": "client_secret_basic"}'
+
+# Delete
+curl -s -X DELETE "$REGISTRATION_CLIENT_URI" -H "Authorization: Bearer $REGISTRATION_ACCESS_TOKEN"
+```
+
+- An **update** replaces the registration: members left out go back to their defaults. It is checked against the realm's current policy. It must not contain `registration_access_token`, `registration_client_uri`, `client_id_issued_at` or `client_secret_expires_at`, and a `client_secret` in it must be the client's current one. A client cannot switch between public (`none`) and confidential. Changing to a secret method from `private_key_jwt` gives the client a new secret, returned in the response.
+- Every update answers with a **new registration access token**; the one sent stops working at once. Store the new one before anything else.
+- The registration access token is stored only as a SHA-256 hash and works only for its own client, and only for clients that were registered dynamically: clients an admin created cannot be reached through this endpoint.
+
+## Open registration
+
+With `clientRegistrationOpen: true`, a registration without an `Authorization` header is accepted too, within the same policy. Anyone who can reach the endpoint can then create clients in the realm, so keep the policy narrow (a short list of redirect hosts, no `client_credentials`) and watch the `CLIENT_REGISTER` events. A request with an `Authorization` header still needs a valid initial access token.
+
+## Rate limit
+
+Each of the four endpoints allows 20 requests a minute per client IP address. Set `CLIENT_REGISTRATION_RATE_LIMIT` to change it. Behind a proxy, set `TRUSTED_PROXIES` so the limit counts the real client address.
+
+## Audit
+
+Every registration change is recorded:
+
+| Login event | When |
+|---|---|
+| `CLIENT_REGISTER` | A client registered (details: the initial access token's id, or `open`). |
+| `CLIENT_REGISTER_ERROR` | A registration, read, update or delete was refused (details: the error). |
+| `CLIENT_UPDATE` | A registration updated. |
+| `CLIENT_DELETE` | A registration deleted. |
+
+They are login events, so they are recorded when the realm has events on, and are sent to webhooks as `user.client_register` and so on. The changes are also admin events (`CREATE`, `UPDATE`, `DELETE` on the client), by the actor `client-registration`, when the realm has admin events on. Creating and revoking initial access tokens are admin events of the admin who did it.
+
+## Realm export and Keycloak import
+
+The registration settings are part of a realm export. Registered clients are exported like other clients, with `dynamicallyRegistered` and their metadata, but never with their registration access token, nor are initial access tokens exported: after an import, re-register the clients or have an admin manage them.
+
+The Keycloak importer reads the realm's *Trusted Hosts* and *Allowed Client Scopes* registration policies (anonymous registration) into `clientRegistrationRedirectHosts` and `clientRegistrationScopes`, and leaves registration off with a warning: turn it on after checking the policy.

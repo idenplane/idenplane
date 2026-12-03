@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { IdenplaneClient } from '../client.js';
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolGate } from '../access.js';
 import { pathSegment } from '../schemas.js';
 
 const SessionSchema = z.object({
@@ -17,15 +17,16 @@ const SessionSchema = z.object({
 export type Session = z.infer<typeof SessionSchema>;
 
 /**
- * Registers session MCP tools on `server`:
+ * Registers session MCP tools through `gate`, each with the admin
+ * permission it needs (a tool the key lacks a permission for is not offered):
  *
  * - `list_active_sessions` (read-only) — List active login sessions in a realm,
  *   optionally filtered to a specific user.
  * - `revoke_session` (`[DESTRUCTIVE]`) — Revoke (terminate) a specific active
  *   session by ID, logging that user out immediately.
  */
-export function registerSessionTools(server: McpServer, client: IdenplaneClient): void {
-  server.registerTool(
+export function registerSessionTools(gate: ToolGate, client: IdenplaneClient): void {
+  gate.needs('sessions:read').registerTool(
     'list_active_sessions',
     {
       description:
@@ -47,7 +48,7 @@ export function registerSessionTools(server: McpServer, client: IdenplaneClient)
     },
   );
 
-  server.registerTool(
+  gate.needs('sessions:write').registerTool(
     'revoke_session',
     {
       description:

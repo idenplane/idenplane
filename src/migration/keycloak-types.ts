@@ -134,6 +134,15 @@ export interface KeycloakSmtpServer {
   password?: string;
 }
 
+/** A Keycloak component (`components` of a realm export), e.g. a client registration policy. */
+export interface KeycloakComponent {
+  name?: string;
+  providerId?: string;
+  /** For client registration policies: `anonymous` or `authenticated`. */
+  subType?: string;
+  config?: Record<string, string[]>;
+}
+
 export interface KeycloakRealmExport {
   realm: string;
   displayName?: string;
@@ -171,4 +180,6 @@ export interface KeycloakRealmExport {
   identityProviderMappers?: KeycloakIdentityProviderMapper[];
   defaultDefaultClientScopes?: string[];
   defaultOptionalClientScopes?: string[];
+  /** By provider type, e.g. the client registration policies. */
+  components?: Record<string, KeycloakComponent[]>;
 }

@@ -107,6 +107,28 @@ describe('WellKnownController', () => {
       expect(result.ui_locales_supported).toEqual(['fr', 'de', 'ar']);
     });
 
+    it('publishes registration_endpoint only where the realm turned registration on', async () => {
+      const off = (await controller.discovery(realm)) as Record<
+        string,
+        unknown
+      >;
+      expect(off).not.toHaveProperty('registration_endpoint');
+      const on = (await controller.discovery({
+        ...realm,
+        clientRegistrationEnabled: true,
+      } as Realm)) as Record<string, unknown>;
+      expect(on['registration_endpoint']).toBe(
+        'https://auth.example.com/realms/test-realm/clients-registrations/openid-connect',
+      );
+    });
+
+    it('advertises the token exchange grant', async () => {
+      const result = await controller.discovery(realm);
+      expect(result.grant_types_supported).toContain(
+        'urn:ietf:params:oauth:grant-type:token-exchange',
+      );
+    });
+
     it('should include expected supported values', async () => {
       const result = await controller.discovery(realm);
 

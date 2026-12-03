@@ -6,6 +6,7 @@ import {
   IsInt,
   IsArray,
   IsIn,
+  ArrayMaxSize,
   MaxLength,
   MinLength,
   registerDecorator,
@@ -335,4 +336,18 @@ export class CreateClientDto {
     'must be an https URL without credentials or fragment (http only for a loopback host)',
   )
   jwksUri?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    default: [],
+    example: ['orders-api'],
+    description:
+      'Token exchange (RFC 8693): the client_ids of the clients of the realm this client may exchange an access token for a token to (its `audience`). Empty (the default): it may not exchange. It also needs urn:ietf:params:oauth:grant-type:token-exchange in grantTypes and must be CONFIDENTIAL. Each must be a client of the realm. At most 50.',
+  })
+  @NotNullIfPresent()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(255, { each: true })
+  tokenExchangeAudiences?: string[];
 }

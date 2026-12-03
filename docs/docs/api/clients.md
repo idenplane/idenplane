@@ -86,7 +86,7 @@ Creates a new OAuth client application.
 | `postLogoutRedirectUris` | string[] | No | Allowed `post_logout_redirect_uri` values, matched exactly. Falls back to `redirectUris` when empty. |
 | `allowInsecureWildcardRedirectUris` | boolean | No | **Insecure, for migration only.** Lets an entry ending in `/*` match any path below it, as before 0.11.0. Default `false`. |
 | `webOrigins` | string[] | No | Allowed CORS origins (`*` is refused) |
-| `grantTypes` | string[] | No | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` (or its alias `device_code`), `urn:idenplane:params:oauth:grant-type:api-key`, `urn:ietf:params:oauth:grant-type:mfa-otp`. Any other value is refused with `400`. See [Supported Flows](#supported-flows) |
+| `grantTypes` | string[] | No | Allowed grants: `authorization_code` (default), `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` (or its alias `device_code`), `urn:ietf:params:oauth:grant-type:token-exchange`, `urn:idenplane:params:oauth:grant-type:api-key`, `urn:ietf:params:oauth:grant-type:mfa-otp`. Any other value is refused with `400`. See [Supported Flows](#supported-flows) |
 | `requireConsent` | boolean | No | Require user consent (default: false) |
 | `backchannelLogoutUri` | string | No | OIDC back-channel logout URL: receives a logout token when a session this client holds ends (sign-out, admin sign-out, credential change, idle timeout, session-limit eviction, refresh token reuse). See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) |
 | `backchannelLogoutSessionRequired` | boolean | No | The client needs `sid` in logout tokens (default `true`). When `false`, signing a user out everywhere sends it one `sub`-only token per user instead of one per session |
@@ -97,6 +97,7 @@ Creates a new OAuth client application.
 | `tokenEndpointAuthMethod` | string | No | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
 | `jwks` | object | No | `private_key_jwt`: the client's public keys as a JWK Set |
 | `jwksUri` | string | No | `private_key_jwt`: the https URL where the client publishes its JWK Set |
+| `tokenExchangeAudiences` | string[] | No | Token exchange: the `clientId`s of the realm's clients this client may exchange a user's access token for a token to (default none, at most 50). Each must be a client of the realm. See [Token exchange](../guides/token-exchange.mdx) |
 
 The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx), and `jwks` / `jwksUri` in [private_key_jwt client authentication](../guides/private-key-jwt.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
 
@@ -357,6 +358,8 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "tokenEndpointAuthMethod": "string | null",
   "jwks": "object (JWK Set) | null",
   "jwksUri": "string | null",
+  "tokenExchangeAudiences": "string[]",
+  "dynamicallyRegistered": "boolean (registered by the application itself)",
   "createdAt": "string (ISO 8601)",
   "updatedAt": "string (ISO 8601)"
 }
@@ -382,6 +385,7 @@ The flows a client may use are the entries of its `grantTypes`:
 | Resource Owner Password | `password` | Deprecated, not recommended |
 | Refresh Token | `refresh_token` | Refresh expired access tokens |
 | Device Authorization | `urn:ietf:params:oauth:grant-type:device_code` | Input-constrained devices. `device_code` is accepted as an alias |
+| Token Exchange | `urn:ietf:params:oauth:grant-type:token-exchange` | A confidential client trades a user's access token for one meant for another client of the realm (RFC 8693), for the audiences in its `tokenExchangeAudiences`. See [Token exchange](../guides/token-exchange.mdx) |
 | Service account API key | `urn:idenplane:params:oauth:grant-type:api-key` | Accepted because discovery lists it, but it is a service account's grant, not a client's: listing it on a client changes nothing. See [Service account API keys](../guides/service-account-api-keys.mdx) |
 | MFA continuation | `urn:ietf:params:oauth:grant-type:mfa-otp` | Completes a `password` grant that answered `mfa_required`. A client with `password` may use it without listing it |
 

@@ -16,6 +16,11 @@ import {
 } from '../decorators/admin-access.decorator.js';
 import type { AdminPrincipalService } from '../../admin-rbac/admin-principal.service.js';
 import type { AdminPrincipal } from '../../admin-rbac/admin-access-policy.js';
+import {
+  ADMIN_PERMISSIONS,
+  type ApiKeyScope,
+} from '../../admin-rbac/admin-permissions.js';
+import type { AdminApiKeysService } from '../../admin-api-keys/admin-api-keys.service.js';
 
 @Controller('admin/realms/:realmName/things')
 class Things {
@@ -373,5 +378,175 @@ describe('AdminAuthorizationGuard', () => {
       adminMfaPolicy.mockResolvedValue({ required: true, source: 'setting' });
       expect(await code(realmList({}))).toBe('role');
     });
+  });
+});
+
+// ─── Scoped admin API keys ──────────────────────────────────────────────
+
+@Controller('admin/realms/:realmName/users')
+class KeyUsers {
+  @Get()
+  list() {}
+
+  @Delete(':userId')
+  remove() {}
+}
+
+@Controller('admin/realms/:realmName/brand-new')
+class Unmapped {
+  @Get()
+  list() {}
+}
+
+describe('AdminAuthorizationGuard with a scoped admin API key', () => {
+  let resolveRealm: jest.Mock;
+  let recordDenied: jest.Mock;
+  let guard: AdminAuthorizationGuard;
+
+  const keyScope = (overrides: Partial<ApiKeyScope> = {}): ApiKeyScope => ({
+    id: 'key-1',
+    name: 'sample',
+    permissions: new Set(['users:read']),
+    allRealms: false,
+    realmIds: new Set([REALM_A.id]),
+    allowedIps: [],
+    expiresAt: null,
+    ...overrides,
+  });
+
+  function setup(scope: ApiKeyScope) {
+    resolveRealm = jest.fn().mockResolvedValue(REALM_A);
+    recordDenied = jest.fn().mockResolvedValue(undefined);
+    const load = jest.fn().mockResolvedValue({
+      kind: 'api-key',
+      userId: `api-key:${scope.id}`,
+      username: null,
+      roles: [],
+      realmIds: scope.realmIds,
+      apiKey: scope,
+    } satisfies AdminPrincipal);
+    guard = new AdminAuthorizationGuard(
+      new Reflector(),
+      { load, resolveRealm } as unknown as AdminPrincipalService,
+      { recordDenied } as unknown as AdminApiKeysService,
+    );
+  }
+
+  function context(controller: object, handler: string, request: object) {
+    return {
+      getType: () => 'http',
+      getClass: () => controller,
+      getHandler: () =>
+        (controller as { prototype: Record<string, unknown> }).prototype[
+          handler
+        ],
+      switchToHttp: () => ({ getRequest: () => request }),
+    } as unknown as ExecutionContext;
+  }
+
+  const keyReq = (method: string, path: string, params = {}) => ({
+    method,
+    path,
+    params,
+    headers: {},
+    adminUser: { userId: 'api-key:key-1', roles: [] as string[] },
+  });
+
+  it('allows a held permission in its realm, and gives later steps the API key role', async () => {
+    setup(keyScope());
+    const request = keyReq('GET', '/admin/realms/realm-a/users', {
+      realmName: 'realm-a',
+    });
+    await expect(
+      guard.canActivate(context(KeyUsers, 'list', request)),
+    ).resolves.toBe(true);
+    expect(request.adminUser.roles).toEqual(['super-admin']);
+    expect(recordDenied).not.toHaveBeenCalled();
+  });
+
+  it('refuses a missing permission with 403, and audits it', async () => {
+    setup(keyScope());
+    const request = keyReq('DELETE', '/admin/realms/realm-a/users/u1', {
+      realmName: 'realm-a',
+    });
+    await expect(
+      guard.canActivate(context(KeyUsers, 'remove', request)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(recordDenied).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'key-1' }),
+      expect.objectContaining({
+        reason: 'requires users:write',
+        permission: 'users:write',
+        method: 'DELETE',
+      }),
+    );
+  });
+
+  it('refuses another realm', async () => {
+    setup(keyScope());
+    resolveRealm.mockResolvedValue({ id: 'id-b', name: 'realm-b' });
+    await expect(
+      guard.canActivate(
+        context(
+          KeyUsers,
+          'list',
+          keyReq('GET', '/admin/realms/realm-b/users', {
+            realmName: 'realm-b',
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a route with no permission mapped, even to a key with every permission', async () => {
+    setup(
+      keyScope({ allRealms: true, permissions: new Set(ADMIN_PERMISSIONS) }),
+    );
+    await expect(
+      guard.canActivate(
+        context(
+          Unmapped,
+          'list',
+          keyReq('GET', '/admin/realms/realm-a/brand-new', {
+            realmName: 'realm-a',
+          }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('refuses a server-wide route to a key limited to realms', async () => {
+    setup(keyScope({ permissions: new Set(['system:read']) }));
+    await expect(
+      guard.canActivate(
+        context(
+          Plugins,
+          'one',
+          keyReq('GET', '/admin/plugins/x', { name: 'x' }),
+        ),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    setup(keyScope({ allRealms: true, permissions: new Set(['system:read']) }));
+    await expect(
+      guard.canActivate(
+        context(
+          Plugins,
+          'one',
+          keyReq('GET', '/admin/plugins/x', { name: 'x' }),
+        ),
+      ),
+    ).resolves.toBe(true);
+  });
+
+  it('lets a key call who am I but not the console MFA routes', async () => {
+    setup(keyScope());
+    await expect(
+      guard.canActivate(context(Me, 'me', keyReq('GET', '/admin/auth/me'))),
+    ).resolves.toBe(true);
+    await expect(
+      guard.canActivate(
+        context(Me, 'removeTotp', keyReq('DELETE', '/admin/auth/mfa/totp')),
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 });

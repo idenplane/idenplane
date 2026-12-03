@@ -52,10 +52,13 @@ describe('validateSamlConfig', () => {
       wantAssertionsSigned: true,
       wantResponseSigned: false,
       allowSha1: false,
+      wantAssertionsEncrypted: false,
+      allowRsa15KeyTransport: false,
       clockSkewSeconds: 60,
       usernameSource: 'email',
       subjectAttribute: null,
       sloUrl: null,
+      sloBinding: 'redirect',
       attributes: {},
     });
   });
@@ -137,6 +140,28 @@ describe('validateSamlConfig', () => {
     expect(errorsOf({ ...base(), ssoBinding: 'artifact' }).join()).toMatch(
       /ssoBinding/,
     );
+    expect(errorsOf({ ...base(), sloBinding: 'soap' })).toEqual([
+      "samlConfig.sloBinding must be 'redirect' or 'post'",
+    ]);
+  });
+
+  it('keeps the encryption and logout settings', () => {
+    const r = validateSamlConfig({
+      ...base(),
+      wantAssertionsEncrypted: true,
+      allowRsa15KeyTransport: true,
+      sloUrl: 'https://idp.example.com/slo',
+      sloBinding: 'post',
+    });
+    expect(r.ok && r.config).toMatchObject({
+      wantAssertionsEncrypted: true,
+      allowRsa15KeyTransport: true,
+      sloUrl: 'https://idp.example.com/slo',
+      sloBinding: 'post',
+    });
+    expect(
+      errorsOf({ ...base(), wantAssertionsEncrypted: 'yes' }).join(),
+    ).toMatch(/wantAssertionsEncrypted/);
   });
 
   it('needs a username attribute when the username comes from one', () => {
