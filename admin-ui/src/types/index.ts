@@ -362,6 +362,8 @@ export interface IdentityProviderMapper {
   syncMode: string;
   claim: string | null;
   claimValue: string | null;
+  /** claimValue is a pattern a value must match in full. */
+  claimValueRegex?: boolean;
   target: string;
   targetClientId: string | null;
   createdAt: string;

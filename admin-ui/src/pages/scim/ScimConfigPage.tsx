@@ -479,6 +479,16 @@ export default function ScimConfigPage() {
       {/* Attribute Mappings section */}
       <section className="space-y-4">
         <h2 className="text-lg font-semibold text-fg">Attribute Mappings</h2>
+        <p className="text-sm text-muted">
+          When SCIM creates or updates a user, each enabled User mapping copies
+          a SCIM attribute (a path such as <code>title</code>,{' '}
+          <code>phoneNumbers[type eq "mobile"].value</code> or an extension
+          attribute such as{' '}
+          <code>urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department</code>)
+          into <code>firstName</code>, <code>lastName</code>, <code>email</code>,{' '}
+          <code>locale</code> or a custom attribute (<code>attributes.&lt;name&gt;</code>).
+          Inbound and bidirectional mappings apply; outbound ones are not applied yet.
+        </p>
 
         <form
           onSubmit={(e) => { e.preventDefault(); createMappingMutation.mutate(); }}
@@ -493,7 +503,6 @@ export default function ScimConfigPage() {
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
               <option value="User">User</option>
-              <option value="Group">Group</option>
             </select>
           </div>
           <div>
@@ -504,7 +513,7 @@ export default function ScimConfigPage() {
               required
               value={mappingForm.scimAttribute}
               onChange={(e) => setMappingForm({ ...mappingForm, scimAttribute: e.target.value })}
-              placeholder="e.g. userName"
+              placeholder="e.g. title"
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
@@ -516,7 +525,7 @@ export default function ScimConfigPage() {
               required
               value={mappingForm.idenplaneAttribute}
               onChange={(e) => setMappingForm({ ...mappingForm, idenplaneAttribute: e.target.value })}
-              placeholder="e.g. username"
+              placeholder="e.g. attributes.jobTitle"
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>

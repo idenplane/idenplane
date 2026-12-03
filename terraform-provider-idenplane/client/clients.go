@@ -3,6 +3,7 @@ package client
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 )
 
@@ -30,6 +31,15 @@ type Client struct {
 	BackchannelLogoutUri            string   `json:"backchannelLogoutUri,omitempty"`
 	BackchannelLogoutSessionRequired bool    `json:"backchannelLogoutSessionRequired,omitempty"`
 	ServiceAccountUserID            string   `json:"serviceAccountUserId,omitempty"`
+	// Since 0.19: the application's home page (Keycloak's Home URL), the
+	// RFC 8707 resource identifier, policy enforcement, token exchange
+	// audiences and the private_key_jwt keys. Null when unset.
+	BaseURL                *string         `json:"baseUrl,omitempty"`
+	ResourceIdentifier     *string         `json:"resourceIdentifier,omitempty"`
+	PolicyEnforcementMode  string          `json:"policyEnforcementMode,omitempty"`
+	TokenExchangeAudiences []string        `json:"tokenExchangeAudiences,omitempty"`
+	JwksURI                *string         `json:"jwksUri,omitempty"`
+	Jwks                   json.RawMessage `json:"jwks,omitempty"`
 	// Response-only fields (only populated on creation)
 	ClientSecret       string `json:"clientSecret,omitempty"`
 	SecretDisplayedOnce bool  `json:"secretDisplayedOnce,omitempty"`
@@ -53,6 +63,7 @@ type CreateClientRequest struct {
 	BackchannelLogoutUri            string   `json:"backchannelLogoutUri,omitempty"`
 	BackchannelLogoutSessionRequired *bool   `json:"backchannelLogoutSessionRequired,omitempty"`
 	PublicClient                    *bool    `json:"publicClient,omitempty"`
+	ClientSettingsSince019
 }
 
 // UpdateClientRequest represents the request body for updating a client
@@ -67,7 +78,24 @@ type UpdateClientRequest struct {
 	RequireConsent                  *bool    `json:"requireConsent,omitempty"`
 	BackchannelLogoutUri            string   `json:"backchannelLogoutUri,omitempty"`
 	BackchannelLogoutSessionRequired *bool   `json:"backchannelLogoutSessionRequired,omitempty"`
+	ClientSettingsSince019
 }
+
+// ClientSettingsSince019 holds the client settings added in 0.19 and later,
+// as a create or update sends them. A nil field is left out (unchanged on
+// update). An empty BaseURL or ResourceIdentifier removes it; JwksURI and
+// Jwks are raw JSON, so NullJSON removes them.
+type ClientSettingsSince019 struct {
+	BaseURL                *string         `json:"baseUrl,omitempty"`
+	ResourceIdentifier     *string         `json:"resourceIdentifier,omitempty"`
+	PolicyEnforcementMode  string          `json:"policyEnforcementMode,omitempty"`
+	TokenExchangeAudiences *[]string       `json:"tokenExchangeAudiences,omitempty"`
+	JwksURI                json.RawMessage `json:"jwksUri,omitempty"`
+	Jwks                   json.RawMessage `json:"jwks,omitempty"`
+}
+
+// NullJSON is a JSON null, to remove a raw JSON setting.
+var NullJSON = json.RawMessage("null")
 
 // RegenerateSecretResponse represents the response when regenerating a client secret
 type RegenerateSecretResponse struct {

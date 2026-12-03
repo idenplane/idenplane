@@ -120,6 +120,21 @@ describe('UsersService', () => {
       );
     });
 
+    it('refuses a language the realm does not offer', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create(
+          {
+            ...mockRealm,
+            defaultLocale: 'de',
+            supportedLocales: ['de'],
+          } as Realm,
+          { username: 'testuser', locale: 'en' },
+        ),
+      ).rejects.toThrow("locale 'en' is not one of the realm's languages (de)");
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
     it('should create a user with a hashed password', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       cryptoService.hashPassword.mockResolvedValue('hashed-password');
@@ -413,6 +428,36 @@ describe('UsersService', () => {
       expect(prisma.user.update).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({ locale: null }),
+        }),
+      );
+    });
+
+    it('refuses a language the realm does not offer, but keeps a saved one sent back', async () => {
+      const narrowed = {
+        ...mockRealm,
+        defaultLocale: 'en',
+        supportedLocales: ['en', 'fr'],
+      } as Realm;
+      prisma.user.findFirst.mockResolvedValue({ ...mockUser, locale: 'de' });
+      prisma.user.update.mockResolvedValue(mockUser);
+
+      await expect(
+        service.update(narrowed, 'user-1', { locale: 'ar' }),
+      ).rejects.toThrow(
+        "locale 'ar' is not one of the realm's languages (en, fr)",
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+
+      // Saved before the realm narrowed its languages: still readable, and
+      // the form may send it back unchanged.
+      await service.update(narrowed, 'user-1', {
+        locale: 'de',
+        firstName: 'X',
+      });
+      await service.update(narrowed, 'user-1', { locale: 'fr' });
+      expect(prisma.user.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ locale: 'fr' }),
         }),
       );
     });

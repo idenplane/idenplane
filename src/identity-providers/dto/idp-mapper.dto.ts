@@ -1,4 +1,5 @@
 import {
+  IsBoolean,
   IsIn,
   IsNotEmpty,
   IsOptional,
@@ -54,12 +55,21 @@ export class CreateIdpMapperDto {
   @ApiPropertyOptional({
     example: 'engineering',
     description:
-      'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive). Without one, any value matches.',
+      'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive), or with claimValueRegex a pattern one of its values must match. Without one, any value matches. Attribute mappers: only with claimValueRegex.',
   })
   @IsOptional()
   @IsString()
   @MaxLength(MAX_MAPPER_CLAIM_LENGTH)
   claimValue?: string | null;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'claimValue is a regular expression a claim value must match in full (Keycloak\'s "regex claim values"). Role and group mappers apply when a value matches; attribute mappers copy the first value that matches. Run by a linear-time engine, so no pattern can stall a sign-in: literals, ., classes, \\d \\w \\s, groups, | and the quantifiers * + ? {n,m}; no backreferences, lookarounds or flags. At most 256 characters; the first 100 values of a claim are tested, and values over 2048 characters never match.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  claimValueRegex?: boolean;
 
   @ApiProperty({
     example: 'developer',

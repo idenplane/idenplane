@@ -57,6 +57,14 @@ import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
 import { isClientBaseUrl } from '../../clients/client-base-url.js';
 import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
+import {
+  parseMappingTarget,
+  scimMappingProblems,
+} from '../../scim/scim-attribute-mappings.js';
+import {
+  SUPPORTED_LOCALES,
+  userLocaleProblem,
+} from '../../theme/i18n.service.js';
 import { checkAttributeStatements } from '../../saml/saml-attribute-statements.js';
 import {
   checkFields,
@@ -860,7 +868,27 @@ export function validateV2Import(payload: Item): ValidatedImport {
         ? `${m['resourceType'] as string}\u0000${m['scimAttribute']}`
         : undefined,
     'mapping',
-  );
+  ).forEach((m, i) => {
+    // The admin API's check: User mappings apply to every SCIM write.
+    // Group mappings (never applied) are kept as exported.
+    if (m['resourceType'] === 'Group') return;
+    for (const problem of scimMappingProblems(m)) {
+      fail(`scimAttributeMappings[${i}]`, problem);
+    }
+    const target =
+      typeof m['idenplaneAttribute'] === 'string'
+        ? parseMappingTarget(m['idenplaneAttribute'])
+        : null;
+    if (
+      target?.kind === 'attribute' &&
+      !customAttributes.some((a) => a['name'] === target.name)
+    ) {
+      fail(
+        `scimAttributeMappings[${i}].idenplaneAttribute`,
+        `no custom attribute named '${target.name}'`,
+      );
+    }
+  });
   simple(
     'serviceAccounts',
     'ServiceAccount',
@@ -1014,6 +1042,8 @@ export function validateV2Import(payload: Item): ValidatedImport {
   const users = list(payload, 'users', 'users');
   const usernames = new Set<string>();
   const attributeNames = new Set(customAttributes.map((a) => a['name']));
+  const importedLocales = importedRealmLocales(realm);
+  const droppedLocales: string[] = [];
   users.forEach((u, i) => {
     const path = `users[${i}]`;
     row('User', u, path, ['roles', 'groups', 'attributes']);
@@ -1042,6 +1072,18 @@ export function validateV2Import(payload: Item): ValidatedImport {
         }
       }
     }
+    const locale = u['locale'];
+    if (typeof locale === 'string' && locale !== '') {
+      if (!(SUPPORTED_LOCALES as readonly string[]).includes(locale)) {
+        fail(`${path}.locale`, `'${locale}' is not a language Idenplane has`);
+      } else if (userLocaleProblem(locale, importedLocales)) {
+        // Saved before the realm narrowed its languages: pages and emails
+        // already ignore it, so the import leaves it out instead of failing.
+        droppedLocales.push(
+          typeof u['username'] === 'string' ? u['username'] : path,
+        );
+      }
+    }
     if (typeof u['username'] === 'string') {
       if (serviceAccountNames.includes(u['username'])) {
         fail(
@@ -1052,6 +1094,11 @@ export function validateV2Import(payload: Item): ValidatedImport {
       usernames.add(u['username']);
     }
   });
+  if (droppedLocales.length > 0) {
+    warnings.push(
+      `${droppedLocales.length} user(s) had a saved language that is not one of the realm's languages; it was left out, so they get the realm's default (${droppedLocales.slice(0, 5).join(', ')}${droppedLocales.length > 5 ? ', …' : ''})`,
+    );
+  }
   unique(users, 'users', (u) => u['username'], 'username');
   unique(
     users,
@@ -1103,4 +1150,21 @@ export function validateV2Import(payload: Item): ValidatedImport {
   }
 
   return { problems, warnings, certificates, denyList, groupOrder };
+}
+
+/** The language settings of an imported realm, as the import creates it. */
+export function importedRealmLocales(realm: unknown): {
+  defaultLocale: string;
+  supportedLocales: string[];
+} {
+  const item = isRecord(realm) ? realm : {};
+  return {
+    defaultLocale:
+      typeof item['defaultLocale'] === 'string' ? item['defaultLocale'] : 'en',
+    supportedLocales: Array.isArray(item['supportedLocales'])
+      ? item['supportedLocales'].filter(
+          (l): l is string => typeof l === 'string',
+        )
+      : [],
+  };
 }

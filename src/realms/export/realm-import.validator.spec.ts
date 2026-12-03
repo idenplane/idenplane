@@ -496,3 +496,54 @@ describe('validateV2Import: client scope names', () => {
     expect(paths(payload)).toContain('clients[0].optionalScopes[0]');
   });
 });
+
+describe('validateV2Import: SCIM attribute mappings and user languages', () => {
+  it('checks User attribute mappings as the admin API does', () => {
+    const p = base();
+    p['customAttributes'] = [{ name: 'department', displayName: 'Department' }];
+    p['scimAttributeMappings'] = [
+      {
+        resourceType: 'User',
+        scimAttribute: 'title',
+        idenplaneAttribute: 'attributes.department',
+      },
+      {
+        resourceType: 'User',
+        scimAttribute: 'password',
+        idenplaneAttribute: 'firstName',
+      },
+      {
+        resourceType: 'User',
+        scimAttribute: 'nickName',
+        idenplaneAttribute: 'attributes.missing',
+      },
+      // Group mappings were never applied: kept as exported.
+      {
+        resourceType: 'Group',
+        scimAttribute: 'displayName',
+        idenplaneAttribute: 'anything',
+      },
+    ];
+    expect(paths(p)).toEqual([
+      'scimAttributeMappings[1]',
+      'scimAttributeMappings[2].idenplaneAttribute',
+    ]);
+  });
+
+  it('refuses a language Idenplane does not have; leaves out one the realm does not offer', () => {
+    const p = base();
+    p['realm']['defaultLocale'] = 'en';
+    p['realm']['supportedLocales'] = ['en', 'fr'];
+    p['users'] = [
+      { username: 'a', locale: 'fr', roles: [], groups: [] },
+      { username: 'b', locale: 'de', roles: [], groups: [] },
+      { username: 'c', locale: 'xx', roles: [], groups: [] },
+      { username: 'd', locale: null, roles: [], groups: [] },
+    ];
+    const checked = validateV2Import(p);
+    expect(checked.problems.map((x) => x.path)).toEqual(['users[2].locale']);
+    expect(checked.warnings.join('\n')).toContain(
+      "1 user(s) had a saved language that is not one of the realm's languages; it was left out",
+    );
+  });
+});

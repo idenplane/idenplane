@@ -1270,6 +1270,8 @@ model IdentityProviderMapper {
   syncMode           String  @default("FORCE") @map("sync_mode")
   claim              String?
   claimValue         String? @map("claim_value")
+  /// claimValue is a regular expression a value must match in full.
+  claimValueRegex    Boolean @default(false) @map("claim_value_regex")
   target             String
   targetClientId     String? @map("target_client_id")
 

@@ -235,6 +235,8 @@ Tags are matched on their language: `fr-CA` is `fr`. Only the realm's **supporte
 
 Choosing a language (steps 1 and 2) sets the `IDENPLANE_LOCALE` cookie (path `/realms/<realm>`, `SameSite=Lax`, HttpOnly, `Secure` over HTTPS, one year), so the next page and every form post stay in that language without carrying it. For a signed-in user it is also saved as their language, as Keycloak's `locale` user attribute is: when they pick it in the account console, or when they sign in or register after picking it on the sign-in pages. An admin can set it too: **Language** on the user's page in the admin console (the realm's supported locales, or **Realm default** to clear it), or `locale` on the user in the admin API (an empty string clears it).
 
+A saved language must be one of the realm's supported locales: the admin API refuses another one (`400`), as do [SCIM attribute mappings](./scim.mdx#attribute-mappings) to `locale`; the account console and the sign-in pages only ever save one. A language saved before the realm stopped supporting it stays saved and readable (pages and emails skip it and fall back as above), and the admin API accepts it sent back unchanged. A realm import, or the Keycloak importer, leaves such a language out of the users it creates, with a warning.
+
 Set a realm's languages in the admin console (realm, **Locale** tab) or the admin API:
 
 ```bash

@@ -467,4 +467,123 @@ describe('SCIM provisioning cycle (e2e)', () => {
       expect.objectContaining({ bulkId: 'b1', method: 'POST', status: '201' }),
     ]);
   });
+
+  it('applies attribute mappings on create, PUT and PATCH, and checks them', async () => {
+    const ACME = 'urn:ietf:params:scim:schemas:extension:acme:2.0:User';
+    const admin = (method: 'get' | 'post', path: string, body?: unknown) => {
+      const req = http()
+        [method](`/admin/realms/${REALM}${path}`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY);
+      return body === undefined ? req : req.send(body as object);
+    };
+    await admin('post', '/custom-attributes', {
+      name: 'department',
+      displayName: 'Department',
+      type: 'text',
+    }).expect(201);
+    await admin('post', '/custom-attributes', {
+      name: 'level',
+      displayName: 'Level',
+      type: 'select',
+      options: ['junior', 'senior'],
+    }).expect(201);
+
+    // Checked when saved.
+    for (const bad of [
+      { scimAttribute: 'password', idenplaneAttribute: 'firstName' },
+      { scimAttribute: 'title', idenplaneAttribute: 'passwordHash' },
+      { scimAttribute: 'title', idenplaneAttribute: 'attributes.nope' },
+      {
+        resourceType: 'Group',
+        scimAttribute: 'displayName',
+        idenplaneAttribute: 'firstName',
+      },
+    ]) {
+      await admin('post', '/scim/attribute-mappings', {
+        resourceType: 'User',
+        ...bad,
+      }).expect(400);
+    }
+    for (const mapping of [
+      {
+        scimAttribute: `${ENTERPRISE}:department`,
+        idenplaneAttribute: 'attributes.department',
+      },
+      {
+        scimAttribute: `${ACME}:level`,
+        idenplaneAttribute: 'attributes.level',
+      },
+      { scimAttribute: 'nickName', idenplaneAttribute: 'firstName' },
+    ]) {
+      await admin('post', '/scim/attribute-mappings', {
+        resourceType: 'User',
+        ...mapping,
+      }).expect(201);
+    }
+    await admin('post', '/scim/attribute-mappings', {
+      resourceType: 'User',
+      scimAttribute: 'nickName',
+      idenplaneAttribute: 'lastName',
+    }).expect(409);
+
+    const attributesOf = async (userId: string) =>
+      Object.fromEntries(
+        (
+          (await admin('get', `/users/${userId}/attributes`).expect(200))
+            .body as Array<{ name: string; value: string }>
+        ).map((a) => [a.name, a.value]),
+      );
+
+    // Create: the enterprise extension, another extension, a user field.
+    const created = await scim('post', '/Users', {
+      ...entraUser('mapped.user'),
+      schemas: [USER_SCHEMA, ENTERPRISE, ACME],
+      nickName: 'Countess',
+      [ACME]: { level: 'junior' },
+    }).expect(201);
+    const id = created.body.id as string;
+    expect(await attributesOf(id)).toEqual({
+      department: 'Research',
+      level: 'junior',
+    });
+    const user = (await admin('get', `/users/${id}`).expect(200)).body as {
+      firstName: string;
+    };
+    expect(user.firstName).toBe('Countess');
+
+    // PATCH of the other extension (refused without a mapping) and of the
+    // enterprise attribute.
+    await scim(
+      'patch',
+      `/Users/${id}`,
+      patchOp(
+        { op: 'replace', path: `${ACME}:level`, value: 'senior' },
+        { op: 'replace', path: `${ENTERPRISE}:department`, value: 'Sales' },
+      ),
+    ).expect(200);
+    expect(await attributesOf(id)).toEqual({
+      department: 'Sales',
+      level: 'senior',
+    });
+
+    // A value the attribute refuses fails the request, and nothing changes.
+    const refused = await scim(
+      'patch',
+      `/Users/${id}`,
+      patchOp({ op: 'replace', path: `${ACME}:level`, value: 'principal' }),
+    ).expect(400);
+    expect(refused.body).toMatchObject({
+      schemas: [ERROR_SCHEMA],
+      scimType: 'invalidValue',
+    });
+    expect((await attributesOf(id)).level).toBe('senior');
+
+    // PUT without the attributes: the client no longer sends them.
+    await scim('put', `/Users/${id}`, {
+      schemas: [USER_SCHEMA],
+      userName: 'mapped.user',
+      emails: [{ primary: true, value: 'mapped.user@example.com' }],
+    }).expect(200);
+    expect(await attributesOf(id)).toEqual({});
+  });
 });

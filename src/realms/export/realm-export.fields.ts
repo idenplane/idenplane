@@ -450,6 +450,7 @@ export const EXPORT_MODELS = {
       syncMode: 'String @default',
       claim: 'String?',
       claimValue: 'String?',
+      claimValueRegex: 'Boolean @default',
       target: 'String',
       targetClientId: 'String?',
     },

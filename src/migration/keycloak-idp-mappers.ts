@@ -1,4 +1,5 @@
 import type { KeycloakIdentityProviderMapper } from './keycloak-types.js';
+import { linearRegexProblem } from '../common/linear-regex.js';
 import type {
   IdpMapperFields,
   IdpMapperSyncMode,
@@ -15,7 +16,7 @@ import type {
  * | `saml-role-idp-mapper` (Attribute to Role)   | `role` (attribute Name, value)|
  * | `oidc-hardcoded-role-idp-mapper`             | `role` without a claim        |
  * | `oidc-hardcoded-group-idp-mapper`            | `group` without a claim       |
- * | `oidc-advanced-role-idp-mapper`, `saml-advanced-role-idp-mapper`, `oidc-advanced-group-idp-mapper`, `saml-advanced-group-idp-mapper` | `role` / `group`, with one claim and no regex |
+ * | `oidc-advanced-role-idp-mapper`, `saml-advanced-role-idp-mapper`, `oidc-advanced-group-idp-mapper`, `saml-advanced-group-idp-mapper` | `role` / `group`, with one claim; "regex claim values" as `claimValueRegex` |
  * | `keycloak-oidc-role-to-role-idp-mapper`      | `role` on `realm_access.roles` (realm roles) |
  * | `oidc-user-attribute-idp-mapper`, `saml-user-attribute-idp-mapper` | `attribute` (firstName, lastName or a custom attribute) |
  *
@@ -47,7 +48,11 @@ export function keycloakIdpMappers(
       notes.push(`its mapper '${name}' was not imported: ${why}`);
     };
     const syncMode = syncModeOf(c['syncMode']);
-    const role = (claim: string | null, claimValue: string | null) => {
+    const role = (
+      claim: string | null,
+      claimValue: string | null,
+      claimValueRegex = false,
+    ) => {
       if (!c['role']) {
         note('it names no role.');
         return;
@@ -59,11 +64,16 @@ export function keycloakIdpMappers(
         syncMode,
         claim,
         claimValue,
+        ...(claimValueRegex ? { claimValueRegex } : {}),
         target: ref.role,
         targetClientId: ref.clientId,
       });
     };
-    const group = (claim: string | null, claimValue: string | null) => {
+    const group = (
+      claim: string | null,
+      claimValue: string | null,
+      claimValueRegex = false,
+    ) => {
       const target = groupName(c['group']);
       if (!target) {
         note('it names no group.');
@@ -75,17 +85,13 @@ export function keycloakIdpMappers(
         syncMode,
         claim,
         claimValue,
+        ...(claimValueRegex ? { claimValueRegex } : {}),
         target,
       });
     };
     /** The single key/value of an advanced mapper, or null with a note. */
     const single = (listKey: string, regexKey: string) => {
-      if (c[regexKey] === 'true') {
-        note(
-          'it matches values with regular expressions, which Idenplane does not.',
-        );
-        return null;
-      }
+      const regex = c[regexKey] === 'true';
       let list: unknown;
       try {
         list = JSON.parse(c[listKey] ?? '[]');
@@ -105,11 +111,19 @@ export function keycloakIdpMappers(
         );
         return null;
       }
-      return {
-        claim: first.key,
-        value:
-          typeof first.value === 'string' && first.value ? first.value : null,
-      };
+      const value =
+        typeof first.value === 'string' && first.value ? first.value : null;
+      if (regex && value !== null) {
+        // Keycloak matches the whole value (Pattern.matches), as Idenplane
+        // does; a pattern using syntax Idenplane's linear-time engine does
+        // not have (lookarounds, backreferences) is not carried over.
+        const problem = linearRegexProblem(value);
+        if (problem) {
+          note(`its regular expression is not accepted: ${problem}.`);
+          return null;
+        }
+      }
+      return { claim: first.key, value, regex: regex && value !== null };
     };
     /** A SAML mapper's attribute Name; FriendlyName alone is not matched. */
     const samlAttribute = (): string | null => {
@@ -163,22 +177,22 @@ export function keycloakIdpMappers(
         break;
       case 'oidc-advanced-role-idp-mapper': {
         const s = single('claims', 'are.claim.values.regex');
-        if (s) role(s.claim, s.value);
+        if (s) role(s.claim, s.value, s.regex);
         break;
       }
       case 'saml-advanced-role-idp-mapper': {
         const s = single('attributes', 'are.attribute.values.regex');
-        if (s) role(s.claim, s.value);
+        if (s) role(s.claim, s.value, s.regex);
         break;
       }
       case 'oidc-advanced-group-idp-mapper': {
         const s = single('claims', 'are.claim.values.regex');
-        if (s) group(s.claim, s.value);
+        if (s) group(s.claim, s.value, s.regex);
         break;
       }
       case 'saml-advanced-group-idp-mapper': {
         const s = single('attributes', 'are.attribute.values.regex');
-        if (s) group(s.claim, s.value);
+        if (s) group(s.claim, s.value, s.regex);
         break;
       }
       case 'keycloak-oidc-role-to-role-idp-mapper': {

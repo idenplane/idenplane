@@ -3,10 +3,13 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 
 	"github.com/hashicorp/terraform-plugin-framework-validators/stringvalidator"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
+	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema"
 	"github.com/hashicorp/terraform-plugin-framework/resource/schema/listplanmodifier"
@@ -46,6 +49,12 @@ type ClientResourceModel struct {
 	BackchannelLogoutUri             types.String `tfsdk:"backchannel_logout_uri"`
 	BackchannelLogoutSessionRequired types.Bool   `tfsdk:"backchannel_logout_session_required"`
 	ServiceAccountUserID             types.String `tfsdk:"service_account_user_id"`
+	BaseURL                          types.String `tfsdk:"base_url"`
+	ResourceIdentifier               types.String `tfsdk:"resource_identifier"`
+	PolicyEnforcementMode            types.String `tfsdk:"policy_enforcement_mode"`
+	TokenExchangeAudiences           types.List   `tfsdk:"token_exchange_audiences"`
+	JwksURI                          types.String `tfsdk:"jwks_uri"`
+	Jwks                             types.String `tfsdk:"jwks"`
 	ClientSecret                     types.String `tfsdk:"client_secret"`
 	CreatedAt                        types.String `tfsdk:"created_at"`
 	UpdatedAt                        types.String `tfsdk:"updated_at"`
@@ -155,6 +164,44 @@ func (r *ClientResource) Schema(ctx context.Context, req resource.SchemaRequest,
 			"service_account_user_id": schema.StringAttribute{
 				MarkdownDescription: "Service account user ID (computed if client is a service account)",
 				Computed:            true,
+			},
+			"base_url": schema.StringAttribute{
+				MarkdownDescription: "The application's home page (Keycloak's *Home URL*): an absolute http(s) URL. The account console's *My applications* page links to it. An empty string removes it.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"resource_identifier": schema.StringAttribute{
+				MarkdownDescription: "Makes the client a resource server: its RFC 8707 resource identifier (an absolute URI without a fragment, unique in the realm). An empty string removes it.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"policy_enforcement_mode": schema.StringAttribute{
+				MarkdownDescription: "Whether the realm's authorization policies decide if the client gets tokens: `DISABLED` (the default), `PERMISSIVE` or `ENFORCING`.",
+				Optional:            true,
+				Computed:            true,
+				Validators:          []validator.String{stringvalidator.OneOf("DISABLED", "PERMISSIVE", "ENFORCING")},
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"token_exchange_audiences": schema.ListAttribute{
+				MarkdownDescription: "Token exchange (RFC 8693): the client_ids this client may exchange a token for a token to. It also needs the token-exchange grant type and must be confidential. An empty list removes them all.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.List{listplanmodifier.UseStateForUnknown()},
+				ElementType:         types.StringType,
+			},
+			"jwks_uri": schema.StringAttribute{
+				MarkdownDescription: "`private_key_jwt`: the URL the client publishes its JWK Set at (https). Use either this or `jwks`. An empty string removes it.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
+			},
+			"jwks": schema.StringAttribute{
+				MarkdownDescription: "`private_key_jwt`: the client's public signing keys as a JWK Set, as JSON (for example `jsonencode({ keys = [...] })`). Use either this or `jwks_uri`. An empty string removes it.",
+				Optional:            true,
+				Computed:            true,
+				PlanModifiers:       []planmodifier.String{stringplanmodifier.UseStateForUnknown()},
 			},
 			"client_secret": schema.StringAttribute{
 				MarkdownDescription: "Client secret (sensitive, computed on creation for confidential clients)",
@@ -482,6 +529,7 @@ func mapClientPlanToCreateRequest(ctx context.Context, plan ClientResourceModel,
 		req.BackchannelLogoutSessionRequired = &val
 	}
 
+	diags.Append(mapClientSettingsSince019(ctx, plan, &req.ClientSettingsSince019)...)
 	return diags
 }
 
@@ -539,7 +587,106 @@ func mapClientPlanToUpdateRequest(ctx context.Context, plan ClientResourceModel,
 		req.BackchannelLogoutSessionRequired = &val
 	}
 
+	diags.Append(mapClientSettingsSince019(ctx, plan, &req.ClientSettingsSince019)...)
 	return diags
+}
+
+// configured reports whether a planned value was set in the configuration.
+func configured(v interface {
+	IsNull() bool
+	IsUnknown() bool
+}) bool {
+	return !v.IsNull() && !v.IsUnknown()
+}
+
+// mapClientSettingsSince019 maps the settings added in 0.19 and later from
+// the plan. Only configured ones are sent; an empty string (or list) removes
+// the setting.
+func mapClientSettingsSince019(ctx context.Context, plan ClientResourceModel, out *client.ClientSettingsSince019) diag.Diagnostics {
+	var diags diag.Diagnostics
+
+	if configured(plan.BaseURL) {
+		v := plan.BaseURL.ValueString()
+		out.BaseURL = &v
+	}
+	if configured(plan.ResourceIdentifier) {
+		v := plan.ResourceIdentifier.ValueString()
+		out.ResourceIdentifier = &v
+	}
+	if configured(plan.PolicyEnforcementMode) {
+		out.PolicyEnforcementMode = plan.PolicyEnforcementMode.ValueString()
+	}
+	if configured(plan.TokenExchangeAudiences) {
+		audiences := []string{}
+		diags.Append(plan.TokenExchangeAudiences.ElementsAs(ctx, &audiences, false)...)
+		out.TokenExchangeAudiences = &audiences
+	}
+	if configured(plan.JwksURI) {
+		if v := plan.JwksURI.ValueString(); v == "" {
+			out.JwksURI = client.NullJSON
+		} else {
+			raw, _ := json.Marshal(v)
+			out.JwksURI = raw
+		}
+	}
+	if configured(plan.Jwks) {
+		if v := plan.Jwks.ValueString(); v == "" {
+			out.Jwks = client.NullJSON
+		} else if !json.Valid([]byte(v)) {
+			diags.AddAttributeError(path.Root("jwks"), "Invalid JWK Set", "jwks must be JSON, for example jsonencode({ keys = [...] }).")
+		} else {
+			out.Jwks = json.RawMessage(v)
+		}
+	}
+	return diags
+}
+
+// sameJSON reports whether two JSON documents hold the same value, whatever
+// their key order and spacing.
+func sameJSON(a, b string) bool {
+	var va, vb interface{}
+	if json.Unmarshal([]byte(a), &va) != nil || json.Unmarshal([]byte(b), &vb) != nil {
+		return false
+	}
+	return reflect.DeepEqual(va, vb)
+}
+
+// mapClientSettingsSince019ToState maps the settings added in 0.19 and later
+// from the API to the state. An unset string reads as "", so a configured ""
+// (remove) stays consistent.
+func mapClientSettingsSince019ToState(ctx context.Context, clientData *client.Client, state *ClientResourceModel) {
+	str := func(v *string) types.String {
+		if v == nil {
+			return types.StringValue("")
+		}
+		return types.StringValue(*v)
+	}
+	state.BaseURL = str(clientData.BaseURL)
+	state.ResourceIdentifier = str(clientData.ResourceIdentifier)
+	state.JwksURI = str(clientData.JwksURI)
+	mode := clientData.PolicyEnforcementMode
+	if mode == "" {
+		mode = "DISABLED"
+	}
+	state.PolicyEnforcementMode = types.StringValue(mode)
+
+	audiences := clientData.TokenExchangeAudiences
+	if audiences == nil {
+		audiences = []string{}
+	}
+	if list, d := types.ListValueFrom(ctx, types.StringType, audiences); !d.HasError() {
+		state.TokenExchangeAudiences = list
+	}
+
+	// The server may return the JWK Set with its keys in another order:
+	// keep the configured text when it holds the same value.
+	jwks := ""
+	if len(clientData.Jwks) > 0 && string(clientData.Jwks) != "null" {
+		jwks = string(clientData.Jwks)
+	}
+	if !(configured(state.Jwks) && sameJSON(state.Jwks.ValueString(), jwks)) {
+		state.Jwks = types.StringValue(jwks)
+	}
 }
 
 // mapClientToState maps the API client response to the Terraform state
@@ -560,6 +707,7 @@ func mapClientToState(ctx context.Context, clientData *client.Client, state *Cli
 	state.ServiceAccountUserID = types.StringValue(clientData.ServiceAccountUserID)
 	state.CreatedAt = types.StringValue(clientData.CreatedAt)
 	state.UpdatedAt = types.StringValue(clientData.UpdatedAt)
+	mapClientSettingsSince019ToState(ctx, clientData, state)
 
 	// Include client secret if returned (only on creation for confidential clients)
 	if clientData.ClientSecret != "" && clientData.ClientSecret != client.SecretPlaceholder {

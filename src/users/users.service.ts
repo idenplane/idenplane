@@ -14,6 +14,7 @@ import { VerificationService } from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
+import { userLocaleProblem } from '../theme/i18n.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
@@ -104,6 +105,7 @@ export class UsersService {
   }
 
   async create(realm: Realm, dto: CreateUserDto) {
+    if (dto.locale) assertRealmLocale(realm, dto.locale);
     const existing = await this.prisma.user.findUnique({
       where: {
         realmId_username: { realmId: realm.id, username: dto.username },
@@ -389,6 +391,11 @@ export class UsersService {
 
   async update(realm: Realm, userId: string, dto: UpdateUserDto) {
     const user = await this.findById(realm, userId);
+    // A saved language the realm no longer offers stays as it is when the
+    // form sends it back unchanged; a new value must be one it offers.
+    if (dto.locale && dto.locale !== user.locale) {
+      assertRealmLocale(realm, dto.locale);
+    }
 
     if (dto.email && dto.email !== user.email) {
       const emailTaken = await this.prisma.user.findUnique({
@@ -681,4 +688,10 @@ export class UsersService {
 
     return { history, total, page, pageSize: limit };
   }
+}
+
+/** 400 when `locale` is not one of the realm's languages. */
+function assertRealmLocale(realm: Realm, locale: string): void {
+  const problem = userLocaleProblem(locale, realm);
+  if (problem) throw new BadRequestException(problem);
 }
