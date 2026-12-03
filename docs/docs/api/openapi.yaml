@@ -5694,6 +5694,8 @@ paths:
                           type: integer
                         importEnabled:
                           type: boolean
+                        editMode:
+                          type: string
                         removeMissing:
                           type: string
                         pageSize:
@@ -7004,6 +7006,8 @@ paths:
                           type: integer
                         importEnabled:
                           type: boolean
+                        editMode:
+                          type: string
                         removeMissing:
                           type: string
                         pageSize:
@@ -8319,6 +8323,8 @@ paths:
                         type: integer
                       importEnabled:
                         type: boolean
+                      editMode:
+                        type: string
                       removeMissing:
                         type: string
                       pageSize:
@@ -14914,6 +14920,8 @@ components:
         uuidLdapAttr:
           type: string
           default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
         searchFilter:
           type: string
         syncMode:
@@ -14936,7 +14944,8 @@ components:
           default: READ_ONLY
           enum:
             - READ_ONLY
-          description: 'Only READ_ONLY is supported: Idenplane never writes profile or password changes back to LDAP.'
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
         removeMissing:
           type: string
           default: disable
@@ -15000,6 +15009,8 @@ components:
         uuidLdapAttr:
           type: string
           default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
         searchFilter:
           type: string
         syncMode:
@@ -15022,7 +15033,8 @@ components:
           default: READ_ONLY
           enum:
             - READ_ONLY
-          description: 'Only READ_ONLY is supported: Idenplane never writes profile or password changes back to LDAP.'
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
         removeMissing:
           type: string
           default: disable
@@ -15064,7 +15076,8 @@ components:
             groupNameLdapAttr: cn
             retrieveStrategy: member
             membershipAttrType: DN
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID).'
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
       required:
         - name
         - mapperType
@@ -15096,7 +15109,8 @@ components:
             groupNameLdapAttr: cn
             retrieveStrategy: member
             membershipAttrType: DN
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID).'
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
     CreateServiceAccountDto:
       type: object
       properties:
