@@ -9,13 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.26.0] - 2026-12-03
 
-- **One database migration runs at startup:** `20270302090000_nhi_jwt_workload_tokens` adds the empty columns `jwt_subject` and `jwt_max_assertion_lifetime` to `nhi_credentials`, with an index on `(realm_id, jwt_subject)`. Existing JWT credentials keep requiring the identity's id as `sub` and five-minute assertions.
-- **Tokens of NHI certificate clients carry the identity's `permissionScopes`.** Their `scope` was the client's default (`openid` and its client scopes); it is now the identity's `permissionScopes`, or the requested subset, like the identity's other tokens. A device that sends `scope=openid` or another scope the identity is not granted now gets `invalid_scope`, and an identity without `permissionScopes` gets a token without `scope`. Check the `permissionScopes` of identities that authenticate with certificates, and the credential policies for `CERTIFICATE` and `MTLS`, which now apply to them (including `maxCredentialAgeDays`, 365 by default).
-- **Start every instance that took theme uploads once.** Each instance copies only the uploaded assets on its own disk. If old instances are gone but their `uploads/themes/` directories are not, copy them onto one instance before it starts. Upgrade backups (`BACKUP_DIR`) are still files on the instance's disk: with several instances, point `BACKUP_DIR` at a volume they all share. Migration `20270304090000_theme_assets` adds the `theme_assets` table.
-- **One database migration** (`20270305090000_idp_mapper_claim_value_regex`) adds `identity_provider_mappers.claim_value_regex` (`false` for every existing mapper, so they match as before). It runs at startup.
-- **SCIM attribute mappings now change users.** Review **SCIM → Attribute Mappings** in each realm before upgrading: a mapping that was kept "for reference" now writes to the user at the next SCIM update. A stored mapping that is not valid (for example one naming a field that does not exist) is skipped with a warning in the server log.
+Non-human identities that sign in with a certificate are held to the same realm policy as the other credential types, resource servers can introspect NHI and service-account API key tokens, and NHI JWT credentials accept longer-lived workload tokens such as Kubernetes service account tokens. Writable LDAP providers also write group memberships, email changes and SCIM passwords, can create, delete and rename entries for new users (`syncRegistrations`), and LDAP sync sends webhook events. Auth-provider plugins become a step of custom auth flows, theme plugins provide themes, and uploaded theme assets are stored in the database so every instance serves them. SCIM attribute mappings are applied, identity provider mappers accept regular expressions, a user's language is checked against the realm's, and the Terraform provider manages the client settings added since 0.19. CI is steadier on macOS, and `openapi.yaml` declares every path parameter. Database migrations run at startup: read _Before you upgrade_.
 
 ### Added
 
@@ -45,6 +41,16 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Security
 
 - **NHI certificate credentials are held to the realm's credential policy, IP ranges and permission scopes.** An NHI identity that authenticated its OAuth client with a certificate (`tls_client_auth` or `self_signed_tls_client_auth`) got a token once the certificate matched: its credential's `allowedIpRanges`, the realm's credential policy for `CERTIFICATE`/`MTLS` (`maxCredentialAgeDays`, `requireIpRestriction`, `rateLimitPerMinute`, `maxRequestsPerDay`, `maxRequestsPerMonth`) and the identity's `permissionScopes` were checked only on the API key, JWT and OAuth secret paths. The certificate path now runs the same checks, with the same answers (`unauthorized_client`, `429`, `invalid_scope`), and records the grant or refusal the same way: NHI audit entry, `CLIENT_LOGIN`/`CLIENT_LOGIN_ERROR` event with the identity, the credential's `lastUsedAt`/`requestCount` and the identity's usage statistics, written once per token request (no longer at every client authentication).
+
+### Before you upgrade
+
+- **Four database migrations run at startup:** `20270302090000_nhi_jwt_workload_tokens`, `20270303090000_ldap_sync_registrations` (the provider setting `syncRegistrations`, off for every existing provider), `20270304090000_theme_assets` (the new `theme_assets` table) and `20270305090000_idp_mapper_claim_value_regex`. They only add tables and columns.
+- **Writable LDAP providers now also write group memberships, email changes and SCIM passwords to the directory.** The provider's bind DN needs write access to the group membership attribute (`member`, `uniqueMember` or `memberUid`); without it those changes fail with `502` instead of being saved only locally. Read-only providers are not affected. Realms with admin events on also get webhook events from LDAP sync.
+- **`20270302090000_nhi_jwt_workload_tokens`** adds the empty columns `jwt_subject` and `jwt_max_assertion_lifetime` to `nhi_credentials`, with an index on `(realm_id, jwt_subject)`. Existing JWT credentials keep requiring the identity's id as `sub` and five-minute assertions.
+- **Tokens of NHI certificate clients carry the identity's `permissionScopes`.** Their `scope` was the client's default (`openid` and its client scopes); it is now the identity's `permissionScopes`, or the requested subset, like the identity's other tokens. A device that sends `scope=openid` or another scope the identity is not granted now gets `invalid_scope`, and an identity without `permissionScopes` gets a token without `scope`. Check the `permissionScopes` of identities that authenticate with certificates, and the credential policies for `CERTIFICATE` and `MTLS`, which now apply to them (including `maxCredentialAgeDays`, 365 by default).
+- **Start every instance that took theme uploads once.** Each instance copies only the uploaded assets on its own disk. If old instances are gone but their `uploads/themes/` directories are not, copy them onto one instance before it starts. Upgrade backups (`BACKUP_DIR`) are still files on the instance's disk: with several instances, point `BACKUP_DIR` at a volume they all share. Migration `20270304090000_theme_assets` adds the `theme_assets` table.
+- **`20270305090000_idp_mapper_claim_value_regex`** adds `identity_provider_mappers.claim_value_regex` (`false` for every existing mapper, so they match as before).
+- **SCIM attribute mappings now change users.** Review **SCIM → Attribute Mappings** in each realm before upgrading: a mapping that was kept "for reference" now writes to the user at the next SCIM update. A stored mapping that is not valid (for example one naming a field that does not exist) is skipped with a warning in the server log.
 
 ## [0.25.0] - 2026-12-03
 
@@ -1695,7 +1701,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.25.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.26.0...HEAD
+[0.26.0]: https://github.com/idenplane/idenplane/releases/tag/v0.26.0
 [0.25.0]: https://github.com/idenplane/idenplane/releases/tag/v0.25.0
 [0.24.0]: https://github.com/idenplane/idenplane/releases/tag/v0.24.0
 [0.23.0]: https://github.com/idenplane/idenplane/releases/tag/v0.23.0
