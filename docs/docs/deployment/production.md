@@ -63,7 +63,7 @@ Keep them in a secret manager, not in a file on the server:
 - TOTP seeds, SMS factor phone numbers, NHI private keys and webhook signing secrets;
 - the SMTP password entered in the setup wizard.
 
-Passwords, client secrets, API keys, SCIM tokens and session tokens are hashed, not encrypted, and need no key. The admin API never returns an encrypted secret: it returns `••••••`, and sending `••••••` back on an update keeps the stored value.
+Passwords, client secrets, API keys, SCIM tokens, session tokens, and the initial and registration access tokens of dynamic client registration are hashed, not encrypted, and need no key. The admin API never returns an encrypted secret: it returns `••••••`, and sending `••••••` back on an update keeps the stored value.
 
 On every start, Idenplane checks that the key is the one the stored secrets were encrypted with, using a check value kept in the `encryption_key_check` table. With another key it **refuses to start** rather than read or rewrite secrets with the wrong key: restore the previous `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`, or rotate to the new key as described below. The same start encrypts any secret still stored in plaintext by an older version; it is safe with several replicas or workers starting at once.
 
