@@ -3,9 +3,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   getRealmRoles,
   getClientRoles,
-  getRealmRoleComposites,
-  addRealmRoleComposites,
-  removeRealmRoleComposites,
+  getRoleComposites,
+  addRoleComposites,
+  removeRoleComposites,
   type ContainedRole,
 } from '../../api/roles';
 import { getClients } from '../../api/clients';
@@ -16,6 +16,8 @@ type RoleCompositesPanelProps = {
   realmName: string;
   roleName: string;
   canWrite: boolean;
+  /** Set for a client role: the client it belongs to (its id and client_id). */
+  owner?: { id: string; clientId: string };
 };
 
 const selectClass =
@@ -25,23 +27,30 @@ const label = (r: ContainedRole) =>
   r.client ? `${r.client.clientId} / ${r.name}` : r.name;
 
 /**
- * A realm role's composite settings: the "Composite role" switch and the
- * roles it contains (realm roles and client roles), which its holders get
- * too, transitively.
+ * A realm or client role's composite settings: the "Composite role" switch
+ * and the roles it contains (realm roles and client roles), which its
+ * holders get too, transitively.
  */
 export default function RoleCompositesPanel({
   realmName,
   roleName,
   canWrite,
+  owner,
 }: RoleCompositesPanelProps) {
   const queryClient = useQueryClient();
   const [turnedOn, setTurnedOn] = useState(false);
   const [source, setSource] = useState('');
   const [selected, setSelected] = useState('');
+  const compositesKey = [
+    'roleComposites',
+    realmName,
+    owner?.id ?? '',
+    roleName,
+  ];
 
   const { data: contained, isLoading } = useQuery({
-    queryKey: ['roleComposites', realmName, roleName],
-    queryFn: () => getRealmRoleComposites(realmName, roleName),
+    queryKey: compositesKey,
+    queryFn: () => getRoleComposites(realmName, roleName, owner?.id),
   });
   const composite = (contained?.length ?? 0) > 0;
   const showPicker = composite || turnedOn;
@@ -63,10 +72,10 @@ export default function RoleCompositesPanel({
   });
 
   const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: compositesKey });
     queryClient.invalidateQueries({
-      queryKey: ['roleComposites', realmName, roleName],
+      queryKey: owner ? ['clientRoles', realmName] : ['roles', realmName],
     });
-    queryClient.invalidateQueries({ queryKey: ['roles', realmName] });
   };
 
   const body = (name: string, clientId: string) =>
@@ -76,7 +85,7 @@ export default function RoleCompositesPanel({
 
   const addMutation = useMutation({
     mutationFn: () =>
-      addRealmRoleComposites(realmName, roleName, body(selected, source)),
+      addRoleComposites(realmName, roleName, body(selected, source), owner?.id),
     onSuccess: () => {
       setSelected('');
       refresh();
@@ -84,10 +93,11 @@ export default function RoleCompositesPanel({
   });
   const removeMutation = useMutation({
     mutationFn: (role: ContainedRole) =>
-      removeRealmRoleComposites(
+      removeRoleComposites(
         realmName,
         roleName,
         body(role.name, role.client?.clientId ?? ''),
+        owner?.id,
       ),
     onSuccess: refresh,
   });
@@ -95,9 +105,11 @@ export default function RoleCompositesPanel({
   const containedKeys = new Set(
     contained?.map((r) => `${r.client?.clientId ?? ''}/${r.name}`) ?? [],
   );
+  // Never the role itself.
+  const ownSource = owner?.clientId ?? '';
   const options = (source ? clientRoles : realmRoles)?.filter(
     (r) =>
-      !(source === '' && r.name === roleName) &&
+      !(source === ownSource && r.name === roleName) &&
       !containedKeys.has(`${source}/${r.name}`),
   );
 

@@ -23,6 +23,10 @@ import { SessionsService } from '../sessions/sessions.service.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import { compositeAncestorIds } from '../roles/effective-roles.js';
 import { parseAttributeQuery } from './user-search.js';
+import {
+  LdapWriteService,
+  ldapWriteFailed,
+} from '../user-federation/ldap-write.service.js';
 
 /** The admin users list's filters; every one given must match. */
 export interface UserListFilters {
@@ -78,7 +82,26 @@ export class UsersService {
     private readonly sessions: SessionsService,
     @Optional()
     private readonly organizations?: OrganizationHomeRealmService,
+    @Optional()
+    private readonly ldapWrite?: LdapWriteService,
   ) {}
+
+  /**
+   * The user's link to an LDAP provider, for the write-back (WRITABLE
+   * providers); null for a local user.
+   */
+  private async federationRef(userId: string) {
+    const ref = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        federationLink: true,
+        federationExternalId: true,
+      },
+    });
+    return ref?.federationLink ? ref : null;
+  }
 
   async create(realm: Realm, dto: CreateUserDto) {
     const existing = await this.prisma.user.findUnique({
@@ -376,6 +399,25 @@ export class UsersService {
       }
     }
 
+    // A user of a WRITABLE LDAP provider: the mapped attributes are written
+    // to LDAP first; if LDAP refuses, nothing changes here.
+    const ref = this.ldapWrite ? await this.federationRef(userId) : null;
+    if (ref) {
+      const fields: Record<string, string | null> = {};
+      for (const key of ['email', 'firstName', 'lastName'] as const) {
+        if (dto[key] !== undefined && dto[key] !== user[key]) {
+          fields[key] = dto[key] || null;
+        }
+      }
+      if (Object.keys(fields).length) {
+        try {
+          await this.ldapWrite!.writeProfile(ref, { fields });
+        } catch (err) {
+          throw ldapWriteFailed(err);
+        }
+      }
+    }
+
     const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
@@ -434,6 +476,21 @@ export class UsersService {
     );
     if (!validation.valid) {
       throw new BadRequestException(validation.errors.join('. '));
+    }
+
+    // A user of a WRITABLE LDAP provider: the password is set in LDAP (the
+    // only place it is checked), never stored here. If LDAP refuses it,
+    // nothing changes.
+    const ref = this.ldapWrite ? await this.federationRef(userId) : null;
+    if (ref && (await this.ldapWrite!.writableProvider(ref))) {
+      try {
+        await this.ldapWrite!.writePassword(ref, password);
+      } catch (err) {
+        throw ldapWriteFailed(err);
+      }
+      await this.sessions.revokeAllUserSessions(realm, userId);
+      await this.bruteForceService.resetFailures(realm.id, userId);
+      return;
     }
 
     // Check password history

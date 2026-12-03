@@ -3,16 +3,24 @@ import {
   NotFoundException,
   ConflictException,
   BadRequestException,
+  Optional,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CreateCustomAttributeDto } from './dto/create-custom-attribute.dto.js';
 import { UpdateCustomAttributeDto } from './dto/update-custom-attribute.dto.js';
+import {
+  LdapWriteService,
+  ldapWriteFailed,
+} from '../user-federation/ldap-write.service.js';
 
 @Injectable()
 export class CustomAttributesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
+  ) {}
 
   // ─── Attribute Definitions ────────────────────────────────────────────
 
@@ -172,6 +180,27 @@ export class CustomAttributesService {
           attr.displayName,
           attr.options as string[] | null,
         );
+      }
+    }
+
+    // A user of a WRITABLE LDAP provider: mapped attributes are written to
+    // LDAP first; if LDAP refuses, nothing changes here.
+    if (this.ldapWrite) {
+      const ref = await this.prisma.user.findUnique({
+        where: { id: userId },
+        select: {
+          id: true,
+          username: true,
+          federationLink: true,
+          federationExternalId: true,
+        },
+      });
+      if (ref?.federationLink) {
+        try {
+          await this.ldapWrite.writeProfile(ref, { custom: attributes });
+        } catch (err) {
+          throw ldapWriteFailed(err);
+        }
       }
     }
 

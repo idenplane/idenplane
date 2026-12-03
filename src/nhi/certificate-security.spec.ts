@@ -33,7 +33,11 @@ describe('certificate interoperability and signed metadata', () => {
       expect(certificate.checkIP('127.0.0.1')).toBe('127.0.0.1');
       expect(certificate.ca).toBe(false);
     },
-    20_000,
+    // Each case generates a real key pair. An RSA-4096 one is a search for
+    // large primes whose time varies a lot from run to run; on a slow,
+    // shared CI runner it took over 20 s. The generous limit only matters
+    // there: a real hang still fails.
+    120_000,
   );
 
   it('does not turn DN punctuation into additional subject fields', async () => {

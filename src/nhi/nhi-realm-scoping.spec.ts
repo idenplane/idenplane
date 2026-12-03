@@ -118,7 +118,7 @@ describe('NHI realm scoping', () => {
   it('NhiService', async () => {
     const crypto = {
       generateSecret: () => 'k'.repeat(64),
-      hashPassword: async () => 'hash',
+      hashSecret: async () => 'hash',
       encrypt: (v: string) => `enc(${v})`,
     };
     const service = new NhiService(prisma, crypto as never);

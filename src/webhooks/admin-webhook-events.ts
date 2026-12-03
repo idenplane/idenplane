@@ -30,7 +30,9 @@ const T = AdminWebhookEventType;
  * EventsService.recordAdminEvent (the admin API interceptor, SCIM), so the
  * event is derived from what is recorded: the operation and the request
  * path, e.g. `POST /admin/realms/acme/users/{id}/groups/{groupId}` is
- * `group.member_added`.
+ * `group.member_added`. The members a SCIM group request adds or removes
+ * are not in its path: the SCIM service passes them as `webhookEvents`
+ * (RecordAdminEventParams).
  */
 export function adminWebhookEvent(
   change: AdminChange,
@@ -50,6 +52,12 @@ export function adminWebhookEvent(
     }
     if (op === DELETE) return { eventType: T.USER_DELETED, ids };
     return null;
+  }
+
+  // SCIM provisioning: /scim/v2/Groups[/{id}]
+  if (lower[0] === 'scim' && lower[2] === 'groups') {
+    const groupId = segments[3] ?? created;
+    return groupEvent(op, groupId ? { groupId } : {});
   }
 
   if (lower[0] !== 'admin' || lower[1] !== 'realms' || segments.length < 3) {
@@ -91,6 +99,15 @@ export function adminWebhookEvent(
     return null;
   }
 
+  if (word[0] === 'groups') {
+    if (rest.length === 1 && op === CREATE) {
+      return groupEvent(op, created ? { groupId: created } : {});
+    }
+    if (rest.length === 2 && op !== CREATE) {
+      return groupEvent(op, { groupId: rest[1] });
+    }
+  }
+
   if (word[0] === 'groups' && word[2] === 'role-mappings') {
     const ids: Record<string, string> = { groupId: rest[1] };
     if (word[3] === 'clients' && rest[4]) ids['clientId'] = rest[4];
@@ -111,6 +128,18 @@ export function adminWebhookEvent(
     }
   }
 
+  return null;
+}
+
+function groupEvent(
+  op: OperationTypeValue,
+  ids: Record<string, string>,
+): AdminWebhookEvent | null {
+  if (op === CREATE) return { eventType: T.GROUP_CREATED, ids };
+  if (op === UPDATE || op === PATCH) {
+    return { eventType: T.GROUP_UPDATED, ids };
+  }
+  if (op === DELETE) return { eventType: T.GROUP_DELETED, ids };
   return null;
 }
 

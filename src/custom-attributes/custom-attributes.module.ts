@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 import { CustomAttributesService } from './custom-attributes.service.js';
 import {
   CustomAttributesController,
@@ -6,6 +7,7 @@ import {
 } from './custom-attributes.controller.js';
 
 @Module({
+  imports: [LdapWriteModule],
   controllers: [CustomAttributesController, UserAttributesController],
   providers: [CustomAttributesService],
   exports: [CustomAttributesService],

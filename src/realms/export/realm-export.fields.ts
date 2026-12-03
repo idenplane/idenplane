@@ -103,6 +103,7 @@ export const EXPORT_MODELS = {
       magicLinkEmailTemplate: 'String?',
       emailOtpLoginEnabled: 'Boolean @default',
       orgAdminPortalEnabled: 'Boolean @default',
+      orgAdminReauthMinutes: 'Int @default',
       passwordMinLength: 'Int @default',
       passwordRequireUppercase: 'Boolean @default',
       passwordRequireLowercase: 'Boolean @default',
@@ -282,6 +283,7 @@ export const EXPORT_MODELS = {
       jwks: 'Json?',
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
+      baseUrl: 'String?',
       policyEnforcementMode: 'PolicyEnforcementMode @default',
       tokenExchangeAudiences: 'String[] @default',
       dynamicallyRegistered: 'Boolean @default',
@@ -508,6 +510,7 @@ export const EXPORT_MODELS = {
       syncMode: 'String @default',
       syncPeriod: 'Int @default',
       importEnabled: 'Boolean @default',
+      editMode: 'String @default',
       removeMissing: 'String @default',
       pageSize: 'Int @default',
     },
@@ -515,8 +518,6 @@ export const EXPORT_MODELS = {
     excluded: {
       id: ID,
       realmId: REALM_ID,
-      editMode:
-        'always READ_ONLY: writing to LDAP is not supported (accepted and ignored on import)',
       lastSyncAt: 'runtime sync state',
       lastSyncStatus: 'runtime sync state',
       lastSyncOk: 'runtime sync state',
@@ -905,6 +906,8 @@ export const EXPORT_MODELS = {
       passwordAlgorithm: 'goes with passwordHash',
       federationLink:
         'id of an LDAP entry link; re-established by the next federation sync',
+      federationExternalId:
+        "the linked LDAP entry's UUID; goes with federationLink, stored again by the next sync",
       phoneNumber: 'enrolled SMS factor (encrypted); users enrol again',
       passwordChangedAt: 'credential state; goes with passwordHash',
       lockedUntil: 'brute-force runtime state',
@@ -963,6 +966,8 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   MaintenanceTask: 'progress of instance start-up data tasks, not realm data',
   EncryptionDataKey:
     'KMS-wrapped data keys that encrypt this instance secrets at rest; never leave the instance',
+  SecretsReencryptJob:
+    'state of the instance secrets re-encryption job, not realm data',
   InstalledPlugin: 'instance-wide plugin registry, not realm data',
   UpgradeAuditLog: 'instance upgrade log, not realm data',
   RateLimitEntry: 'instance-wide rate limit counters',
@@ -1018,6 +1023,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
     'SP encryption keys of SAML identity providers (encrypted at rest) never leave the instance, like signing keys; the target makes a new key pair on first use, so an IdP that encrypts must get the SP metadata again',
   ClientAssertionJti:
     'private_key_jwt client assertion replay check; ' + RUNTIME,
+  NhiAssertionJti: 'NHI JWT assertion replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,
   OtpAttempt: RUNTIME,
   ImpersonationSession: RUNTIME,

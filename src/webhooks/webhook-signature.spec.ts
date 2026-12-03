@@ -2,6 +2,7 @@ import { createHmac } from 'crypto';
 import {
   LEGACY_SIGNATURE_HEADER,
   LEGACY_TIMESTAMP_HEADER,
+  MESSAGE_ID_HEADER,
   SIGNATURE_HEADER,
   signWebhookBody,
   signWebhookV1,
@@ -45,6 +46,15 @@ describe('webhook signature', () => {
     expect(headers[LEGACY_TIMESTAMP_HEADER]).toBe(now.toISOString());
     expect(headers['Content-Type']).toBe('application/json');
     expect(headers['User-Agent']).toBe('Idenplane-Webhook/1.0');
+  });
+
+  it('names the message in X-Idenplane-Message-Id when it has an id', () => {
+    expect(webhookHeaders(secret, body, now, 'evt-1')).toMatchObject({
+      [MESSAGE_ID_HEADER]: 'evt-1',
+    });
+    expect(webhookHeaders(secret, body, now)).not.toHaveProperty(
+      MESSAGE_ID_HEADER,
+    );
   });
 
   it('uses the current time by default', () => {

@@ -52,9 +52,10 @@ export class CreateFederationMapperDto {
       groupNameLdapAttr: 'cn',
       retrieveStrategy: 'member',
       membershipAttrType: 'DN',
+      nestedGroups: false,
     },
     description:
-      'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID).',
+      'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).',
   })
   @IsOptional()
   @IsObject()

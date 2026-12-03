@@ -122,8 +122,25 @@ curl https://idp.example.com/admin/secrets/reencrypt -H "x-admin-api-key: $ADMIN
 - **Resumable.** Values already under the active key are skipped. If the job is interrupted (a restart, a deploy), start it again: it continues where it stopped.
 - **The report.** After rewriting, the job reads everything again: `result.remaining` lists, per table and key id, the values not under the active key. Empty means every decrypt-only key can be removed. `unreadable` names values no configured key opens (table, row id, field); they are left as they are. Set each of them again in the admin console.
 - **The key check row** moves to the active key once nothing but unreadable values is left (`keyCheckOnActiveKey`). Until then, a start without the old key is refused.
-- **One instance.** Progress is kept by the instance that runs the job: with several replicas behind a load balancer, follow the job in that instance's log (`Re-encryption … finished`), or repeat the dry run until `remaining` is empty. Two jobs on two instances at once are safe; they take the same database lock per batch.
+- **Any instance reports it.** The job's state is kept in the database (table `secrets_reencrypt_jobs`), so `GET /admin/secrets/reencrypt` answers the same on every replica, and `instance` names the one running it (host name and process id). One job runs at a time across the cluster: starting another while one runs is `409`. The running instance saves its progress at least every 15 seconds; if it stops doing so for two minutes (the instance died), the job is reported as `failed` and can be started again, where it continues since the job is resumable.
 - **Not covered:** short-lived state, such as a pending SMS enrolment, is not moved; it expires within minutes.
+
+### From the command line
+
+The same job runs in the foreground from the server's container or install directory, without the admin API:
+
+```bash
+# What would move
+npm run secrets:reencrypt -- --dry-run
+
+# Move everything
+npm run secrets:reencrypt -- --batch-size 2000
+
+# In a container
+docker exec -it idenplane npm run secrets:reencrypt -- --dry-run
+```
+
+It uses the server's environment (`DATABASE_URL`, the keys and the KMS settings), prints the job's final state as JSON, and exits `0` when the job completed, `1` when it failed, `2` on a bad argument and `3` when a job is already running. It is recorded like a job started through the API, with `startedBy` `cli`, so `GET /admin/secrets/reencrypt` shows it too. Running it does not need the server to be stopped.
 
 The job needs the `encryption_key_check` row, which every start writes; on a database where encryption at rest has never run, start the server once first.
 

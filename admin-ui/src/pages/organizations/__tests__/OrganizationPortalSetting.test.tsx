@@ -11,17 +11,23 @@ describe('OrganizationPortalSetting', () => {
     let body: Record<string, unknown> | null = null;
     server.use(
       http.get('/admin/realms/test-realm', () =>
-        HttpResponse.json(makeRealm({ name: 'test-realm', orgAdminPortalEnabled: false })),
+        HttpResponse.json(
+          makeRealm({ name: 'test-realm', orgAdminPortalEnabled: false }),
+        ),
       ),
       http.put('/admin/realms/test-realm', async ({ request }) => {
         body = (await request.json()) as Record<string, unknown>;
-        return HttpResponse.json(makeRealm({ name: 'test-realm', orgAdminPortalEnabled: true }));
+        return HttpResponse.json(
+          makeRealm({ name: 'test-realm', orgAdminPortalEnabled: true }),
+        );
       }),
     );
 
     renderWithProviders(<OrganizationPortalSetting realmName="test-realm" />);
 
-    expect(await screen.findByText('Organization admin portal')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Organization admin portal'),
+    ).toBeInTheDocument();
     expect(screen.getByText('Off')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /turn on portal/i }));
     await waitFor(() => expect(body).toEqual({ orgAdminPortalEnabled: true }));
@@ -30,13 +36,77 @@ describe('OrganizationPortalSetting', () => {
   it('shows the portal on for a realm that has it', async () => {
     server.use(
       http.get('/admin/realms/test-realm', () =>
-        HttpResponse.json(makeRealm({ name: 'test-realm', orgAdminPortalEnabled: true })),
+        HttpResponse.json(
+          makeRealm({ name: 'test-realm', orgAdminPortalEnabled: true }),
+        ),
       ),
     );
 
     renderWithProviders(<OrganizationPortalSetting realmName="test-realm" />);
 
     expect(await screen.findByText('On')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /turn off portal/i })).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: /turn off portal/i }),
+    ).toBeInTheDocument();
+  });
+});
+
+describe('OrganizationPortalSetting re-authentication window', () => {
+  it('saves only the recent sign-in window', async () => {
+    let body: Record<string, unknown> | null = null;
+    server.use(
+      http.get('/admin/realms/test-realm', () =>
+        HttpResponse.json(
+          makeRealm({
+            name: 'test-realm',
+            orgAdminPortalEnabled: true,
+            orgAdminReauthMinutes: 15,
+          }),
+        ),
+      ),
+      http.put('/admin/realms/test-realm', async ({ request }) => {
+        body = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          makeRealm({
+            name: 'test-realm',
+            orgAdminPortalEnabled: true,
+            orgAdminReauthMinutes: 5,
+          }),
+        );
+      }),
+    );
+
+    renderWithProviders(<OrganizationPortalSetting realmName="test-realm" />);
+
+    const input = await screen.findByLabelText(
+      /recent sign-in for sso and mfa changes/i,
+    );
+    expect(input).toHaveValue(15);
+    const save = screen.getByRole('button', { name: 'Save' });
+    expect(save).toBeDisabled();
+    fireEvent.change(input, { target: { value: '5' } });
+    fireEvent.click(save);
+    await waitFor(() => expect(body).toEqual({ orgAdminReauthMinutes: 5 }));
+  });
+
+  it('refuses a window out of bounds', async () => {
+    server.use(
+      http.get('/admin/realms/test-realm', () =>
+        HttpResponse.json(
+          makeRealm({ name: 'test-realm', orgAdminReauthMinutes: 0 }),
+        ),
+      ),
+    );
+
+    renderWithProviders(<OrganizationPortalSetting realmName="test-realm" />);
+
+    const input = await screen.findByLabelText(
+      /recent sign-in for sso and mfa changes/i,
+    );
+    fireEvent.change(input, { target: { value: '5000' } });
+    expect(
+      screen.getByText(/whole number of minutes from 0 to 1440/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 });

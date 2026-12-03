@@ -17,6 +17,8 @@ import {
   type ScimProjection,
 } from './scim-resource.js';
 import { SCIM_SCHEMAS } from './types/scim.types.js';
+import type { AdminWebhookEvent } from '../webhooks/admin-webhook-events.js';
+import { AdminWebhookEventType } from '../webhooks/webhook-event-types.js';
 import type {
   ScimGroup,
   ScimListResponse,
@@ -81,12 +83,12 @@ export class ScimGroupsService {
 
     await this.assertNameFree(realmId, null, null, name);
 
-    const group = await this.prisma.$transaction(async (tx) => {
+    const { group, added } = await this.prisma.$transaction(async (tx) => {
       const created = await tx.group.create({
         data: { realmId, name, description: name, scimExternalId: externalId },
       });
       await addMembers(tx, realmId, created.id, members);
-      return created;
+      return { group: created, added: await memberSet(tx, created.id) };
     });
 
     // Log SCIM provisioning event
@@ -97,6 +99,7 @@ export class ScimGroupsService {
       resourceType: 'GROUP',
       resourcePath: `/scim/v2/Groups/${group.id}`,
       representation: { scimGroup },
+      webhookEvents: membershipEvents(group.id, new Set(), added),
     });
 
     this.logger.log(`SCIM: Created group ${group.id} in realm ${realmId}`);
@@ -211,12 +214,14 @@ export class ScimGroupsService {
 
     await this.assertNameFree(realmId, existing.id, existing.name, name);
 
-    await this.prisma.$transaction(async (tx) => {
+    const change = await this.prisma.$transaction(async (tx) => {
+      const before = await memberSet(tx, existing.id);
       await tx.group.update({
         where: { id: existing.id },
         data: { name, description: name, scimExternalId: externalId },
       });
       await setMembers(tx, realmId, existing.id, members);
+      return { before, after: await memberSet(tx, existing.id) };
     });
 
     await this.eventsService.recordAdminEvent({
@@ -226,6 +231,7 @@ export class ScimGroupsService {
       resourceType: 'GROUP',
       resourcePath: `/scim/v2/Groups/${groupId}`,
       representation: { scimGroup },
+      webhookEvents: membershipEvents(existing.id, change.before, change.after),
     });
 
     this.logger.log(`SCIM: Updated group ${groupId} in realm ${realmId}`);
@@ -270,7 +276,25 @@ export class ScimGroupsService {
       );
     }
 
-    await this.prisma.$transaction(async (tx) => {
+    // Which members to compare before and after, for the webhook events:
+    // only the users named when the operations only add or remove (Entra
+    // ID adds to a large group in small batches), else every member.
+    const named = plan.members.every(
+      (s) => s.kind === 'add' || s.kind === 'remove',
+    )
+      ? [
+          ...new Set(
+            plan.members.flatMap((s) =>
+              s.kind === 'add' || s.kind === 'remove' ? s.userIds : [],
+            ),
+          ),
+        ]
+      : undefined;
+    const change = await this.prisma.$transaction(async (tx) => {
+      const before =
+        plan.members.length > 0
+          ? await memberSet(tx, group.id, named)
+          : new Set<string>();
       const data: Record<string, unknown> = {};
       if (plan.displayName !== undefined && plan.displayName !== group.name) {
         data['name'] = plan.displayName;
@@ -311,6 +335,11 @@ export class ScimGroupsService {
           data: { updatedAt: new Date() },
         });
       }
+      const after =
+        plan.members.length > 0
+          ? await memberSet(tx, group.id, named)
+          : new Set<string>();
+      return { before, after };
     });
 
     await this.eventsService.recordAdminEvent({
@@ -320,6 +349,7 @@ export class ScimGroupsService {
       resourceType: 'GROUP',
       resourcePath: `/scim/v2/Groups/${groupId}`,
       representation: { operations },
+      webhookEvents: membershipEvents(group.id, change.before, change.after),
     });
 
     this.logger.log(`SCIM: Patched group ${groupId} in realm ${realmId}`);
@@ -476,6 +506,49 @@ async function setMembers(
     where: { groupId, userId: { notIn: userIds } },
   });
   await addMembers(db, realmId, groupId, userIds);
+}
+
+/** The group's member ids (only among `only`, when given). */
+async function memberSet(
+  db: Db,
+  groupId: string,
+  only?: string[],
+): Promise<Set<string>> {
+  if (only && only.length === 0) return new Set();
+  const rows = await db.userGroup.findMany({
+    where: { groupId, ...(only ? { userId: { in: only } } : {}) },
+    select: { userId: true },
+  });
+  return new Set(rows.map((r) => r.userId));
+}
+
+/**
+ * `group.member_added` / `group.member_removed` for each user who joined or
+ * left the group, as the admin API sends them one by one.
+ */
+export function membershipEvents(
+  groupId: string,
+  before: ReadonlySet<string>,
+  after: ReadonlySet<string>,
+): AdminWebhookEvent[] {
+  const events: AdminWebhookEvent[] = [];
+  for (const userId of after) {
+    if (!before.has(userId)) {
+      events.push({
+        eventType: AdminWebhookEventType.GROUP_MEMBER_ADDED,
+        ids: { userId, groupId },
+      });
+    }
+  }
+  for (const userId of before) {
+    if (!after.has(userId)) {
+      events.push({
+        eventType: AdminWebhookEventType.GROUP_MEMBER_REMOVED,
+        ids: { userId, groupId },
+      });
+    }
+  }
+  return events;
 }
 
 /** A missing id would make `findFirst` match any group of the realm. */

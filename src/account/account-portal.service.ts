@@ -23,6 +23,7 @@ import { isPrivateIp } from '../common/utils/private-ip.util.js';
 import { geoLookup } from '../common/geoip/geo-lookup.js';
 import { geoIpProvider } from '../common/geoip/ip-api.js';
 import { describeUserAgent } from './user-agent.util.js';
+import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 
 /** The `PendingAction` type of an email change waiting for its link. */
 export const EMAIL_CHANGE_ACTION = 'email_change';
@@ -79,6 +80,12 @@ export interface LinkedAccountView {
   canUnlink: boolean;
 }
 
+/** An identity provider the user can link an account of. */
+export interface LinkableProviderView {
+  alias: string;
+  name: string;
+}
+
 export type EmailChangeResult = { ok: true } | { ok: false; error: string };
 
 export type EmailConfirmResult =
@@ -104,6 +111,7 @@ export class AccountPortalService {
     private readonly emailService: EmailService,
     private readonly config: ConfigService,
     @Optional() private readonly themeEmail?: ThemeEmailService,
+    @Optional() private readonly homeRealm?: OrganizationHomeRealmService,
   ) {}
 
   // ─── Sessions ─────────────────────────────────────────────
@@ -791,6 +799,36 @@ export class AccountPortalService {
         canUnlink: await this.otherSignInMethod(realm, user, link.id),
       })),
     );
+  }
+
+  /**
+   * The identity providers the user can link an account of: the realm's
+   * enabled ones the user has no link to yet. An organization's own
+   * provider (organization admin portal) is left out, as on the sign-in
+   * page: it is reached by home-realm discovery, not offered to everyone.
+   */
+  async listLinkableProviders(
+    realm: Realm,
+    user: User,
+  ): Promise<LinkableProviderView[]> {
+    const organizationIdps =
+      (await this.homeRealm?.managedIdentityProviderAliases(realm.id)) ?? [];
+    const providers = await this.prisma.identityProvider.findMany({
+      where: {
+        realmId: realm.id,
+        enabled: true,
+        federatedIdentities: { none: { userId: user.id } },
+        ...(organizationIdps.length
+          ? { alias: { notIn: organizationIdps } }
+          : {}),
+      },
+      select: { alias: true, displayName: true },
+      orderBy: { alias: 'asc' },
+    });
+    return providers.map((p) => ({
+      alias: p.alias,
+      name: p.displayName || p.alias,
+    }));
   }
 
   /**

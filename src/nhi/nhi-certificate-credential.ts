@@ -1,5 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
-import type { NhiTlsAuthMode } from '@prisma/client';
+import type { NhiCredentialType, NhiTlsAuthMode } from '@prisma/client';
 import {
   CertificatePemError,
   parseSingleCertificatePem,
@@ -19,6 +19,7 @@ import {
   isValidSubjectDn,
 } from '../clients/client-auth-settings.js';
 import {
+  isCertificateCredentialType,
   nhiCredentialStatus,
   type NhiCredentialStatus,
   type StatusCredential,
@@ -191,18 +192,26 @@ export function pickRules(rules: TlsClientAuthRules): TlsClientAuthRules {
 
 /**
  * A credential as the admin API returns it: with its computed status when
- * it is a certificate credential with a TLS mode, `null` otherwise.
+ * it authenticates (a certificate credential with a TLS mode, or an
+ * API_KEY, JWT or OAUTH credential), `null` for a certificate credential
+ * that is stored only.
  */
 export function withStatus<
-  T extends StatusCredential & { tlsAuthMode: NhiTlsAuthMode | null },
+  T extends StatusCredential & {
+    tlsAuthMode: NhiTlsAuthMode | null;
+    credentialType?: NhiCredentialType;
+  },
 >(
   credential: T,
   identity: StatusIdentity,
 ): T & { status: NhiCredentialStatus | null } {
   return {
     ...credential,
-    status: credential.tlsAuthMode
-      ? nhiCredentialStatus(credential, identity)
-      : null,
+    status:
+      credential.tlsAuthMode ||
+      (credential.credentialType !== undefined &&
+        !isCertificateCredentialType(credential.credentialType))
+        ? nhiCredentialStatus(credential, identity)
+        : null,
   };
 }

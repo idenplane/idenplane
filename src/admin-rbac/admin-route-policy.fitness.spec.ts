@@ -69,8 +69,10 @@ const RECENT_MFA_ROUTES = [
   'DELETE /admin/admin-accounts/:userId/mfa',
   // Lifting a per-IP sign-in block (brute-force.controller.ts).
   'POST /admin/realms/:realmName/brute-force/blocked-ips/:ip/unblock',
-  // Creating a scoped admin API key.
+  // Creating, editing and rotating a scoped admin API key.
   'POST /admin/api-keys',
+  'PATCH /admin/api-keys/:id',
+  'POST /admin/api-keys/:id/rotate',
 ];
 
 const key = (e: AdminRouteEntry) => `${e.method} ${e.paths.join(', ')}`;
@@ -155,6 +157,8 @@ describe('admin route authorization (fitness)', () => {
       ['GET', '/admin/api-keys'],
       ['POST', '/admin/api-keys'],
       ['POST', '/admin/api-keys/:id/revoke'],
+      ['PATCH', '/admin/api-keys/:id'],
+      ['POST', '/admin/api-keys/:id/rotate'],
     ]) {
       expect([method, path, scopeOf(method, path)]).toEqual([
         method,

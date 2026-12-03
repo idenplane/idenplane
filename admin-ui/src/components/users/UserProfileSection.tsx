@@ -1,7 +1,9 @@
 import type { FormEvent } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { User } from '../../types';
 import { updateUser } from '../../api/users';
+import { getRealmByName } from '../../api/realms';
+import { BUNDLED_LOCALES, realmLocales } from '../../utils/locales';
 import { useFormSeed } from '../../hooks/useFormSeed';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 
@@ -18,13 +20,29 @@ function seedFromUser(user: User) {
     firstName: user.firstName ?? '',
     lastName: user.lastName ?? '',
     enabled: user.enabled,
+    // '' clears it: the realm's default language applies.
+    locale: user.locale ?? '',
   };
 }
 
-export default function UserProfileSection({ realmName, userId, user }: UserProfileSectionProps) {
+export default function UserProfileSection({
+  realmName,
+  userId,
+  user,
+}: UserProfileSectionProps) {
   const canWrite = useCanWriteRealm(realmName);
   const queryClient = useQueryClient();
   const [form, setForm] = useFormSeed(user, seedFromUser);
+
+  const { data: realm } = useQuery({
+    queryKey: ['realm', realmName],
+    queryFn: () => getRealmByName(realmName),
+  });
+  // The realm's languages; a saved one the realm no longer offers stays
+  // visible, so saving the form does not change it silently.
+  const languages = realmLocales(realm?.supportedLocales);
+  const savedOutside =
+    !!form.locale && !languages.some((l) => l.code === form.locale);
 
   const updateMutation = useMutation({
     mutationFn: () => updateUser(realmName, userId, form),
@@ -40,11 +58,19 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
+    <form
+      onSubmit={handleSubmit}
+      className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
+    >
       <h2 className="text-lg font-semibold text-fg">Profile</h2>
 
       <div>
-        <label htmlFor="field-user-username" className="mb-1.5 block text-sm font-medium text-muted">Username</label>
+        <label
+          htmlFor="field-user-username"
+          className="mb-1.5 block text-sm font-medium text-muted"
+        >
+          Username
+        </label>
         <input
           id="field-user-username"
           type="text"
@@ -56,7 +82,12 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label htmlFor="field-user-email" className="mb-1.5 block text-sm font-medium text-muted">Email</label>
+          <label
+            htmlFor="field-user-email"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Email
+          </label>
           <input
             id="field-user-email"
             type="email"
@@ -70,10 +101,15 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
             type="checkbox"
             id="emailVerified"
             checked={form.emailVerified}
-            onChange={(e) => setForm({ ...form, emailVerified: e.target.checked })}
+            onChange={(e) =>
+              setForm({ ...form, emailVerified: e.target.checked })
+            }
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
-          <label htmlFor="emailVerified" className="text-sm font-medium text-muted">
+          <label
+            htmlFor="emailVerified"
+            className="text-sm font-medium text-muted"
+          >
             Email Verified
           </label>
         </div>
@@ -81,7 +117,12 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
 
       <div className="grid grid-cols-2 gap-4">
         <div>
-          <label htmlFor="field-user-firstName" className="mb-1.5 block text-sm font-medium text-muted">First Name</label>
+          <label
+            htmlFor="field-user-firstName"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            First Name
+          </label>
           <input
             id="field-user-firstName"
             type="text"
@@ -91,7 +132,12 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
           />
         </div>
         <div>
-          <label htmlFor="field-user-lastName" className="mb-1.5 block text-sm font-medium text-muted">Last Name</label>
+          <label
+            htmlFor="field-user-lastName"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            Last Name
+          </label>
           <input
             id="field-user-lastName"
             type="text"
@@ -100,6 +146,42 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
+      </div>
+
+      <div>
+        <label
+          htmlFor="field-user-locale"
+          className="mb-1.5 block text-sm font-medium text-muted"
+        >
+          Language
+        </label>
+        <select
+          id="field-user-locale"
+          value={form.locale}
+          onChange={(e) => setForm({ ...form, locale: e.target.value })}
+          className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+        >
+          <option value="">
+            Realm default
+            {realm?.defaultLocale ? ` (${realm.defaultLocale})` : ''}
+          </option>
+          {languages.map((l) => (
+            <option key={l.code} value={l.code}>
+              {l.label} ({l.code})
+            </option>
+          ))}
+          {savedOutside && (
+            <option value={form.locale}>
+              {BUNDLED_LOCALES.find((l) => l.code === form.locale)?.label ??
+                form.locale}{' '}
+              ({form.locale}, not offered by the realm)
+            </option>
+          )}
+        </select>
+        <p className="mt-1 text-xs text-subtle">
+          The language of the sign-in pages, the account console and emails for
+          this user.
+        </p>
       </div>
 
       <div className="flex items-center gap-2">
@@ -128,7 +210,9 @@ export default function UserProfileSection({ realmName, userId, user }: UserProf
       )}
 
       {!canWrite && (
-        <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+        <p className="text-xs text-subtle">
+          Read-only: your admin role can't change this realm.
+        </p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button

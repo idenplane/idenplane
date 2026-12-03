@@ -382,6 +382,28 @@ describe('WebhookSchedulerService', () => {
       );
     });
 
+    it('sends the event id as X-Idenplane-Message-Id, the same on a retry', async () => {
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
+      prisma.webhook.findMany.mockResolvedValue([mockWebhook]);
+      prisma.webhookDelivery.create.mockResolvedValue({ id: 'del-1' });
+      prisma.webhookDelivery.update.mockResolvedValue({});
+      prisma.webhookEvent.update.mockResolvedValue({});
+
+      prisma.webhookEvent.findMany.mockResolvedValueOnce([pendingEvent]);
+      mockSafePost.mockRejectedValueOnce(new Error('Connection refused'));
+      await service.processQueue();
+      prisma.webhookEvent.findMany.mockResolvedValueOnce([
+        { ...pendingEvent, status: 'FAILED', attempts: 1 },
+      ]);
+      mockSafePost.mockResolvedValueOnce({ statusCode: 200, body: 'OK' });
+      await service.processQueue();
+
+      const ids = mockSafePost.mock.calls.map(
+        (c) => (c[2] as Record<string, string>)['X-Idenplane-Message-Id'],
+      );
+      expect(ids).toEqual(['evt-1', 'evt-1']);
+    });
+
     it('finds subscribers by the event type and by the wildcards covering it', async () => {
       prisma.webhookEvent.findMany.mockResolvedValue([pendingEvent]);
       prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });

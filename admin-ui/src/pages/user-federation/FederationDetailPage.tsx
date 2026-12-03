@@ -51,6 +51,7 @@ export default function FederationDetailPage() {
     importEnabled: true,
     removeMissing: 'disable',
     pageSize: 500,
+    editMode: 'READ_ONLY',
   });
 
   // Seed the editable form from fetched data when the loaded federation changes.
@@ -78,6 +79,7 @@ export default function FederationDetailPage() {
       importEnabled: federation.importEnabled,
       removeMissing: federation.removeMissing ?? 'ignore',
       pageSize: federation.pageSize ?? 500,
+      editMode: federation.editMode ?? 'READ_ONLY',
     });
   }
 
@@ -103,6 +105,7 @@ export default function FederationDetailPage() {
         importEnabled: form.importEnabled,
         removeMissing: form.removeMissing,
         pageSize: form.pageSize,
+        editMode: form.editMode,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user-federation', name, id] });
@@ -428,10 +431,20 @@ export default function FederationDetailPage() {
                 type="text"
                 value={form.uuidLdapAttr}
                 onChange={(e) => set('uuidLdapAttr', e.target.value)}
+                list="federation-uuid-attributes"
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
           </div>
+
+          <datalist id="federation-uuid-attributes">
+            <option value="entryUUID">OpenLDAP and most servers</option>
+            <option value="objectGUID">Active Directory</option>
+            <option value="nsuniqueid">389 / Red Hat Directory Server</option>
+          </datalist>
+          <p className="-mt-2 text-xs text-subtle">
+            The UUID attribute identifies each entry for good: a user renamed in LDAP keeps their account.
+          </p>
 
           <div>
             <label htmlFor="field-federation-searchFilter" className="mb-1.5 block text-sm font-medium text-muted">Search Filter</label>
@@ -506,11 +519,28 @@ export default function FederationDetailPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <span className="mb-1.5 block text-sm font-medium text-muted">Edit Mode</span>
-              <p className="text-sm text-fg">Read only</p>
+              <label htmlFor="field-federation-editMode" className="mb-1.5 block text-sm font-medium text-muted">Edit Mode</label>
+              <select
+                id="field-federation-editMode"
+                value={form.editMode}
+                onChange={(e) => set('editMode', e.target.value)}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              >
+                <option value="READ_ONLY">Read only</option>
+                <option value="WRITABLE">Writable</option>
+              </select>
               <p className="mt-1 text-xs text-subtle">
-                Idenplane does not write profile or password changes back to LDAP.
+                {form.editMode === 'WRITABLE'
+                  ? 'Profile and password changes of linked users are written to LDAP first; if LDAP refuses, nothing changes. Needs ldaps:// or StartTLS.'
+                  : 'Idenplane does not write profile or password changes back to LDAP.'}
               </p>
+              {form.editMode === 'WRITABLE' &&
+                form.connectionUrl.startsWith('ldap://') &&
+                !form.startTls && (
+                  <p role="alert" className="mt-1 text-xs text-danger-fg">
+                    Writing to LDAP needs an encrypted connection: use ldaps:// or turn on StartTLS.
+                  </p>
+                )}
             </div>
             <div className="flex items-end gap-2 pb-1">
               <input

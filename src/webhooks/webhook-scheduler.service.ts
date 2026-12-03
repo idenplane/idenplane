@@ -190,7 +190,13 @@ export class WebhookSchedulerService {
     // Deliver to all subscribers concurrently.
     const results = await Promise.allSettled(
       webhooks.map((webhook) =>
-        this.deliverToWebhook(webhook, event.eventType, body, payload),
+        this.deliverToWebhook(
+          webhook,
+          event.eventType,
+          body,
+          payload,
+          event.id,
+        ),
       ),
     );
 
@@ -259,6 +265,8 @@ export class WebhookSchedulerService {
     eventType: string,
     body: string,
     payload: Record<string, unknown>,
+    /** The event's id: the message id of every attempt to deliver it. */
+    messageId: string,
   ): Promise<void> {
     // The secret is stored encrypted; decrypt it before HMAC signing.
     const plaintextSecret = this.crypto.decrypt(webhook.secret);
@@ -277,6 +285,7 @@ export class WebhookSchedulerService {
         webhook.url,
         body,
         plaintextSecret,
+        messageId,
       );
       const success = response.statusCode >= 200 && response.statusCode < 300;
 
@@ -328,7 +337,12 @@ export class WebhookSchedulerService {
     url: string,
     body: string,
     secret: string,
+    messageId: string,
   ): Promise<{ statusCode: number; body: string }> {
-    return safePost(url, body, webhookHeaders(secret, body));
+    return safePost(
+      url,
+      body,
+      webhookHeaders(secret, body, new Date(), messageId),
+    );
   }
 }

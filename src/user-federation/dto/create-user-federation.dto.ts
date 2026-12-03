@@ -6,6 +6,7 @@ import {
   Min,
   Max,
   IsIn,
+  IsNotEmpty,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
@@ -75,9 +76,15 @@ export class CreateUserFederationDto {
   @IsString()
   rdnLdapAttr?: string;
 
-  @ApiPropertyOptional({ default: 'entryUUID' })
+  @ApiPropertyOptional({
+    default: 'entryUUID',
+    example: 'objectGUID',
+    description:
+      "The LDAP attribute holding each entry's stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).",
+  })
   @IsOptional()
   @IsString()
+  @IsNotEmpty()
   uuidLdapAttr?: string;
 
   @ApiPropertyOptional()
@@ -109,15 +116,14 @@ export class CreateUserFederationDto {
 
   @ApiPropertyOptional({
     default: 'READ_ONLY',
-    enum: ['READ_ONLY'],
+    enum: ['READ_ONLY', 'WRITABLE'],
     description:
-      'Only READ_ONLY is supported: Idenplane never writes profile or password changes back to LDAP.',
+      "READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak's UNSYNCED mode is not supported.",
   })
   @IsOptional()
   @IsString()
-  @IsIn(['READ_ONLY'], {
-    message:
-      'editMode must be READ_ONLY: writing changes back to LDAP (WRITABLE) is not supported',
+  @IsIn(['READ_ONLY', 'WRITABLE'], {
+    message: 'editMode must be READ_ONLY or WRITABLE',
   })
   editMode?: string;
 

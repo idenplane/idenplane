@@ -50,6 +50,13 @@ export const DEFAULT_MAPPERS = [
  *   membershipAttrType UID);
  * - `memberOf`: from the users' `memberOf` attribute (Active Directory, or
  *   OpenLDAP's memberof overlay).
+ *
+ * With `nestedGroups`, a user is also a member of every group that
+ * contains (directly or through further groups) a group they are in, like
+ * Keycloak's recursive strategy: on Active Directory through
+ * LDAP_MATCHING_RULE_IN_CHAIN, elsewhere by following the nesting among the
+ * groups the mapper reads (at most MAX_GROUP_NESTING levels; cycles are
+ * ignored).
  */
 export interface GroupMapperConfig {
   groupsDn: string;
@@ -59,7 +66,12 @@ export interface GroupMapperConfig {
   retrieveStrategy: 'member' | 'memberOf';
   membershipLdapAttr: string;
   membershipAttrType: 'DN' | 'UID';
+  /** Resolve nested group membership (default false). */
+  nestedGroups: boolean;
 }
+
+/** How deep nested groups are followed, so a cycle or a deep tree ends. */
+export const MAX_GROUP_NESTING = 20;
 
 export interface MapperRow {
   name: string;
@@ -102,6 +114,20 @@ export function parseGroupMapperConfig(
   if (membershipAttrType !== 'DN' && membershipAttrType !== 'UID') {
     problems.push('config.membershipAttrType must be "DN" or "UID"');
   }
+  const nested = raw['nestedGroups'];
+  if (nested !== undefined && nested !== null && typeof nested !== 'boolean') {
+    problems.push('config.nestedGroups must be true or false');
+  }
+  const nestedGroups = nested === true;
+  if (
+    nestedGroups &&
+    retrieveStrategy === 'member' &&
+    membershipAttrType === 'UID'
+  ) {
+    problems.push(
+      'config.nestedGroups needs DN membership: a UID member cannot name a group',
+    );
+  }
   if (groupsFilter && !/^\(.*\)$/.test(groupsFilter)) {
     problems.push('config.groupsFilter must be an LDAP filter in parentheses');
   }
@@ -121,6 +147,7 @@ export function parseGroupMapperConfig(
       membershipLdapAttr,
       membershipAttrType:
         membershipAttrType as GroupMapperConfig['membershipAttrType'],
+      nestedGroups,
     },
   };
 }

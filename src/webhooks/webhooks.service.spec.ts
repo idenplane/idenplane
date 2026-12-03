@@ -347,6 +347,46 @@ describe('WebhooksService', () => {
 
   // ─── Retry Logic ───────────────────────────────────────
 
+  describe('dispatchEvents', () => {
+    it('queues several events of a realm in one insert', async () => {
+      prisma.webhookEvent.createMany = jest
+        .fn()
+        .mockResolvedValue({ count: 2 });
+
+      await service.dispatchEvents('realm-1', [
+        { eventType: 'group.member_added', payload: { userId: 'u1' } },
+        { eventType: 'group.member_removed', payload: { userId: 'u2' } },
+      ]);
+
+      expect(prisma.webhookEvent.createMany).toHaveBeenCalledTimes(1);
+      const { data } = prisma.webhookEvent.createMany.mock.calls[0][0];
+      expect(data).toEqual([
+        expect.objectContaining({
+          realmId: 'realm-1',
+          eventType: 'group.member_added',
+          status: 'PENDING',
+          payload: expect.objectContaining({
+            eventType: 'group.member_added',
+            realmId: 'realm-1',
+            userId: 'u1',
+          }),
+        }),
+        expect.objectContaining({ eventType: 'group.member_removed' }),
+      ]);
+    });
+
+    it('does not throw if the database write fails', async () => {
+      prisma.webhookEvent.createMany = jest
+        .fn()
+        .mockRejectedValue(new Error('down'));
+      await expect(
+        service.dispatchEvents('realm-1', [
+          { eventType: 'group.member_added', payload: {} },
+        ]),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe('deliverWebhook (retry logic)', () => {
     // The secret stored in the DB must be encrypted
     const plaintextSecret = 'test-secret';
@@ -465,6 +505,21 @@ describe('WebhooksService', () => {
           'X-Webhook-Signature': expect.stringMatching(/^sha256=[a-f0-9]{64}$/),
         }),
       );
+    });
+
+    it('names every attempt with the same X-Idenplane-Message-Id', async () => {
+      mockSafePost
+        .mockRejectedValueOnce(new Error('Timeout'))
+        .mockResolvedValueOnce({ statusCode: 200, body: 'OK' });
+      jest.spyOn(service as any, 'sleep').mockResolvedValue(undefined);
+
+      await (service as any).deliverWebhook(webhookRecord, 'user.login', {});
+
+      expect(
+        mockSafePost.mock.calls.map(
+          (c) => (c[2] as Record<string, string>)['X-Idenplane-Message-Id'],
+        ),
+      ).toEqual(['delivery-1', 'delivery-1']);
     });
 
     it('signs each attempt with the time it is sent', async () => {

@@ -77,6 +77,8 @@ import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
 import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
 import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
 import { TokenExchangeService } from '../token-exchange/token-exchange.service.js';
+import { NhiTokenService } from '../nhi/nhi-token.service.js';
+import { JWT_BEARER_GRANT_TYPE } from '../nhi/nhi-token-grants.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -337,6 +339,7 @@ export class AuthService {
     @Optional() private readonly sessionRiskEnrollment?: SessionRiskEnrollment,
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
     @Optional() private readonly tokenExchange?: TokenExchangeService,
+    @Optional() private readonly nhiTokens?: NhiTokenService,
   ) {}
 
   /**
@@ -402,7 +405,16 @@ export class AuthService {
       case 'password':
         return this.handlePasswordGrant(realm, body, ip, userAgent, ctx);
       case 'client_credentials':
-        return this.handleClientCredentialsGrant(realm, body, ip, ctx);
+        // The OAuth client of an NHI identity with OAUTH credentials (their
+        // secrets authenticate it); null for every other client.
+        return (
+          (await this.nhiTokens?.clientCredentialsGrant(
+            realm,
+            body,
+            ip,
+            ctx.authorization,
+          )) ?? this.handleClientCredentialsGrant(realm, body, ip, ctx)
+        );
       case 'refresh_token':
         return this.handleRefreshTokenGrant(realm, body, ip, ctx);
       case 'authorization_code':
@@ -417,6 +429,8 @@ export class AuthService {
         return this.handleApiKeyGrant(realm, body, ip);
       case TOKEN_EXCHANGE_GRANT_TYPE:
         return this.handleTokenExchangeGrant(realm, body, ip, ctx);
+      case JWT_BEARER_GRANT_TYPE:
+        return this.handleJwtBearerGrant(realm, body, ip);
       default:
         throw new OAuthTokenError(
           'unsupported_grant_type',
@@ -943,6 +957,24 @@ export class AuthService {
   }
 
   /**
+   * The JWT bearer grant (RFC 7523 §2.1). Only NHI identities use it: a JWT
+   * signed with a key of one of their JWT credentials (NhiTokenService).
+   */
+  private async handleJwtBearerGrant(
+    realm: Realm,
+    body: Record<string, string>,
+    ip?: string,
+  ): Promise<TokenResponse> {
+    if (!this.nhiTokens) {
+      throw new OAuthTokenError(
+        'unsupported_grant_type',
+        `Unsupported grant_type: ${JWT_BEARER_GRANT_TYPE}`,
+      );
+    }
+    return this.nhiTokens.jwtBearerGrant(realm, body, ip);
+  }
+
+  /**
    * The API key grant (`urn:idenplane:params:oauth:grant-type:api-key`, an
    * RFC 6749 §4.5 extension grant): a service account exchanges one of its
    * API keys, sent as `api_key`, for a short-lived access token. Resource
@@ -966,6 +998,11 @@ export class AuthService {
     if (!plainKey) {
       throw new OAuthTokenError('invalid_request', 'api_key is required');
     }
+
+    // An NHI identity's API key answers here (NhiTokenService); null for
+    // any other key, which is then a service account's or invalid.
+    const nhi = await this.nhiTokens?.apiKeyGrant(realm, body, ip);
+    if (nhi) return nhi;
 
     let apiKey: Awaited<ReturnType<ServiceAccountsService['authorizeApiKey']>>;
     try {

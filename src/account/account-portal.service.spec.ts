@@ -61,6 +61,7 @@ describe('AccountPortalService', () => {
       verificationToken: model('deleteMany'),
       federatedIdentity: model('findMany', 'findFirst', 'count', 'deleteMany'),
       webAuthnCredential: model('count'),
+      identityProvider: model('findMany'),
     };
     prisma.pendingAction.deleteMany.mockResolvedValue({ count: 1 });
     prisma.pendingAction.create.mockResolvedValue({ id: 'action-1' });
@@ -831,6 +832,56 @@ describe('AccountPortalService', () => {
 
   describe('linked accounts', () => {
     const passwordless = { ...user, passwordHash: null } as User;
+
+    it("offers the realm's enabled providers the user has no link to", async () => {
+      prisma.identityProvider.findMany.mockResolvedValue([
+        { alias: 'github', displayName: 'GitHub' },
+        { alias: 'gitlab', displayName: null },
+      ]);
+      const providers = await service.listLinkableProviders(
+        realm,
+        user as User,
+      );
+      expect(providers).toEqual([
+        { alias: 'github', name: 'GitHub' },
+        { alias: 'gitlab', name: 'gitlab' },
+      ]);
+      expect(prisma.identityProvider.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId: realm.id,
+            enabled: true,
+            federatedIdentities: { none: { userId: user.id } },
+          },
+        }),
+      );
+    });
+
+    it("leaves out an organization's own providers", async () => {
+      const homeRealm = {
+        managedIdentityProviderAliases: jest
+          .fn()
+          .mockResolvedValue(['acme-sso']),
+      };
+      const withOrgs = new AccountPortalService(
+        prisma as never,
+        { sha256: jest.fn() } as never,
+        sessions as never,
+        consents as never,
+        events as never,
+        emailService as never,
+        { get: jest.fn() } as never,
+        themeEmail as never,
+        homeRealm as never,
+      );
+      prisma.identityProvider.findMany.mockResolvedValue([]);
+      await withOrgs.listLinkableProviders(realm, user as User);
+      expect(
+        prisma.identityProvider.findMany.mock.calls[0][0].where,
+      ).toMatchObject({
+        alias: { notIn: ['acme-sso'] },
+      });
+    });
 
     it('lists the links, and which can be unlinked', async () => {
       prisma.federatedIdentity.findMany.mockResolvedValue([

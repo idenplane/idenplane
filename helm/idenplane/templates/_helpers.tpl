@@ -131,6 +131,10 @@ the chart generates one.
 {{- if and .Values.postgresql.enabled (has (.Values.postgresql.auth.password | default "") (list "REPLACE_WITH_STRONG_DB_PASSWORD")) }}
 {{- fail "postgresql.auth.password is the placeholder from values.production.yaml. Leave it empty to generate one." }}
 {{- end }}
+{{- $metricsToken := .Values.secrets.METRICS_TOKEN | default "" }}
+{{- if and $metricsToken (lt (len $metricsToken) 32) }}
+{{- fail "secrets.METRICS_TOKEN must be at least 32 characters. Leave it empty to have one generated (with serviceMonitor.enabled)." }}
+{{- end }}
 {{- if and (not .Values.postgresql.enabled) (not .Values.secrets.DATABASE_URL) }}
 {{- fail "postgresql.enabled is false: set secrets.DATABASE_URL to your database." }}
 {{- end }}

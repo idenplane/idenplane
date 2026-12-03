@@ -358,6 +358,19 @@ export class CreateRealmDto {
   @IsBoolean()
   orgAdminPortalEnabled?: boolean;
 
+  @ApiPropertyOptional({
+    default: 15,
+    minimum: 0,
+    maximum: 1440,
+    description:
+      'In the organization admin portal, changing the SSO connection or the MFA requirement of an organization needs a sign-in within this many minutes; an older sign-in signs in again first. 0: no recent sign-in needed. 15 for new realms; realms created before 0.25.0 have 0.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  orgAdminReauthMinutes?: number;
+
   // MFA
   @ApiPropertyOptional({ default: false })
   @IsOptional()

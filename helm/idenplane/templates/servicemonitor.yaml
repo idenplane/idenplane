@@ -1,0 +1,45 @@
+{{- /*
+A Prometheus Operator ServiceMonitor for the application's metrics. It
+scrapes GET /metrics with the metrics token (METRICS_TOKEN), which reads
+metrics only, from the Secret the pods take it from: the chart's keys Secret
+(the token is generated there), or secrets.existingSecret, which must then
+hold METRICS_TOKEN. Needs the ServiceMonitor CRD (kube-prometheus-stack or
+the Prometheus Operator).
+*/ -}}
+{{- if .Values.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "idenplane.fullname" . }}
+  namespace: {{ .Release.Namespace | quote }}
+  labels:
+    {{- include "idenplane.labels" . | nindent 4 }}
+    {{- with .Values.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.serviceMonitor.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  namespaceSelector:
+    matchNames:
+      - {{ .Release.Namespace | quote }}
+  selector:
+    matchLabels:
+      {{- include "idenplane.selectorLabels" . | nindent 6 }}
+    # The application's Service only, not the bundled PostgreSQL or Redis.
+    matchExpressions:
+      - key: app.kubernetes.io/component
+        operator: DoesNotExist
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: {{ .Values.serviceMonitor.interval | default "30s" | quote }}
+      scrapeTimeout: {{ .Values.serviceMonitor.scrapeTimeout | default "10s" | quote }}
+      authorization:
+        type: Bearer
+        credentials:
+          name: {{ .Values.secrets.existingSecret | default (include "idenplane.keysSecretName" .) | quote }}
+          key: METRICS_TOKEN
+{{- end }}

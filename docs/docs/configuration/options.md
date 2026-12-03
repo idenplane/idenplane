@@ -515,14 +515,29 @@ Client roles have the same `composites` endpoints under `/admin/realms/{realm}/c
 | `userObjectClass` | string | `inetOrgPerson` | Object class of user entries |
 | `usernameLdapAttr` | string | `uid` | LDAP attribute for username |
 | `rdnLdapAttr` | string | `uid` | RDN LDAP attribute |
-| `uuidLdapAttr` | string | `entryUUID` | Unique ID attribute (`objectGUID` for Active Directory) |
+| `uuidLdapAttr` | string | `entryUUID` | The entry's stable id, stored on the linked user: `entryUUID` (OpenLDAP and most servers), `objectGUID` (Active Directory; the binary value is read as the usual GUID string, as Keycloak shows it) or `nsuniqueid` (389 / Red Hat Directory Server). See [Renamed entries](#renamed-ldap-entries) |
 | `searchFilter` | string | — | Extra LDAP filter |
 | `syncMode` | string | `on_demand` | `on_demand` (only when an admin runs a sync), `full` (a full sync every `syncPeriod`) or `changed` (every `syncPeriod`, the entries created or modified since the last successful sync) |
 | `syncPeriod` | integer | `3600` | Seconds between scheduled syncs (at least 60) |
 | `removeMissing` | string | `disable` | What a full sync does with linked users LDAP no longer returns: `disable` (never deletes) or `ignore`. Providers created before 0.21.0 have `ignore` |
 | `pageSize` | integer | `500` | Page size of the LDAP paged results control (RFC 2696), 1 to 10000 |
 | `importEnabled` | boolean | `true` | Import users into Idenplane (sync and first sign-in) |
-| `editMode` | string | `READ_ONLY` | Only `READ_ONLY`: Idenplane does not write profile or password changes to LDAP, and `WRITABLE` is refused |
+| `editMode` | string | `READ_ONLY` | `READ_ONLY`: Idenplane never writes to LDAP. `WRITABLE`: profile, password changes and resets of linked users are written to LDAP; see [Writable providers](#writable-ldap-providers). `WRITABLE` needs `ldaps://` or `startTls` |
+
+### Renamed LDAP entries
+
+Every linked user keeps the UUID of their entry (`uuidLdapAttr`). A sync and a sign-in find the user by that UUID first, then by username, so an entry whose DN or username changed in LDAP keeps its user: the local username follows the directory's (unless another user already has it; the sync log says so). A user of the same username linked to a *different* entry (the name was given to someone new) is never taken over: the new entry is skipped, and a full sync with `removeMissing: disable` disables the old user. Users linked before 0.25.0 get their UUID stored at the next sync or sign-in.
+
+### Writable LDAP providers
+
+With `editMode: WRITABLE`, changes to a linked user are written to LDAP **first**, as the provider's bind DN, and made in Idenplane only when LDAP accepted them. When LDAP refuses or cannot be reached, nothing changes: the admin API answers `502` with the LDAP error, the account and password-reset pages say the change could not be saved.
+
+- **Profile**: the attributes a `user-attribute-ldap-mapper` maps (`email`, `firstName`, `lastName`, custom attributes), changed through the admin API (`PUT /users/{id}`, `PUT /users/{id}/attributes`) or the account page. A cleared value removes the LDAP attribute. Unmapped fields stay local.
+- **Password**: the admin's reset (`PUT /users/{id}/reset-password`), the user's change on the account page (the current password is checked with a bind as the user) and the reset by email link. The realm's password policy applies first. The password is set in LDAP only, never stored in Idenplane: on Active Directory as `unicodePwd` (AD accepts it only over TLS), elsewhere with the password modify extended operation (RFC 3062) when the server offers it, so the server hashes it by its own policy, else as `userPassword`. The user's sessions end, as for any password reset.
+- Writes are refused over plain `ldap://` without `startTls`, both when the provider is saved and when a write is attempted.
+- The bind DN needs write access to those attributes and the password (`userPassword` or `unicodePwd`). Password history is the directory's own policy; Idenplane keeps none for these users.
+
+Not written back: group memberships, a username change, new users (users created in Idenplane stay local), deletions, and SCIM changes (SCIM still refuses to set a federated user's password). The account console's email change stays off for federated users.
 
 Scheduled syncs run on one instance of a cluster (the elected leader). A sync can be run now with `POST /admin/realms/{realm}/user-federation/{id}/sync` (`?mode=changed` for a changed-users sync); a connection, bind or search failure answers `502` with the LDAP error.
 
@@ -533,7 +548,9 @@ Mappers (`/admin/realms/{realm}/user-federation/{id}/mappers`) say what a sync a
 | `mapperType` | Fields | Description |
 |--------|------|-------------|
 | `user-attribute-ldap-mapper` | `ldapAttribute`, `userAttribute` | Copies an LDAP attribute (its first value) to `email`, `firstName`, `lastName` or a custom attribute of the realm. A value removed in LDAP is removed from the user |
-| `group-ldap-mapper` | `ldapAttribute` (the membership attribute), `config` | Syncs the groups under `config.groupsDn` into realm groups of the same name (an existing group of that name is used), and the provider's users' memberships in them. `config`: `groupsDn` (required), `groupObjectClass` (`groupOfNames`), `groupNameLdapAttr` (`cn`), `groupsFilter`, `retrieveStrategy` (`member`: from the groups' `member`, `uniqueMember` or `memberUid`; `memberOf`: from the users' `memberOf`), `membershipAttrType` (`DN`, or `UID` for `memberUid`) |
+| `group-ldap-mapper` | `ldapAttribute` (the membership attribute), `config` | Syncs the groups under `config.groupsDn` into realm groups of the same name (an existing group of that name is used), and the provider's users' memberships in them. `config`: `groupsDn` (required), `groupObjectClass` (`groupOfNames`), `groupNameLdapAttr` (`cn`), `groupsFilter`, `retrieveStrategy` (`member`: from the groups' `member`, `uniqueMember` or `memberUid`; `memberOf`: from the users' `memberOf`), `membershipAttrType` (`DN`, or `UID` for `memberUid`), `nestedGroups` (`false`; see below) |
+
+With `nestedGroups: true`, a member of a group that is itself a member of another group is made a member of both (Keycloak's recursive strategy). On Active Directory (detected from the root DSE) the members of each group are read with `LDAP_MATCHING_RULE_IN_CHAIN` (`memberOf:1.2.840.113556.1.4.1941:=`), so intermediate groups anywhere in the directory count. On other servers the nesting is followed among the groups the mapper reads (under `groupsDn`): with `member`, a member DN that is one of those groups; with `memberOf`, a group's own `memberOf`. At most 20 levels are followed and a cycle is ignored. `nestedGroups` needs DN membership (not `memberUid`).
 
 Groups are synced as a flat list, and a group deleted in LDAP is left in the realm with its members. Memberships in groups the directory does not have are not touched.
 

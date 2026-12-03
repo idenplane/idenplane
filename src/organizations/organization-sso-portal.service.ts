@@ -75,6 +75,8 @@ export interface OrgSsoView {
     redirectUri: string;
     entityId: string;
     acsUrl: string;
+    /** SAML Single Logout (both bindings), for the IdP's SP settings. */
+    sloUrl: string;
     metadataUrl: string;
   };
   ssoRedirect: boolean;
@@ -180,6 +182,7 @@ export class OrganizationSsoPortalService {
         redirectUri: `${baseUrl}/realms/${encodeURIComponent(ctx.realm.name)}/broker/${encodeURIComponent(alias)}/callback`,
         entityId: sp.entityId,
         acsUrl: sp.acsUrl,
+        sloUrl: sp.sloUrl,
         metadataUrl: sp.metadataUrl,
       },
       ssoRedirect: ctx.organization.ssoRedirectByEmailDomain,

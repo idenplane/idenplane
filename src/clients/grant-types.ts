@@ -1,4 +1,5 @@
 import { API_KEY_GRANT_TYPE } from '../service-accounts/api-key-access.js';
+import { JWT_BEARER_GRANT_TYPE } from '../nhi/nhi-token-grants.js';
 
 export const DEVICE_CODE_GRANT_TYPE =
   'urn:ietf:params:oauth:grant-type:device_code';
@@ -30,6 +31,8 @@ export const SUPPORTED_GRANT_TYPES = [
   TOKEN_EXCHANGE_GRANT_TYPE,
   // A service account's API key for an access token (RFC 6749 §4.5).
   API_KEY_GRANT_TYPE,
+  // An NHI identity's signed JWT for an access token (RFC 7523 §2.1).
+  JWT_BEARER_GRANT_TYPE,
 ] as const;
 
 /**

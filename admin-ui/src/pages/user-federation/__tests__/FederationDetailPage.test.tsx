@@ -136,9 +136,29 @@ describe('FederationDetailPage', () => {
       removeMissing: 'ignore',
       pageSize: 200,
     });
-    // Write-back is not supported: the page no longer sends a mode.
-    expect(saved).not.toHaveProperty('editMode');
-    expect(screen.queryByText('Writable')).not.toBeInTheDocument();
+    expect(saved).toHaveProperty('editMode', 'READ_ONLY');
+  });
+
+  it('switches the provider to writable and warns about plain ldap://', async () => {
+    const user = userEvent.setup();
+    renderDetail();
+    await screen.findByRole('heading', { name: 'corp-ldap' });
+    const mode = screen.getByLabelText('Edit Mode');
+    expect(
+      Array.from((mode as HTMLSelectElement).options).map((o) => o.value),
+    ).toEqual(['READ_ONLY', 'WRITABLE']);
+    await user.selectOptions(mode, 'WRITABLE');
+    expect(
+      screen.getByText(/Writing to LDAP needs an encrypted connection/),
+    ).toBeInTheDocument();
+    await user.click(screen.getByLabelText('Start TLS'));
+    expect(
+      screen.queryByText(/Writing to LDAP needs an encrypted connection/),
+    ).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ editMode: 'WRITABLE', startTls: true });
   });
 
   it('shows the sync error the server returns', async () => {
@@ -230,6 +250,7 @@ describe('FederationDetailPage', () => {
       screen.getByLabelText('Memberships From'),
       'memberOf',
     );
+    await user.click(screen.getByLabelText(/Nested groups/));
     await user.click(screen.getByRole('button', { name: 'Add' }));
 
     await waitFor(() => expect(created).not.toBeNull());
@@ -243,6 +264,7 @@ describe('FederationDetailPage', () => {
         groupNameLdapAttr: 'cn',
         retrieveStrategy: 'memberOf',
         membershipAttrType: 'DN',
+        nestedGroups: true,
       },
     });
   });

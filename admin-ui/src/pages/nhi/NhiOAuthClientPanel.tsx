@@ -11,7 +11,14 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 const METHOD_LABELS: Record<NhiClientAuthMethod, string> = {
   self_signed_tls_client_auth: 'Self-signed certificate (self_signed_tls_client_auth)',
   tls_client_auth: 'CA-issued certificate (tls_client_auth)',
+  client_secret_basic: 'OAuth credential secret, HTTP Basic (client_secret_basic)',
+  client_secret_post: 'OAuth credential secret, in the body (client_secret_post)',
 };
+
+/** The client authenticates with an OAUTH credential's secret, not a certificate. */
+function isSecretMethod(method: NhiClientAuthMethod): boolean {
+  return method === 'client_secret_basic' || method === 'client_secret_post';
+}
 
 interface Props {
   realmName: string;
@@ -21,9 +28,9 @@ interface Props {
 }
 
 /**
- * The identity's OAuth client (RFC 8705 NHI binding): the device asks the
- * realm's token endpoint for client_credentials tokens with its own
- * certificate, and the tokens are always certificate-bound.
+ * The identity's OAuth client: the device asks the realm's token endpoint for
+ * client_credentials tokens with its own certificate (RFC 8705, tokens bound
+ * to the certificate) or with the secret of one of its OAUTH credentials.
  */
 export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }: Props) {
   const queryClient = useQueryClient();
@@ -58,8 +65,8 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
       <div>
         <h2 className="text-lg font-semibold text-fg">OAuth client</h2>
         <p className="mt-1 text-sm text-subtle">
-          The identity authenticates at the realm&apos;s token endpoint with its own certificate
-          (client_credentials) and receives certificate-bound tokens.
+          The identity gets client_credentials tokens at the realm&apos;s token endpoint, with its
+          own certificate (certificate-bound tokens) or with an OAUTH credential&apos;s secret.
         </p>
       </div>
 
@@ -82,10 +89,14 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
             </div>
             <div>
               <dt className="text-subtle">Tokens</dt>
-              <dd className="mt-0.5 text-fg">Always bound to the certificate (cnf)</dd>
+              <dd className="mt-0.5 text-fg">
+                {client.tlsClientCertificateBoundAccessTokens
+                  ? 'Always bound to the certificate (cnf)'
+                  : 'Not bound to a certificate'}
+              </dd>
             </div>
           </dl>
-          {!client.mtlsClientAuthEnabled && (
+          {!client.mtlsClientAuthEnabled && !isSecretMethod(client.tokenEndpointAuthMethod) && (
             <div role="status" className="rounded-md bg-warning-soft p-3 text-sm text-warning-fg">
               Certificate authentication is off for this realm, so this client cannot get tokens
               until the realm&apos;s mTLS client authentication is turned on.
@@ -115,9 +126,11 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
                   onChange={(e) => setMethod(e.target.value as '' | NhiClientAuthMethod)}
                   className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="">From the identity&apos;s certificate credentials</option>
+                  <option value="">From the identity&apos;s credentials</option>
                   <option value="self_signed_tls_client_auth">{METHOD_LABELS.self_signed_tls_client_auth}</option>
                   <option value="tls_client_auth">{METHOD_LABELS.tls_client_auth}</option>
+                  <option value="client_secret_basic">{METHOD_LABELS.client_secret_basic}</option>
+                  <option value="client_secret_post">{METHOD_LABELS.client_secret_post}</option>
                 </select>
               </div>
               <button

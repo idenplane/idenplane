@@ -189,7 +189,12 @@
         "enabled": {
           "type": "boolean",
           "default": false,
-          "description": "Enable ServiceMonitor for Prometheus scraping."
+          "description": "Render a ServiceMonitor that scrapes GET /metrics with the metrics token (secrets.METRICS_TOKEN, generated when empty). Needs the Prometheus Operator CRDs."
+        },
+        "labels": {
+          "type": "object",
+          "description": "Extra labels for the ServiceMonitor, e.g. the one your Prometheus selects by (release: kube-prometheus-stack).",
+          "default": {}
         },
         "annotations": {
           "type": "object",
@@ -207,6 +212,50 @@
           "pattern": "^[0-9]+(s|m|h)$",
           "default": "10s",
           "description": "Scrape timeout. Must be less than interval."
+        }
+      }
+    },
+    "tracing": {
+      "type": "object",
+      "description": "OpenTelemetry tracing to an OTLP/HTTP collector.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false,
+          "description": "Send traces (TRACING_ENABLED=true)."
+        },
+        "endpoint": {
+          "type": "string",
+          "default": "",
+          "description": "OTLP/HTTP base URL of the collector (OTEL_EXPORTER_OTLP_ENDPOINT); /v1/traces is appended. Empty: http://localhost:4318."
+        },
+        "serviceName": {
+          "type": "string",
+          "default": "",
+          "description": "service.name of the spans (OTEL_SERVICE_NAME). Empty: idenplane."
+        },
+        "sampler": {
+          "type": "string",
+          "enum": [
+            "always_on",
+            "always_off",
+            "traceidratio",
+            "parentbased_always_on",
+            "parentbased_always_off",
+            "parentbased_traceidratio"
+          ],
+          "default": "parentbased_always_on",
+          "description": "OTEL_TRACES_SAMPLER."
+        },
+        "samplerArg": {
+          "type": ["string", "number"],
+          "default": "",
+          "description": "OTEL_TRACES_SAMPLER_ARG: for the ratio samplers, the share of traces kept (0 to 1)."
+        },
+        "resourceAttributes": {
+          "type": "string",
+          "default": "",
+          "description": "OTEL_RESOURCE_ATTRIBUTES, e.g. deployment.environment=production."
         }
       }
     },
@@ -823,6 +872,16 @@
           "type": "string",
           "default": "",
           "description": "Vault token for secretsKms.provider vault-transit (or use secretsKms.vault.tokenFile)."
+        },
+        "METRICS_TOKEN": {
+          "type": "string",
+          "default": "",
+          "description": "Bearer token for GET /metrics (at least 32 characters). Empty: generated when serviceMonitor.enabled, else /metrics is off."
+        },
+        "OTEL_EXPORTER_OTLP_HEADERS": {
+          "type": "string",
+          "default": "",
+          "description": "Headers for the OTLP collector (e.g. authorization=Bearer <token>) when tracing.enabled. Never generated."
         },
         "DATABASE_URL": {
           "type": "string",

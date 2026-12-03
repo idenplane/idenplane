@@ -5,6 +5,7 @@ import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import { forgetCachedRealm } from './helpers/realm-cache';
 import { EmailService } from '../src/email/email.service.js';
 import { CryptoService } from '../src/crypto/crypto.service.js';
+import { routeSafeHttpThroughFetch } from './helpers/safe-http-via-fetch';
 
 /**
  * The account console pages for a user's own sessions, applications
@@ -145,6 +146,7 @@ describe('Account console: sessions, applications, email, linked accounts (e2e)'
         'applications',
         'email',
         'linked-accounts',
+        'my-applications',
       ]) {
         expect(home.text).toContain(`/realms/${REALM}/account/${page}"`);
         const shown = await alice.get(`/realms/${REALM}/account/${page}`);
@@ -644,6 +646,239 @@ describe('Account console: sessions, applications, email, linked accounts (e2e)'
       expect(
         await ctx.prisma.federatedIdentity.count({ where: { id: link.id } }),
       ).toBe(1);
+    });
+  });
+  describe('my applications', () => {
+    afterAll(async () => {
+      await ctx.prisma.client.deleteMany({
+        where: {
+          realmId: seeded.realm.id,
+          clientId: { in: ['billing', 'grafana-proxy', 'ops-proxy', 'hidden'] },
+        },
+      });
+    });
+
+    it('lists the applications the user may open, with their links', async () => {
+      const client = (clientId: string, data: Record<string, unknown> = {}) =>
+        ctx.prisma.client.create({
+          data: {
+            realmId: seeded.realm.id,
+            clientId,
+            clientType: 'PUBLIC',
+            enabled: true,
+            redirectUris: [],
+            ...data,
+          },
+        });
+      await client('billing', {
+        name: 'Billing',
+        baseUrl: 'https://billing.example.com/',
+      });
+      await client('hidden', {
+        name: 'Disabled app',
+        enabled: false,
+        baseUrl: 'https://hidden.example.com/',
+      });
+      const proxyApp = async (
+        clientId: string,
+        name: string,
+        allowedRoles: string[],
+      ) => {
+        const c = await client(clientId, { description: `${name} dashboards` });
+        await ctx.prisma.proxyApplication.create({
+          data: {
+            realmId: seeded.realm.id,
+            slug: clientId,
+            name,
+            clientId: c.id,
+            allowedRedirectUris: [`https://${clientId}.example.com/*`],
+            cookieDomain: `${clientId}.example.com`,
+            allowedRoles,
+          },
+        });
+      };
+      await proxyApp('grafana-proxy', 'Grafana', []);
+      await proxyApp('ops-proxy', 'Ops console', ['role-nobody-has']);
+
+      const alice = await signIn();
+      const page = await alice.get(`/realms/${REALM}/account/my-applications`);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('Billing');
+      expect(page.text).toContain('href="https://billing.example.com/"');
+      expect(page.text).toContain('Grafana');
+      expect(page.text).toContain('href="https://grafana-proxy.example.com/"');
+      expect(page.text).not.toContain('Ops console');
+      expect(page.text).not.toContain('Disabled app');
+      expect(page.text).not.toContain('Test Client');
+    });
+  });
+
+  describe('linking an account', () => {
+    const ALIAS = 'link-idp';
+    const START = `/realms/${REALM}/account/linked-accounts/link`;
+
+    beforeAll(async () => {
+      await ctx.prisma.identityProvider.create({
+        data: {
+          realmId: seeded.realm.id,
+          alias: ALIAS,
+          displayName: 'Link IdP',
+          clientId: 'idenplane',
+          clientSecret: 'placeholder',
+          authorizationUrl: 'https://idp.example.test/authorize',
+          tokenUrl: 'https://idp.example.test/token',
+          userinfoUrl: 'https://idp.example.test/userinfo',
+        },
+      });
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    /** The provider answers with `sub` for any code. */
+    const provider = (sub: string) => {
+      const realFetch = global.fetch;
+      routeSafeHttpThroughFetch();
+      jest.spyOn(global, 'fetch').mockImplementation(async (input, init) => {
+        const url = typeof input === 'string' ? input : input.toString();
+        const json = (body: unknown) =>
+          new Response(JSON.stringify(body), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        if (url === 'https://idp.example.test/token') {
+          return json({ access_token: 'at' });
+        }
+        if (url === 'https://idp.example.test/userinfo') {
+          return json({ sub, preferred_username: `${sub}@idp` });
+        }
+        return realFetch(input, init);
+      });
+    };
+
+    /** Starts a link from the account page; returns the provider's state. */
+    const start = async (browser: Browser, password = PASSWORD) => {
+      const page = await browser.get(
+        `/realms/${REALM}/account/linked-accounts`,
+      );
+      expect(page.text).toContain(`value="${ALIAS}"`);
+      const res = await browser.post(START, {
+        alias: ALIAS,
+        currentPassword: password,
+        _csrf: csrfFrom(page.text),
+      });
+      return res;
+    };
+    const stateOf = (res: { headers: Record<string, unknown> }) => {
+      const url = new URL(String(res.headers['location']));
+      expect(url.origin + url.pathname).toBe(
+        'https://idp.example.test/authorize',
+      );
+      return url.searchParams.get('state') as string;
+    };
+    const callback = (browser: Browser, state: string) =>
+      browser.get(
+        `/realms/${REALM}/broker/${ALIAS}/callback?code=c&state=${encodeURIComponent(state)}`,
+      );
+
+    it('links the account the provider vouches for, in the browser that asked', async () => {
+      provider('ext-alice-link');
+      const alice = await signIn();
+      const res = await start(alice);
+      expect(res.status).toBe(302);
+      expect(alice.raw.get('IDENPLANE_IDP_LINK')).toMatch(
+        new RegExp(`Path=/realms/${REALM}/broker/${ALIAS};.*HttpOnly`, 'i'),
+      );
+      const back = await callback(alice, stateOf(res));
+      expect(back.status).toBe(302);
+      expect(locationOf(back)).toBe(
+        `/realms/${REALM}/account/linked-accounts?success=Link IdP has been linked to your account.`,
+      );
+      expect(alice.jar.has('IDENPLANE_IDP_LINK')).toBe(false);
+      const link = await ctx.prisma.federatedIdentity.findFirst({
+        where: { externalUserId: 'ext-alice-link' },
+      });
+      expect(link?.userId).toBe(seeded.user.id);
+      // Linked now: no longer offered.
+      const page = await alice.get(`/realms/${REALM}/account/linked-accounts`);
+      expect(page.text).not.toContain(`value="${ALIAS}"`);
+      await ctx.prisma.federatedIdentity.deleteMany({
+        where: { externalUserId: 'ext-alice-link' },
+      });
+    });
+
+    it('refuses a wrong password and an unknown provider', async () => {
+      const alice = await signIn();
+      const wrong = await start(alice, 'WrongPassword1!');
+      expect(locationOf(wrong)).toContain('Password is incorrect.');
+      const page = await alice.get(`/realms/${REALM}/account/linked-accounts`);
+      const unknown = await alice.post(START, {
+        alias: 'no-such-idp',
+        currentPassword: PASSWORD,
+        _csrf: csrfFrom(page.text),
+      });
+      expect(locationOf(unknown)).toContain(
+        'That identity provider is not available.',
+      );
+      expect(alice.jar.has('IDENPLANE_IDP_LINK')).toBe(false);
+    });
+
+    it('links nothing when the callback comes back in another browser', async () => {
+      provider('ext-bob-link');
+      const bob = await signIn('bob', BOB_PASSWORD);
+      const state = stateOf(await start(bob, BOB_PASSWORD));
+      // Another browser, even one signed in as Bob, lacks the link cookie.
+      const elsewhere = await signIn('bob', BOB_PASSWORD);
+      const back = await callback(elsewhere, state);
+      expect(locationOf(back)).toContain(
+        'The account could not be linked: start again from this browser',
+      );
+      expect(
+        await ctx.prisma.federatedIdentity.count({
+          where: { externalUserId: 'ext-bob-link' },
+        }),
+      ).toBe(0);
+    });
+
+    it('links nothing once the session that started it has ended', async () => {
+      provider('ext-bob-link');
+      const bob = await signIn('bob', BOB_PASSWORD);
+      const state = stateOf(await start(bob, BOB_PASSWORD));
+      await ctx.prisma.loginSession.deleteMany({ where: { userId: bobId } });
+      const back = await callback(bob, state);
+      expect(locationOf(back)).toBe(
+        `/realms/${REALM}/login?error=Your session ended before the account was linked. Sign in and try again.`,
+      );
+      expect(
+        await ctx.prisma.federatedIdentity.count({
+          where: { externalUserId: 'ext-bob-link' },
+        }),
+      ).toBe(0);
+    });
+
+    it('will not move an account linked to another user', async () => {
+      const idp = await ctx.prisma.identityProvider.findFirstOrThrow({
+        where: { realmId: seeded.realm.id, alias: ALIAS },
+      });
+      await ctx.prisma.federatedIdentity.create({
+        data: {
+          userId: seeded.user.id,
+          identityProviderId: idp.id,
+          externalUserId: 'ext-taken',
+        },
+      });
+      provider('ext-taken');
+      const bob = await signIn('bob', BOB_PASSWORD);
+      const back = await callback(bob, stateOf(await start(bob, BOB_PASSWORD)));
+      expect(locationOf(back)).toContain(
+        'That Link IdP account is already linked to another user.',
+      );
+      const link = await ctx.prisma.federatedIdentity.findFirst({
+        where: { externalUserId: 'ext-taken' },
+      });
+      expect(link?.userId).toBe(seeded.user.id);
+      await ctx.prisma.federatedIdentity.deleteMany({
+        where: { externalUserId: 'ext-taken' },
+      });
     });
   });
 });

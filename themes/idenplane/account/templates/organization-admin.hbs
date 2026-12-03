@@ -42,6 +42,9 @@
       <label for="requireMfa">{{msg "orgAdminRequireMfa"}}</label>
     </div>
     <p style="font-size: 0.8rem; color: #6b7280; margin-top: 0.2rem;">{{msg "orgAdminRequireMfaHint"}}</p>
+    {{#if reauthNeeded}}
+    <p id="reauth-notice" style="background: #fffbeb; border: 1px solid #fde68a; color: #92400e; border-radius: 6px; padding: 0.5rem 0.7rem; font-size: 0.8rem;">{{msgArgs "orgAdminReauthNotice" reauthMinutes}} <a href="{{reauthUrl}}">{{msg "orgAdminReauthLink"}}</a></p>
+    {{/if}}
     <button type="submit" class="btn-primary">{{msg "orgAdminSave"}}</button>
   </form>
 </div>

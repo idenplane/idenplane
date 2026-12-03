@@ -6,6 +6,7 @@ import {
   HttpStatus,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Req,
   UnauthorizedException,
@@ -30,6 +31,8 @@ import {
   type KeyActor,
 } from './admin-api-keys.service.js';
 import { CreateAdminApiKeyDto } from './dto/create-admin-api-key.dto.js';
+import { RotateAdminApiKeyDto } from './dto/rotate-admin-api-key.dto.js';
+import { UpdateAdminApiKeyDto } from './dto/update-admin-api-key.dto.js';
 
 type AdminRequest = Request & {
   adminUser?: AuthenticatedAdmin;
@@ -39,8 +42,9 @@ type AdminRequest = Request & {
 /**
  * Scoped admin API keys (docs/docs/security/scoped-admin-api-keys.md).
  * Server-wide: a super-admin, the static admin API key, or a scoped key
- * holding `api-keys:read` / `api-keys:write`. A scoped key only sees and
- * revokes keys within its own power, and never creates a more powerful one.
+ * holding `api-keys:read` / `api-keys:write`. A scoped key only sees, edits,
+ * rotates and revokes keys within its own power, and never creates or
+ * edits a key into more power than it has.
  */
 @ApiTags('Admin API Keys')
 @ApiSecurity('admin-api-key')
@@ -81,6 +85,48 @@ export class AdminApiKeysController {
   })
   create(@Body() dto: CreateAdminApiKeyDto, @Req() req: AdminRequest) {
     return this.keys.create(dto, this.actor(req));
+  }
+
+  @Patch(':id')
+  @RequireRecentAdminMfa()
+  @ApiOperation({
+    summary: 'Edit a scoped admin API key',
+    description:
+      'Name, description, allowed addresses, or an earlier expiry. Permissions and realms never change, an expiry never moves later, and a scoped key only sets addresses it is itself limited to.',
+  })
+  @ApiResponse({ status: 200, description: 'The key as edited' })
+  @ApiResponse({ status: 403, description: 'More power than allowed' })
+  @ApiResponse({ status: 404, description: 'No such key' })
+  @ApiResponse({ status: 409, description: 'The key is revoked' })
+  update(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: UpdateAdminApiKeyDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.keys.update(id, dto, this.actor(req));
+  }
+
+  @Post(':id/rotate')
+  @HttpCode(HttpStatus.OK)
+  @RequireRecentAdminMfa()
+  @ApiOperation({
+    summary: 'Rotate the secret of a scoped admin API key',
+    description:
+      'Returns the new key once, in `key` (same id, prefix, power and expiry). The old secret stops at once, or after `gracePeriodSeconds` (at most a day).',
+  })
+  @ApiResponse({ status: 200, description: 'The new key, shown once' })
+  @ApiResponse({ status: 404, description: 'No such key' })
+  @ApiResponse({ status: 409, description: 'The key is revoked or expired' })
+  rotate(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body() dto: RotateAdminApiKeyDto,
+    @Req() req: AdminRequest,
+  ) {
+    return this.keys.rotate(
+      id,
+      { gracePeriodSeconds: dto.gracePeriodSeconds },
+      this.actor(req),
+    );
   }
 
   @Post(':id/revoke')

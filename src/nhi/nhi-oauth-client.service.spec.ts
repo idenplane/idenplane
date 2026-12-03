@@ -31,7 +31,7 @@ const stored = {
 describe('NhiOAuthClientService', () => {
   let prisma: {
     client: { findFirst: jest.Mock };
-    nhiCredential: { findMany: jest.Mock };
+    nhiCredential: { findMany: jest.Mock; count: jest.Mock };
   };
   let clients: { createForNhiIdentity: jest.Mock; remove: jest.Mock };
   let nhi: { findById: jest.Mock };
@@ -44,6 +44,7 @@ describe('NhiOAuthClientService', () => {
       client: { findFirst: jest.fn(async () => null) },
       nhiCredential: {
         findMany: jest.fn(async () => [{ tlsAuthMode: 'SELF_SIGNED' }]),
+        count: jest.fn(async () => 0),
       },
     };
     clients = {
@@ -106,7 +107,7 @@ describe('NhiOAuthClientService', () => {
   });
 
   it.each([
-    ['no certificate credential', []],
+    ['no certificate credential and no OAUTH credential', []],
     ['both modes', [{ tlsAuthMode: 'SELF_SIGNED' }, { tlsAuthMode: 'PKI' }]],
   ])('needs a method when the identity has %s', async (_n, rows) => {
     prisma.nhiCredential.findMany.mockResolvedValue(rows);
@@ -114,6 +115,30 @@ describe('NhiOAuthClientService', () => {
       BadRequestException,
     );
     expect(clients.createForNhiIdentity).not.toHaveBeenCalled();
+  });
+
+  it('uses client_secret_basic for an identity with OAUTH credentials and no certificate credential', async () => {
+    prisma.nhiCredential.findMany.mockResolvedValue([]);
+    prisma.nhiCredential.count.mockResolvedValue(1);
+    await service.ensure(realm, 'nhi-1', {});
+    expect(prisma.nhiCredential.count.mock.calls[0][0].where).toMatchObject({
+      realmId: realm.id,
+      nhiIdentityId: 'nhi-1',
+      credentialType: 'OAUTH',
+      revoked: false,
+    });
+    expect(
+      clients.createForNhiIdentity.mock.calls[0][1].tokenEndpointAuthMethod,
+    ).toBe('client_secret_basic');
+  });
+
+  it('creates a client_secret_post client when asked', async () => {
+    await service.ensure(realm, 'nhi-1', {
+      tokenEndpointAuthMethod: 'client_secret_post',
+    });
+    expect(
+      clients.createForNhiIdentity.mock.calls[0][1].tokenEndpointAuthMethod,
+    ).toBe('client_secret_post');
   });
 
   it('returns the existing client (200) instead of creating another', async () => {
