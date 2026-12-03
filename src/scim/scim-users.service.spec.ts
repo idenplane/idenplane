@@ -926,7 +926,7 @@ describe('ScimUsersService attribute mappings', () => {
     await service.create(realm, {
       schemas: [],
       userName: 'x',
-      password: 'Long-enough-passw0rd',
+      password: 'Long enough passw0rd',
     } as never);
     expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
       firstName: null,
