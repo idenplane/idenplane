@@ -6587,6 +6587,8 @@ paths:
                               claimValue:
                                 type: string
                                 nullable: true
+                              claimValueRegex:
+                                type: boolean
                               target:
                                 type: string
                               targetClientId:
@@ -7906,6 +7908,8 @@ paths:
                               claimValue:
                                 type: string
                                 nullable: true
+                              claimValueRegex:
+                                type: boolean
                               target:
                                 type: string
                               targetClientId:
@@ -9230,6 +9234,8 @@ paths:
                             claimValue:
                               type: string
                               nullable: true
+                            claimValueRegex:
+                              type: boolean
                             target:
                               type: string
                             targetClientId:
@@ -15326,6 +15332,7 @@ paths:
       tags:
         - SCIM Provisioning (Admin)
     post:
+      description: Copies a SCIM User attribute into a user field or a custom attribute whenever SCIM creates or updates a user (POST, PUT, PATCH, and in Bulk). A value the target refuses fails that SCIM request with 400 invalidValue.
       operationId: ScimProvisioningController_createAttributeMapping
       parameters:
         - name: realmName
@@ -15334,9 +15341,19 @@ paths:
           description: Realm name
           schema:
             type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateScimAttributeMappingDto'
       responses:
         '201':
           description: Mapping created
+        '400':
+          description: The mapping is not valid
+        '409':
+          description: The realm already maps this SCIM attribute
       security:
         - admin-api-key: []
       summary: Create a SCIM attribute mapping
@@ -18304,7 +18321,11 @@ components:
         claimValue:
           type: object
           example: engineering
-          description: 'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive). Without one, any value matches.'
+          description: 'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive), or with claimValueRegex a pattern one of its values must match. Without one, any value matches. Attribute mappers: only with claimValueRegex.'
+        claimValueRegex:
+          type: boolean
+          default: false
+          description: 'claimValue is a regular expression a claim value must match in full (Keycloak''s "regex claim values"). Role and group mappers apply when a value matches; attribute mappers copy the first value that matches. Run by a linear-time engine, so no pattern can stall a sign-in: literals, ., classes, \d \w \s, groups, | and the quantifiers * + ? {n,m}; no backreferences, lookarounds or flags. At most 256 characters; the first 100 values of a claim are tested, and values over 2048 characters never match.'
         target:
           type: string
           example: developer
@@ -18344,7 +18365,11 @@ components:
         claimValue:
           type: object
           example: engineering
-          description: 'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive). Without one, any value matches.'
+          description: 'Role and group mappers: the value the claim must have, or contain when it is a list (exact, case-sensitive), or with claimValueRegex a pattern one of its values must match. Without one, any value matches. Attribute mappers: only with claimValueRegex.'
+        claimValueRegex:
+          type: boolean
+          default: false
+          description: 'claimValue is a regular expression a claim value must match in full (Keycloak''s "regex claim values"). Role and group mappers apply when a value matches; attribute mappers copy the first value that matches. Run by a linear-time engine, so no pattern can stall a sign-in: literals, ., classes, \d \w \s, groups, | and the quantifiers * + ? {n,m}; no backreferences, lookarounds or flags. At most 256 characters; the first 100 values of a claim are tested, and values over 2048 characters never match.'
         target:
           type: string
           example: developer
@@ -19961,7 +19986,7 @@ components:
             - ar
             - ru
             - ''
-          description: The user's language (pages and emails). An empty string clears it, so the realm's default applies.
+          description: 'The user''s language (pages and emails): one of the realm''s languages (its supportedLocales, or every bundled language when it lists none). An empty string clears it, so the realm''s default applies.'
       required:
         - username
     UpdateUserDto:
@@ -19995,7 +20020,7 @@ components:
             - ar
             - ru
             - ''
-          description: The user's language (pages and emails). An empty string clears it, so the realm's default applies.
+          description: 'The user''s language (pages and emails): one of the realm''s languages (its supportedLocales, or every bundled language when it lists none). Sending back a saved value the realm no longer offers keeps it. An empty string clears it, so the realm''s default applies.'
     SetPasswordDto:
       type: object
       properties:
@@ -21258,6 +21283,39 @@ components:
     Function:
       type: object
       properties: {}
+    CreateScimAttributeMappingDto:
+      type: object
+      properties:
+        resourceType:
+          type: string
+          enum:
+            - User
+          example: User
+          description: The SCIM resource the mapping reads. Only User is mapped.
+        scimAttribute:
+          type: string
+          example: urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department
+          description: 'The SCIM attribute path read, as in a PATCH path: `title`, `name.middleName`, `phoneNumbers[type eq "mobile"].value`, an enterprise extension attribute, or an attribute of another extension schema the client sends (`urn:…:User:costCode`). Not `password`, `id`, `meta` or `groups`.'
+        idenplaneAttribute:
+          type: string
+          example: attributes.department
+          description: 'What the value is written to when SCIM creates or updates a user: `firstName`, `lastName`, `email`, `locale` (one of the realm''s languages), or `attributes.<name>` for the realm''s custom attribute `<name>` (checked against its type).'
+        direction:
+          type: string
+          enum:
+            - inbound
+            - outbound
+            - bidirectional
+          default: inbound
+          description: inbound and bidirectional mappings apply when SCIM creates or updates a user. outbound is stored but not applied yet.
+        enabled:
+          type: boolean
+          default: true
+          description: A disabled mapping is kept but not applied.
+      required:
+        - resourceType
+        - scimAttribute
+        - idenplaneAttribute
     UpgradeRequestDto:
       type: object
       properties:
