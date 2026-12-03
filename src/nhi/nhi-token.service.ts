@@ -1,5 +1,6 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import type {
+  Client,
   NhiCredentialPolicy,
   NhiCredentialType,
   Prisma,
@@ -29,6 +30,11 @@ import {
 } from '../client-auth/client-assertion.js';
 import { ClientJwksService } from '../client-auth/client-jwks.service.js';
 import { ClientAssertionReplayCache } from '../client-auth/client-assertion-replay.js';
+import {
+  INVALID_TARGET,
+  InvalidTargetError,
+  resolveResources,
+} from '../authn-core/resource-indicators.js';
 import { NhiAuditService } from './nhi-audit.service.js';
 import { authenticates, nhiCredentialStatus } from './nhi-credential-status.js';
 import {
@@ -70,7 +76,9 @@ const CREDENTIAL_SELECT = {
   allowedIpRanges: true,
   jwtSigningAlgorithm: true,
   jwtIssuer: true,
+  jwtSubject: true,
   jwtAudience: true,
+  jwtMaxAssertionLifetime: true,
   jwks: true,
   jwksUri: true,
   createdAt: true,
@@ -89,13 +97,26 @@ type CredentialRow = Prisma.NhiCredentialGetPayload<{
   select: typeof CREDENTIAL_SELECT;
 }>;
 
-type GrantName = 'api_key' | 'jwt_bearer' | 'client_credentials';
+/**
+ * How the identity authenticated: `client_credentials` with an OAUTH
+ * secret, `client_certificate` with a certificate credential (RFC 8705,
+ * also `client_credentials` on the wire).
+ */
+type GrantName =
+  'api_key' | 'jwt_bearer' | 'client_credentials' | 'client_certificate';
 
 const GRANT_TYPE_OF: Record<GrantName, string> = {
   api_key: API_KEY_GRANT_TYPE,
   jwt_bearer: JWT_BEARER_GRANT_TYPE,
   client_credentials: 'client_credentials',
+  client_certificate: 'client_credentials',
 };
+
+/** The grants of an OAuth client, which answer as client authentication fails. */
+const CLIENT_GRANTS: readonly GrantName[] = [
+  'client_credentials',
+  'client_certificate',
+];
 
 /** One token request on its way: who asks, how, and from where. */
 interface IssueRequest {
@@ -105,10 +126,28 @@ interface IssueRequest {
   ip?: string;
   /** The `scope` parameter, as sent. */
   scope?: string;
+  /** The `resource` parameter (RFC 8707), as sent. */
+  resource?: unknown;
   /** The OAuth client an OAUTH credential authenticated as. */
   clientId?: string;
   /** Runs once every check has passed, before the token is signed (the jti claim). */
   lastCheck?: () => Promise<string | undefined>;
+}
+
+/** What a request that passed every check gets. */
+interface Authorized {
+  scopes: string[];
+  /** The RFC 8707 resources the token is for: its `aud`. Empty: none named. */
+  resources: string[];
+}
+
+/**
+ * A certificate-authenticated token request that passed the checks
+ * ({@link NhiTokenService.certificateGrant}). AuthService signs the token,
+ * then calls `granted` to record it.
+ */
+export interface NhiCertificateGrant extends Authorized {
+  granted: () => void;
 }
 
 /**
@@ -126,17 +165,20 @@ class NhiTokenDenied extends Error {
 
 /**
  * Access tokens for non-human identities that authenticate with an API_KEY,
- * JWT or OAUTH credential (certificate credentials authenticate the
- * identity's OAuth client over mutual TLS instead; see
- * NhiClientCertificateResolver).
+ * JWT or OAUTH credential, and the same checks for those that authenticate
+ * their OAuth client with a certificate credential over mutual TLS
+ * (NhiClientCertificateResolver; AuthService signs that token, see
+ * {@link NhiTokenService.certificateGrant}).
  *
  * - API_KEY: the API key grant (`urn:idenplane:params:oauth:grant-type:api-key`)
  *   that service accounts use; the key goes in `api_key`.
  * - JWT: the JWT bearer grant (RFC 7523 §2.1): a JWT the identity signed
- *   with a key of the credential, `sub` the identity's id, `iss` the
- *   credential's `jwtIssuer` (default: the identity's id), `aud` the realm
- *   issuer or token endpoint (or the credential's `jwtAudience`), `exp` at
- *   most five minutes ahead and a `jti` used once.
+ *   with a key of the credential, `sub` the credential's `jwtSubject`
+ *   (default: the identity's id), `iss` the credential's `jwtIssuer`
+ *   (default: the identity's id), `aud` the realm issuer or token endpoint
+ *   (or the credential's `jwtAudience`), `exp` at most the credential's
+ *   `jwtMaxAssertionLifetime` ahead (default five minutes) and a `jti` used
+ *   once.
  * - OAUTH: `client_credentials` with the client_id of the identity's OAuth
  *   client and the secret of one of its OAUTH credentials, sent with the
  *   client's method (client_secret_basic or client_secret_post).
@@ -146,17 +188,19 @@ class NhiTokenDenied extends Error {
  * realm's highest-priority enabled credential policy for the credential's
  * type (requireCertificate, maxCredentialAgeDays, requireIpRestriction,
  * rateLimitPerMinute, maxRequestsPerDay, maxRequestsPerMonth), the
- * credential's own allowedIpRanges, and the requested scope against the
- * identity's permissionScopes. Secrets are compared as hashes, in constant
- * time.
+ * credential's own allowedIpRanges, the requested scope against the
+ * identity's permissionScopes, and the requested `resource`s (RFC 8707)
+ * against the realm's resource servers. Secrets are compared as hashes, in
+ * constant time.
  *
- * The token: `sub` `nhi:<identity id>`, `client_id`/`azp`/`aud` the same
- * (for OAUTH the client's client_id), `scope`, and `nhi_cid`, the credential,
- * which introspection checks. No refresh token. It never outlives the
- * credential. Each decision is an NHI audit entry (ACCESS_GRANTED /
- * ACCESS_DENIED with the reason) and a login event (CLIENT_LOGIN /
- * CLIENT_LOGIN_ERROR); a grant also updates the credential's lastUsedAt and
- * requestCount and the identity's usage statistics.
+ * The token: `sub` `nhi:<identity id>`, `client_id`/`azp` the same (for
+ * OAUTH the client's client_id), `aud` the requested resources or else the
+ * client_id, `scope`, and `nhi_cid`, the credential, which introspection
+ * checks. No refresh token. It never outlives the credential. Each decision
+ * is an NHI audit entry (ACCESS_GRANTED / ACCESS_DENIED with the reason)
+ * and a login event (CLIENT_LOGIN / CLIENT_LOGIN_ERROR); a grant also
+ * updates the credential's lastUsedAt and requestCount and the identity's
+ * usage statistics.
  */
 @Injectable()
 export class NhiTokenService {
@@ -202,6 +246,7 @@ export class NhiTokenService {
       credential,
       ip,
       scope: body['scope'],
+      resource: body['resource'],
     });
   }
 
@@ -220,13 +265,16 @@ export class NhiTokenService {
     const rejected = () =>
       new OAuthTokenError('invalid_grant', 'The assertion was rejected');
 
+    // The credentials that expect this `sub`: the identity's own id, or a
+    // credential's jwtSubject (a workload identity issued elsewhere, such as
+    // a Kubernetes service account token).
     const sub = unverifiedAssertionSubject(assertion);
     const credentials = sub
       ? await this.prisma.nhiCredential.findMany({
           where: {
             realmId: realm.id,
-            nhiIdentityId: sub,
             credentialType: 'JWT',
+            OR: [{ nhiIdentityId: sub, jwtSubject: null }, { jwtSubject: sub }],
           },
           select: CREDENTIAL_SELECT,
           orderBy: { createdAt: 'desc' },
@@ -259,6 +307,8 @@ export class NhiTokenService {
         credential,
         ip,
         scope: body['scope'],
+        resource: body['resource'],
+        // Remembered until the assertion expires, however long it may live.
         lastCheck: async () =>
           (await this.replay.claimForNhiIdentity(
             credential.nhiIdentityId,
@@ -297,8 +347,11 @@ export class NhiTokenService {
       return await verifyClientAssertion({
         type: JWT_BEARER_ASSERTION_TYPE,
         assertion,
-        clientId: credential.nhiIdentityId,
+        clientId: credential.jwtSubject ?? credential.nhiIdentityId,
         issuer: credential.jwtIssuer ?? credential.nhiIdentityId,
+        ...(credential.jwtMaxAssertionLifetime
+          ? { maxLifetimeSeconds: credential.jwtMaxAssertionLifetime }
+          : {}),
         audiences: credential.jwtAudience
           ? [credential.jwtAudience]
           : [issuer, `${issuer}/protocol/openid-connect/token`],
@@ -415,8 +468,81 @@ export class NhiTokenService {
       credential,
       ip,
       scope: body['scope'],
+      resource: body['resource'],
       clientId,
     });
+  }
+
+  // ── Certificate credentials (mutual TLS) ───────────────────────────────────
+
+  /**
+   * The checks of the other credential types for `client_credentials` by
+   * an NHI identity's OAuth client that authenticated with one of the
+   * identity's certificate credentials (NhiClientCertificateResolver, which
+   * names it in the binding claim `nhi_cid`): the credential's status, the
+   * realm's credential policy for its type (its rate limits and quotas,
+   * maxCredentialAgeDays and requireIpRestriction; requireCertificate holds
+   * by definition), its allowedIpRanges against the request's address, the
+   * scope against the identity's permissionScopes, and the resources.
+   *
+   * AuthService signs the token (certificate-bound, `sub` the client) with
+   * the scopes and resources this returns, then calls `granted`. A refusal
+   * is recorded here and thrown as the OAuth error, as for the other types.
+   */
+  async certificateGrant(
+    realm: Realm,
+    client: Pick<Client, 'clientId' | 'nhiIdentityId'>,
+    credentialId: unknown,
+    body: Record<string, string>,
+    ip?: string,
+  ): Promise<NhiCertificateGrant> {
+    const credential =
+      typeof credentialId === 'string' && client.nhiIdentityId
+        ? await this.prisma.nhiCredential.findFirst({
+            where: {
+              id: credentialId,
+              realmId: realm.id,
+              nhiIdentityId: client.nhiIdentityId,
+            },
+            select: CREDENTIAL_SELECT,
+          })
+        : null;
+    if (!credential) {
+      // The resolver accepted a credential that is gone now (deleted in
+      // between), or none at all: fail closed.
+      this.recordEvent(
+        realm,
+        'client_certificate',
+        client.nhiIdentityId,
+        'credential_not_found',
+        ip,
+        client.clientId,
+      );
+      throw new OAuthTokenError(
+        'invalid_client',
+        'Client authentication failed',
+        HttpStatus.UNAUTHORIZED,
+      );
+    }
+    const req: IssueRequest = {
+      realm,
+      grant: 'client_certificate',
+      credential,
+      ip,
+      scope: body['scope'],
+      resource: body['resource'],
+      clientId: client.clientId,
+    };
+    try {
+      const authorized = await this.authorize(req);
+      return {
+        ...authorized,
+        granted: () =>
+          this.recordGranted(realm, req.grant, credential, ip, client.clientId),
+      };
+    } catch (err) {
+      return this.rethrowDenied(req, err);
+    }
   }
 
   // ── Shared ─────────────────────────────────────────────────────────────────
@@ -473,35 +599,38 @@ export class NhiTokenService {
 
   /** The checks every credential type shares, then the token. */
   private async issue(req: IssueRequest): Promise<NhiTokenResponse> {
-    const { realm, grant, credential, ip } = req;
     try {
-      const scopes = await this.authorize(req);
-      return await this.sign(req, scopes);
+      return await this.sign(req, await this.authorize(req));
     } catch (err) {
-      if (!(err instanceof NhiTokenDenied)) throw err;
-      this.recordDenied(realm, grant, credential, err.reason, ip, req.clientId);
-      throw err.error;
+      return this.rethrowDenied(req, err);
     }
   }
 
-  /** Every check; the scopes the token gets. Throws NhiTokenDenied. */
-  private async authorize(req: IssueRequest): Promise<string[]> {
+  /** Records a refusal (NhiTokenDenied) and throws its OAuth error; rethrows anything else. */
+  private rethrowDenied(req: IssueRequest, err: unknown): never {
+    if (!(err instanceof NhiTokenDenied)) throw err;
+    const { realm, grant, credential, ip, clientId } = req;
+    this.recordDenied(realm, grant, credential, err.reason, ip, clientId);
+    throw err.error;
+  }
+
+  /** Every check; the scopes and resources the token gets. Throws NhiTokenDenied. */
+  private async authorize(req: IssueRequest): Promise<Authorized> {
     const { realm, grant, credential, ip } = req;
     const identity = credential.nhiIdentity;
     const now = new Date();
-    const invalid =
-      grant === 'client_credentials'
-        ? new OAuthTokenError(
-            'invalid_client',
-            'Client authentication failed',
-            HttpStatus.UNAUTHORIZED,
-          )
-        : new OAuthTokenError(
-            'invalid_grant',
-            grant === 'api_key'
-              ? 'Invalid or expired API key'
-              : 'The assertion was rejected',
-          );
+    const invalid = CLIENT_GRANTS.includes(grant)
+      ? new OAuthTokenError(
+          'invalid_client',
+          'Client authentication failed',
+          HttpStatus.UNAUTHORIZED,
+        )
+      : new OAuthTokenError(
+          'invalid_grant',
+          grant === 'api_key'
+            ? 'Invalid or expired API key'
+            : 'The assertion was rejected',
+        );
 
     const status = nhiCredentialStatus(credential, identity, now);
     if (!authenticates(status)) {
@@ -523,14 +652,15 @@ export class NhiTokenService {
       new NhiTokenDenied(
         reason,
         new OAuthTokenError(
-          grant === 'client_credentials'
+          CLIENT_GRANTS.includes(grant)
             ? 'unauthorized_client'
             : 'invalid_grant',
           description,
         ),
       );
 
-    if (policy?.requireCertificate) {
+    // A certificate credential is what requireCertificate asks for.
+    if (policy?.requireCertificate && grant !== 'client_certificate') {
       throw refuse(
         'certificate_required',
         'The credential policy requires certificate authentication',
@@ -558,12 +688,33 @@ export class NhiTokenService {
     }
 
     const scopes = this.grantedScopes(identity.permissionScopes, req.scope);
+    const resources = await this.requestedResources(realm, req.resource);
 
     const replay = await req.lastCheck?.();
     if (replay) throw new NhiTokenDenied(replay, invalid);
 
     if (policy) await this.checkLimits(policy, credential.nhiIdentityId, now);
-    return scopes;
+    return { scopes, resources };
+  }
+
+  /**
+   * The resource servers the request names (RFC 8707), which become the
+   * token's `aud` so that they may introspect it; each must be an enabled
+   * resource server of the realm (`invalid_target`).
+   */
+  private async requestedResources(
+    realm: Realm,
+    resource: unknown,
+  ): Promise<string[]> {
+    try {
+      return await resolveResources(this.prisma, realm.id, resource);
+    } catch (err) {
+      if (!(err instanceof InvalidTargetError)) throw err;
+      throw new NhiTokenDenied(
+        INVALID_TARGET,
+        new OAuthTokenError(INVALID_TARGET, err.message),
+      );
+    }
   }
 
   /**
@@ -687,7 +838,7 @@ export class NhiTokenService {
 
   private async sign(
     req: IssueRequest,
-    scopes: string[],
+    { scopes, resources }: Authorized,
   ): Promise<NhiTokenResponse> {
     const { realm, grant, credential, ip } = req;
     const expiresIn = credential.expiresAt
@@ -713,7 +864,14 @@ export class NhiTokenService {
       {
         iss: this.issuer(realm),
         sub: subject,
-        aud: clientId,
+        // The resource servers it is for (who may then introspect it), or
+        // the identity's own client_id, as before.
+        aud:
+          resources.length === 0
+            ? clientId
+            : resources.length === 1
+              ? resources[0]
+              : resources,
         azp: clientId,
         client_id: clientId,
         typ: ACCESS_TOKEN_TYP,

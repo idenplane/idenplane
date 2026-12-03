@@ -9,6 +9,7 @@ import {
   ASSERTION_CLOCK_SKEW_SECONDS,
   ClientAssertionError,
   JWT_BEARER_ASSERTION_TYPE,
+  MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS,
   MAX_ASSERTION_LIFETIME_SECONDS,
   unverifiedAssertionSubject,
   verifyClientAssertion,
@@ -285,6 +286,37 @@ describe('verifyClientAssertion', () => {
           }),
         ),
       ).resolves.toBeDefined();
+    });
+
+    it("accepts an exp up to the caller's maxLifetimeSeconds, remembered until then", async () => {
+      const hour = { maxLifetimeSeconds: 3600 };
+      await expect(
+        run(await sign({ claims: { jti: 'k8s', exp: NOW + 3600 } }), hour),
+      ).resolves.toEqual({
+        jti: 'k8s',
+        rememberUntil: NOW + 3600 + ASSERTION_CLOCK_SKEW_SECONDS,
+      });
+      expect(
+        await rejection(
+          await sign({
+            claims: { exp: NOW + 3600 + ASSERTION_CLOCK_SKEW_SECONDS + 1 },
+          }),
+          hour,
+        ),
+      ).toBe('exp_too_far');
+    });
+
+    it('never accepts more than a day ahead, whatever the caller asks', async () => {
+      const exp =
+        NOW +
+        MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS +
+        ASSERTION_CLOCK_SKEW_SECONDS +
+        1;
+      expect(
+        await rejection(await sign({ claims: { exp } }), {
+          maxLifetimeSeconds: 10 * MAX_ALLOWED_ASSERTION_LIFETIME_SECONDS,
+        }),
+      ).toBe('exp_too_far');
     });
   });
 

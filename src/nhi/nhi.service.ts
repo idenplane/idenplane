@@ -85,7 +85,9 @@ const NHI_CREDENTIAL_SELECT = {
   // privateKeyPem is never returned: it is a secret the caller already holds.
   jwtSigningAlgorithm: true,
   jwtIssuer: true,
+  jwtSubject: true,
   jwtAudience: true,
+  jwtMaxAssertionLifetime: true,
   jwks: true,
   jwksUri: true,
   expiresAt: true,
@@ -296,6 +298,7 @@ export class NhiService {
       dto.credentialType ?? (dto.tlsAuthMode ? 'CERTIFICATE' : undefined);
 
     if (credentialType && isCertificateCredentialType(credentialType)) {
+      assertNoJwtKeys(dto);
       return this.createCertificateCredential(realm, identity, {
         ...dto,
         credentialType,
@@ -313,8 +316,11 @@ export class NhiService {
       );
     }
     const jwtKeys =
-      dto.credentialType === 'JWT' ? jwtCredentialKeys(dto) : undefined;
+      dto.credentialType === 'JWT' ? await jwtCredentialKeys(dto) : undefined;
     if (dto.credentialType !== 'JWT') assertNoJwtKeys(dto);
+    if (dto.credentialType === 'JWT' && dto.jwtSubject !== undefined) {
+      await this.assertJwtSubjectFree(realm, nhiIdentityId, dto);
+    }
 
     // API_KEY and OAUTH credentials hold a generated secret (the API key, or
     // the client secret of the identity's OAuth client), shown once.
@@ -345,7 +351,9 @@ export class NhiService {
           : undefined,
         jwtSigningAlgorithm: dto.jwtSigningAlgorithm,
         jwtIssuer: dto.jwtIssuer,
+        jwtSubject: dto.jwtSubject,
         jwtAudience: dto.jwtAudience,
+        jwtMaxAssertionLifetime: dto.jwtMaxAssertionLifetime,
         ...jwtKeys,
         expiresAt: dto.expiresAt ? new Date(dto.expiresAt) : undefined,
         rotationRequired: dto.rotationRequired ?? false,
@@ -363,6 +371,35 @@ export class NhiService {
           keyWarning: 'Store this key securely. It will not be shown again.',
         }
       : result;
+  }
+
+  /**
+   * A JWT credential's jwtIssuer and jwtSubject name one workload (a
+   * Kubernetes service account, say): no other identity of the realm may
+   * expect the same pair, or its token would depend on which credential
+   * the server tried first. Another credential of the same identity may
+   * (that is how its keys rotate). 409 otherwise.
+   */
+  private async assertJwtSubjectFree(
+    realm: Realm,
+    nhiIdentityId: string,
+    dto: Pick<CreateNhiCredentialDto, 'jwtIssuer' | 'jwtSubject'>,
+  ): Promise<void> {
+    const taken = await this.prisma.nhiCredential.findFirst({
+      where: {
+        realmId: realm.id,
+        credentialType: 'JWT',
+        jwtIssuer: dto.jwtIssuer,
+        jwtSubject: dto.jwtSubject,
+        nhiIdentityId: { not: nhiIdentityId },
+      },
+      select: { id: true },
+    });
+    if (taken) {
+      throw new ConflictException(
+        'Another identity of this realm already has a JWT credential for this jwtIssuer and jwtSubject',
+      );
+    }
   }
 
   /**

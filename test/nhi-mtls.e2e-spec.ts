@@ -706,4 +706,151 @@ describe('NHI certificate binding (e2e)', () => {
       });
     });
   });
+  describe("the identity's credential policy, IP ranges and scopes", () => {
+    let identityId: string;
+    let clientId: string;
+    let sensor: TestIdentity;
+    let credentialId: string;
+    const API = 'https://telemetry.e2e-nhi-mtls.example.com';
+
+    const tokenRequest = (fields: Record<string, string> = {}) =>
+      tls(
+        oidc('token'),
+        { grant_type: 'client_credentials', client_id: clientId, ...fields },
+        sensor,
+      );
+
+    beforeAll(async () => {
+      const created = await admin()
+        .post('/nhi')
+        .send({
+          name: 'sensor-policy',
+          identityType: 'IOT_DEVICE',
+          lifecycleStatus: 'ACTIVE',
+          permissionScopes: ['telemetry:write', 'telemetry:read'],
+        });
+      expect(created.status).toBe(201);
+      identityId = created.body.id;
+      sensor = await issue({ cn: 'sensor-policy' });
+      const credential = await admin()
+        .post(`/nhi/${identityId}/credentials`)
+        .send({
+          name: 'sensor cert',
+          tlsAuthMode: 'SELF_SIGNED',
+          certificatePem: sensor.pem,
+        });
+      expect(credential.status).toBe(201);
+      credentialId = credential.body.id;
+      const client = await admin()
+        .post(`/nhi/${identityId}/oauth-client`)
+        .send({});
+      expect(client.status).toBe(201);
+      clientId = client.body.clientId;
+      await admin()
+        .post('/clients')
+        .send({
+          clientId: 'telemetry-api',
+          clientType: 'CONFIDENTIAL',
+          grantTypes: ['client_credentials'],
+          resourceIdentifier: API,
+        })
+        .expect(201);
+    });
+
+    it("gets the identity's permissionScopes, narrowed on request, never widened", async () => {
+      const all = await tokenRequest();
+      expect(all.status).toBe(200);
+      expect(all.body.scope).toBe('telemetry:write telemetry:read');
+      const payload = claims(all.body.access_token);
+      expect(payload).toMatchObject({
+        scope: 'telemetry:write telemetry:read',
+        nhi_cid: credentialId,
+        cnf: { 'x5t#S256': x5tOf(sensor) },
+      });
+
+      const narrowed = await tokenRequest({ scope: 'telemetry:read' });
+      expect(narrowed.status).toBe(200);
+      expect(narrowed.body.scope).toBe('telemetry:read');
+
+      const widened = await tokenRequest({ scope: 'openid' });
+      expect(widened.status).toBe(400);
+      expect(widened.body.error).toBe('invalid_scope');
+    });
+
+    it('names a requested resource server in aud', async () => {
+      const res = await tokenRequest({ resource: API });
+      expect(res.status).toBe(200);
+      expect(claims(res.body.access_token)).toMatchObject({
+        aud: API,
+        azp: clientId,
+      });
+    });
+
+    it('records the grant in the NHI audit log, with the credential', async () => {
+      let logs: { action: string; credentialId: string | null }[] = [];
+      for (let i = 0; i < 50; i++) {
+        const res = await admin().get(
+          `/nhi/audit-logs?nhiIdentityId=${identityId}`,
+        );
+        logs = res.body;
+        if (logs.some((l) => l.action === 'ACCESS_GRANTED')) break;
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      expect(logs).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            action: 'ACCESS_GRANTED',
+            credentialId,
+          }),
+        ]),
+      );
+    });
+
+    it("refuses an address outside the credential's allowedIpRanges", async () => {
+      const elsewhere = await issue({ cn: 'sensor-policy-2' });
+      const credential = await admin()
+        .post(`/nhi/${identityId}/credentials`)
+        .send({
+          name: 'sensor cert elsewhere',
+          tlsAuthMode: 'SELF_SIGNED',
+          certificatePem: elsewhere.pem,
+          allowedIpRanges: ['203.0.113.0/24'],
+        });
+      expect(credential.status).toBe(201);
+      const res = await tls(
+        oidc('token'),
+        { grant_type: 'client_credentials', client_id: clientId },
+        elsewhere,
+      );
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('unauthorized_client');
+    });
+
+    it('enforces the realm policy for CERTIFICATE credentials: its rate limit', async () => {
+      const policy = await admin().post('/nhi/credential-policies').send({
+        name: 'certificate rate limit',
+        credentialType: 'CERTIFICATE',
+        rateLimitPerMinute: 1,
+        // A certificate credential meets it.
+        requireCertificate: true,
+      });
+      expect(policy.status).toBe(201);
+      try {
+        // Uses count from the policy on, per UTC minute: one gets through,
+        // the next is refused (a third covers a minute ending in between).
+        const replies = [];
+        for (let i = 0; i < 3; i++) replies.push(await tokenRequest());
+        expect(replies[0].status).toBe(200);
+        const limited = replies.find((r) => r.status === 429);
+        expect(limited).toBeDefined();
+        if (!limited) return;
+        expect(limited.body.error).toBe('invalid_grant');
+        expect(limited.headers['retry-after']).toBeDefined();
+      } finally {
+        await admin()
+          .delete(`/nhi/credential-policies/${policy.body.id}`)
+          .expect(204);
+      }
+    });
+  });
 });

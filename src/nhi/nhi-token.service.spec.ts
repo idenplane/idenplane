@@ -40,7 +40,9 @@ const credential = (over: Record<string, unknown> = {}) => ({
   allowedIpRanges: [] as string[],
   jwtSigningAlgorithm: null,
   jwtIssuer: null,
+  jwtSubject: null,
   jwtAudience: null,
+  jwtMaxAssertionLifetime: null,
   jwks: null,
   jwksUri: null,
   createdAt: new Date(),
@@ -52,10 +54,12 @@ describe('NhiTokenService', () => {
   let prisma: {
     nhiCredential: {
       findMany: jest.Mock;
+      findFirst: jest.Mock;
       update: jest.Mock;
       updateMany: jest.Mock;
     };
     nhiCredentialPolicy: { findFirst: jest.Mock };
+    client: { findMany: jest.Mock };
     nhiUsageStats: { upsert: jest.Mock };
   };
   let crypto: { verifySecret: jest.Mock };
@@ -76,10 +80,19 @@ describe('NhiTokenService', () => {
     prisma = {
       nhiCredential: {
         findMany: jest.fn().mockResolvedValue([credential()]),
+        findFirst: jest.fn().mockResolvedValue(null),
         update: jest.fn().mockResolvedValue({ id: 'cred-1' }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       nhiCredentialPolicy: { findFirst: jest.fn().mockResolvedValue(null) },
+      // The realm's resource servers (RFC 8707).
+      client: {
+        findMany: jest.fn(async ({ where }: any) =>
+          (where.resourceIdentifier.in as string[])
+            .filter((r) => r.startsWith('https://api.example.com'))
+            .map((resourceIdentifier) => ({ resourceIdentifier })),
+        ),
+      },
       nhiUsageStats: { upsert: jest.fn().mockResolvedValue({ id: 'u' }) },
     };
     crypto = {
@@ -261,6 +274,36 @@ describe('NhiTokenService', () => {
       const err = await rejects(exchange({ scope: 'orders:read admin' }));
       expect(err.code).toBe('invalid_scope');
       expect(denied().errorCode).toBe('invalid_scope');
+    });
+
+    it('puts the requested resource servers in aud (RFC 8707), so they may introspect the token', async () => {
+      await exchange({ resource: 'https://api.example.com/orders' });
+      expect(signed()).toMatchObject({
+        aud: 'https://api.example.com/orders',
+        azp: 'nhi:nhi-1',
+        client_id: 'nhi:nhi-1',
+      });
+      await exchange({
+        resource: 'https://api.example.com/a https://api.example.com/b',
+      });
+      expect(signed().aud).toEqual([
+        'https://api.example.com/a',
+        'https://api.example.com/b',
+      ]);
+    });
+
+    it('refuses a resource that is no resource server of the realm, before counting a use', async () => {
+      prisma.nhiCredentialPolicy.findFirst.mockResolvedValue({
+        maxCredentialAgeDays: 0,
+        rateLimitPerMinute: 1,
+      });
+      const err = await rejects(
+        exchange({ resource: 'https://elsewhere.example.com' }),
+      );
+      expect(err.code).toBe('invalid_target');
+      expect(denied().errorCode).toBe('invalid_target');
+      expect(jwk.signJwt).not.toHaveBeenCalled();
+      await expect(exchange()).resolves.toBeTruthy();
     });
 
     it('issues no scope for an identity without permission scopes', async () => {
@@ -466,8 +509,11 @@ describe('NhiTokenService', () => {
         expect.objectContaining({
           where: {
             realmId: 'realm-1',
-            nhiIdentityId: 'nhi-1',
             credentialType: 'JWT',
+            OR: [
+              { nhiIdentityId: 'nhi-1', jwtSubject: null },
+              { jwtSubject: 'nhi-1' },
+            ],
           },
         }),
       );
@@ -576,6 +622,67 @@ describe('NhiTokenService', () => {
       expect(denied().errorCode).toBe('assertion_issuer_mismatch');
       await rejects(exchange({ iss: 'https://workload.example.com' }));
       expect(denied().errorCode).toBe('assertion_audience_mismatch');
+    });
+
+    describe('workload tokens issued elsewhere (Kubernetes service account tokens)', () => {
+      const K8S_ISSUER = 'https://oidc.k8s.example.com';
+      const K8S_SUB = 'system:serviceaccount:payments:billing';
+      const now = () => Math.floor(Date.now() / 1000);
+      const k8s = (claims: Record<string, unknown> = {}) =>
+        exchange({ iss: K8S_ISSUER, sub: K8S_SUB, ...claims });
+
+      beforeEach(() => {
+        prisma.nhiCredential.findMany.mockResolvedValue([
+          jwtCredential({
+            jwtIssuer: K8S_ISSUER,
+            jwtSubject: K8S_SUB,
+            jwtMaxAssertionLifetime: 3600,
+          }),
+        ]);
+      });
+
+      it('looks the credential up by its jwtSubject and issues the token to its identity', async () => {
+        await expect(k8s({ exp: now() + 3500 })).resolves.toBeTruthy();
+        expect(prisma.nhiCredential.findMany).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({
+              OR: [
+                { nhiIdentityId: K8S_SUB, jwtSubject: null },
+                { jwtSubject: K8S_SUB },
+              ],
+            }),
+          }),
+        );
+        expect(signed()).toMatchObject({ sub: 'nhi:nhi-1', nhi_cid: 'cred-1' });
+      });
+
+      it('refuses the identity id as the sub of a credential with a jwtSubject', async () => {
+        await rejects(k8s({ sub: 'nhi-1' }));
+        expect(denied().errorCode).toBe('assertion_subject_mismatch');
+      });
+
+      it('accepts an exp up to jwtMaxAssertionLifetime ahead, not further', async () => {
+        await expect(k8s({ exp: now() + 3600 })).resolves.toBeTruthy();
+        await rejects(k8s({ exp: now() + 3600 + 120 }));
+        expect(denied().errorCode).toBe('assertion_exp_too_far');
+      });
+
+      it('remembers the jti for the whole lifetime of the assertion, so it is used once', async () => {
+        const exp = now() + 3000;
+        await k8s({ exp });
+        const until = replay.claimForNhiIdentity.mock.calls.at(-1)![2] as Date;
+        // Until exp plus the clock skew, not five minutes.
+        expect(until.getTime()).toBe((exp + 60) * 1000);
+
+        replay.claimForNhiIdentity.mockResolvedValue(false);
+        await rejects(k8s({ exp }));
+        expect(denied().errorCode).toBe('assertion_replayed');
+      });
+
+      it('still refuses an assertion without a jti', async () => {
+        await rejects(k8s({ jti: undefined }));
+        expect(denied().errorCode).toBe('assertion_missing_jti');
+      });
     });
 
     it('holds the assertion to jwtSigningAlgorithm', async () => {
@@ -760,6 +867,189 @@ describe('NhiTokenService', () => {
       const err = await rejects(grant());
       expect(err.code).toBe('unauthorized_client');
       expect(denied().errorCode).toBe('certificate_required');
+    });
+
+    it('puts a requested resource server in aud; azp stays the client', async () => {
+      await grant({ resource: 'https://api.example.com' });
+      expect(signed()).toMatchObject({
+        aud: 'https://api.example.com',
+        azp: 'nhi-worker',
+      });
+    });
+  });
+
+  describe('certificate credentials (certificateGrant)', () => {
+    const nhiClient = { clientId: 'nhi-device', nhiIdentityId: 'nhi-1' };
+    const certCredential = (over: Record<string, unknown> = {}) =>
+      credential({
+        id: 'cert-1',
+        credentialType: 'CERTIFICATE',
+        keyHash: null,
+        ...over,
+      });
+    const policy = (over: Record<string, unknown>) =>
+      prisma.nhiCredentialPolicy.findFirst.mockResolvedValue({
+        maxCredentialAgeDays: 0,
+        requireCertificate: false,
+        requireIpRestriction: false,
+        rateLimitPerMinute: null,
+        maxRequestsPerDay: null,
+        maxRequestsPerMonth: null,
+        ...over,
+      });
+    const grant = (
+      body: Record<string, string> = {},
+      ip: string | undefined = '203.0.113.7',
+      credentialId: unknown = 'cert-1',
+    ) =>
+      service.certificateGrant(
+        REALM,
+        nhiClient as never,
+        credentialId,
+        { grant_type: 'client_credentials', ...body },
+        ip,
+      );
+
+    beforeEach(() => {
+      prisma.nhiCredential.findFirst.mockResolvedValue(certCredential());
+    });
+
+    it("grants the identity's permissionScopes and records the grant only once it is signed", async () => {
+      const decision = await grant();
+      expect(decision).toMatchObject({
+        scopes: ['orders:read', 'orders:write'],
+        resources: [],
+      });
+      expect(prisma.nhiCredential.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cert-1', realmId: 'realm-1', nhiIdentityId: 'nhi-1' },
+        }),
+      );
+      expect(prisma.nhiCredentialPolicy.findFirst).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ credentialType: 'CERTIFICATE' }),
+        }),
+      );
+      expect(audit.recordAudit).not.toHaveBeenCalled();
+      expect(prisma.nhiCredential.update).not.toHaveBeenCalled();
+
+      decision.granted();
+      expect(prisma.nhiCredential.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'cert-1', realmId: 'realm-1' },
+          data: {
+            lastUsedAt: expect.any(Date),
+            requestCount: { increment: 1 },
+          },
+        }),
+      );
+      expect(audit.recordAudit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          action: 'ACCESS_GRANTED',
+          credentialId: 'cert-1',
+          ipAddress: '203.0.113.7',
+          details: expect.objectContaining({
+            grant_type: 'client_credentials',
+            credential_type: 'CERTIFICATE',
+            client_id: 'nhi-device',
+          }),
+        }),
+      );
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'CLIENT_LOGIN',
+          clientId: 'nhi-device',
+          details: expect.objectContaining({ nhi_identity_id: 'nhi-1' }),
+        }),
+      );
+      expect(prisma.nhiUsageStats.upsert).toHaveBeenCalled();
+      // AuthService signs the token.
+      expect(jwk.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('narrows the scope on request, refuses to widen it, and resolves resources', async () => {
+      await expect(grant({ scope: 'orders:read' })).resolves.toMatchObject({
+        scopes: ['orders:read'],
+      });
+      const err = await rejects(grant({ scope: 'openid' }));
+      expect(err.code).toBe('invalid_scope');
+      expect(denied()).toMatchObject({
+        action: 'ACCESS_DENIED',
+        errorCode: 'invalid_scope',
+        credentialId: 'cert-1',
+      });
+      await expect(
+        grant({ resource: 'https://api.example.com' }),
+      ).resolves.toMatchObject({ resources: ['https://api.example.com'] });
+    });
+
+    it("enforces the credential's allowedIpRanges", async () => {
+      prisma.nhiCredential.findFirst.mockResolvedValue(
+        certCredential({ allowedIpRanges: ['203.0.113.0/24'] }),
+      );
+      await expect(grant({}, '203.0.113.9')).resolves.toBeTruthy();
+      const err = await rejects(grant({}, '198.51.100.1'));
+      expect(err.code).toBe('unauthorized_client');
+      expect(denied().errorCode).toBe('ip_not_allowed');
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'CLIENT_LOGIN_ERROR',
+          error: 'ip_not_allowed',
+          clientId: 'nhi-device',
+        }),
+      );
+    });
+
+    it('enforces requireIpRestriction and maxCredentialAgeDays', async () => {
+      policy({ requireIpRestriction: true });
+      await rejects(grant());
+      expect(denied().errorCode).toBe('ip_not_allowed');
+
+      policy({ maxCredentialAgeDays: 30 });
+      prisma.nhiCredential.findFirst.mockResolvedValue(
+        certCredential({ createdAt: new Date(Date.now() - 31 * 86_400_000) }),
+      );
+      await rejects(grant());
+      expect(denied().errorCode).toBe('credential_too_old');
+    });
+
+    it('enforces the rate limit (429)', async () => {
+      policy({ rateLimitPerMinute: 1 });
+      await grant();
+      const err = await rejects(grant());
+      expect(err.getStatus()).toBe(429);
+      expect(denied().errorCode).toBe('rate_limited');
+    });
+
+    it('requireCertificate is met by a certificate credential', async () => {
+      policy({ requireCertificate: true });
+      await expect(grant()).resolves.toBeTruthy();
+    });
+
+    it('is invalid_client (401) when the credential no longer authenticates', async () => {
+      prisma.nhiCredential.findFirst.mockResolvedValue(
+        certCredential({
+          nhiIdentity: identity({ lifecycleStatus: 'SUSPENDED' }),
+        }),
+      );
+      const err = await rejects(grant());
+      expect(err.code).toBe('invalid_client');
+      expect(err.getStatus()).toBe(401);
+      expect(denied().errorCode).toBe('identity_inactive');
+    });
+
+    it('fails closed without the credential the certificate matched', async () => {
+      prisma.nhiCredential.findFirst.mockResolvedValue(null);
+      const err = await rejects(grant());
+      expect(err.code).toBe('invalid_client');
+      const none = await rejects(grant({}, undefined, null));
+      expect(none.code).toBe('invalid_client');
+      expect(events.recordLoginEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'CLIENT_LOGIN_ERROR',
+          error: 'credential_not_found',
+        }),
+      );
     });
   });
 });
