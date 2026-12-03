@@ -217,6 +217,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/nhi-credentials',
+          label: 'NHI Credentials',
+        },
+        {
+          type: 'doc',
           id: 'guides/private-key-jwt',
           label: 'private_key_jwt Client Authentication',
         },

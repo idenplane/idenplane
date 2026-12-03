@@ -72,8 +72,40 @@ const pkiRuleLabels: Record<NhiPkiRuleField, string> = {
 /** A rotated or ended certificate credential cannot be rotated again. */
 function canRotate(cred: NhiCredential): boolean {
   if (cred.revoked) return false;
-  if (!cred.tlsAuthMode) return cred.credentialType === 'API_KEY';
+  if (!cred.tlsAuthMode) {
+    return cred.credentialType === 'API_KEY' || cred.credentialType === 'OAUTH';
+  }
   return !cred.supersededById && cred.status !== 'expired';
+}
+
+/** The empty create-credential form. */
+const EMPTY_CREDENTIAL_FORM = {
+  credentialType: 'API_KEY' as NhiCredentialType,
+  name: '',
+  expiresAt: '',
+  rotationRequired: false,
+  tlsAuthMode: '' as '' | NhiTlsAuthMode,
+  certificatePem: '',
+  ruleField: 'tlsClientAuthSanDns' as NhiPkiRuleField,
+  ruleValue: '',
+  jwtKeySource: 'publicKeyPem' as 'publicKeyPem' | 'jwksUri',
+  jwtPublicKeyPem: '',
+  jwtJwksUri: '',
+  jwtIssuer: '',
+  jwtAudience: '',
+  jwtSigningAlgorithm: '',
+};
+
+/** What a JWT credential sends: its public keys and the optional claim rules. */
+function jwtFields(form: typeof EMPTY_CREDENTIAL_FORM) {
+  return {
+    ...(form.jwtKeySource === 'publicKeyPem'
+      ? { publicKeyPem: form.jwtPublicKeyPem }
+      : { jwksUri: form.jwtJwksUri }),
+    ...(form.jwtIssuer ? { jwtIssuer: form.jwtIssuer } : {}),
+    ...(form.jwtAudience ? { jwtAudience: form.jwtAudience } : {}),
+    ...(form.jwtSigningAlgorithm ? { jwtSigningAlgorithm: form.jwtSigningAlgorithm } : {}),
+  };
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -91,16 +123,7 @@ export default function NhiDetailPage() {
   const [rotatingCredential, setRotatingCredential] = useState<NhiCredential | null>(null);
 
   // Create credential form state
-  const [credForm, setCredForm] = useState({
-    credentialType: 'API_KEY' as NhiCredentialType,
-    name: '',
-    expiresAt: '',
-    rotationRequired: false,
-    tlsAuthMode: '' as '' | NhiTlsAuthMode,
-    certificatePem: '',
-    ruleField: 'tlsClientAuthSanDns' as NhiPkiRuleField,
-    ruleValue: '',
-  });
+  const [credForm, setCredForm] = useState(EMPTY_CREDENTIAL_FORM);
 
   const { data: identity, isLoading } = useQuery({
     queryKey: ['nhi-identity', name, id],
@@ -189,7 +212,9 @@ export default function NhiDetailPage() {
     mutationFn: (credentialId: string) => rotateNhiCredential(name!, id!, credentialId),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
-      setNewCredentialResult({ key: data.newCredential.keyPrefix || data.newCredential.id });
+      if (data.newCredential.plainKey) {
+        setNewCredentialResult({ key: data.newCredential.plainKey });
+      }
       setSelectedCredentialId(null);
     },
   });
@@ -212,22 +237,15 @@ export default function NhiDetailPage() {
         ...(credForm.credentialType === 'CERTIFICATE' && credForm.tlsAuthMode === 'PKI'
           ? { [credForm.ruleField]: credForm.ruleValue }
           : {}),
+        ...(credForm.credentialType === 'JWT' ? jwtFields(credForm) : {}),
       }),
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['nhi-credentials', name, id] });
       setShowCreateCredential(false);
-      setCredForm({
-        credentialType: 'API_KEY',
-        name: '',
-        expiresAt: '',
-        rotationRequired: false,
-        tlsAuthMode: '',
-        certificatePem: '',
-        ruleField: 'tlsClientAuthSanDns',
-        ruleValue: '',
-      });
-      if (data.keyPrefix) {
-        setNewCredentialResult({ key: data.keyPrefix });
+      setCredForm(EMPTY_CREDENTIAL_FORM);
+      // API_KEY and OAUTH credentials: the secret, shown once.
+      if (data.plainKey) {
+        setNewCredentialResult({ key: data.plainKey });
       }
     },
   });
@@ -756,6 +774,8 @@ export default function NhiDetailPage() {
                 >
                   <option value="API_KEY">API Key</option>
                   <option value="CERTIFICATE">Certificate</option>
+                  <option value="JWT">JWT (signed with the identity&apos;s key)</option>
+                  <option value="OAUTH">OAuth client secret</option>
                 </select>
               </div>
 
@@ -840,6 +860,113 @@ export default function NhiDetailPage() {
                     </div>
                   )}
                 </>
+              )}
+
+              {credForm.credentialType === 'JWT' && (
+                <>
+                  <div>
+                    <label htmlFor="field-cred-jwt-keys" className="mb-1.5 block text-sm font-medium text-muted">
+                      Public keys
+                    </label>
+                    <select
+                      id="field-cred-jwt-keys"
+                      value={credForm.jwtKeySource}
+                      onChange={(e) =>
+                        setCredForm({
+                          ...credForm,
+                          jwtKeySource: e.target.value as 'publicKeyPem' | 'jwksUri',
+                        })
+                      }
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    >
+                      <option value="publicKeyPem">A public key (PEM)</option>
+                      <option value="jwksUri">A JWK Set URL</option>
+                    </select>
+                  </div>
+                  {credForm.jwtKeySource === 'publicKeyPem' ? (
+                    <div>
+                      <label htmlFor="field-cred-jwt-pem" className="mb-1.5 block text-sm font-medium text-muted">
+                        Public key (PEM)
+                      </label>
+                      <textarea
+                        id="field-cred-jwt-pem"
+                        rows={5}
+                        required
+                        value={credForm.jwtPublicKeyPem}
+                        onChange={(e) => setCredForm({ ...credForm, jwtPublicKeyPem: e.target.value })}
+                        placeholder="-----BEGIN PUBLIC KEY-----"
+                        className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-xs shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                      />
+                      <p className="mt-1 text-xs text-subtle">
+                        RSA (2048 bits or more) or P-256. The identity keeps its private key.
+                      </p>
+                    </div>
+                  ) : (
+                    <div>
+                      <label htmlFor="field-cred-jwt-uri" className="mb-1.5 block text-sm font-medium text-muted">
+                        JWK Set URL
+                      </label>
+                      <input
+                        id="field-cred-jwt-uri"
+                        type="url"
+                        required
+                        value={credForm.jwtJwksUri}
+                        onChange={(e) => setCredForm({ ...credForm, jwtJwksUri: e.target.value })}
+                        placeholder="https://workload.example.com/jwks.json"
+                        className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                      />
+                    </div>
+                  )}
+                  <div>
+                    <label htmlFor="field-cred-jwt-alg" className="mb-1.5 block text-sm font-medium text-muted">
+                      Signing algorithm
+                    </label>
+                    <select
+                      id="field-cred-jwt-alg"
+                      value={credForm.jwtSigningAlgorithm}
+                      onChange={(e) => setCredForm({ ...credForm, jwtSigningAlgorithm: e.target.value })}
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    >
+                      <option value="">Any of RS256, PS256, ES256</option>
+                      <option value="RS256">RS256</option>
+                      <option value="PS256">PS256</option>
+                      <option value="ES256">ES256</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="field-cred-jwt-iss" className="mb-1.5 block text-sm font-medium text-muted">
+                      Issuer (iss, optional)
+                    </label>
+                    <input
+                      id="field-cred-jwt-iss"
+                      type="text"
+                      value={credForm.jwtIssuer}
+                      onChange={(e) => setCredForm({ ...credForm, jwtIssuer: e.target.value })}
+                      placeholder="Default: the identity's id"
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label htmlFor="field-cred-jwt-aud" className="mb-1.5 block text-sm font-medium text-muted">
+                      Audience (aud, optional)
+                    </label>
+                    <input
+                      id="field-cred-jwt-aud"
+                      type="text"
+                      value={credForm.jwtAudience}
+                      onChange={(e) => setCredForm({ ...credForm, jwtAudience: e.target.value })}
+                      placeholder="Default: the realm's issuer or token endpoint"
+                      className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                    />
+                  </div>
+                </>
+              )}
+
+              {credForm.credentialType === 'OAUTH' && (
+                <p className="text-xs text-subtle">
+                  A client secret for the identity&apos;s OAuth client (client_secret_basic or
+                  client_secret_post), shown once.
+                </p>
               )}
 
               <div>

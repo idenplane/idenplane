@@ -1296,6 +1296,100 @@ describe('AuthService', () => {
     });
   });
 
+  describe('NHI credential grants (NhiTokenService)', () => {
+    const nhiResponse = {
+      access_token: 'nhi.token',
+      token_type: 'Bearer',
+      expires_in: 60,
+    };
+    let nhiTokens: {
+      apiKeyGrant: jest.Mock;
+      jwtBearerGrant: jest.Mock;
+      clientCredentialsGrant: jest.Mock;
+    };
+
+    beforeEach(() => {
+      nhiTokens = {
+        apiKeyGrant: jest.fn().mockResolvedValue(null),
+        jwtBearerGrant: jest.fn().mockResolvedValue(nhiResponse),
+        clientCredentialsGrant: jest.fn().mockResolvedValue(null),
+      };
+      (service as any).nhiTokens = nhiTokens;
+    });
+
+    it('answers the API key grant for an NHI key, before the service accounts', async () => {
+      nhiTokens.apiKeyGrant.mockResolvedValue(nhiResponse);
+      const body = {
+        grant_type: 'urn:idenplane:params:oauth:grant-type:api-key',
+        api_key: 'abcd1234secret',
+      };
+      await expect(
+        service.handleTokenRequest(realm, body, '203.0.113.7'),
+      ).resolves.toBe(nhiResponse);
+      expect(nhiTokens.apiKeyGrant).toHaveBeenCalledWith(
+        realm,
+        body,
+        '203.0.113.7',
+      );
+      expect(serviceAccounts.authorizeApiKey).not.toHaveBeenCalled();
+    });
+
+    it('leaves any other key to the service accounts', async () => {
+      serviceAccounts.authorizeApiKey.mockRejectedValue(
+        new ApiKeyRejectedError('invalid_key', 'Invalid or expired API key'),
+      );
+      await expect(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:idenplane:params:oauth:grant-type:api-key',
+          api_key: 'abcd1234secret',
+        }),
+      ).rejects.toMatchObject({ code: 'invalid_grant' });
+      expect(nhiTokens.apiKeyGrant).toHaveBeenCalled();
+      expect(serviceAccounts.authorizeApiKey).toHaveBeenCalled();
+    });
+
+    it('serves the JWT bearer grant through the NHI identities', async () => {
+      const body = {
+        grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+        assertion: 'eyJ…',
+      };
+      await expect(
+        service.handleTokenRequest(realm, body, '203.0.113.7'),
+      ).resolves.toBe(nhiResponse);
+      expect(nhiTokens.jwtBearerGrant).toHaveBeenCalledWith(
+        realm,
+        body,
+        '203.0.113.7',
+      );
+    });
+
+    it('is unsupported_grant_type for the JWT bearer grant without the NHI module', async () => {
+      (service as any).nhiTokens = undefined;
+      await expect(
+        service.handleTokenRequest(realm, {
+          grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer',
+          assertion: 'eyJ…',
+        }),
+      ).rejects.toMatchObject({ code: 'unsupported_grant_type' });
+    });
+
+    it("lets an NHI client's OAUTH secret answer client_credentials, with the Authorization header", async () => {
+      nhiTokens.clientCredentialsGrant.mockResolvedValue(nhiResponse);
+      const body = { grant_type: 'client_credentials' };
+      await expect(
+        service.handleTokenRequest(realm, body, '203.0.113.7', undefined, {
+          authorization: 'Basic eDp5',
+        }),
+      ).resolves.toBe(nhiResponse);
+      expect(nhiTokens.clientCredentialsGrant).toHaveBeenCalledWith(
+        realm,
+        expect.objectContaining(body),
+        '203.0.113.7',
+        'Basic eDp5',
+      );
+    });
+  });
+
   describe('client_credentials grant', () => {
     it('should return a token without refresh_token for valid client credentials', async () => {
       setupValidClient();

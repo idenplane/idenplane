@@ -112,3 +112,16 @@ export function liveCertificateCredentialFilter(
     ],
   };
 }
+
+/**
+ * The credential types that hold a generated secret: an API key (API_KEY)
+ * or the client secret of the identity's OAuth client (OAUTH).
+ */
+export const SECRET_CREDENTIAL_TYPES: readonly NhiCredentialType[] = [
+  'API_KEY',
+  'OAUTH',
+];
+
+export function isSecretCredentialType(type: NhiCredentialType): boolean {
+  return SECRET_CREDENTIAL_TYPES.includes(type);
+}

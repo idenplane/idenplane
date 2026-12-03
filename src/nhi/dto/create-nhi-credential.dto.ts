@@ -5,6 +5,8 @@ import {
   IsBoolean,
   IsArray,
   IsDateString,
+  IsObject,
+  MaxLength,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { NhiCredentialType, NhiTlsAuthMode } from '@prisma/client';
@@ -50,20 +52,59 @@ export class CreateNhiCredentialDto extends TlsClientAuthRuleFieldsDto {
   @IsString()
   privateKeyPem?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    enum: ['RS256', 'PS256', 'ES256'],
+    description:
+      'JWT credentials: the only `alg` the identity signs its assertions with. Default: any of RS256, PS256 and ES256.',
+  })
   @IsOptional()
   @IsString()
   jwtSigningAlgorithm?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: the `iss` the identity's assertions carry. Default: the identity's id (which is always their `sub`).",
+  })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   jwtIssuer?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: the `aud` the identity's assertions must carry. Default: the realm's issuer or token endpoint URL.",
+  })
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   jwtAudience?: string;
+
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: the public keys the identity's assertions are signed with, as a JWK Set (RSA of 2048 bits or more, or P-256). Give exactly one of jwks, jwksUri and publicKeyPem.",
+    example: { keys: [{ kty: 'EC', crv: 'P-256', x: '…', y: '…' }] },
+  })
+  @IsOptional()
+  @IsObject()
+  jwks?: Record<string, unknown>;
+
+  @ApiPropertyOptional({
+    description:
+      "JWT credentials: an https URL serving the identity's JWK Set, fetched when an assertion is checked and cached for five minutes.",
+    example: 'https://workload.example.com/jwks.json',
+  })
+  @IsOptional()
+  @IsString()
+  jwksUri?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'JWT credentials: one PEM public key (SPKI), stored as a JWK Set. Never the private key.',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(16384)
+  publicKeyPem?: string;
 
   @ApiPropertyOptional({ example: '2027-05-10T00:00:00.000Z' })
   @IsOptional()
