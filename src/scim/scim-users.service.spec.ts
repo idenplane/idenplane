@@ -807,6 +807,55 @@ describe('ScimUsersService and a WRITABLE LDAP provider', () => {
     });
     expect(data).not.toHaveProperty('passwordHash');
   });
+
+  it('checks mapped values before creating the entry, and stores them on the linked user', async () => {
+    const mapped = {
+      mappings: [{ scimAttribute: 'locale', idenplaneAttribute: 'locale' }],
+    };
+    const realmLocales = {
+      defaultLocale: 'en',
+      supportedLocales: ['en', 'de'],
+    };
+
+    const refused = ldap();
+    const first = setup(makeUser(), realmLocales, refused, mapped);
+    const error = await scimErrorOf(
+      first.service.create(realm, {
+        schemas: [],
+        userName: 'nina',
+        password: 'N1na-password',
+        locale: 'ja',
+      } as never),
+    );
+    expect(error.scimType).toBe('invalidValue');
+    expect(refused.createEntry).not.toHaveBeenCalled();
+    expect(first.prisma.user.create).not.toHaveBeenCalled();
+
+    const ldapWrite = ldap();
+    ldapWrite.createEntry.mockResolvedValue({
+      federationId: 'ldap-provider-1',
+      externalId: 'uuid-new',
+      dn: 'uid=nina,ou=people',
+      undo: jest.fn(),
+    });
+    const { service, prisma } = setup(
+      makeUser(),
+      realmLocales,
+      ldapWrite,
+      mapped,
+    );
+    await service.create(realm, {
+      schemas: [],
+      userName: 'nina',
+      password: 'N1na-password',
+      locale: 'de',
+    } as never);
+    expect(ldapWrite.createEntry).toHaveBeenCalled();
+    expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
+      locale: 'de',
+      federationLink: 'ldap-provider-1',
+    });
+  });
 });
 
 describe('ScimUsersService attribute mappings', () => {
@@ -827,26 +876,21 @@ describe('ScimUsersService attribute mappings', () => {
   };
 
   it('copies SCIM attributes into custom attributes and user fields on create', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          {
-            scimAttribute: `${ENTERPRISE}:department`,
-            idenplaneAttribute: 'attributes.department',
-          },
-          {
-            scimAttribute: `${ACME}:level`,
-            idenplaneAttribute: 'attributes.level',
-          },
-          { scimAttribute: 'nickName', idenplaneAttribute: 'firstName' },
-          { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
-        ],
-        attributes: [department, level],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ENTERPRISE}:department`,
+          idenplaneAttribute: 'attributes.department',
+        },
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+        { scimAttribute: 'nickName', idenplaneAttribute: 'firstName' },
+        { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
+      ],
+      attributes: [department, level],
+    });
     await service.create(realm, {
       schemas: [],
       userName: 'new.user',
@@ -887,17 +931,12 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('refuses a value the custom attribute does not accept, before writing', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          { scimAttribute: 'title', idenplaneAttribute: 'attributes.level' },
-        ],
-        attributes: [level],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'title', idenplaneAttribute: 'attributes.level' },
+      ],
+      attributes: [level],
+    });
     const error = await scimErrorOf(
       service.create(realm, {
         schemas: [],
@@ -934,14 +973,9 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('refuses a mapped email that is not an email address', async () => {
-    const { service } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [{ scimAttribute: 'nickName', idenplaneAttribute: 'email' }],
-      },
-    );
+    const { service } = setup(makeUser(), {}, undefined, {
+      mappings: [{ scimAttribute: 'nickName', idenplaneAttribute: 'email' }],
+    });
     const error = await scimErrorOf(
       service.create(realm, {
         schemas: [],
@@ -953,20 +987,15 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('a PUT without the attribute removes the mapped value', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          {
-            scimAttribute: `${ENTERPRISE}:department`,
-            idenplaneAttribute: 'attributes.department',
-          },
-        ],
-        attributes: [department],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ENTERPRISE}:department`,
+          idenplaneAttribute: 'attributes.department',
+        },
+      ],
+      attributes: [department],
+    });
     await service.update(realm, 'user-1', {
       schemas: [],
       userName: 'jdoe',
@@ -978,20 +1007,15 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('a PATCH of a mapped extension is accepted and feeds the mapping only', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          {
-            scimAttribute: `${ACME}:level`,
-            idenplaneAttribute: 'attributes.level',
-          },
-        ],
-        attributes: [level],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+      ],
+      attributes: [level],
+    });
     await service.patch(
       realm,
       'user-1',
@@ -1004,20 +1028,15 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('a PATCH that does not touch a mapped extension leaves its value', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          {
-            scimAttribute: `${ACME}:level`,
-            idenplaneAttribute: 'attributes.level',
-          },
-        ],
-        attributes: [level],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        {
+          scimAttribute: `${ACME}:level`,
+          idenplaneAttribute: 'attributes.level',
+        },
+      ],
+      attributes: [level],
+    });
     await service.patch(
       realm,
       'user-1',
@@ -1040,16 +1059,11 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('sets the locale through a mapping on PATCH', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
-        ],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'preferredLanguage', idenplaneAttribute: 'locale' },
+      ],
+    });
     await service.patch(
       realm,
       'user-1',
@@ -1063,16 +1077,11 @@ describe('ScimUsersService attribute mappings', () => {
   });
 
   it('ignores a stored mapping that is not valid', async () => {
-    const { service, prisma } = setup(
-      makeUser(),
-      {},
-      undefined,
-      {
-        mappings: [
-          { scimAttribute: 'password', idenplaneAttribute: 'firstName' },
-        ],
-      },
-    );
+    const { service, prisma } = setup(makeUser(), {}, undefined, {
+      mappings: [
+        { scimAttribute: 'password', idenplaneAttribute: 'firstName' },
+      ],
+    });
     await service.create(realm, {
       schemas: [],
       userName: 'x',
