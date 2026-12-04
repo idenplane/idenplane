@@ -71,4 +71,25 @@ describe('new realm security defaults', () => {
     }
     expect(sql).not.toMatch(/\bUPDATE\b/i);
   });
+
+  it('counts passkeys as a second factor in new realms only, and leaves email codes off', () => {
+    expect(NEW_REALM_SECURITY_DEFAULTS.webAuthnMfaEnabled).toBe(true);
+    expect(realmColumnDefault('emailMfaEnabled')).toBe('false');
+    const dir = join(root, 'prisma', 'migrations');
+    const migration = readdirSync(dir).find((d) =>
+      d.endsWith('_mfa_webauthn_email_otp'),
+    );
+    expect(migration).toBeDefined();
+    const sql = readFileSync(join(dir, migration!, 'migration.sql'), 'utf8');
+    // Existing realms get false (no new prompt after the password for their
+    // passkey users); the column default becomes true afterwards.
+    expect(sql).toMatch(
+      /ADD COLUMN "webauthn_mfa_enabled" BOOLEAN NOT NULL DEFAULT false/,
+    );
+    expect(sql).toMatch(/ALTER COLUMN "webauthn_mfa_enabled" SET DEFAULT true/);
+    expect(sql).toMatch(
+      /ADD COLUMN "email_mfa_enabled" BOOLEAN NOT NULL DEFAULT false/,
+    );
+    expect(sql).not.toMatch(/UPDATE/i);
+  });
 });

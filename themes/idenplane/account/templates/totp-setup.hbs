@@ -61,6 +61,12 @@
 </div>
 {{/if}}
 
+{{#if emailSetupUrl}}
+<div style="margin-top: 1rem; text-align: center;">
+  <a href="{{emailSetupUrl}}" style="color: #2563eb; font-size: 0.85rem;">{{msg "totpSetupUseEmail"}}</a>
+</div>
+{{/if}}
+
 <div style="margin-top: 1rem; text-align: center;">
   <a href="{{#if cancelUrl}}{{cancelUrl}}{{else}}/realms/{{realmName}}/account{{/if}}" style="color: #6b7280; font-size: 0.85rem;">{{msg "totpSetupCancel"}}</a>
 </div>

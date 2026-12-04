@@ -206,6 +206,8 @@ export class RealmsService {
         webAuthnRpName: dto.webAuthnRpName,
         webAuthnRpId: dto.webAuthnRpId,
         webAuthnUserVerificationRequired: dto.webAuthnUserVerificationRequired,
+        webAuthnMfaEnabled: dto.webAuthnMfaEnabled ?? SECURE.webAuthnMfaEnabled,
+        emailMfaEnabled: dto.emailMfaEnabled,
         // SMS provider + OTP
         smsMfaEnabled: dto.smsMfaEnabled,
         smsProvider: dto.smsProvider,
@@ -457,6 +459,8 @@ export class RealmsService {
       webAuthnRpName: dto.webAuthnRpName,
       webAuthnRpId: dto.webAuthnRpId,
       webAuthnUserVerificationRequired: dto.webAuthnUserVerificationRequired,
+      webAuthnMfaEnabled: dto.webAuthnMfaEnabled,
+      emailMfaEnabled: dto.emailMfaEnabled,
       // SMS provider + OTP
       smsMfaEnabled: dto.smsMfaEnabled,
       smsProvider: dto.smsProvider,

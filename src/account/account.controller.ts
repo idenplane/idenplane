@@ -28,7 +28,18 @@ import {
   PasswordPolicyService,
   passwordInputMinLength,
 } from '../password-policy/password-policy.service.js';
-import { MfaService, MFA_ENROLLMENT_COOKIE } from '../mfa/mfa.service.js';
+import {
+  MfaService,
+  MFA_ENROLLMENT_COOKIE,
+  emailOtpBinding,
+  webAuthnCountsAsSecondFactor,
+} from '../mfa/mfa.service.js';
+import {
+  EmailOtpError,
+  EmailOtpService,
+} from '../auth-flow/email-otp.service.js';
+import { EventsService } from '../events/events.service.js';
+import { LoginEventType } from '../events/event-types.js';
 import {
   SmsOtpService,
   SmsOtpError,
@@ -64,6 +75,13 @@ const MFA_REQUIRED_MESSAGE = serverText('msgMfaRequiredCannotDisable');
 
 const ACCOUNT_LOCKED_MESSAGE = serverText('msgAccountLockedAttempts');
 
+/**
+ * The email-code enrolment in progress: a random handle the code is bound
+ * to, so each enrolment has its own code and guess budget.
+ */
+export const EMAIL_MFA_SETUP_COOKIE = 'IDENPLANE_EMAIL_MFA_SETUP';
+const EMAIL_MFA_SETUP_TTL_SECONDS = 10 * 60;
+
 @ApiExcludeController()
 @Controller('realms/:realmName/account')
 @UseGuards(RealmGuard)
@@ -90,7 +108,26 @@ export class AccountController {
     @Optional() private readonly themeEmail?: ThemeEmailService,
     @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
     @Optional() private readonly ldapWrite?: LdapWriteService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
+    @Optional() private readonly events?: EventsService,
   ) {}
+
+  /** Audit event for a second factor the user added or removed. */
+  private recordCredentialEvent(
+    realm: Realm,
+    userId: string,
+    type: 'UPDATE_CREDENTIAL' | 'REMOVE_CREDENTIAL',
+    credentialType: string,
+    req: Request,
+  ): void {
+    void this.events?.recordLoginEvent({
+      realmId: realm.id,
+      type: LoginEventType[type],
+      userId,
+      ipAddress: resolveClientIp(req),
+      details: { credentialType },
+    });
+  }
 
   /**
    * Checks the password a signed-in user re-enters to confirm a sensitive
@@ -259,6 +296,14 @@ export class AccountController {
     const smsPhone = await this.smsOtp.getEnrolledPhone(user.id);
     const smsAvailable = SmsOtpService.canEnroll(realm);
 
+    // Email codes: shown while the realm offers them, or while the user has
+    // them on (they keep working after an admin turns new enrolments off).
+    const emailMfaOn = await this.mfaService.isEmailEnabled(user.id);
+    const emailMfaAvailable =
+      realm.emailMfaEnabled &&
+      !!this.emailOtp &&
+      (await this.emailOtp.canDeliver(realm, user));
+
     // Owners and admins of an organization manage it from here too.
     const orgAdminPortal =
       realm.orgAdminPortalEnabled === true &&
@@ -282,6 +327,13 @@ export class AccountController {
         smsAvailable,
         smsEnabled: !!smsPhone,
         smsPhone: smsPhone ? SmsOtpService.maskPhone(smsPhone) : '',
+        emailMfaSection: realm.emailMfaEnabled || emailMfaOn,
+        emailMfaAvailable,
+        emailMfaEnabled: emailMfaOn,
+        emailMfaAddress: user.email
+          ? EmailOtpService.maskEmail(user.email)
+          : '',
+        passkeysSecondFactor: webAuthnCountsAsSecondFactor(realm),
         pageTitle: serverText('pageTitleMyAccount'),
         passwordMinLength: passwordInputMinLength(realm),
         username: user.username,
@@ -660,6 +712,9 @@ export class AccountController {
         smsSetupUrl: SmsOtpService.canEnroll(realm)
           ? `/realms/${realm.name}/account/sms-setup`
           : '',
+        emailSetupUrl: (await this.canEnrollEmail(realm, user))
+          ? `/realms/${realm.name}/account/email-otp-setup`
+          : '',
       },
       req,
     );
@@ -701,6 +756,13 @@ export class AccountController {
     if (enrollmentToken) {
       await this.mfaService.markMfaEnrollmentVerified(enrollmentToken);
     }
+    this.recordCredentialEvent(
+      realm,
+      user.id,
+      'UPDATE_CREDENTIAL',
+      'totp',
+      req,
+    );
 
     // After required enrolment the "Done" button finishes the paused sign-in
     // (a POST, so it carries a fresh CSRF token).
@@ -1011,6 +1073,7 @@ export class AccountController {
     if (enrollmentToken) {
       await this.mfaService.markMfaEnrollmentVerified(enrollmentToken, 'sms');
     }
+    this.recordCredentialEvent(realm, user.id, 'UPDATE_CREDENTIAL', 'sms', req);
     this.logger.log(
       `User ${user.id} enrolled an SMS phone in realm ${realm.name}`,
     );
@@ -1076,8 +1139,342 @@ export class AccountController {
     if (check !== 'ok') return accountError(serverText('msgPasswordIncorrect'));
 
     await this.mfaService.disableSms(user.id);
+    this.recordCredentialEvent(realm, user.id, 'REMOVE_CREDENTIAL', 'sms', req);
     return res.redirect(
       `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgSmsTurnedOff'))}`,
+    );
+  }
+
+  // ─── Email codes as a second factor ─────────────────────
+
+  /** Whether the user can turn email codes on now (realm, address, mail). */
+  private async canEnrollEmail(realm: Realm, user: User): Promise<boolean> {
+    return (
+      realm.emailMfaEnabled &&
+      !!this.emailOtp &&
+      (await this.emailOtp.canDeliver(realm, user))
+    );
+  }
+
+  private emailSetupRedirect(
+    realm: Realm,
+    res: Response,
+    kind: 'error' | 'info',
+    message: string,
+  ) {
+    return res.redirect(
+      `/realms/${realm.name}/account/email-otp-setup?${kind}=${encodeURIComponent(message)}`,
+    );
+  }
+
+  private pendingEmailSetup(req: Request): string | null {
+    const token = (req.cookies as Record<string, string | undefined>)?.[
+      EMAIL_MFA_SETUP_COOKIE
+    ];
+    return token && /^[A-Za-z0-9_-]{16,128}$/.test(token) ? token : null;
+  }
+
+  private clearEmailSetupCookie(realm: Realm, res: Response) {
+    res.clearCookie(EMAIL_MFA_SETUP_COOKIE, { path: `/realms/${realm.name}` });
+  }
+
+  @Get('email-otp-setup')
+  async showEmailOtpSetup(
+    @CurrentRealm() realm: Realm,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const setupUser = await this.getTotpSetupUser(realm, req);
+    if (!setupUser) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    const { user, enrollmentToken, enrollmentVerified } = setupUser;
+    const query = req.query as Record<string, string>;
+    const csrfToken = this.setCsrfCookie(realm, res);
+
+    if (enrollmentToken && enrollmentVerified) {
+      // Activated here but the page was reloaded before "Continue".
+      return this.themeRender.render(
+        res,
+        realm,
+        'account',
+        'email-otp-setup',
+        {
+          pageTitle: serverText('pageTitleEmailMfaEnabled'),
+          activated: true,
+          continueAction: this.enrollmentContinueAction(realm),
+          csrfToken,
+        },
+        req,
+      );
+    }
+    if (!(await this.canEnrollEmail(realm, user))) {
+      return res.redirect(
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgEmailMfaUnavailable'))}`,
+      );
+    }
+
+    this.themeRender.render(
+      res,
+      realm,
+      'account',
+      'email-otp-setup',
+      {
+        pageTitle: serverText('pageTitleEmailMfa'),
+        verifyStep: !!this.pendingEmailSetup(req),
+        maskedEmail: user.email ? EmailOtpService.maskEmail(user.email) : '',
+        // Signed-in users confirm their password first, so a hijacked
+        // session can't plant a second factor.
+        requirePassword: !enrollmentToken && !!user.passwordHash,
+        error: query['error'] ?? '',
+        info: query['info'] ?? '',
+        csrfToken,
+        totpSetupUrl: `/realms/${realm.name}/account/totp-setup`,
+        cancelUrl: enrollmentToken
+          ? `/realms/${realm.name}/login`
+          : `/realms/${realm.name}/account`,
+      },
+      req,
+    );
+  }
+
+  /**
+   * Email a code to the user's verified address. With `resend` set, sends
+   * a new code for the enrolment in progress; otherwise starts a new one
+   * (after the password, for a signed-in user).
+   */
+  @Post('email-otp-setup/send')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async sendEmailOtpSetupCode(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const setupUser = await this.getTotpSetupUser(realm, req);
+    if (!setupUser) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    const { user, enrollmentToken } = setupUser;
+    if (!(await this.canEnrollEmail(realm, user)) || !this.emailOtp) {
+      return res.redirect(
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgEmailMfaUnavailable'))}`,
+      );
+    }
+
+    let token = body['resend'] ? this.pendingEmailSetup(req) : null;
+    if (!token) {
+      if (!enrollmentToken) {
+        if (user.passwordHash) {
+          const check = await this.checkCurrentPassword(
+            realm,
+            user,
+            body['currentPassword'],
+            req,
+          );
+          if (check !== 'ok') {
+            return this.emailSetupRedirect(
+              realm,
+              res,
+              'error',
+              check === 'locked'
+                ? ACCOUNT_LOCKED_MESSAGE
+                : serverText('msgPasswordIncorrect'),
+            );
+          }
+        } else if (
+          (await this.mfaService.getEnrolledFactors(user.id)).length > 0
+        ) {
+          // No password to confirm with: a session alone must not be able
+          // to add a factor next to an existing one.
+          return this.emailSetupRedirect(
+            realm,
+            res,
+            'error',
+            serverText('msgSecondFactorAdminOnly'),
+          );
+        }
+      }
+      token = this.crypto.generateSecret(32);
+      res.cookie(EMAIL_MFA_SETUP_COOKIE, token, {
+        httpOnly: true,
+        secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
+        sameSite: 'strict',
+        maxAge: EMAIL_MFA_SETUP_TTL_SECONDS * 1000,
+        path: `/realms/${realm.name}`,
+      });
+    }
+
+    try {
+      const sent = await this.emailOtp.send({
+        realm,
+        user,
+        binding: emailOtpBinding('enroll', token),
+      });
+      return this.emailSetupRedirect(
+        realm,
+        res,
+        'info',
+        serverText('msgCodeSentTo', sent.maskedEmail),
+      );
+    } catch (err) {
+      if (err instanceof EmailOtpError) {
+        return this.emailSetupRedirect(realm, res, 'error', err.message);
+      }
+      throw err;
+    }
+  }
+
+  @Post('email-otp-setup/verify')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async verifyEmailOtpSetupCode(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const setupUser = await this.getTotpSetupUser(realm, req);
+    if (!setupUser) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    const { user, enrollmentToken } = setupUser;
+    // Not once an admin turned email codes off, even if the code was sent
+    // before.
+    if (!(await this.canEnrollEmail(realm, user)) || !this.emailOtp) {
+      return res.redirect(
+        `/realms/${realm.name}/account?error=${encodeURIComponent(serverText('msgEmailMfaUnavailable'))}`,
+      );
+    }
+    const token = this.pendingEmailSetup(req);
+    if (!token) {
+      return this.emailSetupRedirect(
+        realm,
+        res,
+        'error',
+        serverText('msgEmailMfaCodeExpired'),
+      );
+    }
+
+    const result = await this.emailOtp.verify({
+      realmId: realm.id,
+      userId: user.id,
+      binding: emailOtpBinding('enroll', token),
+      code: body['code'],
+    });
+    if (!result.ok) {
+      if (result.reason === 'invalid') {
+        return this.emailSetupRedirect(
+          realm,
+          res,
+          'error',
+          serverText('msgInvalidCodeTryAgain'),
+        );
+      }
+      // Locked, expired or already used: this enrolment is over.
+      this.clearEmailSetupCookie(realm, res);
+      return this.emailSetupRedirect(
+        realm,
+        res,
+        'error',
+        result.reason === 'locked'
+          ? serverText('msgTooManyIncorrectCodesRestart')
+          : serverText('msgEmailMfaCodeExpired'),
+      );
+    }
+
+    await this.mfaService.enableEmail(user.id);
+    this.clearEmailSetupCookie(realm, res);
+    // Recovery codes come with the first factor.
+    const recoveryCodes =
+      (await this.mfaService.ensureRecoveryCodes(user.id)) ?? [];
+    if (enrollmentToken) {
+      await this.mfaService.markMfaEnrollmentVerified(enrollmentToken, 'email');
+    }
+    this.recordCredentialEvent(
+      realm,
+      user.id,
+      'UPDATE_CREDENTIAL',
+      'email',
+      req,
+    );
+    this.logger.log(
+      `User ${user.id} turned on email codes in realm ${realm.name}`,
+    );
+
+    const csrfToken = enrollmentToken ? this.setCsrfCookie(realm, res) : '';
+    return this.themeRender.render(
+      res,
+      realm,
+      'account',
+      'email-otp-setup',
+      {
+        pageTitle: serverText('pageTitleEmailMfaEnabled'),
+        activated: true,
+        recoveryCodes,
+        continueAction: enrollmentToken
+          ? this.enrollmentContinueAction(realm)
+          : '',
+        csrfToken,
+      },
+      req,
+    );
+  }
+
+  @Post('email-otp-disable')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async handleEmailOtpDisable(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const user = await this.getSessionUser(realm, req);
+    if (!user) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    const accountError = (message: string) =>
+      res.redirect(
+        `/realms/${realm.name}/account?error=${encodeURIComponent(message)}`,
+      );
+
+    if (await this.mfaService.isMfaPolicyRequired(realm, user.id)) {
+      const others = (await this.mfaService.getEnrolledFactors(user.id)).filter(
+        (f) => f !== 'email',
+      );
+      if (others.length === 0) {
+        return accountError(MFA_REQUIRED_MESSAGE);
+      }
+    }
+
+    // Same bar as the other second factors: a password is required.
+    if (!user.passwordHash) {
+      return accountError(serverText('msgSecondFactorAdminOnly'));
+    }
+    const check = await this.checkCurrentPassword(
+      realm,
+      user,
+      body['currentPassword'],
+      req,
+    );
+    if (check === 'locked') return accountError(ACCOUNT_LOCKED_MESSAGE);
+    if (check !== 'ok') return accountError(serverText('msgPasswordIncorrect'));
+
+    await this.mfaService.disableEmail(user.id);
+    this.recordCredentialEvent(
+      realm,
+      user.id,
+      'REMOVE_CREDENTIAL',
+      'email',
+      req,
+    );
+    return res.redirect(
+      `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgEmailMfaTurnedOff'))}`,
     );
   }
 
@@ -1134,6 +1531,13 @@ export class AccountController {
     }
 
     await this.mfaService.disableTotp(user.id);
+    this.recordCredentialEvent(
+      realm,
+      user.id,
+      'REMOVE_CREDENTIAL',
+      'totp',
+      req,
+    );
 
     res.redirect(
       `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgTwoFactorDisabled'))}`,

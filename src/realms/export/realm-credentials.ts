@@ -5,7 +5,9 @@
  * - `password`: the stored hash as it is (`hash`, any format the server
  *   verifies: Argon2, bcrypt, PBKDF2) with its `algorithm` column and the
  *   time it was set (`changedAt`, for password expiry);
- * - `totp`: the verified authenticator's seed (base32) and parameters.
+ * - `totp`: the verified authenticator's seed (base32) and parameters;
+ * - `emailOtp`: `true` when the user turned on email codes as a second
+ *   factor (there is no secret: the codes go to the user's email address).
  *
  * Not carried: passkeys (bound to the host name they were registered on),
  * SMS factors (the user verifies the number again), recovery codes (hashed
@@ -31,6 +33,7 @@ export interface ExportedUserCredentials {
   username: string;
   password?: ExportedPassword;
   totp?: ExportedTotp;
+  emailOtp?: true;
 }
 
 export interface CredentialsPayload {
@@ -66,7 +69,7 @@ export function readCredentialsPayload(
       return;
     }
     for (const key of Object.keys(item)) {
-      if (!['username', 'password', 'totp'].includes(key)) {
+      if (!['username', 'password', 'totp', 'emailOtp'].includes(key)) {
         fail(`${path}.${key}`, 'is not a known field');
       }
     }
@@ -145,6 +148,14 @@ export function readCredentialsPayload(
           digits: totp['digits'] as number,
           period: totp['period'] as number,
         };
+      }
+    }
+    const emailOtp = item['emailOtp'];
+    if (emailOtp !== undefined) {
+      if (emailOtp !== true) {
+        fail(`${path}.emailOtp`, 'must be true when present');
+      } else {
+        out.emailOtp = true;
       }
     }
     users.push(out);

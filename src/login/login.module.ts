@@ -11,6 +11,8 @@ import { SessionsModule } from '../sessions/sessions.module.js';
 import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 import { MagicLinkModule } from '../magic-link/magic-link.module.js';
+import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
+import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
 import { PasswordlessLoginController } from './passwordless-login.controller.js';
 import { PasswordlessLoginService } from './passwordless-login.service.js';
 
@@ -27,6 +29,8 @@ import { PasswordlessLoginService } from './passwordless-login.service.js';
     LdapWriteModule,
     OrganizationsCoreModule,
     MagicLinkModule,
+    EmailOtpModule,
+    WebAuthnCoreModule,
   ],
   controllers: [LoginController, PasswordlessLoginController],
   providers: [PasswordlessLoginService],

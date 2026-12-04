@@ -174,6 +174,8 @@ describe('FlowRuntimeService.dispatch', () => {
     mfa = {
       isMfaRequired: jest.fn().mockResolvedValue(false),
       isMfaEnabled: jest.fn().mockResolvedValue(false),
+      // The factors a flow's totp step asks for follow isMfaEnabled here.
+      hasFlowCodeFactor: jest.fn((id: string) => mfa.isMfaEnabled(id)),
       getEnrolledFactors: jest.fn().mockResolvedValue([]),
       createMfaEnrollment: jest.fn().mockResolvedValue('enrol-token'),
     };
@@ -797,6 +799,26 @@ describe('FlowRuntimeService.dispatch', () => {
       expect(committedState()).toMatchObject({ enrolling: true });
       expect(redirectedTo()).toMatch(/\/account\/totp-setup/);
       expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
+
+    it('asks for a passkey as the second factor where the realm counts passkeys', async () => {
+      mfa.isMfaRequired.mockResolvedValue(true);
+      webAuthn.hasCredentials.mockResolvedValue(true);
+      await runtime.dispatch(
+        { ...(realm as object), webAuthnMfaEnabled: true } as never,
+        password(),
+        req as never,
+        res as never,
+      );
+      expect(committedState()).toMatchObject({ synthetic: 'webauthn' });
+      expect(mfa.createMfaEnrollment).not.toHaveBeenCalled();
+    });
+
+    it('does not count a passkey as a second factor where the realm does not', async () => {
+      mfa.isMfaRequired.mockResolvedValue(true);
+      webAuthn.hasCredentials.mockResolvedValue(true);
+      await dispatch(password());
+      expect(committedState()).toMatchObject({ enrolling: true });
     });
   });
 

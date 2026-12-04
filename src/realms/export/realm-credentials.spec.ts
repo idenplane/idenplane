@@ -85,4 +85,27 @@ describe('readCredentialsPayload', () => {
       { path: 'credentials', message: 'must hold a users array' },
     ]);
   });
+
+  it('reads email codes as a second factor, a flag with no secret', () => {
+    const { users: out, problems } = readCredentialsPayload(
+      { users: [{ username: 'alice', emailOtp: true }] },
+      users,
+    );
+    expect(problems).toEqual([]);
+    expect(out).toEqual([{ username: 'alice', emailOtp: true }]);
+  });
+
+  it('refuses an emailOtp value other than true', () => {
+    const { users: out, problems } = readCredentialsPayload(
+      { users: [{ username: 'alice', emailOtp: 'yes' }] },
+      users,
+    );
+    expect(problems).toEqual([
+      {
+        path: 'credentials.users[0].emailOtp',
+        message: 'must be true when present',
+      },
+    ]);
+    expect(out[0]?.emailOtp).toBeUndefined();
+  });
 });

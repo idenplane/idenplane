@@ -12,6 +12,7 @@ import {
   HttpStatus,
   BadRequestException,
   ForbiddenException,
+  Optional,
 } from '@nestjs/common';
 import { ApiExcludeController, ApiResponse } from '@nestjs/swagger';
 import { randomBytes } from 'node:crypto';
@@ -46,6 +47,13 @@ import { PrimaryAuthGatesService } from '../login/primary-auth-gates.service.js'
 import { loginFormParamKeys } from '../authn-core/acr-enforcement.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { pickOAuthParams } from '../authn-core/oauth-params.js';
+import {
+  MfaService,
+  webAuthnCountsAsSecondFactor,
+} from '../mfa/mfa.service.js';
+import { EventsService } from '../events/events.service.js';
+import { LoginEventType } from '../events/event-types.js';
+import { serverText } from '../theme/server-messages.js';
 
 @ApiExcludeController()
 @Controller('realms/:realmName')
@@ -60,7 +68,25 @@ export class WebAuthnController {
     private readonly flowRuntime: FlowRuntimeService,
     private readonly loginFlow: LoginFlowService,
     private readonly primaryAuthGates: PrimaryAuthGatesService,
+    @Optional() private readonly mfaService?: MfaService,
+    @Optional() private readonly events?: EventsService,
   ) {}
+
+  /** Audit event for a passkey the user added or removed. */
+  private recordCredentialEvent(
+    realm: Realm,
+    userId: string,
+    type: 'UPDATE_CREDENTIAL' | 'REMOVE_CREDENTIAL',
+    req: Request,
+  ): void {
+    void this.events?.recordLoginEvent({
+      realmId: realm.id,
+      type: LoginEventType[type],
+      userId,
+      ipAddress: resolveClientIp(req),
+      details: { credentialType: 'webauthn' },
+    });
+  }
 
   private async getSessionUser(realm: Realm, req: Request) {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- express Request.cookies typed as any
@@ -128,6 +154,7 @@ export class WebAuthnController {
       body.response as RegistrationResponseJSON,
       body.friendlyName,
     );
+    this.recordCredentialEvent(realm, user.id, 'UPDATE_CREDENTIAL', req);
 
     return {
       id: credential.id,
@@ -368,10 +395,32 @@ export class WebAuthnController {
       );
     }
 
+    // Where passkeys count as a second factor, a user the realm or an
+    // organization requires MFA of keeps at least one second factor.
+    if (
+      this.mfaService &&
+      webAuthnCountsAsSecondFactor(realm) &&
+      (await this.mfaService.isMfaPolicyRequired(realm, user.id))
+    ) {
+      const others = (await this.mfaService.getEnrolledFactors(user.id)).filter(
+        (f) => f !== 'webauthn',
+      );
+      const passkeys = await this.webAuthnService.countCredentials(
+        user.id,
+        realm.id,
+      );
+      if (others.length === 0 && passkeys <= 1) {
+        throw new BadRequestException(
+          serverText('msgMfaRequiredCannotDisable'),
+        );
+      }
+    }
+
     await this.webAuthnService.removeCredential(
       user.id,
       realm.id,
       credentialId,
     );
+    this.recordCredentialEvent(realm, user.id, 'REMOVE_CREDENTIAL', req);
   }
 }

@@ -141,6 +141,8 @@ export const EXPORT_MODELS = {
       webAuthnRpName: 'String?',
       webAuthnRpId: 'String?',
       webAuthnUserVerificationRequired: 'Boolean @default',
+      webAuthnMfaEnabled: 'Boolean @default',
+      emailMfaEnabled: 'Boolean @default',
       smsMfaEnabled: 'Boolean @default',
       smsProvider: 'String @default',
       smsProviderConfig: 'Json? @default',
@@ -991,7 +993,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   RealmSigningKey:
     'private signing keys (encrypted at rest) never leave the instance; the target realm gets a new key pair',
   UserCredential:
-    'TOTP/SMS factors (encrypted at rest); verified TOTP factors only in the encrypted credentials section (includeCredentials), SMS factors never',
+    'TOTP/SMS/email-code factors (encrypted at rest); verified TOTP factors and email-code factors only in the encrypted credentials section (includeCredentials), SMS factors never',
   RecoveryCode: 'MFA recovery codes; ' + SECRET,
   WebAuthnCredential: 'passkeys; ' + SECRET,
   ApiKey: 'service account API keys (hashes); ' + SECRET,

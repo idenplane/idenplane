@@ -21,12 +21,20 @@ export function amrWithOtp(primaryAmr: string[] | undefined): string[] {
 }
 
 /**
- * RFC 8176 methods after a second factor: `sms` for a texted code, `otp`
- * for an authenticator or recovery code.
+ * RFC 8176 methods after a second factor: `sms` for a texted code, `hwk`
+ * for a passkey or security key (as the passkey sign-in records it), `otp`
+ * for an authenticator, emailed or recovery code.
  */
 export function amrForFactor(
   primaryAmr: string[] | undefined,
   factor: string | undefined,
 ): string[] {
-  return [...(primaryAmr ?? ['pwd']), factor === 'sms' ? 'sms' : 'otp'];
+  return [...(primaryAmr ?? ['pwd']), amrOfSecondFactor(factor)];
+}
+
+/** The RFC 8176 method of one second factor (see amrForFactor). */
+export function amrOfSecondFactor(factor: string | undefined): string {
+  if (factor === 'sms') return 'sms';
+  if (factor === 'webauthn') return 'hwk';
+  return 'otp';
 }

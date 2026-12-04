@@ -11,7 +11,7 @@ import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { MagicLinkModule } from '../magic-link/magic-link.module.js';
 import { BrokerCoreModule } from '../broker/broker-core.module.js';
-import { EmailOtpService } from './email-otp.service.js';
+import { EmailOtpModule } from './email-otp.module.js';
 import { CaptchaModule } from '../captcha/captcha.module.js';
 
 /**
@@ -31,13 +31,9 @@ import { CaptchaModule } from '../captcha/captcha.module.js';
     MagicLinkModule,
     BrokerCoreModule,
     CaptchaModule,
+    EmailOtpModule,
   ],
-  providers: [
-    AuthnTransactionStore,
-    FlowStepHandlers,
-    FlowRuntimeService,
-    EmailOtpService,
-  ],
+  providers: [AuthnTransactionStore, FlowStepHandlers, FlowRuntimeService],
   exports: [FlowRuntimeService],
 })
 export class AuthFlowRuntimeModule {}

@@ -145,6 +145,39 @@
 </div>
 {{/if}}
 
+{{#if emailMfaSection}}
+<div class="account-section" id="email-mfa-section">
+  <h2>{{msg "accountEmailMfaTitle"}}</h2>
+
+  {{#if emailMfaEnabled}}
+  <div class="auth-success" style="margin-bottom: 1rem;">
+    {{msg "accountEmailMfaEnabled"}} &mdash; {{msgArgs "accountEmailMfaEnabledDesc" emailMfaAddress}}
+  </div>
+
+  <form method="POST" action="/realms/{{realmName}}/account/email-otp-disable" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="emailMfaDisablePassword">{{msg "accountCurrentPassword"}}</label>
+      <input type="password" id="emailMfaDisablePassword" name="currentPassword" autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn-danger"
+      data-confirm-msg="{{msg "accountEmailMfaDisableConfirm"}}">
+      {{msg "accountEmailMfaDisable"}}
+    </button>
+  </form>
+  {{else}}
+  <p style="color: #64748b; font-size: 0.85rem; margin-bottom: 1rem;">{{msg "accountEmailMfaNotEnabledDesc"}}</p>
+  {{#if emailMfaAvailable}}
+  <a href="/realms/{{realmName}}/account/email-otp-setup" class="btn-primary" style="display: block; text-decoration: none;">
+    {{msg "accountEmailMfaSetup"}}
+  </a>
+  {{else}}
+  <p style="color: #fde047; font-size: 0.85rem;">{{msg "accountEmailMfaNeedsVerifiedEmail"}}</p>
+  {{/if}}
+  {{/if}}
+</div>
+{{/if}}
+
 <script nonce="{{scriptNonce}}">
   document.querySelectorAll('button[data-confirm-msg]').forEach(function(btn) {
     btn.addEventListener('click', function(e) {

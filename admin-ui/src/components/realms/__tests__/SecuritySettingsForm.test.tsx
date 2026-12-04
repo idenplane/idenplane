@@ -167,4 +167,32 @@ describe('SecuritySettingsForm', () => {
       impersonationEnabled: false,
     });
   });
+
+  it('submits the email-code and passkey second-factor settings', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <SecuritySettingsForm
+        realm={makeRealm({ name: 'my-realm', webAuthnEnabled: true, webAuthnMfaEnabled: true })}
+      />,
+    );
+
+    const email = screen.getByLabelText('Offer email codes as a second factor');
+    expect(email).not.toBeChecked();
+    await user.click(email);
+    const passkeys = screen.getByLabelText('Use passkeys and security keys as a second factor');
+    expect(passkeys).toBeChecked();
+    await user.click(passkeys);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Security settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toMatchObject({ emailMfaEnabled: true, webAuthnMfaEnabled: false });
+  });
 });
