@@ -95,7 +95,11 @@ export async function unlockUser(
   );
 }
 
-export type MfaMethod = 'totp' | 'sms';
+/**
+ * A second factor a sign-in asks for after the password. `webauthn`: the
+ * user's passkeys and security keys, where the realm counts them as one.
+ */
+export type MfaMethod = 'totp' | 'sms' | 'email' | 'webauthn';
 
 export interface MfaStatus {
   enabled: boolean;
@@ -120,6 +124,14 @@ export async function resetSmsMfa(
   userId: string,
 ): Promise<void> {
   await apiClient.delete(`/realms/${realmName}/users/${userId}/mfa/sms`);
+}
+
+/** Turn off only the user's email codes (keeps the other factors). */
+export async function resetEmailMfa(
+  realmName: string,
+  userId: string,
+): Promise<void> {
+  await apiClient.delete(`/realms/${realmName}/users/${userId}/mfa/email`);
 }
 
 /**

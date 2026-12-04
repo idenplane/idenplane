@@ -1,0 +1,84 @@
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
+{{#if info}}
+<div class="auth-success">{{info}}</div>
+{{/if}}
+
+<h2 class="auth-subtitle">{{msg "emailMfaSetupTitle"}}</h2>
+
+{{#if activated}}
+<div class="auth-success" style="margin-bottom: 1rem;">{{msg "emailMfaSetupActivated"}}</div>
+{{#if recoveryCodes}}
+<div style="background: rgba(234,179,8,0.1); border: 1px solid rgba(234,179,8,0.2); border-radius: 14px; padding: 1rem; margin-bottom: 1rem;">
+  <p style="font-weight: 600; color: #fde047; margin-bottom: 0.5rem;">{{msg "totpSetupSaveRecovery"}}</p>
+  <p style="font-size: 0.8rem; color: #fde047; opacity: 0.8; margin-bottom: 0.75rem;">
+    {{msg "emailMfaSetupRecoveryHelp"}}
+  </p>
+  <div style="background: rgba(255,255,255,0.05); border-radius: 10px; padding: 0.75rem; font-family: monospace; font-size: 0.9rem; column-count: 2; column-gap: 1rem; color: #e2e8f0;">
+    {{#each recoveryCodes}}
+    <div style="margin-bottom: 0.25rem;">{{this}}</div>
+    {{/each}}
+  </div>
+</div>
+{{/if}}
+{{#if continueAction}}
+<form method="POST" action="{{continueAction}}" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <button type="submit" class="btn-primary">{{msg "totpSetupDone"}}</button>
+</form>
+{{else}}
+<a href="/realms/{{realmName}}/account" class="btn-primary" style="display: block; text-align: center; text-decoration: none;">{{msg "totpSetupDone"}}</a>
+{{/if}}
+
+{{else}}
+<p style="color: #64748b; font-size: 0.8rem; margin-bottom: 1rem; text-align: center;">
+  {{msg "emailMfaWeakerNote"}}
+</p>
+{{#if verifyStep}}
+<p style="color: #64748b; font-size: 0.85rem; margin-bottom: 1rem; text-align: center;">
+  {{msgArgs "emailMfaSetupEnterCode" maskedEmail}}
+</p>
+
+<form method="POST" action="/realms/{{realmName}}/account/email-otp-setup/verify" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <div class="form-group">
+    <label for="code">{{msg "emailCodeLabel"}}</label>
+    <input type="text" id="code" name="code" pattern="[0-9]{6,8}" maxlength="8" inputmode="numeric" autocomplete="one-time-code" required autofocus
+      style="text-align: center; font-size: 1.5rem; letter-spacing: 0.5rem;">
+  </div>
+  <button type="submit" class="btn-primary">{{msg "totpSetupVerifyActivate"}}</button>
+</form>
+
+<form method="POST" action="/realms/{{realmName}}/account/email-otp-setup/send" style="margin-top: 0.75rem; text-align: center;">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <input type="hidden" name="resend" value="1">
+  <button type="submit" style="color: #06b6d4; background: none; border: none; cursor: pointer; font-size: 0.85rem; text-decoration: underline;">
+    {{msg "smsSendNewCode"}}
+  </button>
+</form>
+{{else}}
+<p style="color: #64748b; font-size: 0.85rem; margin-bottom: 1rem; text-align: center;">
+  {{msgArgs "emailMfaSetupInstruction" maskedEmail}}
+</p>
+
+<form method="POST" action="/realms/{{realmName}}/account/email-otp-setup/send" class="auth-form">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  {{#if requirePassword}}
+  <div class="form-group">
+    <label for="currentPassword">{{msg "accountCurrentPassword"}}</label>
+    <input type="password" id="currentPassword" name="currentPassword" required autocomplete="current-password" autofocus>
+  </div>
+  {{/if}}
+  <button type="submit" class="btn-primary">{{msg "smsSendCode"}}</button>
+</form>
+{{/if}}
+
+<div style="margin-top: 1rem; text-align: center;">
+  <a href="{{totpSetupUrl}}" style="color: #06b6d4; font-size: 0.85rem;">{{msg "smsSetupUseAuthenticator"}}</a>
+</div>
+<div style="margin-top: 0.5rem; text-align: center;">
+  <a href="{{cancelUrl}}" style="color: #64748b; font-size: 0.85rem;">{{msg "totpSetupCancel"}}</a>
+</div>
+{{/if}}

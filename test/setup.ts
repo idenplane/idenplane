@@ -201,6 +201,9 @@ export async function createTestApp(
         bruteForceEnabled: false,
         eventsEnabled: false,
         adminEventsEnabled: false,
+        // Passkeys are not a second factor here (as in realms created
+        // before 0.27.0); test/mfa-webauthn-email.e2e-spec.ts turns it on.
+        webAuthnMfaEnabled: false,
         signingKeys: {
           create: {
             kid,

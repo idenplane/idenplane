@@ -503,6 +503,10 @@ helm rollback idenplane --namespace idenplane
 helm rollback idenplane --revision 3 --namespace idenplane
 ```
 
+:::warning
+`helm rollback` restores the previous Deployment, not the database. Once a release's migrations have run, the previous image would start on the newer schema. Going back after an upgrade means restoring the pre-upgrade database dump as well: see [Upgrade and Rollback](../operations/upgrade-and-rollback.mdx#rolling-back).
+:::
+
 ### Uninstalling
 
 ```bash

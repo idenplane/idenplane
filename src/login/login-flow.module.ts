@@ -6,6 +6,7 @@ import { LoginCoreModule } from './login-core.module.js';
 import { OAuthCoreModule } from '../oauth/oauth-core.module.js';
 import { PrimaryAuthGatesService } from './primary-auth-gates.service.js';
 import { RiskAssessmentModule } from '../risk-assessment/risk-assessment.module.js';
+import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
 
 /**
  * What follows a first factor, shared by the login pages, brokering and the
@@ -13,7 +14,12 @@ import { RiskAssessmentModule } from '../risk-assessment/risk-assessment.module.
  * RiskAssessmentModule, imported here.
  */
 @Module({
-  imports: [LoginCoreModule, OAuthCoreModule, RiskAssessmentModule],
+  imports: [
+    LoginCoreModule,
+    OAuthCoreModule,
+    RiskAssessmentModule,
+    EmailOtpModule,
+  ],
   providers: [
     LoginFlowService,
     PostAuthService,

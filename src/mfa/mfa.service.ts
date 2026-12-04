@@ -8,7 +8,10 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { RedisService } from '../redis/redis.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { SmsOtpService, type SmsOtpPurpose } from '../sms/sms-otp.service.js';
+import { EmailOtpService } from '../auth-flow/email-otp.service.js';
+import { WebAuthnService } from '../webauthn/webauthn.service.js';
 import type { Realm } from '@prisma/client';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
 import { totpSecret } from './totp-secret.js';
 import { organizationRequiresMfa } from '../organizations/organization-mfa.js';
 import {
@@ -22,18 +25,48 @@ import {
   recoveryCodeHash,
 } from './recovery-codes.js';
 
-/** Credential types that count as a second factor. */
-export const SECOND_FACTOR_TYPES = ['totp', 'sms'] as const;
+/**
+ * Second factors stored as a `UserCredential` row of this type: an
+ * authenticator app, a phone for texted codes, email codes.
+ */
+export const CREDENTIAL_FACTOR_TYPES = ['totp', 'sms', 'email'] as const;
+export type CredentialFactorType = (typeof CREDENTIAL_FACTOR_TYPES)[number];
+
+/**
+ * Every kind of second factor, in the order a sign-in offers them. A
+ * `webauthn` factor is any passkey or security key of the user, while the
+ * realm has passkeys on and counts them as a second factor
+ * (`webAuthnMfaEnabled`).
+ */
+export const SECOND_FACTOR_TYPES = [
+  ...CREDENTIAL_FACTOR_TYPES,
+  'webauthn',
+] as const;
 export type SecondFactorType = (typeof SECOND_FACTOR_TYPES)[number];
+
+/** The realm settings that decide whether passkeys count as a second factor. */
+export type WebAuthnMfaRealm = Pick<
+  Realm,
+  'webAuthnEnabled' | 'webAuthnMfaEnabled'
+>;
+
+/** Whether the realm counts passkeys and security keys as a second factor. */
+export function webAuthnCountsAsSecondFactor(
+  realm: WebAuthnMfaRealm | null | undefined,
+): boolean {
+  return !!realm?.webAuthnEnabled && !!realm.webAuthnMfaEnabled;
+}
 
 /** Which factor satisfied a second-factor check. */
 export type VerifiedFactor = SecondFactorType | 'recovery';
 
 /**
  * A second-factor answer.
- * - `totp`, `recovery`, `sms`: the user said which kind of code it is.
+ * - `totp`, `recovery`, `sms`, `email`: the user said which kind of code
+ *   it is.
  * - `otp`: a single code field (token API, step-up API, auth flows) — tried
  *   as an authenticator code, then as a recovery code.
+ * - `webauthn`: an assertion of one of the user's passkeys or security keys.
  */
 export type SecondFactorInput =
   | { method: 'totp' | 'recovery' | 'otp'; code: string }
@@ -44,7 +77,42 @@ export type SecondFactorInput =
       purpose: Exclude<SmsOtpPurpose, 'enroll'>;
       /** The token of the flow the code was sent for. */
       binding: string;
+    }
+  | {
+      method: 'email';
+      code: string;
+      realmId: string;
+      /** The handle the code was sent for (see emailOtpBinding). */
+      binding: string;
+    }
+  | {
+      method: 'webauthn';
+      realm: Realm;
+      response: AuthenticationResponseJSON;
+      /** The handle the WebAuthn challenge was issued for. */
+      binding: string;
     };
+
+/**
+ * The handle an emailed second-factor code is bound to: the sign-in's
+ * challenge token (`login`), a step-up's MFA token (`step_up`) or an
+ * enrolment (`enroll`). Prefixed so a code sent for one can never answer
+ * another.
+ */
+export function emailOtpBinding(
+  purpose: 'login' | 'step_up' | 'enroll',
+  token: string,
+): string {
+  return `mfa-${purpose}:${token}`;
+}
+
+/** The WebAuthn challenge handle of a second-factor check (see emailOtpBinding). */
+export function webAuthnMfaBinding(
+  purpose: 'login' | 'step_up',
+  token: string,
+): string {
+  return `mfa-${purpose}:${token}`;
+}
 
 /** The shape of the JSON object stored in PendingAction.data for MFA challenges. */
 interface MfaChallengeData {
@@ -113,6 +181,8 @@ export class MfaService {
     @Optional() private readonly redis?: RedisService,
     @Optional() private readonly bruteForceService?: BruteForceService,
     @Optional() private readonly smsOtp?: SmsOtpService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
+    @Optional() private readonly webAuthn?: WebAuthnService,
   ) {}
 
   /**
@@ -432,10 +502,42 @@ export class MfaService {
     await this.deleteRecoveryCodesIfNoFactorLeft(userId);
   }
 
-  /** Remove every second factor and the recovery codes (admin reset). */
+  /**
+   * Turn on email codes as a second factor, once the user has entered a code
+   * sent to their address. The codes go to whatever verified address the
+   * user has at sign-in time.
+   */
+  async enableEmail(userId: string): Promise<void> {
+    await this.prisma.userCredential.upsert({
+      where: { userId_type: { userId, type: 'email' } },
+      create: { userId, type: 'email', secretKey: '', verified: true },
+      update: { verified: true },
+    });
+  }
+
+  /** Whether the user turned on email codes as a second factor. */
+  async isEmailEnabled(userId: string): Promise<boolean> {
+    const credential = await this.prisma.userCredential.findUnique({
+      where: { userId_type: { userId, type: 'email' } },
+    });
+    return !!credential?.verified;
+  }
+
+  /** Turn off email codes. Recovery codes go with the last factor. */
+  async disableEmail(userId: string): Promise<void> {
+    await this.prisma.userCredential.deleteMany({
+      where: { userId, type: 'email' },
+    });
+    await this.deleteRecoveryCodesIfNoFactorLeft(userId);
+  }
+
+  /**
+   * Remove every second factor stored as a credential and the recovery
+   * codes (admin reset). Passkeys are removed apart (WebAuthnService).
+   */
   async disableAllFactors(userId: string): Promise<void> {
     await this.prisma.userCredential.deleteMany({
-      where: { userId, type: { in: [...SECOND_FACTOR_TYPES] } },
+      where: { userId, type: { in: [...CREDENTIAL_FACTOR_TYPES] } },
     });
     await this.prisma.otpAttempt.deleteMany({ where: { userId } });
     await this.prisma.recoveryCode.deleteMany({ where: { userId } });
@@ -447,19 +549,52 @@ export class MfaService {
     }
   }
 
-  /** The user's verified second factors. */
+  /**
+   * The user's verified second factors. Passkeys and security keys count
+   * (`webauthn`) only while the user's realm has passkeys on and counts
+   * them as a second factor (webAuthnMfaEnabled).
+   */
   async getEnrolledFactors(userId: string): Promise<SecondFactorType[]> {
     const credentials = await this.prisma.userCredential.findMany({
       where: {
         userId,
         verified: true,
-        type: { in: [...SECOND_FACTOR_TYPES] },
+        type: { in: [...CREDENTIAL_FACTOR_TYPES] },
       },
       select: { type: true },
     });
-    return SECOND_FACTOR_TYPES.filter((t) =>
-      credentials.some((c) => c.type === t),
-    );
+    const types = new Set<string>(credentials.map((c) => c.type));
+    if (await this.hasWebAuthnFactor(userId)) types.add('webauthn');
+    return SECOND_FACTOR_TYPES.filter((t) => types.has(t));
+  }
+
+  /**
+   * Whether the user has a passkey or security key that counts as a second
+   * factor in their realm.
+   */
+  private async hasWebAuthnFactor(userId: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        realmId: true,
+        realm: { select: { webAuthnEnabled: true, webAuthnMfaEnabled: true } },
+      },
+    });
+    if (!user || !webAuthnCountsAsSecondFactor(user.realm)) return false;
+    const count = await this.prisma.webAuthnCredential.count({
+      where: { userId, realmId: user.realmId },
+    });
+    return count > 0;
+  }
+
+  /**
+   * Whether the user has a factor a custom flow's `totp` step can check: an
+   * authenticator app or a phone for texted codes. Passkeys have the flow's
+   * `webauthn` step, email codes its `email_otp` step.
+   */
+  async hasFlowCodeFactor(userId: string): Promise<boolean> {
+    const factors = await this.getEnrolledFactors(userId);
+    return factors.includes('totp') || factors.includes('sms');
   }
 
   /** Whether the user has an authenticator app set up. */
@@ -488,6 +623,9 @@ export class MfaService {
     userId: string,
     input: SecondFactorInput,
   ): Promise<{ verified: boolean; factor?: VerifiedFactor }> {
+    if (input.method === 'webauthn') {
+      return this.verifyWebAuthnFactor(userId, input);
+    }
     const code = typeof input.code === 'string' ? input.code.trim() : '';
     if (!code) return { verified: false };
 
@@ -507,6 +645,21 @@ export class MfaService {
         return (await this.verifyRecoveryCode(userId, code))
           ? { verified: true, factor: 'recovery' }
           : { verified: false };
+      case 'email': {
+        if (!this.emailOtp) return { verified: false };
+        // Only for a user who turned email codes on: a code mailed some
+        // other way never answers a second-factor check.
+        if (!(await this.isEmailEnabled(userId))) return { verified: false };
+        const result = await this.emailOtp.verify({
+          realmId: input.realmId,
+          userId,
+          binding: input.binding,
+          code,
+        });
+        return result.ok
+          ? { verified: true, factor: 'email' }
+          : { verified: false };
+      }
       case 'sms': {
         if (!this.smsOtp) return { verified: false };
         const result = await this.smsOtp.verifyCode({
@@ -522,6 +675,38 @@ export class MfaService {
       }
       default:
         return { verified: false };
+    }
+  }
+
+  /**
+   * A passkey or security key as the second factor: it must be one of this
+   * user's, in a realm that counts it as a second factor, and answer the
+   * challenge issued for `binding`. A wrong or foreign assertion is a
+   * failed check (the caller records it like a wrong code).
+   */
+  private async verifyWebAuthnFactor(
+    userId: string,
+    input: Extract<SecondFactorInput, { method: 'webauthn' }>,
+  ): Promise<{ verified: boolean; factor?: VerifiedFactor }> {
+    if (!this.webAuthn || !webAuthnCountsAsSecondFactor(input.realm)) {
+      return { verified: false };
+    }
+    try {
+      const { user } = await this.webAuthn.verifyAuthentication(
+        input.realm,
+        input.response,
+        input.binding,
+        undefined,
+        userId,
+      );
+      return user.id === userId
+        ? { verified: true, factor: 'webauthn' }
+        : { verified: false };
+    } catch (err) {
+      this.logger.warn(
+        `WebAuthn second factor refused for user ${userId}: ${(err as Error).message}`,
+      );
+      return { verified: false };
     }
   }
 

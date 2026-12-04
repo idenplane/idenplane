@@ -9,6 +9,7 @@ describe('MfaController', () => {
     getEnrolledFactors: jest.Mock;
     disableTotp: jest.Mock;
     disableSms: jest.Mock;
+    disableEmail: jest.Mock;
     disableAllFactors: jest.Mock;
   };
   let mockPrisma: {
@@ -48,6 +49,7 @@ describe('MfaController', () => {
       getEnrolledFactors: jest.fn(),
       disableTotp: jest.fn(),
       disableSms: jest.fn(),
+      disableEmail: jest.fn(),
       disableAllFactors: jest.fn(),
     };
 
@@ -245,6 +247,25 @@ describe('MfaController', () => {
       expect(mockMfaService.disableTotp).toHaveBeenCalledWith('user-1');
       expect(mockMfaService.disableSms).toHaveBeenCalledWith('user-1');
       expect(mockSessions.revokeAllUserSessions).toHaveBeenCalledTimes(2);
+    });
+
+    it('turns off email codes and ends the sessions', async () => {
+      await controller.resetEmail(realm, 'user-1', mockReq);
+
+      expect(mockMfaService.disableEmail).toHaveBeenCalledWith('user-1');
+      expect(mockSessions.revokeAllUserSessions).toHaveBeenCalledWith(
+        realm,
+        'user-1',
+      );
+    });
+
+    it('requires the admin MFA step-up to turn off email codes', async () => {
+      await expect(
+        controller.resetEmail(realm, 'user-1', {
+          adminUser: { userId: 'api-key:abc123' },
+        } as any),
+      ).rejects.toThrow('Static admin API keys cannot disable user MFA');
+      expect(mockMfaService.disableEmail).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException when no adminUser is present', async () => {

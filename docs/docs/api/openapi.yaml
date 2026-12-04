@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 0.26.0
+  version: 0.27.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -2549,6 +2549,26 @@ paths:
         '401':
           description: Invalid session or MFA token
       summary: Send an SMS code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/email:
+    post:
+      operationId: StepUpController_sendEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked address
+        '400':
+          description: Email codes not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Email a code for an MFA step-up challenge
       tags:
         - Step-Up Authentication
   /realms/{realmName}/step-up/verify:
@@ -5200,6 +5220,33 @@ paths:
       summary: Reset/disable TOTP MFA for a user
       tags:
         - MFA
+  /admin/realms/{realmName}/users/{userId}/mfa/email:
+    delete:
+      operationId: MfaController_resetEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Email codes turned off
+        '401':
+          description: Unauthorized – MFA step-up required
+        '404':
+          description: Not found
+      security:
+        - admin-api-key: []
+      summary: Turn off a user's email codes (second factor)
+      tags:
+        - MFA
   /admin/realms/{realmName}/users/{userId}/mfa/sms:
     delete:
       operationId: MfaController_resetSms
@@ -6147,6 +6194,10 @@ paths:
                         type: string
                         nullable: true
                       webAuthnUserVerificationRequired:
+                        type: boolean
+                      webAuthnMfaEnabled:
+                        type: boolean
+                      emailMfaEnabled:
                         type: boolean
                       smsMfaEnabled:
                         type: boolean
@@ -7468,6 +7519,10 @@ paths:
                         type: string
                         nullable: true
                       webAuthnUserVerificationRequired:
+                        type: boolean
+                      webAuthnMfaEnabled:
+                        type: boolean
+                      emailMfaEnabled:
                         type: boolean
                       smsMfaEnabled:
                         type: boolean
@@ -8794,6 +8849,10 @@ paths:
                       type: string
                       nullable: true
                     webAuthnUserVerificationRequired:
+                      type: boolean
+                    webAuthnMfaEnabled:
+                      type: boolean
+                    emailMfaEnabled:
                       type: boolean
                     smsMfaEnabled:
                       type: boolean
@@ -19175,6 +19234,14 @@ components:
           type: boolean
           default: false
           description: Require WebAuthn user verification (biometric or PIN) on registration and login
+        webAuthnMfaEnabled:
+          type: boolean
+          default: true
+          description: 'Count a user''s passkeys and security keys as a second factor after the password: a user who registered one is asked for it (or for another second factor), and it satisfies required MFA. Needs webAuthnEnabled. true for new realms; realms created before 0.27.0 have false.'
+        emailMfaEnabled:
+          type: boolean
+          default: false
+          description: Offer one-time codes sent to the verified email address as a second factor. Weaker than an authenticator app or a security key. Needs email delivery for the realm. Turning it off stops new enrolments; users who turned it on keep it.
         smsMfaEnabled:
           type: boolean
           default: false
@@ -19637,6 +19704,14 @@ components:
           type: boolean
           default: false
           description: Require WebAuthn user verification (biometric or PIN) on registration and login
+        webAuthnMfaEnabled:
+          type: boolean
+          default: true
+          description: 'Count a user''s passkeys and security keys as a second factor after the password: a user who registered one is asked for it (or for another second factor), and it satisfies required MFA. Needs webAuthnEnabled. true for new realms; realms created before 0.27.0 have false.'
+        emailMfaEnabled:
+          type: boolean
+          default: false
+          description: Offer one-time codes sent to the verified email address as a second factor. Weaker than an authenticator app or a security key. Needs email delivery for the realm. Turning it off stops new enrolments; users who turned it on keep it.
         smsMfaEnabled:
           type: boolean
           default: false
@@ -20677,7 +20752,7 @@ components:
       properties:
         version:
           type: string
-          example: 0.26.0
+          example: 0.27.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'

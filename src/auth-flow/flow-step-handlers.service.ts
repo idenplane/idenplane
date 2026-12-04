@@ -24,6 +24,7 @@ import {
 } from '../magic-link/magic-link.service.js';
 import {
   BrokerService,
+  BrokeredUserNotCreatedException,
   FederatedLinkConflictException,
   type ExternalIdentity,
 } from '../broker/broker.service.js';
@@ -367,10 +368,12 @@ export class FlowStepHandlers {
     } catch (err) {
       if (
         err instanceof UnauthorizedException ||
-        err instanceof FederatedLinkConflictException
+        err instanceof FederatedLinkConflictException ||
+        err instanceof BrokeredUserNotCreatedException
       ) {
-        // A link-only provider with no matching account, or an account
-        // already linked to this provider through another external one.
+        // A link-only provider with no matching account, an account
+        // already linked to this provider through another external one, or
+        // a new account whose LDAP entry the directory refused.
         return { kind: 'failed', message: err.message };
       }
       throw err;

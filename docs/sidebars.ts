@@ -392,6 +392,27 @@ const sidebars: SidebarsConfig = {
     },
     {
       type: 'category',
+      label: 'Operations Runbooks',
+      items: [
+        {
+          type: 'doc',
+          id: 'operations/upgrade-and-rollback',
+          label: 'Upgrade and Rollback',
+        },
+        {
+          type: 'doc',
+          id: 'operations/backup-and-restore',
+          label: 'Backup and Restore',
+        },
+        {
+          type: 'doc',
+          id: 'operations/incident-response',
+          label: 'Incident Response',
+        },
+      ],
+    },
+    {
+      type: 'category',
       label: 'Migration',
       items: [
         {
@@ -476,6 +497,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'contributing/releasing',
           label: 'Releasing',
+        },
+        {
+          type: 'doc',
+          id: 'contributing/maintainers',
+          label: 'Maintaining Idenplane',
         },
       ],
     },

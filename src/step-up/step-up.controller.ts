@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Logger,
+  Optional,
   Post,
   Query,
   Body,
@@ -17,7 +18,19 @@ import { StepUpService } from './step-up.service.js';
 import { ACR_MFA, ACR_WEBAUTHN, ACR_PASSWORD } from '../authn-core/acr.js';
 import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { MfaService } from '../mfa/mfa.service.js';
+import {
+  MfaService,
+  emailOtpBinding,
+  webAuthnCountsAsSecondFactor,
+  webAuthnMfaBinding,
+  type SecondFactorInput,
+} from '../mfa/mfa.service.js';
+import { amrOfSecondFactor } from '../authn-core/auth-context.js';
+import {
+  EmailOtpError,
+  EmailOtpService,
+} from '../auth-flow/email-otp.service.js';
+import { parseWebAuthnAnswer } from '../login/webauthn-answer.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
 import { LoginService } from '../login/login.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
@@ -52,6 +65,7 @@ export class StepUpController {
     private readonly bruteForceService: BruteForceService,
     private readonly smsOtp: SmsOtpService,
     private readonly loginCaptcha: LoginCaptchaService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
   ) {}
 
   /**
@@ -139,14 +153,25 @@ export class StepUpController {
         realm.id,
       );
       const methods = await this.availableMethods(realm, user.id);
+      // A passkey or security key answers with an assertion of these
+      // options, bound to the MFA token.
+      const webauthnOptions = methods.includes('webauthn')
+        ? await this.webAuthnService.generateAuthenticationOptions(
+            realm,
+            user.id,
+            webAuthnMfaBinding('step_up', mfaToken),
+          )
+        : undefined;
       return {
         status: 'challenge_required',
         // Kept for existing clients: the preferred factor. `methods` lists
-        // every factor the user can answer with ('sms' needs POST /sms first).
+        // every factor the user can answer with ('sms' needs POST /sms
+        // first, 'email' POST /email).
         challenge_type: methods[0],
         methods,
         acr: requiredAcr,
         mfa_token: mfaToken,
+        ...(webauthnOptions ? { webauthn_options: webauthnOptions } : {}),
       };
     }
 
@@ -272,6 +297,82 @@ export class StepUpController {
     }
   }
 
+  /**
+   * POST /realms/:realm/step-up/email
+   *
+   * Emails a code for an MFA step-up challenge to the session user, when
+   * they turned email codes on. The code only answers that challenge
+   * (`mfa_token`).
+   */
+  @Post('email')
+  @ApiOperation({ summary: 'Email a code for an MFA step-up challenge' })
+  @ApiResponse({
+    status: 201,
+    description: 'Code sent; returns the masked address',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'Email codes not available, or too many codes requested',
+  })
+  @ApiResponse({ status: 401, description: 'Invalid session or MFA token' })
+  async sendEmail(
+    @CurrentRealm() realm: Realm,
+    @Body() body: { mfa_token?: string },
+    @Req() req: Request,
+  ) {
+    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment,@typescript-eslint/no-unsafe-member-access -- express Request.cookies typed as any
+    const sessionToken: string | undefined = (req as any).cookies?.[
+      SESSION_COOKIE
+    ];
+    const mfaToken = body?.mfa_token;
+    if (!sessionToken || !mfaToken) {
+      throw new BadRequestException(
+        'mfa_token is required; session must be provided via the IDENPLANE_SESSION cookie',
+      );
+    }
+    const user = await this.loginService.validateLoginSession(
+      realm,
+      sessionToken,
+    );
+    if (!user) {
+      throw new UnauthorizedException('Invalid or expired session');
+    }
+    const challenge = await this.mfaService.getMfaChallenge(mfaToken);
+    if (
+      !challenge ||
+      challenge.userId !== user.id ||
+      challenge.realmId !== realm.id
+    ) {
+      throw new UnauthorizedException('Invalid or expired MFA token');
+    }
+    if (!this.emailOtp || !(await this.mfaService.isEmailEnabled(user.id))) {
+      throw new BadRequestException({
+        error: 'unavailable',
+        message: 'Email codes are not set up for this account',
+      });
+    }
+    try {
+      const sent = await this.emailOtp.send({
+        realm,
+        user,
+        binding: emailOtpBinding('step_up', mfaToken),
+      });
+      return {
+        status: 'sent',
+        masked_email: sent.maskedEmail,
+        expires_at: sent.expiresAt.toISOString(),
+      };
+    } catch (err) {
+      if (err instanceof EmailOtpError) {
+        throw new BadRequestException({
+          error: err.code,
+          message: err.message,
+        });
+      }
+      throw err;
+    }
+  }
+
   /** Second factors the user can answer a challenge with right now. */
   private async availableMethods(
     realm: Realm,
@@ -280,11 +381,76 @@ export class StepUpController {
     const factors = await this.mfaService.getEnrolledFactors(userId);
     const methods: string[] = [];
     if (factors.includes('totp')) methods.push('totp');
+    if (factors.includes('webauthn') && webAuthnCountsAsSecondFactor(realm)) {
+      methods.push('webauthn');
+    }
     if (factors.includes('sms') && SmsOtpService.canDeliver(realm)) {
       methods.push('sms');
     }
+    if (factors.includes('email') && this.emailOtp) {
+      const user = await this.loginService.findUserById(userId);
+      if (user && (await this.emailOtp.canDeliver(realm, user))) {
+        methods.push('email');
+      }
+    }
     methods.push('recovery');
     return methods;
+  }
+
+  /**
+   * The second-factor answer of an MFA step-up: an authenticator or
+   * recovery code (`otp`), a texted or emailed code (`method` sms/email
+   * with `otp`), or a passkey or security key (`method` webauthn with the
+   * assertion fields). Null when the body holds no answer at all.
+   */
+  private static stepUpAnswer(
+    realm: Realm,
+    body: {
+      otp?: string;
+      method?: string;
+      id?: string;
+      rawId?: string;
+      response?: unknown;
+      type?: string;
+    },
+    mfaToken: string,
+  ): SecondFactorInput | null {
+    if (body.method === 'webauthn') {
+      const response = parseWebAuthnAnswer(
+        JSON.stringify({
+          id: body.id,
+          rawId: body.rawId,
+          response: body.response,
+          type: body.type,
+        }),
+      );
+      if (!response) return null;
+      return {
+        method: 'webauthn',
+        realm,
+        response,
+        binding: webAuthnMfaBinding('step_up', mfaToken),
+      };
+    }
+    if (!body.otp) return null;
+    if (body.method === 'sms') {
+      return {
+        method: 'sms',
+        code: body.otp,
+        realmId: realm.id,
+        purpose: 'step_up',
+        binding: mfaToken,
+      };
+    }
+    if (body.method === 'email') {
+      return {
+        method: 'email',
+        code: body.otp,
+        realmId: realm.id,
+        binding: emailOtpBinding('step_up', mfaToken),
+      };
+    }
+    return { method: 'otp', code: body.otp };
   }
 
   /**
@@ -317,7 +483,11 @@ export class StepUpController {
       client_id: string;
       mfa_token?: string;
       otp?: string;
-      /** 'sms' when `otp` is a texted code; otherwise authenticator/recovery. */
+      /**
+       * 'sms' or 'email' when `otp` is a texted or emailed code, 'webauthn'
+       * for a passkey or security key (the assertion fields below);
+       * otherwise `otp` is an authenticator or recovery code.
+       */
       method?: string;
       password?: string;
       /**
@@ -346,7 +516,7 @@ export class StepUpController {
     const session_token: string | undefined = (req as any).cookies?.[
       SESSION_COOKIE
     ];
-    const { acr, client_id, mfa_token, otp, password } = body;
+    const { acr, client_id, mfa_token, password } = body;
 
     if (!session_token || !acr || !client_id) {
       throw new BadRequestException(
@@ -382,9 +552,14 @@ export class StepUpController {
 
     // ── MFA / TOTP step-up ─────────────────────────────────────────────────
     if (acr === ACR_MFA) {
-      if (!mfa_token || !otp) {
+      const answer = mfa_token
+        ? StepUpController.stepUpAnswer(realm, body, mfa_token)
+        : null;
+      if (!mfa_token || !answer) {
         throw new BadRequestException(
-          'mfa_token and otp are required for MFA step-up',
+          body.method === 'webauthn'
+            ? 'mfa_token and a full AuthenticationResponseJSON (id, rawId, response, type) are required for a WebAuthn MFA step-up'
+            : 'mfa_token and otp are required for MFA step-up',
         );
       }
 
@@ -425,15 +600,7 @@ export class StepUpController {
 
       const { verified, factor } = await this.mfaService.verifySecondFactor(
         challenge.userId,
-        body.method === 'sms'
-          ? {
-              method: 'sms',
-              code: otp,
-              realmId: realm.id,
-              purpose: 'step_up',
-              binding: mfa_token,
-            }
-          : { method: 'otp', code: otp },
+        answer,
       );
       if (!verified) {
         await this.bruteForceService.recordTotpFailure(
@@ -465,10 +632,11 @@ export class StepUpController {
       return {
         status: 'success',
         acr: ACR_MFA,
-        // RFC 8176 vocabulary: 'otp' for an authenticator or recovery code
-        // (matches the mfa-otp token grant), 'sms' for a texted code. The
-        // session already proved 'pwd'.
-        amr: ['pwd', factor === 'sms' ? 'sms' : 'otp'],
+        // RFC 8176 vocabulary: 'otp' for an authenticator, emailed or
+        // recovery code (matches the mfa-otp token grant), 'sms' for a
+        // texted code, 'hwk' for a passkey or security key. The session
+        // already proved 'pwd'.
+        amr: ['pwd', amrOfSecondFactor(factor)],
       };
     }
 

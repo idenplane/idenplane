@@ -669,7 +669,7 @@ describe('MfaService', () => {
       await service.disableAllFactors('user-1');
 
       expect((prisma.userCredential as any).deleteMany).toHaveBeenCalledWith({
-        where: { userId: 'user-1', type: { in: ['totp', 'sms'] } },
+        where: { userId: 'user-1', type: { in: ['totp', 'sms', 'email'] } },
       });
       expect((prisma.recoveryCode as any).deleteMany).toHaveBeenCalledWith({
         where: { userId: 'user-1' },
@@ -710,7 +710,7 @@ describe('MfaService', () => {
         where: {
           userId: 'user-1',
           verified: true,
-          type: { in: ['totp', 'sms'] },
+          type: { in: ['totp', 'sms', 'email'] },
         },
         select: { type: true },
       });

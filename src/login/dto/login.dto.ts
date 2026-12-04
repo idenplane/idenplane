@@ -1,5 +1,13 @@
 import { PartialType } from '@nestjs/swagger';
-import { IsIn, IsObject, IsString, IsOptional, Matches } from 'class-validator';
+import {
+  IsIn,
+  IsObject,
+  IsString,
+  IsOptional,
+  Matches,
+  MaxLength,
+} from 'class-validator';
+import { MAX_WEBAUTHN_ANSWER_LENGTH } from '../webauthn-answer.js';
 
 const NO_HTML = /^[^<>]*$/;
 const NO_HTML_MSG = 'must not contain HTML tags';
@@ -245,6 +253,21 @@ export class TotpDto extends OAuthContextDto {
   @IsString()
   @Matches(/^\d{6,10}$/, { message: 'SMS code must be 6-10 digits' })
   smsCode?: string;
+
+  /** A code received by email (email codes as a second factor). */
+  @IsOptional()
+  @IsString()
+  @Matches(/^\d{6,8}$/, { message: 'Email code must be 6-8 digits' })
+  emailCode?: string;
+
+  /**
+   * The answer of a passkey or security key (a WebAuthn assertion as JSON),
+   * posted by the second-factor page's script.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(MAX_WEBAUTHN_ANSWER_LENGTH)
+  webauthnResponse?: string;
 
   @IsOptional()
   @IsString()

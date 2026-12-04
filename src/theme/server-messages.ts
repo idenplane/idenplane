@@ -211,6 +211,12 @@ export const SERVER_MESSAGES = {
   msgTooManySms:
     'Too many text messages were requested. Please try again later.',
   msgEmailCodeUnavailable: 'A code cannot be sent to this account by email.',
+  pageTitleEmailMfa: 'Email Codes',
+  pageTitleEmailMfaEnabled: 'Email Codes Enabled',
+  msgEmailMfaUnavailable: 'Email codes are not available for this account.',
+  msgEmailMfaTurnedOff: 'Email codes have been turned off.',
+  msgEmailMfaCodeExpired: 'The code has expired. Please send a new one.',
+  msgSecurityKeyUnavailable: 'A security key cannot be used for this sign-in.',
   msgTooManyIncorrectCodesSignIn:
     'Too many incorrect codes. Please sign in again.',
   msgTooManyCodesSignIn: 'Too many codes were requested. Please sign in again.',

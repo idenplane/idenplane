@@ -7,6 +7,7 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
 import { RolesModule } from '../roles/roles.module.js';
 import { GroupsModule } from '../groups/groups.module.js';
 import { CustomAttributesModule } from '../custom-attributes/custom-attributes.module.js';
+import { LdapWriteModule } from '../user-federation/ldap-write.module.js';
 
 /**
  * The identity-broker service without its endpoints, so the flow runtime
@@ -20,6 +21,7 @@ import { CustomAttributesModule } from '../custom-attributes/custom-attributes.m
     RolesModule,
     GroupsModule,
     CustomAttributesModule,
+    LdapWriteModule,
   ],
   providers: [BrokerService, BrokerMappersService, SamlBrokerService],
   exports: [BrokerService, SamlBrokerService],

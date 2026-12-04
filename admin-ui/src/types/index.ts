@@ -87,6 +87,8 @@ export interface Realm {
   webAuthnRpName: string | null;
   webAuthnRpId: string | null;
   webAuthnUserVerificationRequired: boolean;
+  webAuthnMfaEnabled?: boolean;
+  emailMfaEnabled?: boolean;
   smsMfaEnabled?: boolean;
   smsProvider?: SmsProviderType;
   smsFrom?: string;

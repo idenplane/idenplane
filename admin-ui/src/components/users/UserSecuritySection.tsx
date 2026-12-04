@@ -6,6 +6,7 @@ import {
   removePasskey,
   resetMfa,
   resetSmsMfa,
+  resetEmailMfa,
   resetPassword,
   type UserPasskey,
 } from '../../api/users';
@@ -24,6 +25,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
   const queryClient = useQueryClient();
   const [showResetMfa, setShowResetMfa] = useState(false);
   const [showResetSms, setShowResetSms] = useState(false);
+  const [showResetEmail, setShowResetEmail] = useState(false);
   const [keepPasskeys, setKeepPasskeys] = useState(false);
   const [passkeyToRemove, setPasskeyToRemove] = useState<UserPasskey | null>(null);
   const [newPassword, setNewPassword] = useState('');
@@ -73,6 +75,14 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
     },
   });
 
+  const resetEmailMutation = useMutation({
+    mutationFn: () => resetEmailMfa(realmName, userId),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['mfaStatus', realmName, userId] });
+      setShowResetEmail(false);
+    },
+  });
+
   const removePasskeyMutation = useMutation({
     mutationFn: (id: string) => removePasskey(realmName, userId, id),
     onSuccess: () => {
@@ -86,6 +96,8 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
   const METHOD_LABELS: Record<string, string> = {
     totp: 'Authenticator app',
     sms: 'Text message',
+    email: 'Email codes',
+    webauthn: 'Passkey / security key',
   };
 
   function handleResetPassword(e: FormEvent) {
@@ -166,6 +178,15 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
                     Remove phone
                   </button>
                 )}
+                {canWrite && methods.includes('email') && methods.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowResetEmail(true)}
+                    className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
+                  >
+                    Turn off email codes
+                  </button>
+                )}
               </>
             ) : (
               <span className="inline-flex rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning-fg">
@@ -243,6 +264,16 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
             Failed to remove the phone number.
           </div>
         )}
+        {resetEmailMutation.isSuccess && (
+          <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
+            Email codes have been turned off.
+          </div>
+        )}
+        {resetEmailMutation.isError && (
+          <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
+            Failed to turn off email codes.
+          </div>
+        )}
         {removePasskeyMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
             The passkey has been removed and the user signed out everywhere.
@@ -262,7 +293,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
           <span className="block space-y-3">
             <span className="block">
               Reset MFA for user &quot;{username}&quot;? This removes every second factor
-              (authenticator app and phone), the recovery codes
+              (authenticator app, phone and email codes), the recovery codes
               {keepPasskeys ? '' : ' and every passkey'}, and signs the user out everywhere.
             </span>
             {passkeyCount > 0 && (
@@ -290,9 +321,17 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
       <ConfirmDialog
         isOpen={showResetSms}
         title="Remove phone"
-        message={`Remove the SMS phone number of user "${username}"? Their authenticator app keeps working.`}
+        message={`Remove the SMS phone number of user "${username}"? Their other second factors keep working.`}
         onConfirm={() => resetSmsMutation.mutate()}
         onCancel={() => setShowResetSms(false)}
+      />
+
+      <ConfirmDialog
+        isOpen={showResetEmail}
+        title="Turn off email codes"
+        message={`Turn off email codes for user "${username}"? Their other second factors keep working, and the user is signed out everywhere.`}
+        onConfirm={() => resetEmailMutation.mutate()}
+        onCancel={() => setShowResetEmail(false)}
       />
 
       <ConfirmDialog

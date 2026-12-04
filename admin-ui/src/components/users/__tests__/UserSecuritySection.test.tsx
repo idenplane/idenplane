@@ -171,4 +171,53 @@ describe('UserSecuritySection', () => {
     ).toBeInTheDocument();
     expect(removed).toBe('pk1');
   });
+
+  it('lists email codes and passkeys, and turns off only the email codes', async () => {
+    let emailDeleted = false;
+    let allDeleted = false;
+    server.use(
+      http.get(`${BASE}/:name/users/:id/mfa/status`, () =>
+        HttpResponse.json({ enabled: true, methods: ['email', 'webauthn'], passkeys: 1 }),
+      ),
+      http.get(`${BASE}/:name/users/:id/mfa/passkeys`, () => HttpResponse.json([])),
+      http.delete(`${BASE}/:name/users/:id/mfa/email`, () => {
+        emailDeleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.delete(`${BASE}/:name/users/:id/mfa`, () => {
+        allDeleted = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const user = userEvent.setup();
+    render(
+      <UserSecuritySection realmName="my-realm" userId="u1" username="alice" />,
+    );
+
+    expect(await screen.findByText('Email codes')).toBeInTheDocument();
+    expect(screen.getByText('Passkey / security key')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Turn off email codes' }));
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(await screen.findByText('Email codes have been turned off.')).toBeInTheDocument();
+    expect(emailDeleted).toBe(true);
+    expect(allDeleted).toBe(false);
+  });
+
+  it('offers no separate email-code removal when it is the only factor', async () => {
+    server.use(
+      http.get(`${BASE}/:name/users/:id/mfa/status`, () =>
+        HttpResponse.json({ enabled: true, methods: ['email'] }),
+      ),
+    );
+    render(
+      <UserSecuritySection realmName="my-realm" userId="u1" username="alice" />,
+    );
+
+    expect(await screen.findByText('Email codes')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Turn off email codes' }),
+    ).not.toBeInTheDocument();
+  });
 });
