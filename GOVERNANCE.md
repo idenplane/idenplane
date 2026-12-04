@@ -39,19 +39,19 @@ These are the rules as they work today:
 - **Branches.** Work happens on short-lived branches (`feat/…`, `fix/…`, `chore/…`, `docs/…`). Pull requests target **`dev`**.
 - **Review.** The maintainer reviews every pull request from a contributor. The maintainer's own pull requests are not reviewed by a second person, because there is none. Automated checks (code scanning, CI, and the PR hygiene checks on pull requests to `dev` and `main`: a secret scan, and a block on workflow changes from forks) are the second pair of eyes.
 - **CLA.** A pull request that changes anything outside `packages/` and `terraform-provider-idenplane/` is merged only when everyone who has to sign the [CLA](CLA.md) has signed it: the `license/cla` status from `.github/workflows/cla.yml` is green. The maintainer's accounts, `idenplane-bot` and bots are exempt, and so is the `dev` → `main` promotion, whose commits were checked on their way into `dev`. Signatures are kept in the `cla-signatures` branch. A corporate CLA received by email is recorded there by the maintainer, by adding the company and its designated GitHub accounts to the `entities` list of the signatures file.
-- **CI must pass.** A pull request is merged only when every CI job is green: lint, import cycles, unit tests, end-to-end tests against PostgreSQL 16, the admin console tests, the SDK suites, the docs build, the Docker build and the Helm install on kind. A red check means the pull request is not ready, never that it needs an override. Branch protection does not enforce this yet; the maintainer does.
+- **CI must pass.** A pull request is merged only when every CI job is green: lint, import cycles, unit tests, end-to-end tests against PostgreSQL 16, the admin console tests, the SDK suites, the docs build, the Docker build and the Helm install on kind. A red check means the pull request is not ready, never that it needs an override. The `dev` and `main` rulesets require the main jobs and one approval; the maintainer enforces the rest.
 - **Merge.** Pull requests are merged with a merge commit.
 - **Workflow changes.** Changes to `.github/workflows/` from a contributor are merged only deliberately, after the maintainer has read them.
 - **Security fixes** are developed privately and opened as a pull request when the fix is ready to release. See [`SECURITY.md`](SECURITY.md).
 
 ## Releases
 
-1. A release pull request (`chore/release-vX.Y.Z`) to `dev` bumps `package.json`, the Helm chart's `appVersion` and `version`, and adds the CHANGELOG entry.
+1. A release pull request (`chore/release-X.Y.Z`) to `dev` bumps `package.json`, the Helm chart's `appVersion` and `version` and the other files that carry the version, and turns the CHANGELOG's Unreleased section into the release's.
 2. A pull request from `dev` to **`main`** promotes the release. Merging it publishes a `main-<sha>` Docker image; `latest` does not move yet.
-3. The maintainer tags `vX.Y.Z` on `main`. The tagged image is published as `X.Y.Z`, `X.Y` and `latest`. `release-version-check.yml` checks that the tag, `package.json`, the chart and the CHANGELOG agree; it runs alongside the image build rather than gating it, so they must agree before tagging.
-4. After every push to `main`, `dev` is fast-forwarded to `main`.
+3. The maintainer tags `vX.Y.Z` on the merge commit on `main`, and publishes the GitHub release from the CHANGELOG section. The tagged image is published as `X.Y.Z`, `X.Y` and `latest`. `release-version-check.yml` checks that the tag, `package.json`, the chart and the CHANGELOG agree; it runs alongside the image build rather than gating it, so they must agree before tagging.
+4. After every push to `main`, `check-dev-has-main.yml` checks that `dev` has every change on `main`; when it does not, a pull request `main` → `dev` brings them back.
 
-SDKs and tools are released from their own tags. [Releasing](docs/docs/contributing/releasing.mdx) has the details, and [Versioning and Support](docs/docs/project/versioning-and-support.md) has the version policy.
+SDKs and tools are released from their own tags. [Releasing](docs/docs/contributing/releasing.mdx) has the step-by-step runbook, [Maintaining Idenplane](docs/docs/contributing/maintainers.mdx) the branch rules and the accounts releases depend on, and [Versioning and Support](docs/docs/project/versioning-and-support.md) has the version policy.
 
 ## Becoming a maintainer
 

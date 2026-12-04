@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Operations runbooks for self-hosted instances, and the maintainer's procedures written down.** New docs pages: [Upgrade and Rollback](docs/docs/operations/upgrade-and-rollback.mdx) (back up and check the dump, pin the image by digest, the checks after the migrations, and the way back, for Docker Compose and Helm), [Backup and Restore](docs/docs/operations/backup-and-restore.mdx) (the keys and secrets to keep with the database, and a restore into an empty database), [Incident Response](docs/docs/operations/incident-response.mdx) (signing-key rotation, revoking admin API keys and sessions, the re-encryption job, the audit log and the security-relevant log lines), and [Maintaining Idenplane](docs/docs/contributing/maintainers.mdx); [Releasing](docs/docs/contributing/releasing.mdx) has the server release step by step. `.github/CODEOWNERS` requests the maintainer's review on every area.
+
 ## [0.26.0] - 2026-12-03
 
 Non-human identities that sign in with a certificate are held to the same realm policy as the other credential types, resource servers can introspect NHI and service-account API key tokens, and NHI JWT credentials accept longer-lived workload tokens such as Kubernetes service account tokens. Writable LDAP providers also write group memberships, email changes and SCIM passwords, can create, delete and rename entries for new users (`syncRegistrations`), and LDAP sync sends webhook events. Auth-provider plugins become a step of custom auth flows, theme plugins provide themes, and uploaded theme assets are stored in the database so every instance serves them. SCIM attribute mappings are applied, identity provider mappers accept regular expressions, a user's language is checked against the realm's, and the Terraform provider manages the client settings added since 0.19. CI is steadier on macOS, and `openapi.yaml` declares every path parameter. Database migrations run at startup: read _Before you upgrade_.

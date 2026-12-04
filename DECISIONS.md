@@ -6,6 +6,17 @@ The subset of these with the broadest relevance for contributors is written up a
 
 ---
 
+## 2026-12-04: Code owners and maintainer runbooks
+
+**Decision**: Add `.github/CODEOWNERS`, mapping every area of the repository to the maintainer, and write the maintainer's procedures down as runbooks: [Releasing](https://docs.idenplane.com/contributing/releasing) (step by step), [Maintaining Idenplane](https://docs.idenplane.com/contributing/maintainers) (branch rules, the accounts and secrets releases depend on, scheduled checks), and the operations runbooks for upgrade and rollback, backup and restore, and incident response. `GOVERNANCE.md`'s release steps are corrected to match what the workflows do.
+
+**Rationale**:
+- With one maintainer, the project depended on what one person remembered. A second maintainer, or the same one months later, needs to cut a release or answer an incident from the repository alone.
+- Code owner review stays off in the `dev` and `main` rulesets: with a single owner it would add nothing to the one approval they already require. `CODEOWNERS` only requests reviews, and names the areas to hand over when maintainers join.
+- `GOVERNANCE.md` still said `dev` is fast-forwarded to `main` after a release and that branch protection does not enforce CI; `check-dev-has-main.yml` replaced the first, and the rulesets now require the main CI jobs.
+
+---
+
 ## 2026-11-19: A contributor license agreement for the server
 
 **Decision**: Contributors sign the [Idenplane CLA](CLA.md) before their first pull request that changes the server is merged. Pull requests that only change the MIT-licensed `packages/` and `terraform-provider-idenplane/` do not need it. A workflow (`.github/workflows/cla.yml`) checks every pull request and records signatures in the `cla-signatures` branch. `GOVERNANCE.md` and `CONTRIBUTING.md` describe it.
