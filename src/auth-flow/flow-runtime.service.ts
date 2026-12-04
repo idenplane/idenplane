@@ -25,6 +25,7 @@ import {
   MfaService,
   MFA_ENROLLMENT_TTL_SECONDS,
   type MfaEnrollmentData,
+  webAuthnCountsAsSecondFactor,
 } from '../mfa/mfa.service.js';
 import { SmsOtpError, SmsOtpService } from '../sms/sms-otp.service.js';
 import { EventsService } from '../events/events.service.js';
@@ -1349,7 +1350,7 @@ export class FlowRuntimeService {
   ): Promise<boolean> {
     switch (step.type) {
       case 'totp':
-        return this.mfaService.isMfaEnabled(user.id);
+        return this.mfaService.hasFlowCodeFactor(user.id);
       case 'webauthn':
         return (
           realm.webAuthnEnabled &&
@@ -1563,8 +1564,11 @@ export class FlowRuntimeService {
     if (!meetsAcr(acr, ACR_MFA)) {
       const canSecondFactor =
         !state.syntheticDone.includes('totp') &&
-        (await this.mfaService.isMfaEnabled(user.id));
+        (await this.mfaService.hasFlowCodeFactor(user.id));
       if (canSecondFactor) return 'totp';
+      // A passkey or security key is a second factor where the realm counts
+      // it as one: better than sending its owner to enrol something else.
+      if (canPasskey && webAuthnCountsAsSecondFactor(realm)) return 'webauthn';
       if (mandatory && !meetsAcr(acr, mandatory)) {
         // No second factor at all: enrol one (once), as required MFA does.
         return state.receipts.some((r) => r.kind === 'enrolment')

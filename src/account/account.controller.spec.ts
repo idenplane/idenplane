@@ -35,6 +35,11 @@ describe('AccountController', () => {
   let mfaService: {
     isMfaEnabled: jest.Mock;
     isTotpEnabled: jest.Mock;
+    isEmailEnabled: jest.Mock;
+    enableEmail: jest.Mock;
+    disableEmail: jest.Mock;
+    ensureRecoveryCodes: jest.Mock;
+    markMfaEnrollmentVerified: jest.Mock;
     getEnrolledFactors: jest.Mock;
     setupTotp: jest.Mock;
     verifyAndActivateTotp: jest.Mock;
@@ -103,6 +108,11 @@ describe('AccountController', () => {
     mfaService = {
       isMfaEnabled: jest.fn(),
       isTotpEnabled: jest.fn(),
+      isEmailEnabled: jest.fn().mockResolvedValue(false),
+      enableEmail: jest.fn().mockResolvedValue(undefined),
+      disableEmail: jest.fn().mockResolvedValue(undefined),
+      ensureRecoveryCodes: jest.fn().mockResolvedValue(null),
+      markMfaEnrollmentVerified: jest.fn().mockResolvedValue(undefined),
       getEnrolledFactors: jest.fn().mockResolvedValue([]),
       isMfaPolicyRequired: jest.fn((r: { mfaRequired?: boolean }) =>
         Promise.resolve(!!r.mfaRequired),

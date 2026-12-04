@@ -1,6 +1,13 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
-import { MfaService, type VerifiedFactor } from '../mfa/mfa.service.js';
+import type { AuthenticationResponseJSON } from '@simplewebauthn/server';
+import {
+  MfaService,
+  emailOtpBinding,
+  webAuthnMfaBinding,
+  type SecondFactorInput,
+  type VerifiedFactor,
+} from '../mfa/mfa.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { EventsService } from '../events/events.service.js';
 import { LoginEventType } from '../events/event-types.js';
@@ -13,6 +20,14 @@ export interface SecondFactorAnswer {
   recoveryCode?: string;
   /** A code texted to the enrolled phone. */
   smsCode?: string;
+  /** A code sent to the user's email address. */
+  emailCode?: string;
+  /**
+   * An assertion of one of the user's passkeys or security keys; `null`
+   * for a security-key answer that is not an assertion at all (refused, and
+   * counted like a wrong code).
+   */
+  webauthn?: AuthenticationResponseJSON | null;
 }
 
 export type SecondFactorResult =
@@ -27,8 +42,9 @@ export type SecondFactorResult =
 
 /**
  * Checks a second-factor answer during a sign-in: the per-user rate limit,
- * the factor itself (authenticator code, texted code or recovery code), and
- * on failure the failure record and the MFA error event.
+ * the factor itself (authenticator code, texted or emailed code, passkey or
+ * security key, recovery code), and on failure the failure record (the
+ * per-account second-factor lockout) and the MFA error event.
  *
  * Clearing the failures after a successful sign-in is left to the caller
  * ({@link SecondFactorVerifier.recordSuccess}), once the sign-in is known to
@@ -45,8 +61,9 @@ export class SecondFactorVerifier {
   ) {}
 
   /**
-   * @param binding the sign-in's challenge token; a texted code is only
-   *   accepted for the challenge it was sent for.
+   * @param binding the sign-in's challenge token; a texted or emailed code,
+   *   and a WebAuthn assertion, are only accepted for the challenge they
+   *   were sent or issued for.
    * @param ip the client address, for the failure record and the event.
    */
   async verify(
@@ -68,24 +85,10 @@ export class SecondFactorVerifier {
       return { ok: false, reason: 'rate_limited' };
     }
 
-    const { code, recoveryCode, smsCode } = input;
-    const { verified, factor } = smsCode
-      ? await this.mfaService.verifySecondFactor(userId, {
-          method: 'sms',
-          code: smsCode,
-          realmId: realm.id,
-          purpose: 'login',
-          binding,
-        })
-      : code
-        ? await this.mfaService.verifySecondFactor(userId, {
-            method: 'totp',
-            code,
-          })
-        : await this.mfaService.verifySecondFactor(userId, {
-            method: 'recovery',
-            code: recoveryCode ?? '',
-          });
+    const { verified, factor } = await this.mfaService.verifySecondFactor(
+      userId,
+      SecondFactorVerifier.toInput(realm, input, binding),
+    );
 
     if (!verified) {
       await this.bruteForceService.recordTotpFailure(realm, userId, ip);
@@ -113,6 +116,44 @@ export class SecondFactorVerifier {
     }
 
     return { ok: true, factor };
+  }
+
+  /** The factor the form answered with, as MfaService checks it. */
+  private static toInput(
+    realm: Realm,
+    input: SecondFactorAnswer,
+    binding: string,
+  ): SecondFactorInput {
+    const { code, recoveryCode, smsCode, emailCode, webauthn } = input;
+    // Nothing to check: an empty code is refused like a wrong one.
+    if (webauthn === null) return { method: 'totp', code: '' };
+    if (webauthn) {
+      return {
+        method: 'webauthn',
+        realm,
+        response: webauthn,
+        binding: webAuthnMfaBinding('login', binding),
+      };
+    }
+    if (smsCode) {
+      return {
+        method: 'sms',
+        code: smsCode,
+        realmId: realm.id,
+        purpose: 'login',
+        binding,
+      };
+    }
+    if (emailCode) {
+      return {
+        method: 'email',
+        code: emailCode,
+        realmId: realm.id,
+        binding: emailOtpBinding('login', binding),
+      };
+    }
+    if (code) return { method: 'totp', code };
+    return { method: 'recovery', code: recoveryCode ?? '' };
   }
 
   /** Clears the user's failure count once the second factor let them in. */

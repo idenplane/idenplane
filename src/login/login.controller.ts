@@ -52,8 +52,19 @@ import {
   PasswordPolicyService,
   passwordInputMinLength,
 } from '../password-policy/password-policy.service.js';
-import { MfaService } from '../mfa/mfa.service.js';
+import {
+  MfaService,
+  emailOtpBinding,
+  webAuthnMfaBinding,
+  webAuthnCountsAsSecondFactor,
+} from '../mfa/mfa.service.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
+import {
+  EmailOtpError,
+  EmailOtpService,
+} from '../auth-flow/email-otp.service.js';
+import { WebAuthnService } from '../webauthn/webauthn.service.js';
+import { parseWebAuthnAnswer } from './webauthn-answer.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { EventsService } from '../events/events.service.js';
@@ -112,6 +123,9 @@ import {
 } from '../user-federation/ldap.client.js';
 import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
+/** The second-factor page's forms, in the order one is picked by default. */
+const SECOND_FACTOR_FORMS = ['totp', 'webauthn', 'sms', 'email'] as const;
+
 @ApiExcludeController()
 @Controller('realms/:realmName')
 @UseGuards(RealmGuard)
@@ -147,6 +161,8 @@ export class LoginController {
     private readonly homeRealm: OrganizationHomeRealmService,
     @Optional() private readonly i18n?: I18nService,
     @Optional() private readonly ldapWrite?: LdapWriteService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
+    @Optional() private readonly webAuthn?: WebAuthnService,
   ) {}
 
   /**
@@ -687,10 +703,15 @@ export class LoginController {
       : null;
 
     // Offer the factors this user actually has. SMS needs a provider to be
-    // deliverable; without one, an SMS-only user falls back to recovery codes.
+    // deliverable, email codes a verified address and email delivery;
+    // without them, a user with only that factor falls back to recovery
+    // codes.
     let hasTotp = true;
     let hasSms = false;
     let maskedPhone = '';
+    let hasEmail = false;
+    let maskedEmail = '';
+    let hasWebAuthn = false;
     if (challenge && challenge.realmId === realm.id) {
       const factors = await this.mfaService.getEnrolledFactors(
         challenge.userId,
@@ -703,7 +724,31 @@ export class LoginController {
           maskedPhone = SmsOtpService.maskPhone(phone);
         }
       }
+      if (factors.includes('email') && this.emailOtp) {
+        const user = await this.loginService.findUserById(challenge.userId);
+        if (user?.email && (await this.emailOtp.canDeliver(realm, user))) {
+          hasEmail = true;
+          maskedEmail = EmailOtpService.maskEmail(user.email);
+        }
+      }
+      hasWebAuthn =
+        factors.includes('webauthn') &&
+        !!this.webAuthn &&
+        webAuthnCountsAsSecondFactor(realm);
     }
+    // The form shown first: the one asked for, else the authenticator app,
+    // a security key, a texted code, an emailed code.
+    const available = {
+      totp: hasTotp,
+      webauthn: hasWebAuthn,
+      sms: hasSms,
+      email: hasEmail,
+    };
+    const preferred = SECOND_FACTOR_FORMS.find(
+      (m) => m === method && available[m],
+    );
+    const mode =
+      preferred ?? SECOND_FACTOR_FORMS.find((m) => available[m]) ?? 'recovery';
 
     const csrfToken = this.setCsrfCookie(realm, res);
     this.themeRender.render(
@@ -718,11 +763,131 @@ export class LoginController {
         csrfToken,
         hasTotp,
         hasSms,
-        smsMode: hasSms && (method === 'sms' || !hasTotp),
-        recoveryOnly: !hasTotp && !hasSms,
+        hasEmail,
+        hasWebAuthn,
+        totpMode: mode === 'totp',
+        smsMode: mode === 'sms',
+        emailMode: mode === 'email',
+        webauthnMode: mode === 'webauthn',
+        recoveryOnly: mode === 'recovery',
         maskedPhone,
+        maskedEmail,
       },
       req,
+    );
+  }
+
+  /** The live second-factor challenge of this browser, or null. */
+  private async currentMfaChallenge(realm: Realm, req: Request) {
+    const challengeToken = (
+      req.cookies as Record<string, string | undefined>
+    )?.[MFA_CHALLENGE_COOKIE];
+    const challenge = challengeToken
+      ? await this.mfaService.getMfaChallenge(challengeToken)
+      : null;
+    if (!challengeToken || !challenge || challenge.realmId !== realm.id) {
+      return null;
+    }
+    return { challengeToken, challenge };
+  }
+
+  /**
+   * Email a sign-in code to a user who turned email codes on. A POST (with
+   * CSRF), as for texted codes; the code is bound to this sign-in's
+   * challenge, expires after 5 minutes, works once and is rate-limited per
+   * sign-in and per user (EmailOtpService).
+   */
+  @Post('totp/email')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async sendTotpEmail(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const current = await this.currentMfaChallenge(realm, req);
+    if (!current) {
+      return res.redirect(
+        `/realms/${realm.name}/login?error=${encodeURIComponent(serverText('msgMfaSessionExpired'))}`,
+      );
+    }
+    const { challengeToken, challenge } = current;
+    const user = await this.loginService.findUserById(challenge.userId);
+    if (
+      !user ||
+      !this.emailOtp ||
+      !(await this.mfaService.isEmailEnabled(user.id))
+    ) {
+      return res.redirect(
+        `/realms/${realm.name}/totp?error=${encodeURIComponent(serverText('msgEmailCodeUnavailable'))}`,
+      );
+    }
+    try {
+      const sent = await this.emailOtp.send({
+        realm,
+        user,
+        binding: emailOtpBinding('login', challengeToken),
+      });
+      void this.eventsService.recordLoginEvent({
+        realmId: realm.id,
+        type: LoginEventType.MFA_CHALLENGE,
+        userId: user.id,
+        ipAddress: resolveClientIp(req),
+        details: { method: 'email' },
+      });
+      return res.redirect(
+        `/realms/${realm.name}/totp?method=email&info=${encodeURIComponent(serverText('msgCodeSentTo', sent.maskedEmail))}`,
+      );
+    } catch (err) {
+      if (err instanceof EmailOtpError) {
+        return res.redirect(
+          `/realms/${realm.name}/totp?method=email&error=${encodeURIComponent(err.message)}`,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * WebAuthn options for answering the second-factor challenge with one of
+   * the user's passkeys or security keys: only their own credentials are
+   * allowed, and the challenge is bound to this sign-in's challenge token.
+   * JSON for the page's script; a POST with the CSRF token.
+   */
+  @Post('totp/webauthn/options')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async totpWebAuthnOptions(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const current = await this.currentMfaChallenge(realm, req);
+    if (!current) {
+      throw new BadRequestException(serverText('msgMfaSessionExpired'));
+    }
+    const { challengeToken, challenge } = current;
+    if (
+      !this.webAuthn ||
+      !webAuthnCountsAsSecondFactor(realm) ||
+      !(await this.webAuthn.hasCredentials(challenge.userId, realm.id))
+    ) {
+      throw new BadRequestException(serverText('msgSecurityKeyUnavailable'));
+    }
+    void this.eventsService.recordLoginEvent({
+      realmId: realm.id,
+      type: LoginEventType.MFA_CHALLENGE,
+      userId: challenge.userId,
+      ipAddress: resolveClientIp(req),
+      details: { method: 'webauthn' },
+    });
+    return this.webAuthn.generateAuthenticationOptions(
+      realm,
+      challenge.userId,
+      webAuthnMfaBinding('login', challengeToken),
     );
   }
 
@@ -845,6 +1010,9 @@ export class LoginController {
     }
 
     // Rate limit, the factor itself, and the failure record and event.
+    const webauthn = body.webauthnResponse
+      ? parseWebAuthnAnswer(body.webauthnResponse)
+      : undefined;
     const result = await this.secondFactorVerifier.verify(
       realm,
       challenge.userId,
@@ -852,12 +1020,20 @@ export class LoginController {
         code: body.code,
         recoveryCode: body.recoveryCode,
         smsCode: body.smsCode,
+        emailCode: body.emailCode,
+        webauthn,
       },
       challengeToken,
       resolveClientIp(req),
     );
-    // Keep the user on the SMS form after an SMS attempt.
-    const retryMethod = body.smsCode ? '&method=sms' : '';
+    // Keep the user on the form they answered with.
+    const retryMethod = body.smsCode
+      ? '&method=sms'
+      : body.emailCode
+        ? '&method=email'
+        : body.webauthnResponse
+          ? '&method=webauthn'
+          : '';
     if (!result.ok && result.reason === 'rate_limited') {
       return res.redirect(
         `/realms/${realm.name}/totp?error=${encodeURIComponent(serverText('msgTooManyFailedAttemptsLater'))}${retryMethod}`,

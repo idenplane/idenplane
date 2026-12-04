@@ -17,6 +17,7 @@ import { AccountLauncherService } from './account-launcher.service.js';
 import { BrokerCoreModule } from '../broker/broker-core.module.js';
 import { AuthorizationCoreModule } from '../authorization/authorization-core.module.js';
 import { CustomAttributesModule } from '../custom-attributes/custom-attributes.module.js';
+import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
 import { OrganizationsCoreModule } from '../organizations/organizations-core.module.js';
 
 @Module({
@@ -31,6 +32,7 @@ import { OrganizationsCoreModule } from '../organizations/organizations-core.mod
     BrokerCoreModule,
     AuthorizationCoreModule,
     CustomAttributesModule,
+    EmailOtpModule,
   ],
   controllers: [
     AccountController,

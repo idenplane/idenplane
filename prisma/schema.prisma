@@ -233,6 +233,17 @@ model Realm {
   webAuthnRpName                   String? @map("webauthn_rp_name")
   webAuthnRpId                     String? @map("webauthn_rp_id")
   webAuthnUserVerificationRequired Boolean @default(false) @map("webauthn_user_verification_required")
+  /// A user's passkeys and security keys also count as a second factor after
+  /// the password (and for required MFA). Needs webAuthnEnabled. On for new
+  /// realms; realms created before 0.27.0 keep it off until an admin turns
+  /// it on.
+  webAuthnMfaEnabled Boolean @default(true) @map("webauthn_mfa_enabled")
+
+  // Email one-time codes as a second factor. Off by default for every realm:
+  // weaker than an authenticator app or a security key (a mailbox is often
+  // protected by the same password). Turning it off stops new enrolments;
+  // users who already turned it on keep signing in with it, as with SMS.
+  emailMfaEnabled Boolean @default(false) @map("email_mfa_enabled")
 
   // SMS MFA. Turning it off stops new enrolments; users who already
   // enrolled a phone keep signing in with it. Needs an smsProvider.

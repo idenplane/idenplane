@@ -9,6 +9,10 @@
 import { HttpException } from '@nestjs/common';
 import { SCIM_SCHEMAS } from './types/scim.types.js';
 import type { ScimError } from './types/scim.types.js';
+import {
+  LDAP_ENTRY_ALREADY_EXISTS,
+  LdapOperationError,
+} from '../user-federation/ldap.client.js';
 
 /** The `scimType` keywords of RFC 7644 §3.12, Table 9. */
 export type ScimErrorType =
@@ -52,6 +56,18 @@ export const scimBadRequest = (scimType: ScimErrorType, detail: string) =>
 
 export const scimConflict = (detail: string) =>
   new ScimException(409, 'uniqueness', detail);
+
+/**
+ * An LDAP write-back failure as a SCIM error: 409 uniqueness when the
+ * directory has the entry already, else 502; nothing was changed.
+ */
+export function scimLdapFailed(err: unknown): unknown {
+  if (!(err instanceof LdapOperationError)) return err;
+  const detail = `${err.message}; the change was not made`;
+  return err.code === LDAP_ENTRY_ALREADY_EXISTS
+    ? scimConflict(detail)
+    : new ScimException(502, undefined, detail);
+}
 
 /** Prisma's unique-constraint violation. */
 export function isUniqueViolation(error: unknown): boolean {

@@ -84,9 +84,21 @@ export const REALM_KEY_ROTATION_DEFAULTS = {
   signingKeyRotationDays: 90,
 } as const;
 
+/**
+ * Second factors. A user's passkeys and security keys count as a second
+ * factor after the password: a user who registered one is asked for it,
+ * and it satisfies required MFA. Realms that existed before 0.27.0 keep it
+ * off (the migration adds false). Email codes (`emailMfaEnabled`) are not a
+ * security default: they are off for every realm.
+ */
+export const REALM_MFA_DEFAULTS = {
+  webAuthnMfaEnabled: true,
+} as const;
+
 /** All security defaults a new realm is created with. */
 export const NEW_REALM_SECURITY_DEFAULTS = {
   ...REALM_BRUTE_FORCE_DEFAULTS,
   ...REALM_EVENT_DEFAULTS,
   ...REALM_KEY_ROTATION_DEFAULTS,
+  ...REALM_MFA_DEFAULTS,
 } as const;

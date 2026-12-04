@@ -35,11 +35,13 @@ function seedFromRealm(realm: Realm) {
     ipLockoutDuration: realm.ipLockoutDuration ?? 900,
     // MFA
     mfaRequired: realm.mfaRequired ?? false,
+    emailMfaEnabled: realm.emailMfaEnabled ?? false,
     // WebAuthn
     webAuthnEnabled: realm.webAuthnEnabled ?? false,
     webAuthnRpName: realm.webAuthnRpName ?? '',
     webAuthnRpId: realm.webAuthnRpId ?? '',
     webAuthnUserVerificationRequired: realm.webAuthnUserVerificationRequired ?? false,
+    webAuthnMfaEnabled: realm.webAuthnMfaEnabled ?? true,
     // Rate Limiting
     rateLimitEnabled: realm.rateLimitEnabled ?? false,
     clientRateLimitPerMinute: realm.clientRateLimitPerMinute ?? 100,
@@ -472,8 +474,31 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="mfaRequired" className="text-sm font-medium text-muted">
-            Require all users to set up TOTP
+            Require all users to set up a second factor
           </label>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="emailMfaEnabled"
+              checked={form.emailMfaEnabled}
+              onChange={(e) =>
+                setForm({ ...form, emailMfaEnabled: e.target.checked })
+              }
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label htmlFor="emailMfaEnabled" className="text-sm font-medium text-muted">
+              Offer email codes as a second factor
+            </label>
+          </div>
+          <p className="mt-1 pl-6 text-xs text-subtle">
+            A one-time code sent to the user&apos;s verified email address. Weaker than an
+            authenticator app or a security key: anyone who can read the mailbox can use it.
+            Needs email delivery. Turning it off stops new enrolments; users who turned it on
+            keep it.
+          </p>
         </div>
       </div>
 
@@ -514,6 +539,18 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
                 onChange={(e) => setForm({ ...form, webAuthnUserVerificationRequired: e.target.checked })}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
               <label htmlFor="webAuthnUserVerificationRequired" className="text-sm font-medium text-muted">Require user verification (biometric/PIN)</label>
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <input type="checkbox" id="webAuthnMfaEnabled" checked={form.webAuthnMfaEnabled}
+                  onChange={(e) => setForm({ ...form, webAuthnMfaEnabled: e.target.checked })}
+                  className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
+                <label htmlFor="webAuthnMfaEnabled" className="text-sm font-medium text-muted">Use passkeys and security keys as a second factor</label>
+              </div>
+              <p className="mt-1 pl-6 text-xs text-subtle">
+                A user who registered one is asked for it (or another second factor) after the
+                password, and it satisfies required MFA.
+              </p>
             </div>
           </div>
         )}

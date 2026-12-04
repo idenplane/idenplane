@@ -205,6 +205,10 @@ export async function importV1(
       ipLockoutDuration:
         (realmData['ipLockoutDuration'] as number) ?? SECURE.ipLockoutDuration,
       mfaRequired: (realmData['mfaRequired'] as boolean) ?? false,
+      webAuthnMfaEnabled:
+        (realmData['webAuthnMfaEnabled'] as boolean) ??
+        SECURE.webAuthnMfaEnabled,
+      emailMfaEnabled: (realmData['emailMfaEnabled'] as boolean) ?? false,
       eventsEnabled:
         (realmData['eventsEnabled'] as boolean) ?? SECURE.eventsEnabled,
       eventsExpiration: (realmData['eventsExpiration'] as number) ?? 604800,

@@ -34,6 +34,8 @@ A webhook fires for the events its `eventTypes` cover: an event type name, a [wi
 | `user.mfa_challenge` | A second factor was asked for |
 | `user.mfa_verify` | A second factor was verified |
 | `user.mfa_verify_error` | A second factor was wrong |
+| `user.update_credential` | A user added a second factor (an authenticator app, text-message or email codes, a passkey or security key) |
+| `user.remove_credential` | A user removed a second factor |
 | `user.password_reset` | A user reset their password |
 | `user.device_code_to_token` | A device code was exchanged for tokens |
 | `user.impersonation_start` | An admin started impersonating a user |

@@ -605,6 +605,24 @@ export class CreateRealmDto {
   @IsBoolean()
   webAuthnUserVerificationRequired?: boolean;
 
+  @ApiPropertyOptional({
+    default: true,
+    description:
+      "Count a user's passkeys and security keys as a second factor after the password: a user who registered one is asked for it (or for another second factor), and it satisfies required MFA. Needs webAuthnEnabled. true for new realms; realms created before 0.27.0 have false.",
+  })
+  @IsOptional()
+  @IsBoolean()
+  webAuthnMfaEnabled?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Offer one-time codes sent to the verified email address as a second factor. Weaker than an authenticator app or a security key. Needs email delivery for the realm. Turning it off stops new enrolments; users who turned it on keep it.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  emailMfaEnabled?: boolean;
+
   // SMS provider + OTP (the admin UI's SMS tab)
   @ApiPropertyOptional({
     default: false,

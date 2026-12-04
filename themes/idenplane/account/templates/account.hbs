@@ -146,10 +146,47 @@
 </div>
 {{/if}}
 
+{{#if emailMfaSection}}
+<div style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 1.5rem;" id="email-mfa-section">
+  <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 1rem;">{{msg "accountEmailMfaTitle"}}</h3>
+
+  {{#if emailMfaEnabled}}
+  <div style="background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: 6px; padding: 0.75rem; margin-bottom: 1rem;">
+    <span style="color: #166534; font-weight: 500;">{{msg "accountEmailMfaEnabled"}}</span>
+    <span style="color: #6b7280; font-size: 0.85rem;"> &mdash; {{msgArgs "accountEmailMfaEnabledDesc" emailMfaAddress}}</span>
+  </div>
+
+  <form method="POST" action="/realms/{{realmName}}/account/email-otp-disable" class="auth-form">
+    <input type="hidden" name="_csrf" value="{{csrfToken}}">
+    <div class="form-group">
+      <label for="emailMfaDisablePassword">{{msg "accountCurrentPassword"}}</label>
+      <input type="password" id="emailMfaDisablePassword" name="currentPassword" autocomplete="current-password">
+    </div>
+    <button type="submit" class="btn-primary" style="background: #dc2626;"
+      data-confirm-msg="{{msg "accountEmailMfaDisableConfirm"}}">
+      {{msg "accountEmailMfaDisable"}}
+    </button>
+  </form>
+  {{else}}
+  <p style="color: #6b7280; font-size: 0.85rem; margin-bottom: 1rem;">{{msg "accountEmailMfaNotEnabledDesc"}}</p>
+  {{#if emailMfaAvailable}}
+  <a href="/realms/{{realmName}}/account/email-otp-setup" class="btn-primary" style="display: inline-block; text-align: center; text-decoration: none;">
+    {{msg "accountEmailMfaSetup"}}
+  </a>
+  {{else}}
+  <p style="color: #92400e; font-size: 0.85rem;">{{msg "accountEmailMfaNeedsVerifiedEmail"}}</p>
+  {{/if}}
+  {{/if}}
+</div>
+{{/if}}
+
 {{#if webAuthnEnabled}}
 <div style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 1.5rem;" id="passkeys-section" data-msg-waiting="{{msg "accountPasskeyWaiting"}}" data-msg-registered="{{msg "accountPasskeyRegistered"}}" data-msg-error="{{msg "accountPasskeyError"}}" data-msg-registration-failed="{{msg "accountPasskeyRegistrationFailed"}}" data-msg-cancelled="{{msg "accountPasskeyCreationCancelled"}}" data-msg-register="{{msg "accountPasskeyRegister"}}" data-msg-remove-confirm="{{msg "accountPasskeyRemoveConfirm"}}" data-msg-remove-error="{{msg "accountPasskeyRemoveError"}}">
   <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 0.5rem;">{{msg "accountPasskeysTitle"}}</h3>
   <p style="color: #6b7280; font-size: 0.85rem; margin-bottom: 1rem;">{{msg "accountPasskeysIntro"}}</p>
+  {{#if passkeysSecondFactor}}
+  <p style="color: #6b7280; font-size: 0.85rem; margin-bottom: 1rem;">{{msg "accountPasskeysSecondFactor"}}</p>
+  {{/if}}
 
   <div id="passkeys-list" style="margin-bottom: 1rem;">
     {{#if webAuthnCredentials}}

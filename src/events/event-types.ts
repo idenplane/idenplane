@@ -43,6 +43,13 @@ export const LoginEventType = {
   TOKEN_EXCHANGE: 'TOKEN_EXCHANGE',
   /** A token exchange was refused. */
   TOKEN_EXCHANGE_ERROR: 'TOKEN_EXCHANGE_ERROR',
+  /**
+   * A user added a second factor in the account console (`details.credentialType`:
+   * totp, sms, email or webauthn).
+   */
+  UPDATE_CREDENTIAL: 'UPDATE_CREDENTIAL',
+  /** A user removed a second factor in the account console. */
+  REMOVE_CREDENTIAL: 'REMOVE_CREDENTIAL',
 } as const;
 
 export type LoginEventTypeValue =

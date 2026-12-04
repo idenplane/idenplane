@@ -477,6 +477,95 @@ describe('LdapWriteService', () => {
       ).resolves.toBe(null);
       expect(client.findGroups).not.toHaveBeenCalled();
     });
+
+    describe('writeGroupMemberships', () => {
+      const bob = {
+        id: 'user-2',
+        username: 'bob',
+        federationLink: 'fed-1',
+        federationExternalId: 'uuid-bob',
+      };
+      const dev = () => ({
+        dn: 'cn=dev,ou=groups',
+        attributes: {
+          member: ['uid=carol,ou=people'],
+          objectclass: ['groupOfNames'],
+        },
+      });
+
+      it('asks once for a group no mapper reads, and writes nothing', async () => {
+        prisma.userFederation.findUnique.mockResolvedValue(withGroups({}));
+        await expect(
+          service.writeGroupMemberships(
+            [
+              { user: alice, operation: 'add' },
+              { user: bob, operation: 'remove' },
+              {
+                user: { ...bob, id: 'local', federationLink: null },
+                operation: 'add',
+              },
+            ],
+            'local-only',
+          ),
+        ).resolves.toBe(null);
+        expect(client.findGroups).toHaveBeenCalledTimes(1);
+        expect(client.changeValues).not.toHaveBeenCalled();
+      });
+
+      it('writes each change, and undoes the ones made when one fails', async () => {
+        prisma.userFederation.findUnique.mockResolvedValue(withGroups({}));
+        client.findGroups.mockImplementation(() => Promise.resolve([dev()]));
+        client.findUser.mockImplementation(({ uuid }: { uuid: string }) =>
+          Promise.resolve(
+            uuid === 'uuid-bob'
+              ? { dn: 'uid=bob,ou=people', uid: 'bob', uuid }
+              : entry,
+          ),
+        );
+        client.changeValues
+          .mockResolvedValueOnce(undefined)
+          .mockRejectedValueOnce(
+            new LdapOperationError(
+              'write',
+              'insufficient access rights (LDAP result 50)',
+              50,
+            ),
+          );
+        await expect(
+          service.writeGroupMemberships(
+            [
+              { user: alice, operation: 'add' },
+              { user: bob, operation: 'add' },
+            ],
+            'dev',
+          ),
+        ).rejects.toThrow(/insufficient access/);
+        expect(client.changeValues).toHaveBeenCalledTimes(3);
+        expect(client.changeValues).toHaveBeenLastCalledWith(
+          'cn=dev,ou=groups',
+          [
+            {
+              operation: 'delete',
+              attribute: 'member',
+              values: ['uid=alice,ou=people'],
+            },
+          ],
+          [20, 16],
+        );
+      });
+
+      it('returns one undo for every change made', async () => {
+        prisma.userFederation.findUnique.mockResolvedValue(withGroups({}));
+        client.findGroups.mockImplementation(() => Promise.resolve([dev()]));
+        const done = await service.writeGroupMemberships(
+          [{ user: alice, operation: 'add' }],
+          'dev',
+        );
+        expect(client.changeValues).toHaveBeenCalledTimes(1);
+        await done!.undo();
+        expect(client.changeValues).toHaveBeenCalledTimes(2);
+      });
+    });
   });
 
   it('answers an LDAP failure with 502 in the admin API', () => {

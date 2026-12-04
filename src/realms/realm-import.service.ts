@@ -1209,6 +1209,18 @@ export class RealmImportService {
           verified: true,
         }));
       if (totps.length) await tx.userCredential.createMany({ data: totps });
+      // Email codes as a second factor (no secret; codes go to the email).
+      const emailFactors = credentials
+        .filter((c) => c.emailOtp)
+        .map((c) => ({
+          userId: userId.get(c.username)!,
+          type: 'email',
+          secretKey: '',
+          verified: true,
+        }));
+      if (emailFactors.length) {
+        await tx.userCredential.createMany({ data: emailFactors });
+      }
     }
 
     // ── Organizations (members are users) ──

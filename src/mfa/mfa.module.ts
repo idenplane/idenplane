@@ -6,6 +6,7 @@ import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { LoginCoreModule } from '../login/login-core.module.js';
 import { SessionsModule } from '../sessions/sessions.module.js';
 import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
+import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
 
 @Global()
 @Module({
@@ -15,6 +16,7 @@ import { WebAuthnCoreModule } from '../webauthn/webauthn-core.module.js';
     LoginCoreModule,
     SessionsModule,
     WebAuthnCoreModule,
+    EmailOtpModule,
   ],
   providers: [MfaService, RecoveryCodeRewrapService],
   exports: [MfaService],

@@ -1,0 +1,122 @@
+---
+id: backup-and-restore
+title: Backup and Restore
+description: Runbook for backing up a self-hosted Idenplane instance and restoring it - the database dump, the encryption keys and secrets that must be kept with it, and the restore for Docker Compose, Helm and an external PostgreSQL.
+---
+
+# Backup and Restore
+
+An Idenplane instance is its PostgreSQL database **plus the keys that decrypt it**. A dump without the keys restores users and passwords, but no stored secret: signing keys, identity provider and SMTP credentials, TOTP seeds. Idenplane then refuses to start rather than misread them. This page lists what to keep together, how to take and check a dump, and how to restore it.
+
+For a schedule, retention and off-site storage, see [Production → Backups stored off the host](../deployment/production.md#4-backups-stored-off-the-host). The service and release names below are those of [`docker-compose.production.yml`](https://github.com/idenplane/idenplane/blob/main/docker-compose.production.yml) (`app`, `db`) and of a Helm release `idenplane` in the namespace `idenplane`.
+
+## What to keep together
+
+| what | where it is | why |
+|---|---|---|
+| **The database** | PostgreSQL | everything: realms, users, clients, sessions, events, uploaded theme assets (since 0.26.0) |
+| **`WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`** | the server's environment: `.env` for Docker Compose, the `<release>-keys` Secret (`idenplane-keys`) or your `secrets.existingSecret` for Helm | they derive the key that encrypts every stored secret. A database restored without them cannot be used |
+| `SECRETS_DECRYPT_KEY_<n>` / `SECRETS_DECRYPT_SALT_<n>`, `WEBHOOK_SECRET_KEY_PREVIOUS` / `WEBHOOK_ENCRYPTION_SALT_PREVIOUS` | the same place, only while a key rotation is in progress | values still encrypted with an older key need it. Keep the old key with every dump taken before the rotation finished ([Secrets Encryption Keys](../deployment/secrets-encryption-keys.md)) |
+| Access to the KMS key, and the `SECRETS_KMS_*` settings | AWS KMS or Vault Transit, when `SECRETS_KMS_PROVIDER` is set | secrets under a KMS data key open only through the KMS. The dump holds the wrapped data key, not the key itself |
+| `ADMIN_API_KEY` | the environment | the static admin credential. Not needed to read the data, but needed to administer the restored instance |
+| The rest of the configuration | `.env` or the Helm values file, `METRICS_TOKEN`, `OTEL_EXPORTER_OTLP_HEADERS`, the bootstrap file | to start the restored instance the same way |
+| Custom themes and plugins on disk | `themes/` and `plugins/` in the server's working directory, if you added any | they are part of the deployment, not of the database. Keep them in your image or repository |
+
+Keep the keys **separately from the dumps**, in a secret manager: a stolen dump without them does not reveal the stored secrets. Passwords, client secrets, API keys and tokens are stored hashed and need no key.
+
+To read the keys out of a Helm install:
+
+```bash
+kubectl get secret idenplane-keys -n idenplane -o jsonpath='{.data.WEBHOOK_SECRET_KEY}' | base64 -d; echo
+kubectl get secret idenplane-keys -n idenplane -o jsonpath='{.data.WEBHOOK_ENCRYPTION_SALT}' | base64 -d; echo
+```
+
+The chart generated them on the first install and keeps them on upgrades (the Secret has `helm.sh/resource-policy: keep`). Losing that Secret, for example with the namespace, loses the keys.
+
+Not needed: Redis. It holds the cache, rate-limit counters and the messages instances exchange; sessions and revoked tokens are in PostgreSQL. The built-in upgrade backups in `BACKUP_DIR` are themselves dumps of the database and are not a backup strategy: they sit on the server's disk.
+
+## Back up
+
+Use the custom format (`-Fc`): it is compressed, `pg_restore` can list and check it, and it is what the built-in upgrade and the CI restore drill use. The `pg_dump` must be of the server's major version or newer.
+
+```bash
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+
+# Docker Compose
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "idenplane-$STAMP.dump"
+
+# Helm, bundled PostgreSQL
+kubectl exec -n idenplane idenplane-postgresql-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "idenplane-$STAMP.dump"
+
+# External or managed PostgreSQL
+pg_dump -Fc "$DATABASE_URL" -f "idenplane-$STAMP.dump"
+```
+
+The server can keep running: `pg_dump` takes a consistent snapshot.
+
+### Check every dump
+
+```bash
+pg_restore -l "idenplane-$STAMP.dump" > /dev/null && echo readable
+pg_restore -l "idenplane-$STAMP.dump" | grep -c 'TABLE DATA'
+pg_restore -l "idenplane-$STAMP.dump" | grep -E 'TABLE DATA public (_prisma_migrations|realms|users|encryption_key_check) '
+```
+
+Without a local `pg_restore`, run it in the database container: `docker compose exec -T db pg_restore -l < "idenplane-$STAMP.dump"`, or `kubectl exec -i -n idenplane idenplane-postgresql-0 -- pg_restore -l < "idenplane-$STAMP.dump"`.
+
+`pg_restore -l` reads the whole table of contents: a truncated or damaged file fails here. The `TABLE DATA` lines show the tables are in it, including `encryption_key_check`, the row that proves which key the secrets need. This shows the file is readable; only a restore shows it works ([below](#test-a-restore)).
+
+## Restore
+
+Restore into an **empty** database, with the **same keys**, and start the image of the version the dump was taken with (or a newer one, whose migrations then run at startup). Stop every instance first: nothing may write while the database is replaced.
+
+### Docker Compose
+
+```bash
+docker compose stop app
+docker compose exec -T db sh -c 'dropdb -U "$POSTGRES_USER" --if-exists "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+docker compose exec -T db sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' < idenplane-20270101T021700Z.dump
+docker compose up -d app
+```
+
+### Helm, bundled PostgreSQL
+
+```bash
+kubectl scale deploy/idenplane -n idenplane --replicas=0
+kubectl exec -n idenplane idenplane-postgresql-0 -- sh -c 'export PGPASSWORD="$POSTGRES_PASSWORD" PGHOST=127.0.0.1; dropdb -U "$POSTGRES_USER" --if-exists "$POSTGRES_DB" && createdb -U "$POSTGRES_USER" "$POSTGRES_DB"'
+kubectl exec -i -n idenplane idenplane-postgresql-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_restore -h 127.0.0.1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" --no-owner --exit-on-error --single-transaction' < idenplane-20270101T021700Z.dump
+kubectl scale deploy/idenplane -n idenplane --replicas=1
+```
+
+Scale back to your usual replica count, or let the next `helm upgrade` do it.
+
+### External or managed PostgreSQL
+
+Create an empty database (your provider's console, or `createdb`), then:
+
+```bash
+pg_restore --no-owner --exit-on-error --single-transaction -d "$DATABASE_URL" idenplane-20270101T021700Z.dump
+```
+
+and point `DATABASE_URL` at it.
+
+### Why an empty database
+
+`pg_restore --clean` drops only the objects that are in the dump. Over a database a newer version has migrated, the tables that version added would stay, and the next upgrade would fail on them. Into an empty database, `_prisma_migrations` comes back exactly as it was, and the next start applies only what is missing.
+
+If the database user may not drop and create databases (some managed services), empty the existing one instead, as its owner: Idenplane keeps everything in the `public` schema and uses no extensions.
+
+```sql
+DROP SCHEMA public CASCADE;
+CREATE SCHEMA public;
+```
+
+### After the restore
+
+- The start log has no line with `refusing to start`. If one asks you to restore the previous values, the keys are not the ones the dump was taken with: set the right `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`. Never start with `STORED_SECRETS_ACCEPT_KEY` or `STORED_SECRETS_ACCEPT_UNREADABLE` to get past this: they exist for the cases [Production → Encryption at rest](../deployment/production.md#encryption-at-rest) describes, not for a wrong key.
+- Run the checks of [Upgrade and Rollback → Check the result](./upgrade-and-rollback.mdx#5-check-the-result): `/health/ready`, discovery, JWKS, `_prisma_migrations`, the logs.
+- Everything after the dump is gone. Users who signed in since then sign in again; changes made since then must be made again.
+
+## Test a restore
+
+A backup you have never restored is unproven. At least every quarter, restore the latest dump into a scratch database, start an Idenplane container on it with the same keys, and sign in. [`scripts/ci/restore-drill.sh`](https://github.com/idenplane/idenplane/blob/main/scripts/ci/restore-drill.sh), which CI runs every week, is a worked example: it dumps a seeded instance with `pg_dump --format=custom`, restores it into a fresh PostgreSQL 16 with `pg_restore --clean --if-exists --no-owner`, checks sign-in, TOTP, a client secret, a refresh token and the signing keys, and checks that a start with a different `WEBHOOK_SECRET_KEY` is refused.

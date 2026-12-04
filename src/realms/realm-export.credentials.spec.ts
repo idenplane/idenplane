@@ -42,6 +42,7 @@ describe('RealmExportService credentials', () => {
       userGroups: [],
       userCredentials: [
         {
+          type: 'totp',
           secretKey: totpSecret.forCreate(crypto, 'JBSWY3DPEHPK3PXP'),
           algorithm: 'SHA1',
           digits: 6,
@@ -58,7 +59,13 @@ describe('RealmExportService credentials', () => {
       userRoles: [],
       userGroups: [],
       userCredentials: [
-        { secretKey: 'not base32!', algorithm: 'SHA1', digits: 6, period: 30 },
+        {
+          type: 'totp',
+          secretKey: 'not base32!',
+          algorithm: 'SHA1',
+          digits: 6,
+          period: 30,
+        },
       ],
     },
     {
@@ -69,7 +76,16 @@ describe('RealmExportService credentials', () => {
       passwordChangedAt: null,
       userRoles: [],
       userGroups: [],
-      userCredentials: [],
+      // Email codes as a second factor: exported as a flag, no secret.
+      userCredentials: [
+        {
+          type: 'email',
+          secretKey: '',
+          algorithm: 'SHA1',
+          digits: 6,
+          period: 30,
+        },
+      ],
     },
   ];
   const service = () =>
@@ -115,9 +131,10 @@ describe('RealmExportService credentials', () => {
             period: 30,
           },
         },
+        { username: 'carol', emailOtp: true },
       ],
     });
-    expect(result.credentialUsers).toBe(1);
+    expect(result.credentialUsers).toBe(2);
     expect(result.realmId).toBe('realm-1');
     // bob's seed cannot be read here: named, not exported.
     expect(out['omitted']).toContainEqual(

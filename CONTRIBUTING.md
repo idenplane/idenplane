@@ -238,6 +238,14 @@ npm run prisma:migrate
 npx prisma migrate reset
 ```
 
+## For Maintainers
+
+The procedures a maintainer follows are written down as runbooks, so the project does not depend on one person's memory:
+
+- [Maintaining Idenplane](docs/docs/contributing/maintainers.mdx): who owns what ([`.github/CODEOWNERS`](.github/CODEOWNERS)), the branch rules, the accounts and secrets releases depend on, and the scheduled checks.
+- [Releasing](docs/docs/contributing/releasing.mdx): a server release step by step (version bump, `dev` → `main`, the tag, the workflows it starts, the GitHub release, the landing site), and the SDK releases.
+- [Upgrade and Rollback](docs/docs/operations/upgrade-and-rollback.mdx), [Backup and Restore](docs/docs/operations/backup-and-restore.mdx) and [Incident Response](docs/docs/operations/incident-response.mdx): running a self-hosted instance.
+
 ## Reporting Issues
 
 ### Bug Reports

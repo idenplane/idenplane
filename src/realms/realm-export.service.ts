@@ -602,8 +602,9 @@ export class RealmExportService {
         passwordAlgorithm: true,
         passwordChangedAt: true,
         userCredentials: {
-          where: { type: 'totp', verified: true },
+          where: { type: { in: ['totp', 'email'] }, verified: true },
           select: {
+            type: true,
             secretKey: true,
             algorithm: true,
             digits: true,
@@ -624,7 +625,11 @@ export class RealmExportService {
             : {}),
         };
       }
-      const totp = row.userCredentials[0];
+      const totp = row.userCredentials.find((c) => c.type === 'totp');
+      // Email codes as a second factor: a flag, the codes go to the email.
+      if (row.userCredentials.some((c) => c.type === 'email')) {
+        entry.emailOtp = true;
+      }
       if (totp) {
         let secret: string | null;
         try {
@@ -648,7 +653,7 @@ export class RealmExportService {
           });
         }
       }
-      if (entry.password || entry.totp) out.push(entry);
+      if (entry.password || entry.totp || entry.emailOtp) out.push(entry);
     }
     return out.sort(byKey((u) => u.username));
   }

@@ -116,6 +116,14 @@ Since 0.23.0 admin events are hash-chained per realm, in every realm: a changed,
 
 A key that signs for a bounded time limits what a leaked key can do. The next key is published a day before it signs, and the replaced key stays published until everything it signed has expired, so clients that select the key by its `kid` (as OpenID Connect requires) and SAML service providers that read the metadata see no change. Existing realms keep rotating by hand: a client that pinned the key would break. Turn it on with `PATCH /admin/realms/{realm}` and `{"signingKeyRotationDays": 90}` once no client pins the key. See the [key rotation guide](../guides/key-rotation.mdx).
 
+## Passkeys as a second factor
+
+| Setting              | Default for new realms | Before 0.27.0                         |
+| -------------------- | ---------------------- | ------------------------------------- |
+| `webAuthnMfaEnabled` | `true`                 | `false` (existing realms get `false`) |
+
+With it on, a user who registered a passkey or security key is asked for one (or another second factor) after the password, and it satisfies required MFA. Existing realms keep it off: their users may have registered passkeys for passwordless sign-in only, and would otherwise be asked for them after the password from the upgrade on. Turn it on with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. Email codes as a second factor (`emailMfaEnabled`) are off for every realm: they are weaker than an authenticator app or a security key. See the [MFA guide](../guides/mfa.mdx).
+
 ## Redirect URIs
 
 Since 0.11.0 redirect URIs and post-logout redirect URIs match **exactly** (RFC 9700, OAuth 2.1, ASVS 5.0 V10.4.1). The only exception is the port of a loopback IP redirect URI (`http://127.0.0.1/...`, `http://[::1]/...`), which may be any port for native apps (RFC 8252 §7.3). Fragments are refused.

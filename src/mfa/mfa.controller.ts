@@ -99,15 +99,16 @@ export class MfaController {
       this.webAuthn.countCredentials(userId, realm.id),
     ]);
     // `enabled`/`methods` are the second factors a sign-in asks for after
-    // the password. Passkeys are counted apart: they are a sign-in of their
-    // own (and a step-up), not a step after the password.
+    // the password: `totp`, `sms`, `email`, and `webauthn` when the realm
+    // counts passkeys as a second factor (webAuthnMfaEnabled). Passkeys are
+    // also counted apart: they are a sign-in of their own (and a step-up).
     return { enabled: methods.length > 0, methods, passkeys };
   }
 
   /**
-   * Full reset: every second factor (authenticator app, SMS phone), the
-   * recovery codes and, unless `keepPasskeys=true`, every passkey. Then the
-   * user is signed out everywhere.
+   * Full reset: every second factor (authenticator app, SMS phone, email
+   * codes), the recovery codes and, unless `keepPasskeys=true`, every
+   * passkey. Then the user is signed out everywhere.
    *
    * Passkeys go by default because this is the account-recovery action: a
    * passkey registered by whoever took the account over signs in on its
@@ -215,6 +216,29 @@ export class MfaController {
     // rejected because the key cannot prove interactive MFA verification.
     await this.requireAdminMfaStepUp(realm, req);
     await this.mfaService.disableTotp(userId);
+    await this.endSessions(realm, userId);
+  }
+
+  @Delete('email')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  @ApiOperation({
+    summary: "Turn off a user's email codes (second factor)",
+  })
+  @ApiResponse({ status: 204, description: 'Email codes turned off' })
+  @ApiResponse({
+    status: 401,
+    description: 'Unauthorized – MFA step-up required',
+  })
+  @ApiResponse({ status: 404, description: 'Not found' })
+  async resetEmail(
+    @CurrentRealm() realm: Realm,
+    @Param('userId') userId: string,
+    @Req() req: Request,
+  ) {
+    await this.assertUserInRealm(userId, realm);
+    // Same bar as a TOTP reset: it removes one of the user's second factors.
+    await this.requireAdminMfaStepUp(realm, req);
+    await this.mfaService.disableEmail(userId);
     await this.endSessions(realm, userId);
   }
 

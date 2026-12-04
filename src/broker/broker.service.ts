@@ -4,6 +4,8 @@ import {
   Logger,
   BadRequestException,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
@@ -27,6 +29,15 @@ import {
 import { LoginEventType } from '../events/event-types.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
 import { BrokerMappersService } from './broker-mappers.service.js';
+import {
+  LdapWriteService,
+  type CreatedLdapEntry,
+} from '../user-federation/ldap-write.service.js';
+import {
+  LDAP_ENTRY_ALREADY_EXISTS,
+  LdapOperationError,
+} from '../user-federation/ldap.client.js';
+import { serverText } from '../theme/server-messages.js';
 import {
   ResponseTooLargeError,
   safeGet,
@@ -75,6 +86,23 @@ export class FederatedLinkConflictException extends ConflictException {
         `Sign in with the ${providerName} account linked to it, or ask an administrator to remove the old link.`,
     );
     this.name = 'FederatedLinkConflictException';
+  }
+}
+
+/**
+ * A user's first sign-in through an identity provider, in a realm whose
+ * WRITABLE LDAP provider syncs registrations, that LDAP refused to create
+ * the entry for: no account is created. 409 when the directory already has
+ * the username, else 502. The user sees `message`.
+ */
+export class BrokeredUserNotCreatedException extends HttpException {
+  constructor(err: LdapOperationError) {
+    const taken = err.code === LDAP_ENTRY_ALREADY_EXISTS;
+    super(
+      serverText(taken ? 'msgAccountExists' : 'msgDirectoryUpdateFailed'),
+      taken ? HttpStatus.CONFLICT : HttpStatus.BAD_GATEWAY,
+    );
+    this.name = 'BrokeredUserNotCreatedException';
   }
 }
 
@@ -218,6 +246,7 @@ export class BrokerService {
     @Optional() private readonly events?: EventsService,
     @Optional() private readonly organizations?: OrganizationHomeRealmService,
     @Optional() private readonly mappers?: BrokerMappersService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /** The SAML side of the broker, for a `saml` provider. */
@@ -1173,17 +1202,51 @@ export class BrokerService {
       external.email?.split('@')[0] ??
       `${idp.alias}-${external.sub}`;
 
-    const user = await this.prisma.user.create({
-      data: {
-        realmId: realm.id,
-        username,
-        email: external.email,
-        emailVerified: idp.trustEmail && (external.emailVerified ?? false),
-        firstName: external.givenName,
-        lastName: external.familyName,
-        enabled: true,
-      },
-    });
+    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
+    // is created first (with no password: the user signs in through the
+    // provider) and the user linked to it, as for an admin or a sign-up;
+    // if LDAP refuses, no account is created.
+    let entry: CreatedLdapEntry | null = null;
+    if (this.ldapWrite) {
+      try {
+        entry = await this.ldapWrite.createEntry(realm.id, {
+          username,
+          email: external.email,
+          firstName: external.givenName,
+          lastName: external.familyName,
+        });
+      } catch (err) {
+        if (!(err instanceof LdapOperationError)) throw err;
+        this.logger.warn(
+          `First sign-in of '${username}' through '${idp.alias}' not written to LDAP: ${err.message}`,
+        );
+        throw new BrokeredUserNotCreatedException(err);
+      }
+    }
+
+    let user: User;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          realmId: realm.id,
+          username,
+          email: external.email,
+          emailVerified: idp.trustEmail && (external.emailVerified ?? false),
+          firstName: external.givenName,
+          lastName: external.familyName,
+          enabled: true,
+          ...(entry
+            ? {
+                federationLink: entry.federationId,
+                federationExternalId: entry.externalId,
+              }
+            : {}),
+        },
+      });
+    } catch (err) {
+      await entry?.undo();
+      throw err;
+    }
 
     await this.prisma.federatedIdentity.create({
       data: {

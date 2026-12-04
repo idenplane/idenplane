@@ -1,24 +1,26 @@
 ---
 id: mfa
 title: MFA Guide
-description: Complete guide to Multi-Factor Authentication (MFA) with TOTP and SMS in Idenplane
+description: Complete guide to Multi-Factor Authentication (MFA) with TOTP, security keys, SMS and email codes in Idenplane
 ---
 
 # MFA Guide
 
-Multi-Factor Authentication (MFA) adds an extra layer of security by requiring a second form of verification beyond passwords. Idenplane supports Time-based One-Time Passwords (TOTP) and one-time codes sent by text message (SMS) as second factors, with recovery codes for account recovery.
+Multi-Factor Authentication (MFA) adds an extra layer of security by requiring a second form of verification beyond passwords. Idenplane supports Time-based One-Time Passwords (TOTP), passkeys and security keys (WebAuthn), one-time codes sent by text message (SMS) and one-time codes sent by email as second factors, with recovery codes for account recovery.
 
 ## Supported Methods
 
 | Method | Description | Security Level |
 |--------|-------------|----------------|
+| [Security keys and passkeys](#security-keys-and-passkeys-webauthn) | A WebAuthn credential of the user (`webAuthnMfaEnabled`) | Highest |
 | [TOTP](#totp-setup) | Time-based 6-digit codes from authenticator apps (RFC 6238) | High |
 | [SMS](#sms-text-message-codes) | One-time codes sent to a verified phone number | Medium |
+| [Email codes](#email-codes) | One-time codes sent to the verified email address (`emailMfaEnabled`, off by default) | Low |
 | [Recovery Codes](#recovery-codes) | Backup codes for account recovery | Fallback |
 
-Passkeys (WebAuthn) are a separate sign-in method; they reach the highest ACR level, `urn:idenplane:acr:webauthn`.
+Passkeys (WebAuthn) are also a sign-in method of their own; a passkey sign-in reaches the highest ACR level, `urn:idenplane:acr:webauthn`.
 
-A user can have an authenticator app, a phone, or both. Every check that decides whether a sign-in needs a second factor counts any of them.
+A user can have any combination of these. Every check that decides whether a sign-in needs a second factor counts any of them.
 
 :::caution MFA Required for Admins
 Realm administrators may require MFA step-up verification for sensitive operations. API key authentication is not permitted for operations that require MFA verification.
@@ -146,6 +148,48 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
 :::tip
 Text messages can be intercepted, for example through SIM swapping, so SMS is weaker than an authenticator app or a passkey. Offer it for convenience, and encourage users to add an authenticator app for high-value accounts.
 :::
+
+---
+
+## Security keys and passkeys (WebAuthn)
+
+With `webAuthnMfaEnabled` on (and passkeys on, `webAuthnEnabled`), a user's passkeys and security keys count as a second factor after the password:
+
+- **Sign-in.** A user who registered one is asked for a second factor after the password. The second-factor page offers **Use security key**; the browser asks for one of the user's own credentials (the challenge is bound to this sign-in). A user who also has an authenticator app, a phone or email codes can switch between them. The ID token's `amr` is `["pwd", "hwk"]`, at the `urn:idenplane:acr:mfa` level. The security key needs JavaScript; without it the page offers the other factors.
+- **Required MFA.** In a realm (or organization) that requires MFA, a user with a passkey or security key already has a second factor: no TOTP enrolment is forced on them. In the account console, the last one cannot be removed while MFA is required and no other factor is left.
+- **Step-up.** `GET /realms/:realm/step-up/challenge?acr=urn:idenplane:acr:mfa` lists `webauthn` in `methods` and returns `webauthn_options`. Answer with `POST /realms/:realm/step-up/verify`, `"method": "webauthn"`, the `mfa_token`, and the assertion fields (`id`, `rawId`, `response`, `type`). A step-up to `urn:idenplane:acr:webauthn` works as before.
+- **Custom auth flows.** A `webauthn` step after a `password` step checks the identified user's own passkey, as before. When the flow must reach MFA and the user has no authenticator app or phone, the flow now uses the passkey for it instead of sending the user to enrol one.
+- **Lockout.** A failed security key counts towards the second-factor lockout like a wrong code.
+
+Users add and remove passkeys and security keys in the account console (**Passkeys**). Admins see them under the user's **Security** tab (and `webauthn` in `GET .../mfa/status` `methods`).
+
+`webAuthnMfaEnabled` is on for realms created from 0.27.0. Realms created before keep it off, so their users who registered a passkey for passwordless sign-in are not suddenly asked for it after their password: turn it on in **Realm settings → Security → WebAuthn** or with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. The token API's password grant cannot answer with a security key: a user whose only second factor is a security key answers `mfa_required` with a recovery code there, or uses the browser sign-in.
+
+---
+
+## Email codes
+
+A one-time code sent to the user's verified email address. Off for every realm (`emailMfaEnabled`); turn it on in **Realm settings → Security → Multi-Factor Authentication**. It needs email delivery for the realm.
+
+:::warning Email codes are weaker than TOTP and security keys
+Anyone who can read the user's mailbox can use the code, and a mailbox is often protected by the same password the code is meant to back up (or recovered through it). Codes also travel through mail servers in clear. Offer email codes only where users cannot use an authenticator app or a security key, never as the only factor for administrators or high-value accounts.
+:::
+
+- **Turning it on (user).** In the account console (**Email Codes → Turn On Email Codes**) the user confirms their password and enters a code sent to their verified address. In a realm that requires MFA, the enrolment page also offers **Get codes by email instead**. The user gets recovery codes with their first factor.
+- **Sign-in.** On the second-factor page the user presses **Send code** and enters the emailed code. `amr` is `["pwd", "otp"]` (RFC 8176 has no value for email), at the `urn:idenplane:acr:mfa` level.
+- **Step-up.** `methods` lists `email`. Call `POST /realms/:realm/step-up/email` with `{ "mfa_token": "…" }`, then `POST /realms/:realm/step-up/verify` with `"method": "email"` and the code as `otp`.
+- **Turning it off.** The user turns it off in the account console (with their password); an admin with `DELETE /admin/realms/{realm}/users/{id}/mfa/email` or the **Turn off email codes** button. Turning the realm setting off stops new enrolments; users who turned it on keep it, as with SMS.
+- **Custom auth flows** use their own `email_otp` step, unchanged.
+
+Protections (shared with the `email_otp` flow step):
+
+- **Short-lived and bound.** A code expires after 5 minutes and only answers the sign-in, step-up or enrolment it was sent for.
+- **Single use, hashed at rest.** Only a keyed hash of the code is stored; a correct code works once.
+- **Guess limits.** 5 guesses per code (across resends); 10 wrong guesses per user in 15 minutes block further codes.
+- **Sending limits.** A resend needs a 30-second wait; at most 5 codes per sign-in and 10 per user in 15 minutes.
+- **Lockout.** A wrong code at sign-in counts towards the second-factor lockout like a wrong authenticator code.
+
+The token API's password grant does not send email codes: a user whose only second factor is email codes answers `mfa_required` with a recovery code there.
 
 ---
 

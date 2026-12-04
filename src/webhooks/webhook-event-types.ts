@@ -55,6 +55,8 @@ const LOGIN_EVENT_DESCRIPTIONS: Record<LoginEventTypeValue, string | null> = {
   CLIENT_DELETE: 'A registered client deleted its registration',
   TOKEN_EXCHANGE: 'A client exchanged an access token (token exchange)',
   TOKEN_EXCHANGE_ERROR: 'A token exchange was refused',
+  UPDATE_CREDENTIAL: 'A user added a second factor',
+  REMOVE_CREDENTIAL: 'A user removed a second factor',
 };
 
 /** The webhook event type a login event is sent as. */
