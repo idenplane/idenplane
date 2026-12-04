@@ -18,11 +18,18 @@
 //
 // One check needs no rule: an SSTI (90035) instance whose alleged result
 // occurs in the proof page only inside hex hashes was not evaluated (see
-// ssti-hex-hash.mjs). It is listed in the summary, not failed.
+// ssti-hex-hash.mjs). Nor does a boolean-based SQL injection (40018)
+// instance raised on a 429 response, or whose "AND false" request, sent again
+// by zap_hooks.py, changes nothing (recorded in <report>-alert-responses.json;
+// see sqli-boolean.mjs). They are listed in the summary, not failed.
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isStoredAdditionCollision } from './stored-ssti-collision.mjs';
 import { isResultOnlyInsideHexHash } from './ssti-hex-hash.mjs';
+import {
+  isFalseConditionWithoutEffect,
+  isRaisedOnThrottledResponse,
+} from './sqli-boolean.mjs';
 
 const [dir, rulesFile, ...reports] = process.argv.slice(2);
 const ignore = new Set();
@@ -48,6 +55,18 @@ const out = ['## OWASP ZAP', ''];
 const failures = [];
 const accepted = new Map();
 const notEvaluated = [];
+const throttled = [];
+const noEffect = [];
+/** What zap_hooks.py recorded for a report; nothing if absent or unreadable. */
+function alertResponses(name) {
+  try {
+    return JSON.parse(
+      readFileSync(join(dir, `${name}-alert-responses.json`), 'utf8'),
+    );
+  } catch {
+    return [];
+  }
+}
 for (const name of reports) {
   const file = join(dir, `${name}.json`);
   if (!existsSync(file)) {
@@ -56,6 +75,7 @@ for (const name of reports) {
   }
   const report = JSON.parse(readFileSync(file, 'utf8'));
   const alerts = (report.site ?? []).flatMap((s) => s.alerts ?? []);
+  const responses = alertResponses(name);
   const open = [];
   for (const a of alerts) {
     if (ignore.has(a.pluginid)) continue;
@@ -65,6 +85,17 @@ for (const name of reports) {
         return false;
       if (a.pluginid === '90035' && isResultOnlyInsideHexHash(i)) {
         notEvaluated.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
+        return false;
+      }
+      if (a.pluginid === '40018' && isRaisedOnThrottledResponse(i, responses)) {
+        throttled.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
+        return false;
+      }
+      if (
+        a.pluginid === '40018' &&
+        isFalseConditionWithoutEffect(i, responses)
+      ) {
+        noEffect.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
         return false;
       }
       const acc = accepts.find(
@@ -125,6 +156,22 @@ if (notEvaluated.length) {
     '### Not evaluated: SSTI (90035) result found only inside hex hashes',
     '',
     ...notEvaluated.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
+    '',
+  );
+}
+if (throttled.length) {
+  out.push(
+    '### Not evaluated: SQL Injection (40018) raised on a throttled (429) response',
+    '',
+    ...throttled.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
+    '',
+  );
+}
+if (noEffect.length) {
+  out.push(
+    '### Not evaluated: SQL Injection (40018) whose false condition changed nothing when sent again',
+    '',
+    ...noEffect.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
     '',
   );
 }

@@ -1,0 +1,198 @@
+---
+id: incident-response
+title: Incident Response
+description: Runbook for security incidents on a self-hosted Idenplane instance - keep the evidence, rotate a leaked signing key, revoke admin API keys and sessions, replace the encryption key and run the re-encryption job, find the audit log and read the security-relevant logs.
+---
+
+# Incident Response
+
+What to do when a key, an admin credential or the server itself may be compromised. Every step uses the admin API with the static `ADMIN_API_KEY` (`x-admin-api-key` header), which keeps working when admin accounts and scoped keys are in doubt; each also has a place in the admin console. Replace `https://auth.example.com`, the realm names and the ids with yours.
+
+```bash
+BASE=https://auth.example.com
+H="x-admin-api-key: $ADMIN_API_KEY"
+```
+
+To report a vulnerability in Idenplane itself, see [`SECURITY.md`](https://github.com/idenplane/idenplane/blob/main/SECURITY.md).
+
+## 1. Keep the evidence first
+
+Before you change anything, copy the audit trail and the logs out of the instance. The clean-up jobs delete old events (login events after the realm's `eventsExpiration`, 7 days by default; admin events after `adminEventRetentionDays`), and a restart or a rollback loses container logs.
+
+```bash
+for REALM in master my-realm; do
+  curl -fsS -H "$H" "$BASE/admin/realms/$REALM/events/admin/export?format=json" > "admin-events-$REALM.json"
+  curl -fsS -H "$H" "$BASE/admin/realms/$REALM/events/login/export?format=json" > "login-events-$REALM.json"
+  curl -fsS -H "$H" "$BASE/admin/realms/$REALM/admin-events/verify" > "admin-events-verify-$REALM.json"
+done
+
+docker compose logs --no-color --no-log-prefix --timestamps app > app.log         # Docker Compose
+kubectl logs -n idenplane -l app.kubernetes.io/name=idenplane --all-containers \
+  --prefix --timestamps --tail=-1 > app.log                                         # Helm
+```
+
+Take a database dump as well ([Backup and Restore](./backup-and-restore.mdx#back-up)): it holds the events and the state at the time of the incident. Do not delete events (`DELETE /admin/realms/{realm}/events`) while you investigate.
+
+## 2. Rotate a leaked signing key
+
+Each realm signs its tokens and SAML responses with its own key. If a realm's private key may have leaked, make a new key current **and retire every other key at once**:
+
+```bash
+curl -fsS -X POST -H "$H" -H "Content-Type: application/json" \
+  -d '{"retirePrevious": true}' "$BASE/admin/realms/my-realm/keys/rotate"
+```
+
+The answer names the new `current` key and the `retired` ones, and the server logs `Realm my-realm: signing key rotated to …; retired at once: …. Tokens they signed no longer verify.` Rotating needs `super-admin` (the static key has it).
+
+What it does:
+
+- Every token signed by a retired key is refused everywhere, at once: userinfo, introspection, revocation, logout and the admin console. Applications get new tokens when their users sign in again.
+- Relying parties that cache the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) pick up the new key when they refetch it; check that they do.
+- SAML service providers that pinned the old certificate need the new metadata.
+- Admin console tokens are signed with the **master** realm's key. Rotating the master realm with `retirePrevious` therefore ends every admin console session.
+
+Check afterwards that the JWKS lists only the new `kid`:
+
+```bash
+curl -fsS "$BASE/realms/my-realm/protocol/openid-connect/certs" | jq -r '.keys[].kid'
+curl -fsS -H "$H" "$BASE/admin/realms/my-realm/keys"
+```
+
+Without a leak, rotate without `retirePrevious`: the previous key stays published until it is retired, so nothing signed with it breaks. [Signing Key Rotation](../guides/key-rotation.mdx) covers the schedule and the other keys.
+
+## 3. Revoke admin API keys and sessions
+
+### A scoped admin API key
+
+```bash
+curl -fsS -H "$H" "$BASE/admin/api-keys"                                  # every key, its scope and last use
+curl -fsS -X POST -H "$H" "$BASE/admin/api-keys/<key-id>/revoke"
+```
+
+A revoked key is refused at once (`401`), on every instance. Each refusal is logged (`Admin API key <id> (<name>) refused: <reason>`) and recorded as an admin event of the master realm. In the console: **Admin API Keys**. See [Scoped Admin API Keys](../security/scoped-admin-api-keys.md).
+
+### The static `ADMIN_API_KEY`
+
+It is configuration, not a database row: replace the value and restart. Every client that uses it must get the new one.
+
+```bash
+NEW=$(openssl rand -base64 32)
+
+# Docker Compose: set ADMIN_API_KEY=$NEW in .env, then
+docker compose up -d app
+
+# Helm, chart-generated keys Secret (the chart keeps the stored value on later upgrades)
+kubectl patch secret idenplane-keys -n idenplane --type merge -p "{\"stringData\":{\"ADMIN_API_KEY\":\"$NEW\"}}"
+kubectl rollout restart deploy/idenplane -n idenplane
+```
+
+With `secrets.existingSecret`, change the key in that Secret (or in the secret manager that writes it) instead.
+
+### An admin account
+
+For an admin whose password, second factor or device may be compromised, in the master realm:
+
+```bash
+ADMIN_ID=<the admin user's id>
+
+# End every session and every admin console token they hold, on every instance
+curl -fsS -X DELETE -H "$H" "$BASE/admin/realms/master/users/$ADMIN_ID/sessions"
+
+# Disable the account while you investigate (this also ends their sessions)
+curl -fsS -X PATCH -H "$H" -H "Content-Type: application/json" \
+  -d '{"enabled": false}' "$BASE/admin/realms/master/users/$ADMIN_ID"
+
+# Or remove their second factors, so they enrol again after a password reset (break-glass)
+curl -fsS -X DELETE -H "$H" "$BASE/admin/admin-accounts/$ADMIN_ID/mfa"
+```
+
+Ending a master realm user's sessions also records a revocation for their admin console tokens: every token issued before it is refused. To end **every** admin console session at once, rotate the master realm's signing key with `retirePrevious` (section 2).
+
+### End users
+
+```bash
+curl -fsS -X DELETE -H "$H" "$BASE/admin/realms/my-realm/users/<user-id>/sessions"    # all of one user's sessions
+curl -fsS -X DELETE -H "$H" "$BASE/admin/realms/my-realm/sessions/<session-id>"       # one session
+```
+
+Ending a user's sessions revokes their refresh tokens (offline ones included) and sends back-channel logout to the clients that registered for it.
+
+## 4. Replace the encryption key
+
+`WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT` encrypt every stored secret: signing keys, identity provider, LDAP and SMTP credentials, TOTP seeds and more. If they leaked **together with a database dump**, those secrets are exposed:
+
+1. Rotate the key without downtime: the new key is rolled out as decrypt-only, then swapped to active, and the old one becomes decrypt-only ([Secrets Encryption Keys → Rotating the key without downtime](../deployment/secrets-encryption-keys.md#rotating-the-key-without-downtime)).
+2. Run the re-encryption job until nothing is left under the old key:
+
+   ```bash
+   curl -fsS -X POST -H "$H" -H "Content-Type: application/json" -d '{"dryRun": true}' "$BASE/admin/secrets/reencrypt"
+   curl -fsS -X POST -H "$H" -H "Content-Type: application/json" -d '{"batchSize": 2000}' "$BASE/admin/secrets/reencrypt"
+   curl -fsS -H "$H" "$BASE/admin/secrets/reencrypt" | jq '.status, .result.remaining, .result.unreadable'
+   ```
+
+   Or from the server's container, without the admin API: `npm run secrets:reencrypt -- --batch-size 2000`. When `remaining` is empty, remove the old key from the configuration.
+3. Re-encrypting does not make a leaked secret secret again. The old key still opens the old dump, so **change the secrets themselves** at their source: rotate the realms' signing keys (section 2), the identity provider client secrets, LDAP bind passwords, SMTP and SMS provider credentials, and have TOTP users enrol again if their seeds matter.
+
+## 5. Where the audit log is
+
+| what | where | read it with |
+|---|---|---|
+| Admin changes (who changed what, with the request), hash-chained | table `admin_events`, per realm; recorded while the realm's `adminEventsEnabled` is on (the default). Admin API key events are always recorded, in the master realm | `GET /admin/realms/{realm}/admin-events`, `…/events/admin/export` (`format=json` or `csv`), console **Events → Admin events** |
+| Integrity of the admin events | the chain in `admin_events` and `admin_event_chains` | `GET /admin/realms/{realm}/admin-events/verify` ([Tamper-Evident Audit Trail](../guides/audit-trail.mdx)) |
+| Sign-ins, failures, token and logout events | table `login_events`; recorded while `eventsEnabled` is on (the default), kept `eventsExpiration` seconds (7 days by default) | `GET /admin/realms/{realm}/events?type=LOGIN_ERROR&dateFrom=…`, `…/events/login/export` |
+| Non-human identity activity | table `nhi_audit_logs` | `GET /admin/realms/{realm}/nhi/audit-logs` |
+| Upgrades and rollbacks | table `upgrade_audit_log` | `GET /admin/upgrade/audit` |
+| Re-encryption jobs | table `secrets_reencrypt_jobs` | `GET /admin/secrets/reencrypt` |
+| A copy outside the database | your SIEM, through audit log streams | `GET /admin/realms/{realm}/audit-streams` |
+
+An attacker with database access can rewrite these tables. The [audit log streams](../guides/audit-trail.mdx#anchoring-the-chain-outside-the-database), and the chain heads you recorded, are the copy they cannot reach: compare them with the database.
+
+## 6. Read the security-relevant logs
+
+The server writes one JSON object per line on stdout. The fields that matter:
+
+- `level`: `30` info, `40` warn, `50` error, `60` fatal. Security events are mostly `40`.
+- `msg`: the message; `context`: the part of the server that wrote it (`BruteForceService`, `AdminApiKeysService`, `RealmSigningKeysService`, …).
+- `req.id`, `req.method`, `req.url`, `res.statusCode` on access-log lines. `req.id` is the `x-request-id` your proxy sends, so a line can be matched with the proxy's log. With tracing on, `trace_id` leads to the trace ([Observability](../deployment/observability.md#logs)).
+
+Secrets do not reach the log: the `authorization` and `x-admin-api-key` headers, sensitive body fields, and tokens and codes in URLs are replaced with `[REDACTED]`.
+
+By default only failed requests get an access-log line (`LOG_ACCESS=errors`). While investigating, set `LOG_ACCESS=all` to log every request, and set it back afterwards: it costs throughput.
+
+```bash
+# The last day of logs, one JSON object per line
+docker compose logs --no-color --no-log-prefix --since 24h app > day.log                              # Docker Compose
+kubectl logs -n idenplane -l app.kubernetes.io/name=idenplane --since=24h --tail=-1 > day.log         # Helm
+
+# Warnings and errors (fromjson? skips the entrypoint's plain-text lines)
+jq -cR 'fromjson? | select(.level >= 40)' day.log
+
+# Lockouts and blocked addresses
+jq -rR 'fromjson? | select((.msg // "") | test("locked|blocked until")) | .msg' day.log
+
+# Refused admin API keys, signing key changes, refusals to start
+jq -rR 'fromjson? | select((.msg // "") | test("Admin API key .* refused|signing key|refusing to start")) | .msg' day.log
+
+# Everything about one request
+jq -cR 'fromjson? | select(.req.id == "<request id>")' day.log
+```
+
+Lines to look for:
+
+| message | meaning |
+|---|---|
+| `User … in realm … locked until … after … failed sign-ins` | an account lockout after repeated failures; `permanently locked after … lockout cycles` when it escalated |
+| `Sign-in from IP … in realm … blocked until …` | an address hit the per-IP limit: password guessing or credential stuffing |
+| `User … locked due to TOTP brute-force attempts` (or `WebAuthn`) | guessing a second factor |
+| `Admin API key … refused: …` | a scoped key used beyond its permissions or realms, after it was revoked or expired, or from an address it is not allowed from |
+| `Realm …: signing key rotated to …` / `signing key … retired` | a key change. If nobody on your side made it, someone has super-admin access |
+| `… refusing to start …` | the stored secrets and the configured keys do not match (a wrong key, or a restore without its key) |
+| access-log lines with status `401`/`403` in bursts | probing; group them by `req.url` and the client address your proxy logs |
+
+Sign-in failures are in `login_events` too (`LOGIN_ERROR`, with the IP address), which is often the faster place to search than the logs.
+
+## 7. Afterwards
+
+- Write down the timeline while it is fresh: what was exposed, from when to when, what you changed.
+- If the incident came from a vulnerability in Idenplane, report it privately ([`SECURITY.md`](https://github.com/idenplane/idenplane/blob/main/SECURITY.md)).
+- If you restored a backup, follow [Upgrade and Rollback → Check the result](./upgrade-and-rollback.mdx#5-check-the-result).

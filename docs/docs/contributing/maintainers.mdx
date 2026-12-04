@@ -1,0 +1,84 @@
+---
+id: maintainers
+title: Maintaining Idenplane
+description: What a maintainer needs to run the project without asking - who owns what, the branch rules, the accounts and secrets releases depend on, the scheduled checks, and the runbooks.
+---
+
+# Maintaining Idenplane
+
+Idenplane has one maintainer today ([`GOVERNANCE.md`](https://github.com/idenplane/idenplane/blob/main/GOVERNANCE.md)). This page, and the runbooks it links, are written so that a second maintainer, or the same one months later, can run the project from the repository alone. Everything here comes from the repository: the workflows, the scripts, the Helm chart and the docs.
+
+## Runbooks
+
+| task | runbook |
+|---|---|
+| Cut a server release, and the SDK releases | [Releasing](./releasing.mdx) |
+| Upgrade a self-hosted instance, and roll it back | [Upgrade and Rollback](../operations/upgrade-and-rollback.mdx) |
+| Back up an instance and restore it | [Backup and Restore](../operations/backup-and-restore.mdx) |
+| Respond to a leaked key, a compromised admin or another security incident | [Incident Response](../operations/incident-response.mdx) |
+| Handle a vulnerability report | [`SECURITY.md`](https://github.com/idenplane/idenplane/blob/main/SECURITY.md) |
+| Decide and record a breaking change | [`GOVERNANCE.md`](https://github.com/idenplane/idenplane/blob/main/GOVERNANCE.md), [`DECISIONS.md`](https://github.com/idenplane/idenplane/blob/main/DECISIONS.md) |
+
+## Who owns what
+
+[`.github/CODEOWNERS`](https://github.com/idenplane/idenplane/blob/dev/.github/CODEOWNERS) maps every area (the server in `src/` and `prisma/`, the admin console, the SDKs in `packages/`, the Terraform provider, the Helm chart, `.github/`, the docs and the migrations) to the maintainer, so GitHub asks him to review every pull request. The organization has no teams yet. When a second maintainer joins, create a team, put it on the areas they own, and update [`GOVERNANCE.md`](https://github.com/idenplane/idenplane/blob/main/GOVERNANCE.md).
+
+Pull requests are also opened by `idenplane-bot`, the project's bot account (it is exempt from the CLA check, like the maintainer).
+
+## Branch rules
+
+Two repository rulesets protect the long-lived branches. Read them with `gh api repos/idenplane/idenplane/rulesets`.
+
+| | `dev` ("Protect dev") | `main` ("Protect main") |
+|---|---|---|
+| Changes only through a pull request | yes | yes |
+| Approvals required | 1 | 1 |
+| Approval after the last push (the last pusher's own approval does not count) | yes | no |
+| Stale approvals dismissed on a new push | yes | yes |
+| Code owner review required | no | no |
+| Branch must be up to date with its base | yes | yes |
+| Deletion and force pushes | blocked | blocked |
+
+Required status checks, on both branches: `Lint & Unit Tests`, `E2E Tests`, `Docker Build`, `Docs Build`, `Admin UI Tests`, `Admin UI E2E Tests`, `Helm Chart`, `Helm install (kind)`, `SDK Integration Tests`, `CodeQL` and `PR hygiene`.
+
+Two consequences:
+
+- On `dev`, the account that pushed last cannot be the one that approves. That is why changes are pushed by `idenplane-bot` and approved by the maintainer.
+- Code owner review is off, so `CODEOWNERS` only requests reviews. If it is ever turned on, every pull request also needs an approval from an owner of the files it changes, and GitHub does not count an author's approval of their own pull request.
+
+The checks GitHub requires are a subset of CI. [`GOVERNANCE.md`](https://github.com/idenplane/idenplane/blob/main/GOVERNANCE.md#code-review-and-merging) asks for every job to be green, and a `cancelled` or `timed_out` job counts as red.
+
+## Accounts and secrets the releases depend on
+
+The publish workflows use these repository secrets. Their values are kept only in GitHub (and in the accounts they come from); never copy them anywhere else.
+
+| secret | used by | what it is |
+|---|---|---|
+| `DOCKERHUB_USERNAME`, `DOCKERHUB_TOKEN` | `docker-publish.yml` | the Docker Hub account that owns `islamawad/idenplane`, and an access token of that account (not its password) |
+| `MAVEN_CENTRAL_USERNAME`, `MAVEN_CENTRAL_PASSWORD` | `publish-java.yml`, `publish-android.yml` | a Central Portal user token |
+| `GPG_PRIVATE_KEY`, `GPG_PASSPHRASE` | `publish-java.yml`, `publish-android.yml` | the key that signs the Maven artifacts |
+| `LANDING_REPO_TOKEN` | `landing-version.yml` | a token for `idenplane/landing` only, with contents and pull requests read and write |
+| `SCORECARD_TOKEN` | `scorecard.yml` | a read-only fine-grained token for the OpenSSF Scorecard checks that the default token cannot run; optional (the workflow falls back to the default token) |
+
+npm (`idenplane-sdk`, `idenplane-mcp`, `idenplane-cli`, the framework SDKs) and PyPI (`idenplane`) use **trusted publishing**: no token is stored. Each package's settings on npmjs.com, and the `idenplane` project on PyPI (with the `pypi` environment), name this repository and the publish workflow. Docker images are signed keylessly with the workflow's own identity, so there is no signing key to keep either.
+
+The docs site is published by `docs-pages.yml` to GitHub Pages (`github-pages` environment, custom domain `docs.idenplane.com`).
+
+When a token expires, the workflow that needs it fails at its login step; the [release runbook](./releasing.mdx#4-the-workflows-the-tag-starts) says what to rerun.
+
+## Scheduled checks
+
+These run without anyone starting them. A red run is a task, even when no pull request caused it.
+
+| workflow | when (UTC) | what it guards |
+|---|---|---|
+| `dev-setup.yml` | Mondays 04:17 | the development setup on Linux, macOS and WSL |
+| `android-gradle-wrapper.yml` | Mondays 05:17 | the checksums of the Gradle wrapper jars |
+| `ios-sdk.yml` | Mondays 05:41 | the iOS SDK against the runner's current Xcode |
+| `dast-zap.yml` | Tuesdays 03:23 | the ZAP scan of a running server |
+| `restore-drill.yml` | Wednesdays 02:41 | an upgrade from the previous release, and a backup restored into a fresh database ([Upgrade and Rollback](../operations/upgrade-and-rollback.mdx#how-each-release-is-tested)) |
+| `conformance.yml` | Thursdays 04:09 | the OpenID Foundation conformance suite (basic and config test plans) |
+
+## After a promotion to `main`
+
+`check-dev-has-main.yml` runs on every push to `main` and fails when `main` has a change that `dev` does not, for example a fix merged into `main` directly. Then open a pull request `main` → `dev`, so the next feature branch starts from the released code.

@@ -233,6 +233,8 @@ The upgrade API above is optional. The usual upgrade is to start the new image o
 3. Start the new image with the **same** environment, in particular the same `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`. Client secrets, TOTP secrets and signing keys are stored encrypted with them, and a server started with different values refuses to start rather than misread them.
 4. Wait for `/health/ready`, then sign in.
 
+[Upgrade and Rollback](../operations/upgrade-and-rollback.mdx) is this procedure as a runbook for Docker Compose and Helm: pinning the image by digest, the checks afterwards, and the way back.
+
 ### How each release is tested
 
 The [`restore-drill.yml`](https://github.com/idenplane/idenplane/blob/main/.github/workflows/restore-drill.yml) workflow runs every week, and on every pull request that touches migrations or the backup code. It does exactly the procedure above:
