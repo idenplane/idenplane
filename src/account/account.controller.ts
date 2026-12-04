@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import {
   Controller,
   ForbiddenException,
@@ -1297,7 +1298,9 @@ export class AccountController {
           );
         }
       }
-      token = this.crypto.generateSecret(32);
+      // A random handle the emailed code is bound to (not a secret: the
+      // code is what proves the mailbox).
+      token = randomBytes(24).toString('base64url');
       res.cookie(EMAIL_MFA_SETUP_COOKIE, token, {
         httpOnly: true,
         secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
