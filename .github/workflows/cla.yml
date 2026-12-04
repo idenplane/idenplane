@@ -28,6 +28,12 @@ name: CLA
 ## every value that a pull request or comment controls from the event file or
 ## the API inside the script, never through ${{ }} expressions in `run:`.
 ## No third-party action runs with this token.
+##
+## Since 2026-12-02 GitHub blocks pull_request_target in public repositories
+## unless an Actions policy allows it; a blocked run ends in startup_failure
+## with no jobs. This repository needs a policy (Settings > Actions >
+## Policies) that allows the pull_request_target and issue_comment events for
+## this file only (.github/workflows/cla.yml).
 
 on:
   pull_request_target:
