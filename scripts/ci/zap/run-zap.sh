@@ -81,7 +81,8 @@ fi
 if [ "$SCAN" = api ] || [ "$SCAN" = all ]; then
   ci_node "$NET" "$OUT_DIR" zap/prepare-openapi.mjs -e IDENPLANE_URL=http://zap-app:3000
   # zap_hooks.py records the status of the responses SQL Injection alerts
-  # were raised on, which the JSON report lacks (see sqli-throttled.mjs).
+  # were raised on, which the JSON report lacks, and sends boolean-based
+  # ones again (see sqli-boolean.mjs).
   zap api \
     -v "$CI_DIR/zap/zap_hooks.py:/zap/zap_hooks.py:ro" -e ZAP_ALERT_RESPONSES=/zap/wrk/api-alert-responses.json \
     -e ZAP_AUTH_HEADER=x-admin-api-key -e ZAP_AUTH_HEADER_VALUE="$ADMIN_API_KEY" -e ZAP_AUTH_HEADER_SITE=zap-app \
