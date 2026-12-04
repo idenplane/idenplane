@@ -34,16 +34,18 @@ import {
   type ExtensionChanges,
 } from './scim-attribute-mappings.js';
 import { ScimFilterParserService } from './filter-parser.service.js';
-import { ScimException, scimBadRequest, scimConflict } from './scim-errors.js';
+import {
+  ScimException,
+  scimBadRequest,
+  scimConflict,
+  scimLdapFailed,
+} from './scim-errors.js';
 import {
   LdapWriteService,
   type CreatedLdapEntry,
   type LdapUndo,
+  type ProfileChanges,
 } from '../user-federation/ldap-write.service.js';
-import {
-  LDAP_ENTRY_ALREADY_EXISTS,
-  LdapOperationError,
-} from '../user-federation/ldap.client.js';
 import {
   normalizePagination,
   projectResource,
@@ -108,25 +110,18 @@ interface MappedChanges {
   /** The user's language, when a mapping sets it. */
   locale?: string;
   /** Custom attribute values to store; `null` removes the value. */
-  attributes: Array<{ attributeId: string; value: string | null }>;
+  attributes: Array<{
+    attributeId: string;
+    /** The attribute's name, as LDAP attribute mappers name it. */
+    name: string;
+    value: string | null;
+  }>;
 }
 
 /** A password ready to store: checked against the realm policy, hashed. */
 interface PreparedPassword {
   hash: string;
   historyCount: number;
-}
-
-/**
- * An LDAP write-back failure as a SCIM error: 409 uniqueness when the
- * directory has the entry already, else 502; nothing was changed.
- */
-function scimLdapFailed(err: unknown): unknown {
-  if (!(err instanceof LdapOperationError)) return err;
-  const detail = `${err.message}; the change was not made`;
-  return err.code === LDAP_ENTRY_ALREADY_EXISTS
-    ? scimConflict(detail)
-    : new ScimException(502, undefined, detail);
 }
 
 @Injectable()
@@ -188,6 +183,9 @@ export class ScimUsersService {
             email: next.email,
             firstName: next.firstName,
             lastName: next.lastName,
+            custom: Object.fromEntries(
+              mapped.attributes.map(({ name, value }) => [name, value]),
+            ),
           },
           next.password,
         )) ?? null;
@@ -369,7 +367,7 @@ export class ScimUsersService {
       'put',
     );
 
-    await this.write(realm, existing, next, 'put', mapped.locale);
+    await this.write(realm, existing, next, 'put', mapped);
     await this.writeMappedAttributes(existing.id, mapped.attributes);
 
     await this.eventsService.recordAdminEvent({
@@ -420,7 +418,7 @@ export class ScimUsersService {
       { extension: taken.extension },
       'patch',
     );
-    await this.write(realm, user, next, 'patch', mapped.locale);
+    await this.write(realm, user, next, 'patch', mapped);
     await this.writeMappedAttributes(user.id, mapped.attributes);
 
     // Log event
@@ -511,10 +509,11 @@ export class ScimUsersService {
     },
     next: ScimUserState,
     verb: 'put' | 'patch',
-    locale?: string,
+    mapped: MappedChanges = { attributes: [] },
   ): Promise<void> {
     const current = stateOf(existing);
     const data: Prisma.UserUpdateInput = {};
+    const { locale } = mapped;
     if (locale !== undefined && locale !== (existing.locale ?? null)) {
       data.locale = locale;
     }
@@ -561,8 +560,11 @@ export class ScimUsersService {
       data.passwordChangedAt = new Date();
     }
 
-    // LDAP first (the password, then a rename where the provider syncs
-    // registrations); if LDAP refuses, nothing changes here.
+    // LDAP first: the password, a rename where the provider syncs
+    // registrations, then the changed values the provider's attribute
+    // mappers map (names, email, mapped custom attributes), as the admin
+    // API writes them. If LDAP refuses, nothing changes here (a rename
+    // already made is undone).
     let renamed: LdapUndo | null = null;
     if (existing.federationLink && this.ldapWrite) {
       const ref = {
@@ -571,12 +573,27 @@ export class ScimUsersService {
         federationLink: existing.federationLink,
         federationExternalId: existing.federationExternalId ?? null,
       };
+      const fields: NonNullable<ProfileChanges['fields']> = {};
+      for (const key of ['email', 'firstName', 'lastName'] as const) {
+        if (data[key] !== undefined) fields[key] = next[key];
+      }
+      const custom = await this.changedAttributes(
+        existing.id,
+        mapped.attributes,
+      );
       try {
         if (ldapPassword) await this.ldapWrite.writePassword(ref, ldapPassword);
         if (data.username !== undefined) {
           renamed = await this.ldapWrite.renameEntry(ref, next.username);
         }
+        if (Object.keys(fields).length || Object.keys(custom).length) {
+          await this.ldapWrite.writeProfile(
+            renamed ? { ...ref, username: next.username } : ref,
+            { fields, custom },
+          );
+        }
       } catch (err) {
+        await renamed?.undo();
         throw scimLdapFailed(err);
       }
     }
@@ -733,7 +750,10 @@ export class ScimUsersService {
             where: { realmId: realm.id, name: { in: names } },
           });
     const attributeByName = new Map(attributes.map((a) => [a.name, a]));
-    const attributeValues = new Map<string, string | null>();
+    const attributeValues = new Map<
+      string,
+      { name: string; value: string | null }
+    >();
     let localeRealm:
       { defaultLocale: string; supportedLocales: string[] } | null | undefined;
 
@@ -749,7 +769,9 @@ export class ScimUsersService {
           continue;
         }
         if (value === null) {
-          if (verb !== 'create') attributeValues.set(attribute.id, null);
+          if (verb !== 'create') {
+            attributeValues.set(attribute.id, { name: attribute.name, value });
+          }
           continue;
         }
         const problem = attributeValueProblem(
@@ -764,7 +786,7 @@ export class ScimUsersService {
             `"${mapping.scimAttribute}" (mapped to ${target.name}): ${problem}`,
           );
         }
-        attributeValues.set(attribute.id, value);
+        attributeValues.set(attribute.id, { name: attribute.name, value });
         continue;
       }
       if (value === null) continue;
@@ -802,11 +824,34 @@ export class ScimUsersService {
         }
       }
     }
-    changes.attributes = [...attributeValues].map(([attributeId, value]) => ({
-      attributeId,
-      value,
-    }));
+    changes.attributes = [...attributeValues].map(
+      ([attributeId, { name, value }]) => ({ attributeId, name, value }),
+    );
     return changes;
+  }
+
+  /**
+   * The mapped custom attribute values that differ from the user's stored
+   * ones, by attribute name (null removes one): what LDAP is sent.
+   */
+  private async changedAttributes(
+    userId: string,
+    attributes: MappedChanges['attributes'],
+  ): Promise<Record<string, string | null>> {
+    if (attributes.length === 0) return {};
+    const stored = await this.prisma.userAttribute.findMany({
+      where: {
+        userId,
+        attributeId: { in: attributes.map((a) => a.attributeId) },
+      },
+      select: { attributeId: true, value: true },
+    });
+    const current = new Map(stored.map((a) => [a.attributeId, a.value]));
+    const changed: Record<string, string | null> = {};
+    for (const { attributeId, name, value } of attributes) {
+      if ((current.get(attributeId) ?? null) !== value) changed[name] = value;
+    }
+    return changed;
   }
 
   /** Stores (or, for null, removes) the custom attribute values mapped. */

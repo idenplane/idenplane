@@ -57,6 +57,8 @@ function setup(
   mapped: {
     mappings?: Array<Record<string, unknown>>;
     attributes?: Array<Record<string, unknown>>;
+    /** The user's stored custom attribute values. */
+    values?: Array<{ attributeId: string; value: string }>;
   } = {},
 ) {
   let stored: Record<string, unknown> = { ...user };
@@ -95,6 +97,7 @@ function setup(
       findMany: jest.fn(() => Promise.resolve(mapped.attributes ?? [])),
     },
     userAttribute: {
+      findMany: jest.fn(() => Promise.resolve(mapped.values ?? [])),
       upsert: jest.fn((args: unknown) => Promise.resolve(args)),
       deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
@@ -691,6 +694,127 @@ describe('ScimUsersService and a WRITABLE LDAP provider', () => {
     writePassword: jest.fn().mockResolvedValue(true),
     renameEntry: jest.fn().mockResolvedValue(null),
     createEntry: jest.fn().mockResolvedValue(null),
+    writeProfile: jest.fn().mockResolvedValue(true),
+  });
+
+  it('writes changed names and email to LDAP before saving them', async () => {
+    const ldapWrite = ldap();
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    await service.patch(
+      realm,
+      'user-1',
+      ops([
+        { op: 'replace', path: 'name.givenName', value: 'Janet' },
+        { op: 'replace', path: 'title', value: 'Engineer' },
+      ]),
+    );
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ref, {
+      fields: { firstName: 'Janet' },
+      custom: {},
+    });
+    expect(ldapWrite.writeProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.user.update.mock.invocationCallOrder[0],
+    );
+
+    // A PUT clearing the email removes it in LDAP too.
+    ldapWrite.writeProfile.mockClear();
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      name: { givenName: 'Janet', familyName: 'Doe' },
+    });
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ref, {
+      fields: { email: null },
+      custom: {},
+    });
+  });
+
+  it('sends LDAP nothing when the profile is unchanged', async () => {
+    const ldapWrite = ldap();
+    const { service } = setup(federated(), {}, ldapWrite);
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      name: { givenName: 'Jane', familyName: 'Doe' },
+      emails: [{ value: 'jdoe@example.com', primary: true }],
+    });
+    expect(ldapWrite.writeProfile).not.toHaveBeenCalled();
+  });
+
+  it('changes nothing when LDAP refuses the profile (502), and undoes a rename', async () => {
+    const ldapWrite = ldap();
+    const undo = jest.fn().mockResolvedValue(undefined);
+    ldapWrite.renameEntry.mockResolvedValue({ undo });
+    ldapWrite.writeProfile.mockRejectedValue(
+      new LdapOperationError(
+        'write',
+        'object class violation (LDAP result 65)',
+        65,
+      ),
+    );
+    const { service, prisma } = setup(federated(), {}, ldapWrite);
+    const refused = await scimErrorOf(
+      service.patch(
+        realm,
+        'user-1',
+        ops([
+          { op: 'replace', path: 'userName', value: 'jane.doe' },
+          { op: 'replace', path: 'name.familyName', value: 'Smith' },
+        ]),
+      ),
+    );
+    expect(refused.status).toBe(502);
+    expect(refused.detail).toContain('object class violation');
+    // Written as the renamed entry.
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(
+      { ...ref, username: 'jane.doe' },
+      expect.anything(),
+    );
+    expect(undo).toHaveBeenCalled();
+    expect(prisma.user.update).not.toHaveBeenCalled();
+  });
+
+  it('writes the mapped custom attributes that changed', async () => {
+    const ldapWrite = ldap();
+    const department = {
+      id: 'attr-dept',
+      name: 'department',
+      displayName: 'Department',
+      type: 'text',
+      options: null,
+    };
+    const costCenter = { ...department, id: 'attr-cc', name: 'costCenter' };
+    const { service, prisma } = setup(federated(), {}, ldapWrite, {
+      mappings: [
+        {
+          scimAttribute: `${ENTERPRISE}:department`,
+          idenplaneAttribute: 'attributes.department',
+        },
+        {
+          scimAttribute: `${ENTERPRISE}:costCenter`,
+          idenplaneAttribute: 'attributes.costCenter',
+        },
+      ],
+      attributes: [department, costCenter],
+      values: [
+        { attributeId: 'attr-dept', value: 'Sales' },
+        { attributeId: 'attr-cc', value: 'CC-1' },
+      ],
+    });
+    await service.update(realm, 'user-1', {
+      schemas: [],
+      userName: 'jdoe',
+      name: { givenName: 'Jane', familyName: 'Doe' },
+      emails: [{ value: 'jdoe@example.com', primary: true }],
+      [ENTERPRISE]: { department: 'Support', costCenter: 'CC-1' },
+    } as never);
+    expect(ldapWrite.writeProfile).toHaveBeenCalledWith(ref, {
+      fields: {},
+      custom: { department: 'Support' },
+    });
+    expect(ldapWrite.writeProfile.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.userAttribute.upsert.mock.invocationCallOrder[0],
+    );
   });
 
   it('sets a PATCHed password in LDAP, never as a local hash, and signs the user out', async () => {
