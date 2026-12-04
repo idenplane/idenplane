@@ -1,0 +1,192 @@
+---
+id: upgrade-and-rollback
+title: Upgrade and Rollback
+description: Runbook for upgrading a self-hosted Idenplane instance on Docker Compose or Helm - back up, pin the image by digest, let the migrations run at startup, check the result, and roll back by restoring the dump with the previous image.
+---
+
+# Upgrade and Rollback
+
+The usual upgrade replaces the image: the new container runs the pending database migrations when it starts, then serves. This page is that procedure as a runbook, for Docker Compose and for the Helm chart, with the checks afterwards and the way back.
+
+The optional [upgrade API](../deployment/upgrading.mdx) automates the same steps from inside the server, with an automatic restore. The way back is the same in both cases: **a database dump taken before the upgrade, and the previous image.**
+
+The examples move from `0.26.0` to `0.27.0`, use the Compose service names of [`docker-compose.production.yml`](https://github.com/idenplane/idenplane/blob/main/docker-compose.production.yml) (`app`, `db`) and a Helm release named `idenplane` in the namespace `idenplane`. Adjust them to yours.
+
+## Before you start
+
+1. **Read every _Before you upgrade_ section** between your version and the target in the [CHANGELOG](https://github.com/idenplane/idenplane/blob/main/CHANGELOG.md), not only the target's. It lists the migrations and anything to do before or after, such as a release that needs every old instance stopped first (the Helm chart's `strategy.type=Recreate`).
+2. **Note the running version**, for the way back:
+
+   ```bash
+   # The server's own answer: version, last migration, pending migrations
+   curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" https://auth.example.com/admin/system/version
+
+   # Docker Compose: the image the app runs
+   docker compose images app
+
+   # Helm: the release history and the image
+   helm history idenplane -n idenplane
+   kubectl get deploy idenplane -n idenplane -o jsonpath='{.spec.template.spec.containers[0].image}{"\n"}'
+   ```
+
+3. **Plan a window.** Migrations run before the server starts serving. Most add tables and columns and take seconds. A rolling update (the Helm `values.production.yaml`) has old and new pods running side by side for a moment, which is fine unless the CHANGELOG says otherwise.
+
+## 1. Back up
+
+Take a custom-format dump of the whole database, and check that it can be read, before you change anything. [Backup and Restore](./backup-and-restore.mdx) has the details; the short version:
+
+```bash
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+
+# Docker Compose
+docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "idenplane-$STAMP.dump"
+docker compose exec -T db pg_restore -l < "idenplane-$STAMP.dump" | head
+
+# Helm, bundled PostgreSQL
+kubectl exec -n idenplane idenplane-postgresql-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" pg_dump -h 127.0.0.1 -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > "idenplane-$STAMP.dump"
+kubectl exec -i -n idenplane idenplane-postgresql-0 -- pg_restore -l < "idenplane-$STAMP.dump" | head
+
+# External or managed PostgreSQL (client major version >= server major version)
+pg_dump -Fc "$DATABASE_URL" -f "idenplane-$STAMP.dump"
+pg_restore -l "idenplane-$STAMP.dump" | head
+```
+
+`pg_restore -l` lists the dump's contents. An error, or an empty list, means the dump is not usable: stop here. Keep the dump with the encryption keys it needs ([what to keep together](./backup-and-restore.mdx#what-to-keep-together)), off the host.
+
+## 2. Pin the new image by digest
+
+A tag can move; a digest cannot. Resolve the release's tag to its digest once, check it, and deploy the digest, so every instance, every restart and the rollback all run exactly the image you checked:
+
+```bash
+V=0.27.0
+DIGEST=$(docker buildx imagetools inspect "islamawad/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest)
+echo "$DIGEST"
+```
+
+The same digest is in `idenplane-$V-image-digests.txt`, attached to the [GitHub release](https://github.com/idenplane/idenplane/releases). [Verifying Releases](../security/verify-releases.md) checks its signature with `cosign verify`; do that before you deploy it.
+
+Write down the digest of the image you are leaving too: it is your way back.
+
+## 3. Upgrade
+
+### Docker Compose
+
+Set the image with its digest on the `app` service (in `docker-compose.production.yml` it is `islamawad/idenplane:latest`):
+
+```yaml
+services:
+  app:
+    image: islamawad/idenplane:0.27.0@sha256:<digest>
+```
+
+```bash
+docker compose pull app
+docker compose up -d app
+docker compose logs -f app
+```
+
+`up -d` stops the old container and starts the new one with the same environment. Keep the environment as it was, in particular `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`: the stored secrets are encrypted with them, and a server started with other values refuses to start. Running several app containers? Stop all of them before the new one starts, unless the CHANGELOG says a rolling update is fine.
+
+### Helm
+
+The chart is not published to a Helm repository; upgrade from a checkout of the release tag, so the chart matches the image:
+
+```bash
+git fetch --tags && git checkout v0.27.0
+helm upgrade idenplane ./helm/idenplane -n idenplane \
+  --values my-values.yaml \
+  --set image.tag="0.27.0@sha256:<digest>"
+kubectl rollout status deploy/idenplane -n idenplane --timeout=10m
+```
+
+`image.tag` defaults to the chart's `appVersion`; giving it as `tag@digest` pins the digest. Add `--set strategy.type=Recreate` when the CHANGELOG says the release needs every old pod stopped first. The startup probe allows five minutes for the migrations; a release whose notes say they take longer says so.
+
+## 4. Migrations run at startup
+
+The image's entrypoint (`docker-entrypoint.sh`) runs `prisma migrate deploy` before the server starts, and the server does not start if it fails. In the logs:
+
+```
+Running Prisma migrations...
+… migrations found in prisma/migrations
+Applying migration `20270305090000_idp_mapper_claim_value_regex`
+All migrations have been successfully applied.
+Starting Idenplane...
+…
+Database schema is up to date.
+```
+
+Each migration runs once; every later start finds nothing to apply. With several replicas starting at once, Prisma takes an advisory lock so only one of them applies a migration.
+
+When the database needs different TLS settings for the migration than for the server, set `DATABASE_MIGRATION_URL`; otherwise the entrypoint derives it from `DATABASE_URL`.
+
+## 5. Check the result
+
+```bash
+BASE=https://auth.example.com
+REALM=master
+
+curl -fsS "$BASE/health/ready"                                     # database, memory and Redis: "status":"ok"
+curl -fsS "$BASE/realms/$REALM/.well-known/openid-configuration" | jq -r .issuer
+curl -fsS "$BASE/realms/$REALM/protocol/openid-connect/certs" | jq -r '.keys[].kid'
+curl -fsS -H "x-admin-api-key: $ADMIN_API_KEY" "$BASE/admin/system/version"
+```
+
+- `/health/ready` answers `200` only when the database (and Redis, if configured) answers.
+- The discovery document's `issuer` is unchanged, and the JWKS lists the same `kid`s as before the upgrade: tokens issued before it still verify.
+- `/admin/system/version` reports the new `version`, the last migration as `schemaVersion`, and `"databaseUpToDate": true` with no `pendingMigrations`.
+
+Then the migrations themselves. Every migration is applied and none failed or was rolled back:
+
+```sql
+-- the newest ones
+SELECT migration_name, finished_at FROM _prisma_migrations ORDER BY started_at DESC LIMIT 5;
+
+-- must return no rows
+SELECT migration_name, started_at, logs FROM _prisma_migrations
+ WHERE finished_at IS NULL OR rolled_back_at IS NOT NULL;
+```
+
+Run them with `docker compose exec db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'`, `kubectl exec -it -n idenplane idenplane-postgresql-0 -- sh -c 'PGPASSWORD="$POSTGRES_PASSWORD" psql -h 127.0.0.1 -U "$POSTGRES_USER" "$POSTGRES_DB"'`, or `psql "$DATABASE_URL"`.
+
+And the logs: no `error` lines (`"level":50` and above) since the start, and the start messages you expect.
+
+```bash
+docker compose logs --since 15m app | grep -E '"level":(50|60)'
+kubectl logs deploy/idenplane -n idenplane --since=15m | grep -E '"level":(50|60)'
+```
+
+Finally, sign in to the admin console and to one application.
+
+## Rolling back
+
+**Migrations are forward-only.** Idenplane ships no down migrations, and `prisma migrate deploy` only ever applies new ones. An older server started on a newer schema is not tested and is not supported: it may fail on a column it does not know, or write data the new version would not. So going back means going back to the database **as it was before the upgrade**, with the image that matched it:
+
+1. **Stop every instance** of the new version.
+
+   ```bash
+   docker compose stop app
+   kubectl scale deploy/idenplane -n idenplane --replicas=0
+   ```
+
+2. **Restore the pre-upgrade dump into an empty database.** Restore into a freshly created database rather than over the upgraded one: `pg_restore --clean` drops only what is in the dump, so tables the new version's migrations created would stay behind, and the next upgrade would trip over them. [Backup and Restore](./backup-and-restore.mdx#restore) has the commands for each setup.
+3. **Start the previous image, by its digest**, with the same environment and keys:
+
+   ```bash
+   # Docker Compose: set image: islamawad/idenplane:0.26.0@sha256:<previous digest>, then
+   docker compose up -d app
+
+   # Helm: from a checkout of the previous tag
+   git checkout v0.26.0
+   helm upgrade idenplane ./helm/idenplane -n idenplane --values my-values.yaml \
+     --set image.tag="0.26.0@sha256:<previous digest>"
+   ```
+
+4. **Check** as in step 5. `_prisma_migrations` now ends with the previous release's last migration.
+
+Everything written between the upgrade and the restore is lost: sign-ins, sessions, users and changes made in that window. Users signed in since then sign in again. To keep that window short, check right after the upgrade, and decide quickly.
+
+`helm rollback` alone is **not** a rollback: it restores the previous Deployment, but not the database, so the previous image would start on the upgraded schema. Use it only together with the restore above.
+
+## How each release is tested
+
+The weekly `restore-drill.yml` workflow (also run on every pull request that touches migrations or the backup code) does this procedure: [`scripts/ci/upgrade-test.sh`](https://github.com/idenplane/idenplane/blob/main/scripts/ci/upgrade-test.sh) upgrades the previous release's image to the new one on the same database and keys and checks the migrations, sign-in, TOTP, client secrets, refresh tokens and signing keys; [`scripts/ci/restore-drill.sh`](https://github.com/idenplane/idenplane/blob/main/scripts/ci/restore-drill.sh) restores a `pg_dump -Fc` into a fresh PostgreSQL and checks the same. [Upgrading](../deployment/upgrading.mdx#how-each-release-is-tested) shows how to run the upgrade test against your own versions.

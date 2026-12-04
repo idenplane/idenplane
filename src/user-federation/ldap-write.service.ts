@@ -430,6 +430,71 @@ export class LdapWriteService {
     };
   }
 
+  /**
+   * Several membership changes of the realm group `groupName` at once (a
+   * SCIM group request), each written as `writeGroupMembership` writes it.
+   * A provider none of whose group mappers reads the group is asked once,
+   * not once per user. When one change fails, those already made are
+   * undone and the error is thrown. Returns null when nothing was written.
+   */
+  async writeGroupMemberships(
+    changes: Array<{ user: FederatedUserRef; operation: 'add' | 'remove' }>,
+    groupName: string,
+  ): Promise<LdapUndo | null> {
+    const done: LdapUndo[] = [];
+    const undo = async () => {
+      for (const change of [...done].reverse()) await change.undo();
+    };
+    const managed = new Map<string, boolean>();
+    try {
+      for (const { user, operation } of changes) {
+        const link = user.federationLink;
+        if (!link) continue;
+        if (!managed.has(link)) {
+          managed.set(link, await this.managesGroup(user, groupName));
+        }
+        if (!managed.get(link)) continue;
+        const written = await this.writeGroupMembership(
+          user,
+          groupName,
+          operation,
+        );
+        if (written) done.push(written);
+      }
+    } catch (err) {
+      await undo();
+      throw err;
+    }
+    return done.length ? { undo } : null;
+  }
+
+  /**
+   * Whether a group mapper of the user's WRITABLE provider reads an LDAP
+   * group into the realm group `groupName`.
+   */
+  private async managesGroup(
+    user: FederatedUserRef,
+    groupName: string,
+  ): Promise<boolean> {
+    const federation = await this.writableProvider(user);
+    if (!federation) return false;
+    const configs = groupMapperConfigs(federation);
+    if (!configs.length) return false;
+    const client = createLdapClient(this.crypto, federation);
+    for (const config of configs) {
+      const groups = await client.findGroups({
+        groupsDn: config.groupsDn,
+        groupObjectClass: config.groupObjectClass,
+        groupsFilter: config.groupsFilter,
+        nameAttr: config.groupNameLdapAttr,
+        name: groupName,
+        attributes: [config.groupNameLdapAttr],
+      });
+      if (groups.length) return true;
+    }
+    return false;
+  }
+
   /** The user's WRITABLE provider, when it has syncRegistrations on. */
   private async managingProvider(
     user: FederatedUserRef,

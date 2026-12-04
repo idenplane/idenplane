@@ -3,12 +3,26 @@
  * Implements RFC 7644 Section 3.3 - Group Operations
  */
 
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsService } from '../events/events.service.js';
 import { ScimFilterParserService } from './filter-parser.service.js';
-import { planGroupPatch, memberIds, externalIdValue } from './group-patch.js';
-import { scimBadRequest, scimConflict } from './scim-errors.js';
+import {
+  planGroupPatch,
+  memberIds,
+  externalIdValue,
+  type GroupMemberStep,
+} from './group-patch.js';
+import { scimBadRequest, scimConflict, scimLdapFailed } from './scim-errors.js';
+import {
+  LdapWriteService,
+  type LdapUndo,
+} from '../user-federation/ldap-write.service.js';
 import {
   normalizePagination,
   projectResource,
@@ -66,6 +80,7 @@ export class ScimGroupsService {
     private readonly prisma: PrismaService,
     private readonly eventsService: EventsService,
     private readonly filterParser: ScimFilterParserService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
@@ -83,13 +98,28 @@ export class ScimGroupsService {
 
     await this.assertNameFree(realmId, null, null, name);
 
-    const { group, added } = await this.prisma.$transaction(async (tx) => {
-      const created = await tx.group.create({
-        data: { realmId, name, description: name, scimExternalId: externalId },
+    const ldap = await this.writeMemberships(realmId, null, name, [
+      { kind: 'add', userIds: members },
+    ]);
+    let created: { group: { id: string }; added: Set<string> };
+    try {
+      created = await this.prisma.$transaction(async (tx) => {
+        const group = await tx.group.create({
+          data: {
+            realmId,
+            name,
+            description: name,
+            scimExternalId: externalId,
+          },
+        });
+        await addMembers(tx, realmId, group.id, members);
+        return { group, added: await memberSet(tx, group.id) };
       });
-      await addMembers(tx, realmId, created.id, members);
-      return { group: created, added: await memberSet(tx, created.id) };
-    });
+    } catch (err) {
+      await ldap?.undo();
+      throw err;
+    }
+    const { group, added } = created;
 
     // Log SCIM provisioning event
     await this.eventsService.recordAdminEvent({
@@ -214,15 +244,28 @@ export class ScimGroupsService {
 
     await this.assertNameFree(realmId, existing.id, existing.name, name);
 
-    const change = await this.prisma.$transaction(async (tx) => {
-      const before = await memberSet(tx, existing.id);
-      await tx.group.update({
-        where: { id: existing.id },
-        data: { name, description: name, scimExternalId: externalId },
+    // LDAP first, under the name the directory knows the group by.
+    const ldap = await this.writeMemberships(
+      realmId,
+      existing.id,
+      existing.name,
+      [{ kind: 'set', userIds: members }],
+    );
+    let change: { before: Set<string>; after: Set<string> };
+    try {
+      change = await this.prisma.$transaction(async (tx) => {
+        const before = await memberSet(tx, existing.id);
+        await tx.group.update({
+          where: { id: existing.id },
+          data: { name, description: name, scimExternalId: externalId },
+        });
+        await setMembers(tx, realmId, existing.id, members);
+        return { before, after: await memberSet(tx, existing.id) };
       });
-      await setMembers(tx, realmId, existing.id, members);
-      return { before, after: await memberSet(tx, existing.id) };
-    });
+    } catch (err) {
+      await ldap?.undo();
+      throw err;
+    }
 
     await this.eventsService.recordAdminEvent({
       realmId,
@@ -290,57 +333,70 @@ export class ScimGroupsService {
           ),
         ]
       : undefined;
-    const change = await this.prisma.$transaction(async (tx) => {
-      const before =
-        plan.members.length > 0
-          ? await memberSet(tx, group.id, named)
-          : new Set<string>();
-      const data: Record<string, unknown> = {};
-      if (plan.displayName !== undefined && plan.displayName !== group.name) {
-        data['name'] = plan.displayName;
-        data['description'] = plan.displayName;
-      }
-      if (
-        plan.externalId !== undefined &&
-        plan.externalId !== group.scimExternalId
-      ) {
-        data['scimExternalId'] = plan.externalId;
-      }
-      if (Object.keys(data).length > 0) {
-        await tx.group.update({ where: { id: group.id }, data });
-      }
-
-      for (const step of plan.members) {
-        switch (step.kind) {
-          case 'add':
-            await addMembers(tx, realmId, group.id, step.userIds);
-            break;
-          case 'set':
-            await setMembers(tx, realmId, group.id, step.userIds);
-            break;
-          case 'remove':
-            await tx.userGroup.deleteMany({
-              where: { groupId: group.id, userId: { in: step.userIds } },
-            });
-            break;
-          case 'clear':
-            await tx.userGroup.deleteMany({ where: { groupId: group.id } });
-            break;
+    // LDAP first, under the name the directory knows the group by.
+    const ldap = await this.writeMemberships(
+      realmId,
+      group.id,
+      group.name,
+      plan.members,
+    );
+    let change: { before: Set<string>; after: Set<string> };
+    try {
+      change = await this.prisma.$transaction(async (tx) => {
+        const before =
+          plan.members.length > 0
+            ? await memberSet(tx, group.id, named)
+            : new Set<string>();
+        const data: Record<string, unknown> = {};
+        if (plan.displayName !== undefined && plan.displayName !== group.name) {
+          data['name'] = plan.displayName;
+          data['description'] = plan.displayName;
         }
-      }
-      if (plan.members.length > 0 && Object.keys(data).length === 0) {
-        // A member change is a change of the group (meta.lastModified).
-        await tx.group.update({
-          where: { id: group.id },
-          data: { updatedAt: new Date() },
-        });
-      }
-      const after =
-        plan.members.length > 0
-          ? await memberSet(tx, group.id, named)
-          : new Set<string>();
-      return { before, after };
-    });
+        if (
+          plan.externalId !== undefined &&
+          plan.externalId !== group.scimExternalId
+        ) {
+          data['scimExternalId'] = plan.externalId;
+        }
+        if (Object.keys(data).length > 0) {
+          await tx.group.update({ where: { id: group.id }, data });
+        }
+
+        for (const step of plan.members) {
+          switch (step.kind) {
+            case 'add':
+              await addMembers(tx, realmId, group.id, step.userIds);
+              break;
+            case 'set':
+              await setMembers(tx, realmId, group.id, step.userIds);
+              break;
+            case 'remove':
+              await tx.userGroup.deleteMany({
+                where: { groupId: group.id, userId: { in: step.userIds } },
+              });
+              break;
+            case 'clear':
+              await tx.userGroup.deleteMany({ where: { groupId: group.id } });
+              break;
+          }
+        }
+        if (plan.members.length > 0 && Object.keys(data).length === 0) {
+          // A member change is a change of the group (meta.lastModified).
+          await tx.group.update({
+            where: { id: group.id },
+            data: { updatedAt: new Date() },
+          });
+        }
+        const after =
+          plan.members.length > 0
+            ? await memberSet(tx, group.id, named)
+            : new Set<string>();
+        return { before, after };
+      });
+    } catch (err) {
+      await ldap?.undo();
+      throw err;
+    }
 
     await this.eventsService.recordAdminEvent({
       realmId,
@@ -408,6 +464,82 @@ export class ScimGroupsService {
       attributes: request.attributes,
       excludedAttributes: request.excludedAttributes,
     });
+  }
+
+  /**
+   * The LDAP write-back of what `steps` change in the group's members, for
+   * the members linked to a WRITABLE LDAP provider one of whose group
+   * mappers reads the group, done as `PUT`/`DELETE
+   * /users/{id}/groups/{groupId}` does it: before the change is made here.
+   * When LDAP refuses, what was written is undone and the SCIM error (502)
+   * thrown, so nothing changes. Null when nothing was written; the caller
+   * undoes it when its own change fails.
+   */
+  private async writeMemberships(
+    realmId: string,
+    groupId: string | null,
+    groupName: string,
+    steps: GroupMemberStep[],
+  ): Promise<LdapUndo | null> {
+    if (!this.ldapWrite || steps.length === 0) return null;
+    const writable = await this.prisma.userFederation.findMany({
+      where: { realmId, editMode: 'WRITABLE' },
+      select: { id: true },
+    });
+    if (writable.length === 0) return null;
+    const named = [
+      ...new Set(steps.flatMap((s) => (s.kind === 'clear' ? [] : s.userIds))),
+    ];
+    // A set or a clear can remove any member, not only those named.
+    const everyone = steps.some((s) => s.kind === 'set' || s.kind === 'clear');
+    const users = await this.prisma.user.findMany({
+      where: {
+        realmId,
+        federationLink: { in: writable.map((f) => f.id) },
+        OR: [
+          { id: { in: named } },
+          ...(everyone && groupId
+            ? [{ userGroups: { some: { groupId } } }]
+            : []),
+        ],
+      },
+      select: {
+        id: true,
+        username: true,
+        federationLink: true,
+        federationExternalId: true,
+      },
+    });
+    if (users.length === 0) return null;
+    const linked = new Set(users.map((u) => u.id));
+    const before = groupId
+      ? await memberSet(this.prisma, groupId, [...linked])
+      : new Set<string>();
+    const after = new Set(before);
+    for (const step of steps) {
+      if (step.kind === 'set' || step.kind === 'clear') after.clear();
+      if (step.kind === 'clear') continue;
+      for (const id of step.userIds) {
+        if (step.kind === 'remove') after.delete(id);
+        else if (linked.has(id)) after.add(id);
+      }
+    }
+    // Additions first: a group losing its last member before gaining one
+    // would get the placeholder member for nothing.
+    const changes = [
+      ...users
+        .filter((u) => after.has(u.id) && !before.has(u.id))
+        .map((user) => ({ user, operation: 'add' as const })),
+      ...users
+        .filter((u) => before.has(u.id) && !after.has(u.id))
+        .map((user) => ({ user, operation: 'remove' as const })),
+    ];
+    if (changes.length === 0) return null;
+    try {
+      return await this.ldapWrite.writeGroupMemberships(changes, groupName);
+    } catch (err) {
+      throw scimLdapFailed(err);
+    }
   }
 
   /**

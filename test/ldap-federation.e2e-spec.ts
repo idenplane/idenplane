@@ -24,6 +24,10 @@ import { LoginService } from '../src/login/login.service';
 import { CryptoService } from '../src/crypto/crypto.service';
 import { EMPTY_MEMBERSHIP_PLACEHOLDER } from '../src/user-federation/ldap.client';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import {
+  BrokerService,
+  BrokeredUserNotCreatedException,
+} from '../src/broker/broker.service';
 
 /**
  * LDAP user federation against a real OpenLDAP server (slapd): full and
@@ -1144,6 +1148,215 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
     expect((await entryOf('mia.wong'))['entryUUID']).toBe(uuid);
     expect(await canBind('mia.wong', 'Mia-Passw0rd-1!')).toBe(true);
     expect((await user('mia.wong')).id).toBe(mia.id);
+  });
+
+  const SCIM_JSON = 'application/scim+json';
+  const ENTERPRISE =
+    'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User';
+  /** A SCIM client of the realm, with a token of its own. */
+  const scimClient = async (name: string) => {
+    const token = (
+      (
+        await key(api().post(admin('/scim/tokens')))
+          .send({ name })
+          .expect(201)
+      ).body as { token: string }
+    ).token;
+    return (method: 'put' | 'patch', path: string, body: unknown) =>
+      api()
+        [method](`/scim/v2/${W_REALM}${path}`)
+        .set('Authorization', `Bearer ${token}`)
+        .set('Accept', SCIM_JSON)
+        .set('Content-Type', SCIM_JSON)
+        .send(JSON.stringify(body));
+  };
+  const patchOp = (ops: unknown[]) => ({
+    schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+    Operations: ops,
+  });
+
+  it('SCIM writes the profile of a linked user to LDAP first', async () => {
+    const department = await ctx.prisma.customAttribute.create({
+      data: {
+        realmId: seeded.realm.id,
+        name: 'department',
+        displayName: 'Department',
+      },
+    });
+    await key(api().post(admin(`/user-federation/${fedId}/mappers`)))
+      .send({
+        name: 'department',
+        mapperType: 'user-attribute-ldap-mapper',
+        ldapAttribute: 'departmentNumber',
+        userAttribute: 'department',
+      })
+      .expect(201);
+    await ctx.prisma.scimAttributeMapping.create({
+      data: {
+        realmId: seeded.realm.id,
+        resourceType: 'User',
+        scimAttribute: `${ENTERPRISE}:department`,
+        idenplaneAttribute: 'attributes.department',
+      },
+    });
+    const send = await scimClient('e2e-ldap-profile');
+    const kim = await user('kim');
+
+    await send(
+      'patch',
+      `/Users/${kim.id}`,
+      patchOp([{ op: 'replace', path: 'name.givenName', value: 'Kimberly' }]),
+    ).expect(200);
+    expect((await entryOf('kim'))['givenName']).toBe('Kimberly');
+    expect((await user('kim')).firstName).toBe('Kimberly');
+
+    await send('put', `/Users/${kim.id}`, {
+      schemas: ['urn:ietf:params:scim:schemas:core:2.0:User', ENTERPRISE],
+      userName: 'kim',
+      name: { givenName: 'Kimberly', familyName: 'Lee' },
+      emails: [{ value: kim.email, primary: true }],
+      [ENTERPRISE]: { department: 'QA' },
+    }).expect(200);
+    expect(await entryOf('kim')).toMatchObject({
+      sn: 'Lee',
+      departmentNumber: 'QA',
+    });
+    expect((await user('kim')).lastName).toBe('Lee');
+    expect(
+      await ctx.prisma.userAttribute.findFirst({
+        where: { userId: kim.id, attributeId: department.id },
+      }),
+    ).toMatchObject({ value: 'QA' });
+
+    // sn is required by inetOrgPerson: LDAP refuses to remove it, and
+    // nothing changes here either.
+    const refused = await send(
+      'patch',
+      `/Users/${kim.id}`,
+      patchOp([{ op: 'remove', path: 'name.familyName' }]),
+    ).expect(502);
+    expect(refused.body.detail).toMatch(/object class violation/);
+    expect((await user('kim')).lastName).toBe('Lee');
+    expect((await entryOf('kim'))['sn']).toBe('Lee');
+  });
+
+  it('SCIM group membership changes are written to LDAP first', async () => {
+    const send = await scimClient('e2e-ldap-groups');
+    const qa = await groupId('qa');
+    const ivan = await user('ivan.petrov');
+    const kim = await user('kim');
+    const localMembers = async () =>
+      (await ctx.prisma.userGroup.findMany({ where: { groupId: qa } })).map(
+        (m) => m.userId,
+      );
+    expect(await membersOf('qa')).toEqual([wdn('kim')]);
+
+    await send(
+      'patch',
+      `/Groups/${qa}`,
+      patchOp([
+        { op: 'add', path: 'members', value: [{ value: ivan.id }] },
+        { op: 'remove', path: 'members', value: [{ value: kim.id }] },
+      ]),
+    ).expect(204);
+    expect(await membersOf('qa')).toEqual([wdn('ivan.petrov')]);
+    expect(await localMembers()).toEqual([ivan.id]);
+
+    // A PUT replaces the members.
+    await send('put', `/Groups/${qa}`, {
+      schemas: ['urn:ietf:params:scim:schemas:core:2.0:Group'],
+      displayName: 'qa',
+      members: [{ value: kim.id }],
+    }).expect(200);
+    expect(await membersOf('qa')).toEqual([wdn('kim')]);
+    expect(await localMembers()).toEqual([kim.id]);
+
+    // When LDAP refuses, nothing changes locally.
+    await withoutTls(async () => {
+      const res = await send(
+        'patch',
+        `/Groups/${qa}`,
+        patchOp([{ op: 'add', path: 'members', value: [{ value: ivan.id }] }]),
+      ).expect(502);
+      expect(res.body.detail).toContain('needs an encrypted connection');
+    });
+    expect(await membersOf('qa')).toEqual([wdn('kim')]);
+    expect(await localMembers()).toEqual([kim.id]);
+
+    // And a sync keeps what SCIM wrote.
+    await sync().expect(201);
+    expect(await localMembers()).toEqual([kim.id]);
+  });
+
+  it('a first sign-in through an identity provider creates the entry', async () => {
+    const idp = await ctx.prisma.identityProvider.create({
+      data: {
+        realmId: seeded.realm.id,
+        alias: 'e2e-ldap-idp',
+        clientId: 'e2e-client',
+        clientSecret: 'e2e-secret',
+        authorizationUrl: 'https://idp.example.test/authorize',
+        tokenUrl: 'https://idp.example.test/token',
+      },
+    });
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const broker = app.get(BrokerService);
+    const signIn = (sub: string, username: string) =>
+      broker.resolveFederatedUser(realm, {
+        idp,
+        external: {
+          sub,
+          preferredUsername: username,
+          email: `${username}@staff.example.test`,
+          givenName: 'Rosa',
+          familyName: 'Diaz',
+        },
+      });
+
+    const rosa = await signIn('ext-rosa', 'rosa');
+    const entry = await entryOf('rosa');
+    expect(entry).toMatchObject({
+      uid: 'rosa',
+      cn: 'Rosa Diaz',
+      sn: 'Diaz',
+      givenName: 'Rosa',
+      mail: 'rosa@staff.example.test',
+    });
+    expect(entry).not.toHaveProperty('userPassword');
+    expect(await user('rosa')).toMatchObject({
+      id: rosa.id,
+      federationLink: fedId,
+      federationExternalId: entry['entryUUID'],
+      passwordHash: null,
+    });
+    // The next sign-in is the same account.
+    expect((await signIn('ext-rosa', 'rosa')).id).toBe(rosa.id);
+
+    const statusOf = (p: Promise<unknown>) =>
+      p.then(
+        () => 0,
+        (err: unknown) => {
+          expect(err).toBeInstanceOf(BrokeredUserNotCreatedException);
+          return (err as BrokeredUserNotCreatedException).getStatus();
+        },
+      );
+    // A name only the directory has: refused, and no account.
+    await ldap.add(wdn('tess'), person('tess', 'TESS'));
+    expect(await statusOf(signIn('ext-tess', 'tess'))).toBe(409);
+    // When LDAP refuses, no account and no entry.
+    await withoutTls(async () => {
+      expect(await statusOf(signIn('ext-sam', 'sam'))).toBe(502);
+    });
+    for (const username of ['tess', 'sam']) {
+      expect(
+        await ctx.prisma.user.findFirst({
+          where: { realmId: seeded.realm.id, username },
+        }),
+      ).toBeNull();
+    }
+    expect(await exists('sam')).toBe(false);
   });
 
   it('a confirmed email change is written to LDAP', async () => {

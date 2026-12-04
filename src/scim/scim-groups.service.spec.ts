@@ -1,6 +1,7 @@
 import { ScimFilterParserService } from './filter-parser.service';
 import { getPatchOperations } from './patch-request';
 import { ScimException } from './scim-errors';
+import { LdapOperationError } from '../user-federation/ldap.client';
 import { ScimGroupsService } from './scim-groups.service';
 import type { PrismaService } from '../prisma/prisma.service';
 import type { EventsService } from '../events/events.service';
@@ -31,7 +32,26 @@ function matches(key: string, where: UserGroupWhere): boolean {
   return true;
 }
 
-function setup(existing = group()) {
+/** A user linked to a WRITABLE LDAP provider, as the write-back gets it. */
+const linkedUser = (id: string) => ({
+  id,
+  username: `user-${id}`,
+  federationLink: 'fed-1',
+  federationExternalId: `uuid-${id}`,
+});
+
+interface UserWhere {
+  id?: { in: string[] };
+  OR?: Array<{
+    id?: { in: string[] };
+    userGroups?: { some: { groupId: string } };
+  }>;
+}
+
+function setup(
+  existing = group(),
+  ldap?: { ldapWrite: unknown; linked: string[] },
+) {
   const members = new Set<string>([`${existing.id}|u-1`]);
   const prisma = {
     group: {
@@ -55,9 +75,27 @@ function setup(existing = group()) {
       delete: jest.fn().mockResolvedValue(existing),
     },
     user: {
-      findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
-        Promise.resolve(where.id.in.map((id) => ({ id }))),
-      ),
+      findMany: jest.fn(({ where }: { where: UserWhere }) => {
+        if (!where.OR) {
+          return Promise.resolve(where.id!.in.map((id) => ({ id })));
+        }
+        // The linked users the LDAP write-back asks for.
+        return Promise.resolve(
+          (ldap?.linked ?? [])
+            .filter((id) =>
+              where.OR!.some(
+                (c) =>
+                  c.id?.in.includes(id) ||
+                  (c.userGroups &&
+                    members.has(`${c.userGroups.some.groupId}|${id}`)),
+              ),
+            )
+            .map(linkedUser),
+        );
+      }),
+    },
+    userFederation: {
+      findMany: jest.fn(() => Promise.resolve(ldap ? [{ id: 'fed-1' }] : [])),
     },
     // The members of every group, as "groupId|userId".
     userGroup: {
@@ -91,6 +129,7 @@ function setup(existing = group()) {
     prisma as unknown as PrismaService,
     events as unknown as EventsService,
     new ScimFilterParserService(),
+    ldap?.ldapWrite as never,
   );
   return { service, prisma, events };
 }
@@ -347,5 +386,158 @@ describe('ScimGroupsService', () => {
       );
       expect(webhookEventsOf(events)).toEqual([]);
     });
+  });
+});
+
+describe('ScimGroupsService and a WRITABLE LDAP provider', () => {
+  const ldapWrite = () => ({
+    writeGroupMemberships: jest.fn().mockResolvedValue(null),
+  });
+  const refusal = () =>
+    new LdapOperationError(
+      'write',
+      'insufficient access rights (LDAP result 50)',
+      50,
+    );
+
+  it('writes PATCH member changes of linked users to LDAP first', async () => {
+    const ldap = ldapWrite();
+    const { service, prisma } = setup(group(), {
+      ldapWrite: ldap,
+      linked: ['u-1', 'u-2'],
+    });
+    await service.patch(
+      realm,
+      'g-1',
+      ops([
+        {
+          op: 'add',
+          path: 'members',
+          value: [{ value: 'u-2' }, { value: 'u-3' }],
+        },
+        { op: 'remove', path: 'members', value: [{ value: 'u-1' }] },
+      ]),
+    );
+    expect(ldap.writeGroupMemberships).toHaveBeenCalledWith(
+      [
+        { user: linkedUser('u-2'), operation: 'add' },
+        { user: linkedUser('u-1'), operation: 'remove' },
+      ],
+      'Engineering',
+    );
+    expect(ldap.writeGroupMemberships.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.$transaction.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('writes nothing for local users, members already in, or no WRITABLE provider', async () => {
+    const ldap = ldapWrite();
+    const { service } = setup(group(), { ldapWrite: ldap, linked: ['u-1'] });
+    await service.patch(
+      realm,
+      'g-1',
+      ops([
+        {
+          op: 'add',
+          path: 'members',
+          value: [{ value: 'u-1' }, { value: 'u-3' }],
+        },
+      ]),
+    );
+    expect(ldap.writeGroupMemberships).not.toHaveBeenCalled();
+
+    // A realm whose providers are all READ_ONLY: no user is even looked up.
+    const readOnly = setup(group(), { ldapWrite: ldap, linked: ['u-2'] });
+    readOnly.prisma.userFederation.findMany.mockResolvedValue([]);
+    await readOnly.service.patch(
+      realm,
+      'g-1',
+      ops([{ op: 'add', path: 'members', value: [{ value: 'u-2' }] }]),
+    );
+    expect(readOnly.prisma.user.findMany).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ OR: expect.anything() }),
+      }),
+    );
+    expect(ldap.writeGroupMemberships).not.toHaveBeenCalled();
+  });
+
+  it('a PUT removes the linked members it leaves out, under the old name', async () => {
+    const ldap = ldapWrite();
+    const { service } = setup(group(), {
+      ldapWrite: ldap,
+      linked: ['u-1', 'u-2'],
+    });
+    await service.update(realm, 'g-1', {
+      schemas: [],
+      displayName: 'Platform',
+      members: [{ value: 'u-2' }],
+    } as never);
+    expect(ldap.writeGroupMemberships).toHaveBeenCalledWith(
+      [
+        { user: linkedUser('u-2'), operation: 'add' },
+        { user: linkedUser('u-1'), operation: 'remove' },
+      ],
+      'Engineering',
+    );
+  });
+
+  it('a POST with members writes them under the new name', async () => {
+    const ldap = ldapWrite();
+    const { service, prisma } = setup(group(), {
+      ldapWrite: ldap,
+      linked: ['u-2'],
+    });
+    prisma.group.findFirst
+      .mockResolvedValueOnce(null) // the name is free
+      .mockResolvedValueOnce({ ...group({ id: 'g-2' }), userGroups: [] });
+    await service.create(realm, {
+      schemas: [],
+      displayName: 'Ops',
+      members: [{ value: 'u-2' }],
+    } as never);
+    expect(ldap.writeGroupMemberships).toHaveBeenCalledWith(
+      [{ user: linkedUser('u-2'), operation: 'add' }],
+      'Ops',
+    );
+  });
+
+  it('changes nothing when LDAP refuses (502)', async () => {
+    const ldap = ldapWrite();
+    ldap.writeGroupMemberships.mockRejectedValue(refusal());
+    const { service, prisma } = setup(group(), {
+      ldapWrite: ldap,
+      linked: ['u-2'],
+    });
+    const error = await service
+      .patch(
+        realm,
+        'g-1',
+        ops([{ op: 'add', path: 'members', value: [{ value: 'u-2' }] }]),
+      )
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(ScimException);
+    expect((error as ScimException).getStatus()).toBe(502);
+    expect((error as ScimException).message).toContain('insufficient access');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('undoes the LDAP change when the local one fails', async () => {
+    const ldap = ldapWrite();
+    const undo = jest.fn().mockResolvedValue(undefined);
+    ldap.writeGroupMemberships.mockResolvedValue({ undo });
+    const { service, prisma } = setup(group(), {
+      ldapWrite: ldap,
+      linked: ['u-1'],
+    });
+    prisma.$transaction.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.patch(
+        realm,
+        'g-1',
+        ops([{ op: 'remove', path: 'members', value: [{ value: 'u-1' }] }]),
+      ),
+    ).rejects.toThrow('db down');
+    expect(undo).toHaveBeenCalled();
   });
 });

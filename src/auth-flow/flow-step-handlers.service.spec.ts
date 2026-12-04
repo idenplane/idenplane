@@ -4,7 +4,11 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { FlowStepHandlers } from './flow-step-handlers.service.js';
-import { FederatedLinkConflictException } from '../broker/broker.service.js';
+import {
+  BrokeredUserNotCreatedException,
+  FederatedLinkConflictException,
+} from '../broker/broker.service.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 import { PasskeyUserMismatchError } from '../webauthn/webauthn.service.js';
 import type { RuntimeStep } from './flow-graph.js';
 
@@ -223,6 +227,19 @@ describe('FlowStepHandlers', () => {
       expect(
         (await handlers.social(realm, social, input(), alice as never)).kind,
       ).toBe('failed');
+    });
+
+    it('fails the step cleanly when LDAP refuses the new account’s entry', async () => {
+      broker.resolveFederatedUser.mockRejectedValueOnce(
+        new BrokeredUserNotCreatedException(
+          new LdapOperationError('write', 'busy (LDAP result 51)', 51),
+        ),
+      );
+      const out = await handlers.social(realm, social, input(), null);
+      expect(out).toMatchObject({ kind: 'failed' });
+      expect((out as { message: string }).message).toMatch(
+        /could not be saved in your organization's directory/,
+      );
     });
 
     it('takes a SAML identity the ACS verified, without an OAuth code', async () => {

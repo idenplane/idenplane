@@ -1,0 +1,49 @@
+# Code owners: who is asked to review a pull request that touches each area.
+#
+# Idenplane has one maintainer (GOVERNANCE.md), so every area maps to him.
+# When the project gains maintainers, give each area its owners here and
+# create a team for them (for example @idenplane/maintainers); the
+# idenplane organization has no teams today.
+#
+# This file only requests reviews. The "Protect dev" and "Protect main"
+# rulesets do not require a code owner's review (require_code_owner_review
+# is off): a pull request still needs one approval and the required checks,
+# whoever owns the files. See docs/docs/contributing/maintainers.mdx.
+#
+# The last matching pattern wins, so the catch-all comes first.
+
+*                               @Islamawad132
+
+# Server
+/src/                           @Islamawad132
+/prisma/                        @Islamawad132
+/prisma/migrations/             @Islamawad132
+/test/                          @Islamawad132
+/themes/                        @Islamawad132
+/plugins/                       @Islamawad132
+
+# Admin console
+/admin-ui/                      @Islamawad132
+
+# SDKs and client packages (MIT)
+/packages/                      @Islamawad132
+/Package.swift                  @Islamawad132
+/terraform-provider-idenplane/  @Islamawad132
+
+# Deployment
+/helm/                          @Islamawad132
+/Dockerfile                     @Islamawad132
+/docker-entrypoint.sh           @Islamawad132
+/docker-compose*.yml            @Islamawad132
+
+# CI, release workflows and repository configuration
+/.github/                       @Islamawad132
+/scripts/                       @Islamawad132
+
+# Documentation and project policy
+/docs/                          @Islamawad132
+/CHANGELOG.md                   @Islamawad132
+/GOVERNANCE.md                  @Islamawad132
+/SECURITY.md                    @Islamawad132
+/CLA.md                         @Islamawad132
+/LICENSE                        @Islamawad132

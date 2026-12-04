@@ -32,6 +32,7 @@ import {
 import { BadRequestException, UnauthorizedException } from '@nestjs/common';
 import {
   BrokerService,
+  BrokeredUserNotCreatedException,
   FEDERATED_LINK_CONFLICT,
   FederatedLinkConflictException,
   type BrokerState,
@@ -43,6 +44,7 @@ import {
 import type { Realm } from '@prisma/client';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { clearUpstreamJwksCache } from './upstream-oidc.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 
 describe('BrokerService', () => {
   let service: BrokerService;
@@ -1486,6 +1488,115 @@ describe('BrokerService', () => {
         }),
       ).resolves.toBe(mockUser);
       expect(events.recordLoginEvent).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a WRITABLE LDAP provider that syncs registrations', () => {
+    let ldapWrite: { createEntry: jest.Mock };
+    const external = {
+      sub: 'ext-42',
+      email: 'new@example.com',
+      emailVerified: true,
+      givenName: 'New',
+      familyName: 'Person',
+      preferredUsername: 'new.person',
+    };
+
+    beforeEach(() => {
+      ldapWrite = { createEntry: jest.fn() };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        undefined,
+        undefined,
+        ldapWrite as any,
+      );
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
+      prisma.federatedIdentity.create.mockResolvedValue({});
+    });
+
+    it('creates the entry first (no password) and links the new user to it', async () => {
+      ldapWrite.createEntry.mockResolvedValue({
+        federationId: 'fed-1',
+        externalId: 'uuid-new',
+        dn: 'uid=new.person,ou=people',
+        undo: jest.fn(),
+      });
+      await service.resolveFederatedUser(mockRealm, {
+        idp: mockIdp as any,
+        external,
+      });
+      expect(ldapWrite.createEntry).toHaveBeenCalledWith('realm-1', {
+        username: 'new.person',
+        email: 'new@example.com',
+        firstName: 'New',
+        lastName: 'Person',
+      });
+      expect(ldapWrite.createEntry.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.user.create.mock.invocationCallOrder[0],
+      );
+      expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
+        username: 'new.person',
+        federationLink: 'fed-1',
+        federationExternalId: 'uuid-new',
+      });
+    });
+
+    it('creates a local user, as before, when no provider syncs registrations', async () => {
+      ldapWrite.createEntry.mockResolvedValue(null);
+      await service.resolveFederatedUser(mockRealm, {
+        idp: mockIdp as any,
+        external,
+      });
+      expect(prisma.user.create.mock.calls[0][0].data).not.toHaveProperty(
+        'federationLink',
+      );
+    });
+
+    it.each([
+      [68, 409, /already exists/],
+      [50, 502, /directory/],
+    ])(
+      'creates no account when LDAP refuses (LDAP %s: %s)',
+      async (code, status, message) => {
+        ldapWrite.createEntry.mockRejectedValue(
+          new LdapOperationError('write', 'refused', code),
+        );
+        const err = await service
+          .resolveFederatedUser(mockRealm, { idp: mockIdp as any, external })
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(BrokeredUserNotCreatedException);
+        expect((err as BrokeredUserNotCreatedException).getStatus()).toBe(
+          status,
+        );
+        expect((err as Error).message).toMatch(message);
+        expect(prisma.user.create).not.toHaveBeenCalled();
+        expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('deletes the entry again when the local create fails', async () => {
+      const undo = jest.fn().mockResolvedValue(undefined);
+      ldapWrite.createEntry.mockResolvedValue({
+        federationId: 'fed-1',
+        externalId: 'uuid-new',
+        dn: 'uid=new.person,ou=people',
+        undo,
+      });
+      prisma.user.create.mockRejectedValue(new Error('db down'));
+      await expect(
+        service.resolveFederatedUser(mockRealm, {
+          idp: mockIdp as any,
+          external,
+        }),
+      ).rejects.toThrow('db down');
+      expect(undo).toHaveBeenCalled();
     });
   });
 

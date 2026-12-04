@@ -6,7 +6,9 @@ description: How each Idenplane artifact is published — the tags that trigger 
 
 # Releasing
 
-Seven artifacts publish to four registries (Docker Hub, Maven Central, npm and PyPI), each from its own tag. The Go and Swift SDKs are not uploaded anywhere: they are fetched from this repository by tag. A push to `main` publishes only a `main-<sha>` Docker image.
+Ten artifacts publish to four registries (Docker Hub, Maven Central, npm and PyPI), each from its own tag. The Go and Swift SDKs are not uploaded anywhere: they are fetched from this repository by tag. A push to `main` publishes only a `main-<sha>` Docker image.
+
+A server release is the longest of these. [Server release, step by step](#server-release-step-by-step) is the runbook, in the order it is done.
 
 ## What publishes, and from what
 
@@ -17,6 +19,8 @@ Seven artifacts publish to four registries (Docker Hub, Maven Central, npm and P
 | `idenplane-java-core` | Maven Central | tag `java-v*` |
 | `idenplane-mcp` | npm | tag `mcp-v*` |
 | `idenplane-sdk` (JavaScript SDK) | npm | tag `sdk-v*` |
+| `idenplane-angular`, `idenplane-nextjs`, `idenplane-vue` | npm | tags `angular-v*`, `nextjs-v*`, `vue-v*` |
+| `idenplane-cli` | npm | tag `cli-v*` |
 | Android SDK | Maven Central | tag `android-v*` |
 | `idenplane` (Python SDK) | PyPI | tag `py-v*` |
 | Go SDK (`packages/idenplane-go`) | the Go module proxy, from this repository | tag `packages/idenplane-go/vX.Y.Z`, pushed by `tag-go-sdk.yml` for every `vX.Y.Z` |
@@ -26,22 +30,140 @@ Merging `dev` → `main` therefore does **not** move the Docker `latest` tag tha
 
 The Android tag, like the Java one, only uploads a **validated** deployment to the Central Portal (`publish-android.yml`); someone has to press Publish there, as described for Java below.
 
-## Server release (`v*`)
+## Server release, step by step
 
-`release-version-check.yml` refuses the tag unless these agree, so do them first:
+A server release `X.Y.Z` is three pull requests, a tag and a GitHub release:
 
-1. Bump `version` in `package.json`.
-2. Set `appVersion` in `helm/idenplane/Chart.yaml` to the same version, and bump the chart's own `version`. The chart pulls the image tagged with `appVersion` by default.
-3. Add the matching `CHANGELOG.md` entry.
-4. Merge to `main`.
+1. [the version bump](#1-the-version-bump-pull-request) into `dev`;
+2. [the promotion](#2-promote-dev-to-main) of `dev` into `main`;
+3. [the annotated tag](#3-tag-the-merge-commit) `vX.Y.Z` on the merge commit, which starts [three workflows](#4-the-workflows-the-tag-starts);
+4. [the GitHub release](#5-create-the-github-release), made from the CHANGELOG section, which starts two more;
+5. [the landing-site pull request](#6-merge-the-landing-site-pull-request) that one of them opens.
+
+The examples use `0.27.0`; replace it with the version you are releasing. The 0.26.0 release (#2088, #2089 and the `v0.26.0` tag) followed exactly these steps.
+
+### 1. The version bump pull request
+
+Branch `chore/release-X.Y.Z` from a fresh `dev`, and make one commit, `chore(release): X.Y.Z`, that changes only these files:
+
+| file | change |
+|---|---|
+| `package.json`, `package-lock.json` | `version`, in both files (`npm version 0.27.0 --no-git-tag-version` sets the two lines of the lockfile too) |
+| `helm/idenplane/Chart.yaml` | `appVersion: "0.27.0"`, and the chart's own `version` one minor up (0.22.0 → 0.23.0). The chart pulls the image tagged with `appVersion` unless `image.tag` is set |
+| `src/usage/dto/usage-response.dto.ts` | the `example` of `InstanceUsageDto.version` |
+| `docs/docs/api/openapi.yaml` | the two lines that carry the version: `info.version`, and the usage example that comes from the DTO above. The file is generated: run `npm run openapi:generate`, or edit the two lines and let `npm run openapi:check` (a CI step) confirm the file still matches the generator |
+| `docs/docs/api/usage.md` | `"version"` in the example response |
+| `docs/docs/project/versioning-and-support.md` | "The latest release (today X.Y.Z)", and a new first row in the compatibility table: copy the previous row, then set the server and chart versions and anything the release changed (for example the `idenplane-sdk` version in `packages/idenplane-js/package.json`) |
+| `CHANGELOG.md` | the release section, below |
+
+The CHANGELOG section:
+
+- Rename `## [Unreleased]` to `## [0.27.0] - YYYY-MM-DD` (today's date, UTC) and add a new, empty `## [Unreleased]` above it. `release-version-check.yml` looks for exactly this heading.
+- Under the heading, write a one-paragraph summary of the release for operators. End it with "Database migrations run at startup: read _Before you upgrade_." when the release has migrations.
+- Keep the subsections in this order: `Added`, `Changed`, `Fixed`, `Security`, `Before you upgrade`. Merge duplicate subsections that the pull requests of the release added.
+- _Before you upgrade_ opens with one bullet naming every migration of the release (`ls prisma/migrations` and compare with the previous tag: `git diff --name-only v0.26.0 -- prisma/migrations`). Say there when a release needs `strategy.type=Recreate` or a stop-the-world upgrade, as the Helm chart's comments expect.
+- At the end of the file, point `[Unreleased]` at `compare/v0.27.0...HEAD` and add `[0.27.0]: https://github.com/idenplane/idenplane/releases/tag/v0.27.0`.
+
+Then look for a version the table missed:
 
 ```bash
-git checkout main && git pull
-git tag -a v0.4.1 -m "0.4.1"
-git push origin v0.4.1
+git grep -n "0\.26\.0" -- package.json helm/idenplane/Chart.yaml src/usage docs/docs/api/usage.md docs/docs/api/openapi.yaml
 ```
 
-A mismatch between the tag, `package.json`, the chart and the changelog fails the check. The check runs alongside `docker-publish.yml` and does not stop it, so the image may still be pushed: get the versions right before you tag.
+Open the pull request against `dev`. Its description lists the pull requests the release contains, the migrations, the test counts of the run that tested them together, and ends with "After this merges: `dev` → `main`, then the `v0.27.0` tag." It goes through the same required checks and review as any pull request (see [Maintaining Idenplane](./maintainers.mdx#branch-rules)).
+
+### 2. Promote `dev` to `main`
+
+When the bump has merged, open the promotion pull request from `dev` itself:
+
+```bash
+gh pr create -R idenplane/idenplane --base main --head dev --title "Release v0.27.0"
+```
+
+Its description says what the release contains (one bullet per merged pull request) and the migrations. The `main` ruleset requires the same status checks as `dev` and one approval. Merge it with a **merge commit**, never squash: the merge commit is what the tag points at, and squashing would give `main` commits that `dev` does not have.
+
+The merge to `main` starts, by itself:
+
+- `docker-publish.yml`: the `main-<sha>` image (when server files changed). `latest` does not move yet.
+- `docs-pages.yml`: publishes the docs site from `main` (when `docs/` changed).
+- `check-dev-has-main.yml`: checks that `dev` has every change on `main`. If it fails, `main` has a change `dev` lacks (a fix merged into `main` directly): open a pull request `main` → `dev`.
+
+### 3. Tag the merge commit
+
+Tag the merge commit of the promotion pull request with an **annotated** tag. Check first that the three version sources agree on it, as `release-version-check.yml` will:
+
+```bash
+git fetch origin
+MERGE=$(git rev-parse origin/main)
+git log -1 --format='%H %s' "$MERGE"        # Merge pull request #… from idenplane/dev
+
+V=0.27.0
+git show "$MERGE:package.json" | node -p "JSON.parse(require('fs').readFileSync(0)).version"
+git show "$MERGE:helm/idenplane/Chart.yaml" | grep '^appVersion'
+git show "$MERGE:CHANGELOG.md" | grep -E "^## \[$V\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$"
+
+git tag -a "v$V" -m "v$V" "$MERGE"
+git push origin "v$V"
+```
+
+Push only the one tag, never `git push --tags`: other tags (`java-v*`, `sdk-v*`, …) publish packages.
+
+### 4. The workflows the tag starts
+
+| workflow | what it does | typical time |
+|---|---|---|
+| **Publish Docker image** (`docker-publish.yml`) | builds `linux/amd64` and `linux/arm64` (arm64 under QEMU emulation), pushes `X.Y.Z`, `X.Y` and `latest`, signs the digest with cosign, attaches the SPDX SBOM, and verifies both | the longest; 60-minute timeout |
+| **Release Version Check** (`release-version-check.yml`) | compares the tag with `package.json`, the CHANGELOG heading and the chart's `appVersion` | seconds |
+| **Tag the Go SDK** (`tag-go-sdk.yml`) | pushes `packages/idenplane-go/vX.Y.Z` on the same commit | seconds |
+
+Watch them:
+
+```bash
+gh run list -R idenplane/idenplane --commit "$MERGE"
+gh run watch <run-id> -R idenplane/idenplane --exit-status
+```
+
+When one fails or hangs:
+
+- **Publish Docker image is stuck or failed.** A run that hangs is cancelled by its 60-minute timeout. Read the failed step (`gh run view <run-id> --log-failed`), then rerun it on the same tag: `gh run rerun <run-id> --failed`. If the run is gone, start it again on the tag: `gh workflow run docker-publish.yml -R idenplane/idenplane --ref v0.27.0`. A failure at **Log in to Docker Hub** means the `DOCKERHUB_TOKEN` secret (a Docker Hub access token) expired or was revoked: replace it, then rerun. The verify step already retries while Docker Hub catches up with the new attestation; a rerun is safe, because every step works on the digest it built.
+- **Release Version Check failed.** It does not stop the image build, so the image may already be published under the tag. Do not move or re-push a published tag: the Go module proxy keeps the first content it saw for `packages/idenplane-go/vX.Y.Z` for good, and the image is signed for that tag. Fix the files on `dev` and release `X.Y.(Z+1)`.
+- **Tag the Go SDK failed.** Run it by hand for the release tag; it does nothing if the Go tag already exists: `gh workflow run tag-go-sdk.yml -R idenplane/idenplane -f tag=v0.27.0`.
+
+To change `docker-publish.yml` itself without publishing, run it with `dry_run` on a branch: `gh workflow run docker-publish.yml --ref <branch> -f dry_run=true`. It builds, signs and verifies against a registry inside the runner.
+
+### 5. Create the GitHub release
+
+The release notes are the CHANGELOG section, without its heading:
+
+```bash
+V=0.27.0
+awk -v h="## [$V]" 'index($0, h) == 1 { f = 1; next } /^## \[/ { f = 0 } f' CHANGELOG.md > "notes-$V.md"
+gh release create "v$V" -R idenplane/idenplane --verify-tag --title "v$V" --notes-file "notes-$V.md"
+```
+
+`--verify-tag` refuses to create a tag when the one you pushed is not there. Publishing the release starts two workflows:
+
+- **Release assets** (`release-assets.yml`) waits up to an hour for the `X.Y.Z` image, checks that `docker-publish.yml` signed it for this tag, and attaches `idenplane-X.Y.Z.spdx.json`, `idenplane-X.Y.Z-image-digests.txt`, `SHA256SUMS` and its signature `SHA256SUMS.sigstore.json` to the release. If it times out because the image build failed, fix that first, then run it again: `gh workflow run release-assets.yml -R idenplane/idenplane -f tag=v0.27.0`.
+- **Landing site version** (`landing-version.yml`), below.
+
+If the release fixes a reported vulnerability, publish its GitHub Security Advisory now, as [`SECURITY.md`](https://github.com/idenplane/idenplane/blob/main/SECURITY.md) describes.
+
+### 6. Merge the landing-site pull request
+
+`landing-version.yml` opens a pull request `chore: show Idenplane vX.Y.Z` in `idenplane/landing` (branch `chore/release-vX.Y.Z`) that rewrites `src/data/release.ts`, the site's single version source. Merging it redeploys idenplane.com.
+
+It needs the `LANDING_REPO_TOKEN` secret in this repository. Without it, or with an expired one, the run only warns and the site keeps showing the previous version: renew the token, then `gh workflow run landing-version.yml -R idenplane/idenplane -f tag=v0.27.0`.
+
+### 7. Check the release
+
+```bash
+V=0.27.0
+docker buildx imagetools inspect "islamawad/idenplane:$V" --format '{{json .Manifest}}' | jq -r .digest
+docker buildx imagetools inspect islamawad/idenplane:latest --format '{{json .Manifest}}' | jq -r .digest   # the same digest
+git ls-remote origin "refs/tags/packages/idenplane-go/v$V"
+```
+
+Then verify the signature as a user would ([Verifying Releases](../security/verify-releases.md)), and confirm the release page lists the four assets. SDK releases are separate (below); the Go and Swift SDKs need nothing more.
 
 ## Java SDK release (`java-v*`)
 
@@ -102,6 +224,20 @@ git push origin sdk-v1.1.0
 ```
 
 `publish-sdk.yml` checks the tag against `package.json`, typechecks, tests and builds before `npm publish`. As with the MCP server there is no validated stage.
+
+## Framework SDKs (`angular-v*`, `nextjs-v*`, `vue-v*`) and the CLI (`cli-v*`)
+
+The same pattern, from each package's directory (`packages/idenplane-angular`, `packages/idenplane-nextjs`, `packages/idenplane-vue`, `packages/idenplane-cli`):
+
+```bash
+cd packages/idenplane-vue
+npm version 1.3.0 --no-git-tag-version
+# merge to main, then:
+git tag -a vue-v1.3.0 -m "idenplane-vue 1.3.0"
+git push origin vue-v1.3.0
+```
+
+`publish-framework-sdks.yml` and `publish-cli.yml` check the tag against the package's `package.json`, build and test, and publish with npm trusted publishing (no npm token is stored; each package's settings on npmjs.com name this repository and workflow file). When a framework SDK needs a new major of `idenplane-sdk`, publish `idenplane-sdk` first.
 
 ## Python SDK (`py-v*`)
 
