@@ -24,6 +24,7 @@ describe('idp-mappers', () => {
           syncMode: 'FORCE',
           claim: 'groups',
           claimValue: 'engineering',
+          claimValueRegex: false,
           target: 'developer',
           targetClientId: null,
         },
@@ -73,7 +74,72 @@ describe('idp-mappers', () => {
           claim: 'dept',
           claimValue: 'x',
         },
-        'claimValue is for role and group mappers only',
+        'an attribute mapper takes a claimValue only as a pattern',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'role',
+          target: 'r',
+          claim: 'groups',
+          claimValueRegex: true,
+        },
+        'claimValueRegex needs a claimValue',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'role',
+          target: 'r',
+          claim: 'groups',
+          claimValue: '(?=admin)',
+          claimValueRegex: true,
+        },
+        'lookarounds, named groups and flags are not supported',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'group',
+          target: 'g',
+          claim: 'groups',
+          claimValue: '(x)\\1',
+          claimValueRegex: true,
+        },
+        'is not supported',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'group',
+          target: 'g',
+          claim: 'groups',
+          claimValue: 'a'.repeat(257),
+          claimValueRegex: true,
+        },
+        'longer than 256 characters',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'group',
+          target: 'g',
+          claim: 'groups',
+          claimValue: '[unclosed',
+          claimValueRegex: true,
+        },
+        'invalid regular expression: missing "]"',
+      ],
+      [
+        {
+          name: 'n',
+          mapperType: 'group',
+          target: 'g',
+          claim: 'groups',
+          claimValue: 'x',
+          claimValueRegex: 'yes',
+        },
+        'claimValueRegex must be a boolean',
       ],
       [
         { name: 'n', mapperType: 'role', target: 'r', claim: 'x'.repeat(1025) },
@@ -164,6 +230,79 @@ describe('idp-mappers', () => {
       expect(mapperApplies({ claim: 'tier', claimValue: 'gold' }, claims)).toBe(
         true,
       );
+    });
+  });
+
+  describe('regular expressions (claimValueRegex)', () => {
+    const regex = (claimValue: string) => ({
+      claim: 'groups',
+      claimValue,
+      claimValueRegex: true,
+    });
+
+    it('accepts a regex mapper, attribute mappers included', () => {
+      expect(
+        checkIdpMapper({
+          name: 'eng',
+          mapperType: 'attribute',
+          claim: 'email',
+          claimValue: '.+@example\\.com',
+          claimValueRegex: true,
+          target: 'workEmail',
+        }),
+      ).toMatchObject({ ok: true, mapper: { claimValueRegex: true } });
+    });
+
+    it('applies when one of the values matches in full', () => {
+      const claims = { groups: ['sales', 'eng-backend'] };
+      expect(mapperApplies(regex('eng-.*'), claims)).toBe(true);
+      expect(mapperApplies(regex('eng'), claims)).toBe(false); // not in full
+      expect(mapperApplies(regex('backend'), claims)).toBe(false);
+      expect(mapperApplies(regex('sales|ops'), claims)).toBe(true);
+      expect(mapperApplies(regex('eng-.*'), {})).toBe(false);
+    });
+
+    it('is a literal match without claimValueRegex', () => {
+      const claims = { groups: ['eng-backend'] };
+      expect(
+        mapperApplies({ claim: 'groups', claimValue: 'eng-.*' }, claims),
+      ).toBe(false);
+    });
+
+    it('never matches with a stored pattern that is refused, or a huge value', () => {
+      expect(mapperApplies(regex('(?=a)a'), { groups: ['a'] })).toBe(false);
+      expect(mapperApplies(regex('a*'), { groups: ['a'.repeat(2049)] })).toBe(
+        false,
+      );
+    });
+
+    it('runs patterns that backtrack catastrophically in linear time', () => {
+      // With a backtracking engine each of these takes longer than the test
+      // timeout on 2000 characters; here they are a few thousand steps.
+      const hostile = { groups: ['a'.repeat(2000)] };
+      expect(mapperApplies(regex('(a+)+b'), hostile)).toBe(false);
+      expect(mapperApplies(regex('(a|a)*b'), hostile)).toBe(false);
+      expect(mapperApplies(regex('a*a*a*a*b'), hostile)).toBe(false);
+      expect(mapperApplies(regex('(a+)+'), hostile)).toBe(true);
+    });
+
+    it('copies the first value that matches (attribute mappers)', () => {
+      expect(
+        mappedValue(
+          {
+            claim: 'mail',
+            claimValue: '.+@corp\\.example',
+            claimValueRegex: true,
+          },
+          { mail: ['me@home.example', 'me@corp.example'] },
+        ),
+      ).toBe('me@corp.example');
+      expect(
+        mappedValue(
+          { claim: 'mail', claimValue: 'nope', claimValueRegex: true },
+          { mail: ['me@home.example'] },
+        ),
+      ).toBeUndefined();
     });
   });
 

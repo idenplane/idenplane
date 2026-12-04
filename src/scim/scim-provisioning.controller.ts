@@ -15,6 +15,8 @@ import {
   UseGuards,
   Logger,
   NotFoundException,
+  BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -22,10 +24,17 @@ import {
   ApiSecurity,
   ApiResponse,
 } from '@nestjs/swagger';
-import type { Realm } from '@prisma/client';
+import { Prisma, type Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ScimTokensService } from './scim-tokens.service.js';
-import type { CreateScimTokenDto } from './dto/scim.dto.js';
+import {
+  CreateScimAttributeMappingDto,
+  type CreateScimTokenDto,
+} from './dto/scim.dto.js';
+import {
+  parseMappingTarget,
+  scimMappingProblems,
+} from './scim-attribute-mappings.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
@@ -146,27 +155,57 @@ export class ScimProvisioningController {
   }
 
   @Post('attribute-mappings')
-  @ApiOperation({ summary: 'Create a SCIM attribute mapping' })
+  @ApiOperation({
+    summary: 'Create a SCIM attribute mapping',
+    description:
+      'Copies a SCIM User attribute into a user field or a custom attribute whenever SCIM creates or updates a user (POST, PUT, PATCH, and in Bulk). A value the target refuses fails that SCIM request with 400 invalidValue.',
+  })
   @ApiResponse({ status: 201, description: 'Mapping created' })
+  @ApiResponse({ status: 400, description: 'The mapping is not valid' })
+  @ApiResponse({
+    status: 409,
+    description: 'The realm already maps this SCIM attribute',
+  })
   async createAttributeMapping(
     @CurrentRealm() realm: Realm,
-    @Body()
-    dto: {
-      resourceType: string;
-      scimAttribute: string;
-      idenplaneAttribute: string;
-      direction?: string;
-    },
+    @Body() dto: CreateScimAttributeMappingDto,
   ) {
-    return this.prisma.scimAttributeMapping.create({
-      data: {
-        realmId: realm.id,
-        resourceType: dto.resourceType,
-        scimAttribute: dto.scimAttribute,
-        idenplaneAttribute: dto.idenplaneAttribute,
-        direction: dto.direction || 'inbound',
-      },
-    });
+    const problems = scimMappingProblems({ ...dto });
+    if (problems.length > 0) throw new BadRequestException(problems);
+    const target = parseMappingTarget(dto.idenplaneAttribute);
+    if (target?.kind === 'attribute') {
+      const attribute = await this.prisma.customAttribute.findFirst({
+        where: { realmId: realm.id, name: target.name },
+        select: { id: true },
+      });
+      if (!attribute) {
+        throw new BadRequestException(
+          `The realm has no custom attribute named '${target.name}'`,
+        );
+      }
+    }
+    try {
+      return await this.prisma.scimAttributeMapping.create({
+        data: {
+          realmId: realm.id,
+          resourceType: dto.resourceType,
+          scimAttribute: dto.scimAttribute.trim(),
+          idenplaneAttribute: dto.idenplaneAttribute,
+          direction: dto.direction || 'inbound',
+          enabled: dto.enabled ?? true,
+        },
+      });
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002'
+      ) {
+        throw new ConflictException(
+          `The realm already maps the SCIM attribute '${dto.scimAttribute}'`,
+        );
+      }
+      throw error;
+    }
   }
 
   @Delete('attribute-mappings/:mappingId')

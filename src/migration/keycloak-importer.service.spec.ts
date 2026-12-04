@@ -513,6 +513,31 @@ describe('KeycloakImporterService', () => {
       );
     });
 
+    it("keeps a user's language only when the realm offers it", async () => {
+      const base = mockKeycloakExport.users![0];
+      await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          internationalizationEnabled: true,
+          supportedLocales: ['en', 'fr'],
+          defaultLocale: 'en',
+          users: [
+            { ...base, username: 'fr-user', attributes: { locale: ['fr-CA'] } },
+            { ...base, username: 'de-user', attributes: { locale: ['de'] } },
+          ],
+        },
+        { dryRun: false },
+      );
+      const localeOf = (username: string) =>
+        (
+          prisma.user.create.mock.calls.find(
+            (c: any[]) => c[0].data.username === username,
+          )![0].data as { locale: string | null }
+        ).locale;
+      expect(localeOf('fr-user')).toBe('fr');
+      expect(localeOf('de-user')).toBeNull();
+    });
+
     it('should import groups with hierarchy', async () => {
       const report = await service.importRealm(mockKeycloakExport, {
         dryRun: false,

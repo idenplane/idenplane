@@ -3,8 +3,14 @@
  * Implements RFC 7644 Section 3.2 - User Operations
  */
 
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import {
+  Injectable,
+  NotFoundException,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { isEmail } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { EventsService } from '../events/events.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
@@ -12,8 +18,32 @@ import { CryptoService } from '../crypto/crypto.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
+import { attributeValueProblem } from '../custom-attributes/custom-attributes.service.js';
+import {
+  normalizeLocaleTag,
+  userLocaleProblem,
+} from '../theme/i18n.service.js';
+import {
+  INBOUND_DIRECTIONS,
+  mappedExtensionSchemas,
+  mappedValues,
+  parseMappingSource,
+  parseMappingTarget,
+  takeExtensionOperations,
+  type ActiveScimMapping,
+  type ExtensionChanges,
+} from './scim-attribute-mappings.js';
 import { ScimFilterParserService } from './filter-parser.service.js';
 import { ScimException, scimBadRequest, scimConflict } from './scim-errors.js';
+import {
+  LdapWriteService,
+  type CreatedLdapEntry,
+  type LdapUndo,
+} from '../user-federation/ldap-write.service.js';
+import {
+  LDAP_ENTRY_ALREADY_EXISTS,
+  LdapOperationError,
+} from '../user-federation/ldap.client.js';
 import {
   normalizePagination,
   projectResource,
@@ -73,10 +103,30 @@ const WITH_GROUPS = {
 const ALWAYS_RETURNED = ['schemas', 'id', 'meta', 'userName'];
 const USER_SCHEMA_URNS = [SCIM_SCHEMAS.USER, SCIM_SCHEMAS.ENTERPRISE_USER];
 
+/** What the realm's SCIM attribute mappings change for one request. */
+interface MappedChanges {
+  /** The user's language, when a mapping sets it. */
+  locale?: string;
+  /** Custom attribute values to store; `null` removes the value. */
+  attributes: Array<{ attributeId: string; value: string | null }>;
+}
+
 /** A password ready to store: checked against the realm policy, hashed. */
 interface PreparedPassword {
   hash: string;
   historyCount: number;
+}
+
+/**
+ * An LDAP write-back failure as a SCIM error: 409 uniqueness when the
+ * directory has the entry already, else 502; nothing was changed.
+ */
+function scimLdapFailed(err: unknown): unknown {
+  if (!(err instanceof LdapOperationError)) return err;
+  const detail = `${err.message}; the change was not made`;
+  return err.code === LDAP_ENTRY_ALREADY_EXISTS
+    ? scimConflict(detail)
+    : new ScimException(502, undefined, detail);
 }
 
 @Injectable()
@@ -92,6 +142,7 @@ export class ScimUsersService {
     private readonly passwords: PasswordVerificationService,
     private readonly passwordPolicy: PasswordPolicyService,
     private readonly bruteForce: BruteForceService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
@@ -105,6 +156,13 @@ export class ScimUsersService {
       throw scimBadRequest('invalidValue', '"userName" is required');
     }
     const next = userStateFromResource(body, { username, enabled: true });
+    const mapped = await this.applyMappings(
+      realm,
+      await this.inboundMappings(realm.id),
+      next,
+      { body },
+      'create',
+    );
 
     await this.assertUnique(realm.id, null, {
       username: next.username,
@@ -118,30 +176,67 @@ export class ScimUsersService {
         ? undefined
         : await this.preparePassword(realm, null, next.password);
 
-    const user = await this.prisma.user.create({
-      data: {
-        realmId: realm.id,
-        username: next.username,
-        email: next.email,
-        firstName: next.firstName,
-        lastName: next.lastName,
-        enabled: next.enabled,
-        scimExternalId: next.externalId ?? null,
-        scimProfile: profileColumn(next.profile),
-        ...(password
-          ? { passwordHash: password.hash, passwordChangedAt: new Date() }
-          : {}),
-      },
-    });
+    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
+    // is created first, with the password (kept only there).
+    let entry: CreatedLdapEntry | null;
+    try {
+      entry =
+        (await this.ldapWrite?.createEntry(
+          realm.id,
+          {
+            username: next.username,
+            email: next.email,
+            firstName: next.firstName,
+            lastName: next.lastName,
+          },
+          next.password,
+        )) ?? null;
+    } catch (err) {
+      throw scimLdapFailed(err);
+    }
+    const localPassword = entry ? undefined : password;
 
-    if (password) {
+    let user;
+    try {
+      user = await this.prisma.user.create({
+        data: {
+          realmId: realm.id,
+          username: next.username,
+          email: next.email,
+          firstName: next.firstName,
+          lastName: next.lastName,
+          enabled: next.enabled,
+          scimExternalId: next.externalId ?? null,
+          scimProfile: profileColumn(next.profile),
+          ...(mapped.locale ? { locale: mapped.locale } : {}),
+          ...(localPassword
+            ? {
+                passwordHash: localPassword.hash,
+                passwordChangedAt: new Date(),
+              }
+            : {}),
+          ...(entry
+            ? {
+                federationLink: entry.federationId,
+                federationExternalId: entry.externalId,
+              }
+            : {}),
+        },
+      });
+    } catch (err) {
+      await entry?.undo();
+      throw err;
+    }
+
+    if (localPassword) {
       await this.passwordPolicy.recordHistory(
         user.id,
         realm.id,
-        password.hash,
-        password.historyCount,
+        localPassword.hash,
+        localPassword.historyCount,
       );
     }
+    await this.writeMappedAttributes(user.id, mapped.attributes);
 
     // Log SCIM provisioning event
     await this.eventsService.recordAdminEvent({
@@ -266,8 +361,16 @@ export class ScimUsersService {
       username,
       enabled: existing.enabled,
     });
+    const mapped = await this.applyMappings(
+      realm,
+      await this.inboundMappings(realm.id),
+      next,
+      { body },
+      'put',
+    );
 
-    await this.write(realm, existing, next, 'put');
+    await this.write(realm, existing, next, 'put', mapped.locale);
+    await this.writeMappedAttributes(existing.id, mapped.attributes);
 
     await this.eventsService.recordAdminEvent({
       realmId: realm.id,
@@ -302,8 +405,23 @@ export class ScimUsersService {
       throw new NotFoundException(`User '${userId}' not found`);
     }
 
-    const next = applyUserPatch(stateOf(user), operations);
-    await this.write(realm, user, next, 'patch');
+    // Operations on an extension schema a mapping reads only feed the
+    // mappings: Idenplane stores nothing else of that schema.
+    const mappings = await this.inboundMappings(realm.id);
+    const taken = takeExtensionOperations(
+      operations,
+      mappedExtensionSchemas(mappings),
+    );
+    const next = applyUserPatch(stateOf(user), taken.operations);
+    const mapped = await this.applyMappings(
+      realm,
+      mappings,
+      next,
+      { extension: taken.extension },
+      'patch',
+    );
+    await this.write(realm, user, next, 'patch', mapped.locale);
+    await this.writeMappedAttributes(user.id, mapped.attributes);
 
     // Log event
     await this.eventsService.recordAdminEvent({
@@ -388,12 +506,18 @@ export class ScimUsersService {
       passwordHash?: string | null;
       passwordAlgorithm?: string | null;
       federationLink?: string | null;
+      federationExternalId?: string | null;
+      locale?: string | null;
     },
     next: ScimUserState,
     verb: 'put' | 'patch',
+    locale?: string,
   ): Promise<void> {
     const current = stateOf(existing);
     const data: Prisma.UserUpdateInput = {};
+    if (locale !== undefined && locale !== (existing.locale ?? null)) {
+      data.locale = locale;
+    }
     if (next.username !== current.username) data.username = next.username;
     if (next.email !== current.email) data.email = next.email;
     if (next.firstName !== current.firstName) data.firstName = next.firstName;
@@ -423,8 +547,13 @@ export class ScimUsersService {
       );
     }
 
-    const password =
+    // A user of a WRITABLE LDAP provider: the password goes to LDAP.
+    const ldapPassword =
       next.password === undefined
+        ? null
+        : await this.ldapPassword(realm, existing, next.password);
+    const password =
+      next.password === undefined || ldapPassword !== null
         ? undefined
         : await this.preparePassword(realm, existing, next.password, verb);
     if (password) {
@@ -432,14 +561,42 @@ export class ScimUsersService {
       data.passwordChangedAt = new Date();
     }
 
+    // LDAP first (the password, then a rename where the provider syncs
+    // registrations); if LDAP refuses, nothing changes here.
+    let renamed: LdapUndo | null = null;
+    if (existing.federationLink && this.ldapWrite) {
+      const ref = {
+        id: existing.id,
+        username: existing.username,
+        federationLink: existing.federationLink,
+        federationExternalId: existing.federationExternalId ?? null,
+      };
+      try {
+        if (ldapPassword) await this.ldapWrite.writePassword(ref, ldapPassword);
+        if (data.username !== undefined) {
+          renamed = await this.ldapWrite.renameEntry(ref, next.username);
+        }
+      } catch (err) {
+        throw scimLdapFailed(err);
+      }
+    }
+
     if (Object.keys(data).length > 0) {
-      await this.prisma.user.update({ where: { id: existing.id }, data });
+      try {
+        await this.prisma.user.update({ where: { id: existing.id }, data });
+      } catch (err) {
+        await renamed?.undo();
+        throw err;
+      }
     }
 
     // A deactivated user, or one whose password was set, is signed out
     // everywhere (as the admin API's reset-password and disable do).
-    if ((current.enabled && !next.enabled) || password) {
+    if ((current.enabled && !next.enabled) || password || ldapPassword) {
       await this.endSessions(realm, existing.id);
+    }
+    if (ldapPassword) {
+      await this.bruteForce.resetFailures(realm.id, existing.id);
     }
     if (password) {
       await this.bruteForce.resetFailures(realm.id, existing.id);
@@ -461,6 +618,241 @@ export class ScimUsersService {
   }
 
   /**
+   * A password set through SCIM for a user of a WRITABLE LDAP provider,
+   * to be set in LDAP (the only place it is checked; the directory keeps
+   * its history): checked against the realm's policy. Undefined when it is
+   * the user's current password (a bind as them succeeds: Okta sends it on
+   * every update); null when the user's provider is not WRITABLE, for
+   * `preparePassword` to refuse.
+   */
+  private async ldapPassword(
+    realmRef: ScimRealmRef,
+    user: {
+      id: string;
+      username: string;
+      federationLink?: string | null;
+      federationExternalId?: string | null;
+    },
+    password: string,
+  ): Promise<string | undefined | null> {
+    if (!user.federationLink || !this.ldapWrite) return null;
+    const ref = {
+      id: user.id,
+      username: user.username,
+      federationLink: user.federationLink,
+      federationExternalId: user.federationExternalId ?? null,
+    };
+    if (!(await this.ldapWrite.writableProvider(ref))) return null;
+    if (await this.ldapWrite.verifyPassword(ref, password)) return undefined;
+    const realm = await this.prisma.realm.findUnique({
+      where: { id: realmRef.id },
+    });
+    if (!realm) throw new NotFoundException('Realm not found');
+    const validation = await this.passwordPolicy.validate(realm, password);
+    if (!validation.valid) {
+      throw scimBadRequest(
+        'invalidValue',
+        `The password does not meet the realm's policy: ${validation.errors.join('. ')}`,
+      );
+    }
+    return password;
+  }
+
+  /**
+   * The realm's SCIM attribute mappings that apply when SCIM writes a user:
+   * enabled `User` mappings whose direction is inbound or bidirectional. A
+   * stored mapping that is not valid (saved before 0.26.0 checked them) is
+   * skipped with a warning rather than failing every request.
+   */
+  private async inboundMappings(realmId: string): Promise<ActiveScimMapping[]> {
+    const rows = await this.prisma.scimAttributeMapping.findMany({
+      where: {
+        realmId,
+        resourceType: 'User',
+        enabled: true,
+        direction: { in: INBOUND_DIRECTIONS },
+      },
+      orderBy: { createdAt: 'asc' },
+    });
+    const mappings: ActiveScimMapping[] = [];
+    for (const row of rows) {
+      const source = parseMappingSource(row.scimAttribute);
+      const target = parseMappingTarget(row.idenplaneAttribute);
+      if (!source.ok || !target) {
+        this.logger.warn(
+          `SCIM: attribute mapping ${row.id} is not valid and is ignored`,
+        );
+        continue;
+      }
+      mappings.push({
+        id: row.id,
+        scimAttribute: row.scimAttribute,
+        source: source.source,
+        target,
+      });
+    }
+    return mappings;
+  }
+
+  /**
+   * Applies the mappings to `next` (firstName, lastName, email) and returns
+   * the other changes (locale, custom attributes), every value checked
+   * before anything is written: a value the target refuses fails the whole
+   * request with 400 `invalidValue`.
+   *
+   * A mapping to a user field sets it when the SCIM attribute has a value
+   * and leaves it as the standard attributes set it otherwise. A mapping to
+   * a custom attribute stores the value; when the attribute has none, a PUT
+   * or PATCH removes the stored value (the SCIM client owns it).
+   */
+  private async applyMappings(
+    realm: ScimRealmRef,
+    mappings: ActiveScimMapping[],
+    next: ScimUserState,
+    source: { body?: Record<string, unknown>; extension?: ExtensionChanges },
+    verb: 'create' | 'put' | 'patch',
+  ): Promise<MappedChanges> {
+    const changes: MappedChanges = { attributes: [] };
+    if (mappings.length === 0) return changes;
+
+    const values = mappedValues(mappings, {
+      resource: this.resourceOf(realm, next),
+      ...source,
+    });
+    const names = [
+      ...new Set(
+        mappings.flatMap((m) =>
+          m.target.kind === 'attribute' ? [m.target.name] : [],
+        ),
+      ),
+    ];
+    const attributes =
+      names.length === 0
+        ? []
+        : await this.prisma.customAttribute.findMany({
+            where: { realmId: realm.id, name: { in: names } },
+          });
+    const attributeByName = new Map(attributes.map((a) => [a.name, a]));
+    const attributeValues = new Map<string, string | null>();
+    let localeRealm:
+      { defaultLocale: string; supportedLocales: string[] } | null | undefined;
+
+    for (const { mapping, value } of values) {
+      if (value === undefined) continue;
+      const { target } = mapping;
+      if (target.kind === 'attribute') {
+        const attribute = attributeByName.get(target.name);
+        if (!attribute) {
+          this.logger.warn(
+            `SCIM: attribute mapping ${mapping.id} names the custom attribute '${target.name}', which the realm does not have; ignored`,
+          );
+          continue;
+        }
+        if (value === null) {
+          if (verb !== 'create') attributeValues.set(attribute.id, null);
+          continue;
+        }
+        const problem = attributeValueProblem(
+          attribute.type,
+          value,
+          attribute.displayName,
+          attribute.options as string[] | null,
+        );
+        if (problem) {
+          throw scimBadRequest(
+            'invalidValue',
+            `"${mapping.scimAttribute}" (mapped to ${target.name}): ${problem}`,
+          );
+        }
+        attributeValues.set(attribute.id, value);
+        continue;
+      }
+      if (value === null) continue;
+      switch (target.field) {
+        case 'firstName':
+        case 'lastName':
+          next[target.field] = value;
+          break;
+        case 'email':
+          if (!isEmail(value)) {
+            throw scimBadRequest(
+              'invalidValue',
+              `"${mapping.scimAttribute}" is mapped to email, but its value is not an email address`,
+            );
+          }
+          next.email = value;
+          break;
+        case 'locale': {
+          localeRealm ??= await this.prisma.realm.findUnique({
+            where: { id: realm.id },
+            select: { defaultLocale: true, supportedLocales: true },
+          });
+          const locale = normalizeLocaleTag(value);
+          const problem = locale
+            ? userLocaleProblem(locale, localeRealm)
+            : `'${value.slice(0, 35)}' is not a language Idenplane has`;
+          if (problem !== null || locale === null) {
+            throw scimBadRequest(
+              'invalidValue',
+              `"${mapping.scimAttribute}" (mapped to locale): ${problem}`,
+            );
+          }
+          changes.locale = locale;
+          break;
+        }
+      }
+    }
+    changes.attributes = [...attributeValues].map(([attributeId, value]) => ({
+      attributeId,
+      value,
+    }));
+    return changes;
+  }
+
+  /** Stores (or, for null, removes) the custom attribute values mapped. */
+  private async writeMappedAttributes(
+    userId: string,
+    attributes: MappedChanges['attributes'],
+  ): Promise<void> {
+    if (attributes.length === 0) return;
+    await this.prisma.$transaction(
+      attributes.map(({ attributeId, value }) =>
+        value === null
+          ? this.prisma.userAttribute.deleteMany({
+              where: { userId, attributeId },
+            })
+          : this.prisma.userAttribute.upsert({
+              where: { userId_attributeId: { userId, attributeId } },
+              create: { userId, attributeId, value },
+              update: { value },
+            }),
+      ),
+    );
+  }
+
+  /** `state` as SCIM returns a user: what mappings read. */
+  private resourceOf(
+    realm: ScimRealmRef,
+    state: ScimUserState,
+  ): Record<string, unknown> {
+    return this.toScimUser(
+      {
+        id: '',
+        username: state.username,
+        email: state.email,
+        firstName: state.firstName,
+        lastName: state.lastName,
+        enabled: state.enabled,
+        scimExternalId: state.externalId ?? null,
+        scimProfile: compactProfile(state.profile ?? {}),
+        createdAt: new Date(0),
+        updatedAt: new Date(0),
+      },
+      realm,
+    ) as unknown as Record<string, unknown>;
+  }
+
+  /**
    * A password set through SCIM, checked as the admin API checks one: the
    * realm's policy, then its history (`passwordHistoryCount`). A failure is
    * a 400 `invalidValue` naming the rule, never echoing the password.
@@ -469,14 +861,15 @@ export class ScimUsersService {
    * password sync on, sends the password again on every update, and that
    * must neither fail the history check nor sign the user out.
    *
-   * A user federated from LDAP (`federationLink`) signs in against the
-   * directory; storing a local hash would silently move them to local
-   * password sign-in. So a PATCH that sets their password is refused with
-   * 400 `mutability`, before anything is written. In a PUT the password is
-   * dropped instead and the rest applied: a PUT is the client's whole
-   * representation of the user, and a client that syncs passwords (Okta)
-   * includes it in every profile update, which would otherwise fail every
-   * update of every federated user.
+   * A user federated from a READ_ONLY LDAP provider (`federationLink`;
+   * a WRITABLE one's password goes to LDAP, see `ldapPassword`) signs in
+   * against the directory; storing a local hash would silently move them
+   * to local password sign-in. So a PATCH that sets their password is
+   * refused with 400 `mutability`, before anything is written. In a PUT
+   * the password is dropped instead and the rest applied: a PUT is the
+   * client's whole representation of the user, and a client that syncs
+   * passwords (Okta) includes it in every profile update, which would
+   * otherwise fail every update of every federated user.
    */
   private async preparePassword(
     realmRef: ScimRealmRef,

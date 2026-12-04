@@ -128,6 +128,7 @@ describe('IdpMappersService', () => {
         syncMode: 'FORCE',
         claim: 'groups',
         claimValue: 'engineering',
+        claimValueRegex: false,
         target: 'developer',
         targetClientId: null,
         identityProviderId: 'idp-1',

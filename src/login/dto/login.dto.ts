@@ -1,5 +1,5 @@
 import { PartialType } from '@nestjs/swagger';
-import { IsIn, IsString, IsOptional, Matches } from 'class-validator';
+import { IsIn, IsObject, IsString, IsOptional, Matches } from 'class-validator';
 
 const NO_HTML = /^[^<>]*$/;
 const NO_HTML_MSG = 'must not contain HTML tags';
@@ -295,4 +295,19 @@ export class ResetPasswordDto extends OAuthContextDto {
   @IsOptional()
   @IsString()
   confirmPassword?: string;
+}
+
+/**
+ * The fields of a custom flow's `plugin` step, posted as `fields[<name>]`.
+ * Which names count is the auth-provider plugin's declaration; the rest
+ * are ignored (PluginManagerService.authenticateWithProvider).
+ */
+export class PluginStepDto {
+  @IsOptional()
+  @IsString()
+  _csrf?: string;
+
+  @IsOptional()
+  @IsObject()
+  fields?: Record<string, unknown>;
 }

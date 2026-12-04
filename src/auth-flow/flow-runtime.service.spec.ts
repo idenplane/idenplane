@@ -884,4 +884,93 @@ describe('FlowRuntimeService.dispatch', () => {
       expect(notice()).toBe('invalid');
     });
   });
+  describe('plugin (auth-provider) steps', () => {
+    const pluginStep = step({
+      id: 'hw',
+      type: 'plugin',
+      order: 1,
+      config: { plugin: 'hardware-token' },
+    });
+    const submission = {
+      endpoint: 'plugin' as const,
+      fields: { code: '123456' },
+    };
+    let plugins: { getAuthProvider: jest.Mock };
+
+    beforeEach(() => {
+      steps = [pluginStep];
+      current.state = txnState({ mainStepId: 'hw', currentStepId: 'hw' });
+      handlers.plugin = jest.fn(() =>
+        Promise.resolve({
+          kind: 'passed',
+          userId: alice.id,
+          amr: [],
+          user: alice,
+        }),
+      );
+      plugins = {
+        getAuthProvider: jest.fn().mockReturnValue({
+          name: 'hardware-token',
+          displayName: 'Hardware token',
+          fields: [{ name: 'code', label: 'Token code' }],
+        }),
+      };
+      (runtime as unknown as { plugins: unknown }).plugins = plugins;
+    });
+
+    it('runs the plugin handler and signs the identified user in', async () => {
+      expect(await dispatch(submission)).toBe(true);
+      expect(handlers.plugin).toHaveBeenCalledWith(
+        realm,
+        pluginStep,
+        submission,
+        null,
+        expect.any(String),
+      );
+      const [, user, context] = sessionIssuer.issue.mock.calls[0];
+      expect(user).toBe(alice);
+      // An identifying step of its own factor: the password level, no AMR.
+      expect(context).toEqual({ acr: ACR_PASSWORD, amr: [] });
+    });
+
+    it('never falls back to the built-in login without a transaction', async () => {
+      req.cookies = {};
+      expect(await dispatch(submission)).toBe(false);
+      expect(handlers.plugin).not.toHaveBeenCalled();
+    });
+
+    it('ends the transaction when the plugin fails closed', async () => {
+      handlers.plugin.mockRejectedValue(new Error('plugin disabled'));
+      await dispatch(submission);
+      expect(store.destroy).toHaveBeenCalledWith('txn-1');
+      expect(sessionIssuer.issue).not.toHaveBeenCalled();
+    });
+
+    it('refuses the plugin endpoint on another step', async () => {
+      steps = [step({ id: 'pw', type: 'password', order: 1 })];
+      current.state = txnState();
+      await dispatch(submission);
+      expect(handlers.plugin).not.toHaveBeenCalled();
+      expect(store.destroy).toHaveBeenCalledWith('txn-1');
+    });
+
+    it('renders the plugin page with the fields the plugin declares', async () => {
+      await runtime.showLoginPage(realm, {}, req as never, res as never);
+      const [, , , view, locals] = theme.render.mock.calls.at(-1) as unknown[];
+      expect(view).toBe('plugin-step');
+      expect(locals).toMatchObject({
+        stepTitle: 'Hardware token',
+        fields: [{ name: 'code', label: 'Token code', type: 'text' }],
+        csrfToken: 'csrf',
+      });
+    });
+
+    it('shows the misconfiguration page when the plugin is not enabled here', async () => {
+      plugins.getAuthProvider.mockReturnValue(null);
+      await runtime.showLoginPage(realm, {}, req as never, res as never);
+      expect(renderedStatus()).toBe(503);
+      const [, , , view] = theme.render.mock.calls.at(-1) as unknown[];
+      expect(view).toBe('error');
+    });
+  });
 });

@@ -545,7 +545,17 @@ describe('Realm export/import, format 2 (e2e)', () => {
       data: { ...(generated('Theme') as any), realmId },
     });
     await p.scimAttributeMapping.create({
-      data: { ...(generated('ScimAttributeMapping') as any), realmId },
+      data: {
+        ...(generated('ScimAttributeMapping') as any),
+        // Checked on import: a User mapping of a SCIM attribute path to a
+        // user field or custom attribute, and a known direction.
+        resourceType: 'User',
+        scimAttribute:
+          'urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department',
+        idenplaneAttribute: 'firstName',
+        direction: 'bidirectional',
+        realmId,
+      },
     });
     await p.serviceAccount.create({
       data: { ...(generated('ServiceAccount') as any), realmId },
@@ -564,8 +574,9 @@ describe('Realm export/import, format 2 (e2e)', () => {
     const user = await p.user.create({
       data: {
         ...(generated('User') as any),
-        // A language code (VARCHAR(10)), not the generated tag.
-        locale: 'ar',
+        // One of the realm's languages (checked on import), not the
+        // generated tag.
+        locale: 'de',
         realmId,
         passwordHash: '$argon2id$v=19$m=65536,t=3,p=4$c2FsdA$aGFzaA',
       },

@@ -352,7 +352,10 @@ function federation(overrides: Record<string, unknown> = {}) {
 describe('LdapSyncService', () => {
   let db: ReturnType<typeof fakePrisma>['db'];
   let prisma: ReturnType<typeof fakePrisma>['prisma'];
-  let events: { recordAdminEvent: jest.Mock };
+  let events: {
+    recordAdminEvent: jest.Mock;
+    dispatchAdminWebhookEvents: jest.Mock;
+  };
   let sessions: { revokeAllUserSessions: jest.Mock };
   let service: LdapSyncService;
 
@@ -382,7 +385,10 @@ describe('LdapSyncService', () => {
     directory.activeDirectory = false;
     directory.chainMembers = undefined;
     directory.userSearches = [];
-    events = { recordAdminEvent: jest.fn().mockResolvedValue(undefined) };
+    events = {
+      recordAdminEvent: jest.fn().mockResolvedValue(undefined),
+      dispatchAdminWebhookEvents: jest.fn().mockResolvedValue(undefined),
+    };
     sessions = {
       revokeAllUserSessions: jest.fn().mockResolvedValue(undefined),
     };
@@ -606,6 +612,66 @@ describe('LdapSyncService', () => {
 
       expect(result).toMatchObject({ total: 0, disabled: 0 });
       expect(alice.enabled).toBe(true);
+    });
+
+    it('sends the users it creates, updates and disables as webhook events, a page at a time', async () => {
+      localUser({ username: 'alice', firstName: 'Old' });
+      localUser({ username: 'gone' });
+      directory.users = [
+        entry('alice', { givenname: ['Alice'] }),
+        entry('bob'),
+        entry('carol'),
+      ];
+
+      await service.sync(federation(), 'full', 'manual', {
+        adminUserId: 'admin-7',
+      });
+
+      const sent = events.dispatchAdminWebhookEvents.mock.calls;
+      // Two pages of users, then the disabled ones.
+      expect(sent).toHaveLength(3);
+      const bob = db.users.find((u) => u.username === 'bob')!;
+      expect(sent[0]).toEqual([
+        'realm-1',
+        [
+          {
+            eventType: 'user.updated',
+            ids: { userId: 'local-alice' },
+            operationType: 'UPDATE',
+            representation: { username: 'alice' },
+          },
+          {
+            eventType: 'user.created',
+            ids: { userId: bob.id },
+            operationType: 'CREATE',
+            representation: { username: 'bob' },
+          },
+        ],
+        {
+          adminUserId: 'admin-7',
+          resourceType: 'USER_FEDERATION',
+          resourcePath: '/admin/realms/acme/user-federation/fed-1/sync',
+        },
+      ]);
+      expect(sent[1][1]).toEqual([
+        expect.objectContaining({ eventType: 'user.created' }),
+      ]);
+      expect(sent[2][1]).toEqual([
+        {
+          eventType: 'user.updated',
+          ids: { userId: 'local-gone' },
+          operationType: 'UPDATE',
+          representation: { username: 'gone', enabled: false },
+        },
+      ]);
+    });
+
+    it('still syncs when the webhook events cannot be queued', async () => {
+      events.dispatchAdminWebhookEvents.mockRejectedValue(new Error('db down'));
+      directory.users = [entry('alice')];
+      await expect(
+        service.sync(federation(), 'full', 'scheduled'),
+      ).resolves.toMatchObject({ added: 1 });
     });
 
     it('does not re-enable a disabled user', async () => {
@@ -885,6 +951,26 @@ describe('LdapSyncService', () => {
         'bob:dev',
         'bob:ops',
         'carol:local-only',
+      ]);
+      // The group and membership changes are webhook events too.
+      const groupEvents = events.dispatchAdminWebhookEvents.mock.calls
+        .flatMap((c: unknown[]) => c[1] as Array<{ eventType: string }>)
+        .filter((e) => e.eventType.startsWith('group.'));
+      const dev = db.groups.find((g) => g.name === 'dev')!;
+      expect(groupEvents).toEqual([
+        expect.objectContaining({
+          eventType: 'group.created',
+          ids: { groupId: dev.id },
+          representation: { name: 'dev' },
+        }),
+        ...[1, 2, 3].map(() =>
+          expect.objectContaining({ eventType: 'group.member_added' }),
+        ),
+        {
+          eventType: 'group.member_removed',
+          ids: { userId: carol.id, groupId: 'g-existing' },
+          operationType: 'DELETE',
+        },
       ]);
 
       // A second run changes nothing.

@@ -1,7 +1,12 @@
 import { PluginRegistry } from './plugin-registry.js';
-import type { IdenplanePlugin, EventListenerPlugin } from './plugin.interface.js';
+import type {
+  IdenplanePlugin,
+  EventListenerPlugin,
+} from './plugin.interface.js';
 
-const makePlugin = (overrides: Partial<IdenplanePlugin> = {}): IdenplanePlugin => ({
+const makePlugin = (
+  overrides: Partial<IdenplanePlugin> = {},
+): IdenplanePlugin => ({
   name: 'test-plugin',
   version: '1.0.0',
   type: 'event-listener',
@@ -147,6 +152,29 @@ describe('PluginRegistry', () => {
   describe('isEnabled', () => {
     it('should return false for unknown plugins', () => {
       expect(registry.isEnabled('unknown')).toBe(false);
+    });
+  });
+
+  // ─── onChange ───────────────────────────────────────────────────────────────
+
+  describe('onChange', () => {
+    it('tells listeners of every real change, and survives one that throws', () => {
+      const listener = jest.fn();
+      registry.onChange(() => {
+        throw new Error('broken listener');
+      });
+      registry.onChange(listener);
+
+      registry.register(makePlugin(), false);
+      expect(listener).toHaveBeenCalledTimes(1);
+      registry.setEnabled('test-plugin', true);
+      expect(listener).toHaveBeenCalledTimes(2);
+      registry.setEnabled('test-plugin', true); // no change
+      expect(listener).toHaveBeenCalledTimes(2);
+      registry.unregister('test-plugin');
+      expect(listener).toHaveBeenCalledTimes(3);
+      registry.unregister('test-plugin'); // not there
+      expect(listener).toHaveBeenCalledTimes(3);
     });
   });
 });

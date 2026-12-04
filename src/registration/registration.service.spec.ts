@@ -1,4 +1,5 @@
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
   ForbiddenException,
@@ -12,6 +13,7 @@ import {
   type MockPrismaService,
 } from '../prisma/prisma.mock.js';
 import type { RegisterDto } from './dto/register.dto.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
 
 const FIXED_NOW = new Date('2026-03-01T12:00:00.000Z');
 const CREATED_AT = new Date('2026-03-01T11:59:00.000Z');
@@ -895,6 +897,114 @@ describe('RegistrationService', () => {
           rejectedAt: FIXED_NOW.toISOString(),
           reason: 'spam',
         },
+      });
+    });
+  });
+
+  // ─── LDAP sync registrations ──────────────────────────────────────────
+
+  describe('with a WRITABLE LDAP provider that syncs registrations', () => {
+    let ldapWrite: { createEntry: jest.Mock; deleteEntry: jest.Mock };
+    let undo: jest.Mock;
+
+    beforeEach(() => {
+      undo = jest.fn().mockResolvedValue(undefined);
+      ldapWrite = {
+        createEntry: jest.fn().mockResolvedValue({
+          federationId: 'fed-1',
+          externalId: 'uuid-1',
+          dn: 'uid=jdoe,ou=people,dc=example,dc=test',
+          undo,
+        }),
+        deleteEntry: jest.fn().mockResolvedValue(true),
+      };
+      service = new RegistrationService(
+        prisma as any,
+        crypto as any,
+        verification as any,
+        email as any,
+        themeEmail as any,
+        passwordPolicy as any,
+        webhooks as any,
+        captcha as any,
+        config as any,
+        undefined,
+        ldapWrite as any,
+      );
+    });
+
+    it('creates the entry first, with the password kept only in LDAP', async () => {
+      prisma.customAttribute.findMany.mockResolvedValue([]);
+      await service.register(
+        makeRealm({ passwordHistoryCount: 5 }),
+        makeDto({ attributes: { department: 'R&D' } } as Partial<RegisterDto>),
+      );
+      expect(ldapWrite.createEntry).toHaveBeenCalledWith(
+        'realm-1',
+        {
+          username: 'jdoe',
+          email: 'jdoe@example.com',
+          firstName: 'John',
+          lastName: 'Doe',
+          custom: { department: 'R&D' },
+        },
+        'S3cure-Passw0rd!',
+      );
+      expect(prisma.user.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          passwordHash: null,
+          passwordChangedAt: null,
+          federationLink: 'fed-1',
+          federationExternalId: 'uuid-1',
+        }),
+      });
+      expect(crypto.hashPassword).not.toHaveBeenCalled();
+      expect(passwordPolicy.recordHistory).not.toHaveBeenCalled();
+    });
+
+    it('creates no user when the directory has the name (409)', async () => {
+      ldapWrite.createEntry.mockRejectedValue(
+        new LdapOperationError(
+          'add',
+          'entry already exists (LDAP result 68)',
+          68,
+        ),
+      );
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        ConflictException,
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('deletes the entry again when the user cannot be saved', async () => {
+      prisma.user.create.mockRejectedValue(new Error('db down'));
+      await expect(service.register(makeRealm(), makeDto())).rejects.toThrow(
+        'db down',
+      );
+      expect(undo).toHaveBeenCalled();
+    });
+
+    it('a rejected registration deletes the entry first, and is kept when LDAP refuses', async () => {
+      const pending = {
+        id: 'user-1',
+        username: 'jdoe',
+        email: 'jdoe@example.com',
+        federationLink: 'fed-1',
+        federationExternalId: 'uuid-1',
+      };
+      prisma.user.findFirst.mockResolvedValue(pending);
+      ldapWrite.deleteEntry.mockRejectedValueOnce(
+        new LdapOperationError('delete', 'busy (LDAP result 51)', 51),
+      );
+      await expect(
+        service.rejectRegistration(makeRealm(), 'user-1', {}),
+      ).rejects.toThrow(BadGatewayException);
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+
+      await service.rejectRegistration(makeRealm(), 'user-1', {});
+      expect(ldapWrite.deleteEntry).toHaveBeenLastCalledWith(pending);
+      expect(prisma.user.delete).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
       });
     });
   });

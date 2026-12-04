@@ -52,6 +52,17 @@ function assertWritableTransport(f: {
   if (problem) throw new BadRequestException(`editMode WRITABLE: ${problem}`);
 }
 
+/** What a sign-in does around the directory's password check. */
+export interface FederationSignInHooks {
+  /**
+   * Runs with the local user of the entry before the password is checked;
+   * throws to refuse the sign-in (a locked account).
+   */
+  beforePasswordCheck?: (user: User) => Promise<void> | void;
+  /** The password was wrong for that user (a failed sign-in of theirs). */
+  onWrongPassword?: (user: User) => Promise<unknown>;
+}
+
 @Injectable()
 export class UserFederationService {
   constructor(
@@ -102,6 +113,7 @@ export class UserFederationService {
         syncPeriod: dto.syncPeriod ?? 3600,
         importEnabled: dto.importEnabled ?? true,
         editMode: dto.editMode ?? 'READ_ONLY',
+        syncRegistrations: dto.syncRegistrations ?? false,
         // New providers disable the users that leave the directory; the
         // column default ("ignore") keeps providers from before 0.21.0 as
         // they were.
@@ -175,6 +187,7 @@ export class UserFederationService {
         syncPeriod: dto.syncPeriod,
         importEnabled: dto.importEnabled,
         editMode: dto.editMode,
+        syncRegistrations: dto.syncRegistrations,
         removeMissing: dto.removeMissing,
         pageSize: dto.pageSize,
       },
@@ -357,12 +370,21 @@ export class UserFederationService {
    * account, and the username follows), then by username. A directory must
    * not vouch for a local account, another provider's, or the account of a
    * former holder of the username (a different UUID).
+   *
+   * The local user is found before the password is checked, so the
+   * caller's `hooks` apply to it even when it was found by UUID under
+   * another name (renamed in LDAP): `beforePasswordCheck` refuses a locked
+   * account before any bind, and `onWrongPassword` counts a failure
+   * towards its lockout.
    */
   async authenticateViaFederation(
     realmId: string,
     username: string,
     password: string,
+    hooks: FederationSignInHooks = {},
   ): Promise<{ authenticated: boolean; userId?: string }> {
+    // LDAP servers can accept an empty password as an anonymous bind.
+    if (!username || !password) return { authenticated: false };
     const federations = await this.prisma.userFederation.findMany({
       where: { realmId, enabled: true },
       orderBy: { priority: 'asc' },
@@ -371,7 +393,7 @@ export class UserFederationService {
 
     for (const federation of federations) {
       const client = createLdapClient(this.crypto, federation);
-      const entry = await client.authenticateEntry(username, password);
+      const entry = await client.searchUser(username);
       if (!entry) continue;
 
       const match = await this.localUserFor(realmId, federation.id, entry, [
@@ -381,9 +403,15 @@ export class UserFederationService {
       if (match.kind === 'skip') continue;
       if (match.kind === 'linked') {
         if (!match.user.enabled) return { authenticated: false };
+        await hooks.beforePasswordCheck?.(match.user);
+        if (!(await client.verifyPassword(entry.dn, password))) {
+          await hooks.onWrongPassword?.(match.user);
+          return { authenticated: false };
+        }
         await this.recordEntryIdentity(match.user, entry);
         return { authenticated: true, userId: match.user.id };
       }
+      if (!(await client.verifyPassword(entry.dn, password))) continue;
       if (federation.importEnabled && entry.uid) {
         const created = await this.ldapSync.importUser(federation, entry);
         return { authenticated: true, userId: created.id };

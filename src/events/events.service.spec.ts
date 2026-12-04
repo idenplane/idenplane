@@ -50,6 +50,64 @@ describe('EventsService', () => {
       service.onApplicationBootstrap();
     });
 
+    describe('dispatchAdminWebhookEvents', () => {
+      const source = {
+        adminUserId: 'system:ldap-sync',
+        resourceType: 'USER_FEDERATION' as const,
+        resourcePath: '/admin/realms/acme/user-federation/fed-1/sync',
+      };
+      const events = [
+        {
+          eventType: 'user.created',
+          ids: { userId: 'user-1' },
+          operationType: 'CREATE' as const,
+          representation: { username: 'alice' },
+        },
+        {
+          eventType: 'group.member_added',
+          ids: { userId: 'user-1', groupId: 'group-1' },
+          operationType: 'CREATE' as const,
+        },
+      ];
+
+      it('queues the events, in one batch, as the admin API sends them', async () => {
+        prisma.realm.findUnique.mockResolvedValue({ adminEventsEnabled: true });
+        await service.dispatchAdminWebhookEvents('realm-1', events, source);
+        expect(webhooks.dispatchEvents).toHaveBeenCalledTimes(1);
+        expect(webhooks.dispatchEvents).toHaveBeenCalledWith('realm-1', [
+          {
+            eventType: 'user.created',
+            payload: {
+              userId: 'user-1',
+              ...source,
+              operationType: 'CREATE',
+              representation: { username: 'alice' },
+            },
+          },
+          {
+            eventType: 'group.member_added',
+            payload: {
+              userId: 'user-1',
+              groupId: 'group-1',
+              ...source,
+              operationType: 'CREATE',
+            },
+          },
+        ]);
+        expect(prisma.adminEvent.create).not.toHaveBeenCalled();
+      });
+
+      it('sends nothing while the realm records no admin events, or for no events', async () => {
+        prisma.realm.findUnique.mockResolvedValue({
+          adminEventsEnabled: false,
+        });
+        await service.dispatchAdminWebhookEvents('realm-1', events, source);
+        await service.dispatchAdminWebhookEvents('realm-1', [], source);
+        expect(webhooks.dispatchEvents).not.toHaveBeenCalled();
+        expect(prisma.realm.findUnique).toHaveBeenCalledTimes(1);
+      });
+    });
+
     it('sends a login event to webhooks, plugins and audit streams', async () => {
       prisma.realm.findUnique.mockResolvedValue({ eventsEnabled: true });
       prisma.loginEvent.create.mockResolvedValue({});

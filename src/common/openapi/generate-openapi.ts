@@ -13,7 +13,11 @@ import { NestFactory } from '@nestjs/core';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { AppModule } from '../../app.module.js';
-import { API_VERSIONING, createOpenApiDocument } from './openapi-document.js';
+import {
+  API_VERSIONING,
+  createOpenApiDocument,
+  pathParameterProblems,
+} from './openapi-document.js';
 import { firstDifferentLine, openApiYaml } from './openapi-yaml.js';
 
 /** dist/common/openapi/ or src/common/openapi/ -> the repository root. */
@@ -34,8 +38,19 @@ async function main(check: boolean): Promise<number> {
     abortOnError: false,
   });
   app.enableVersioning(API_VERSIONING);
-  const yaml = openApiYaml(createOpenApiDocument(app));
+  const document = createOpenApiDocument(app);
   await app.close();
+
+  // An operation's path parameters must be exactly the {name}s of its path
+  // (OpenAPI requires it, and client generators drop or misname arguments).
+  const problems = pathParameterProblems(document);
+  if (problems.length) {
+    console.error(
+      `Path parameters do not match their paths (${problems.length}):\n  ${problems.slice(0, 20).join('\n  ')}`,
+    );
+    return 1;
+  }
+  const yaml = openApiYaml(document);
 
   const file = relative(process.cwd(), OPENAPI_FILE);
   if (!check) {

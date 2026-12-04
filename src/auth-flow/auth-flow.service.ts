@@ -39,6 +39,7 @@ export interface FlowStep {
     | 'ldap'
     | 'email_otp'
     | 'magic_link'
+    | 'plugin'
     | 'consent';
   required: boolean;
   order: number;

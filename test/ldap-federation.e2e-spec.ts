@@ -20,6 +20,9 @@ import {
 import { LdapSyncScheduler } from '../src/user-federation/ldap-sync.scheduler';
 import { UserFederationService } from '../src/user-federation/user-federation.service';
 import { VerificationService } from '../src/verification/verification.service';
+import { LoginService } from '../src/login/login.service';
+import { CryptoService } from '../src/crypto/crypto.service';
+import { EMPTY_MEMBERSHIP_PLACEHOLDER } from '../src/user-federation/ldap.client';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 
 /**
@@ -290,6 +293,25 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
       lastSyncStatus: expect.stringContaining('7 added'),
     });
     expect(fed.body.syncStartedAt).toBeNull();
+
+    // The sync's changes are webhook events, as the admin API's are, queued
+    // in the outbox (the realm records admin events).
+    const queued = await ctx.prisma.webhookEvent.findMany({
+      where: { realmId: seeded.realm.id },
+    });
+    const count = (type: string) =>
+      queued.filter((e) => e.eventType === type).length;
+    expect(count('user.created')).toBe(7);
+    expect(count('group.created')).toBe(2);
+    expect(count('group.member_added')).toBe(3);
+    const created = queued.find((e) => e.eventType === 'user.created');
+    expect(created?.payload).toMatchObject({
+      adminUserId: expect.any(String),
+      operationType: 'CREATE',
+      resourceType: 'USER_FEDERATION',
+      resourcePath: `/admin/realms/${REALM}/user-federation/${fedId}/sync`,
+      userId: expect.any(String),
+    });
   });
 
   it('a full sync updates changed users, disables removed ones and fixes memberships', async () => {
@@ -864,6 +886,315 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
     });
   });
 
+  const membersOf = async (cn: string) =>
+    ([] as string[]).concat(
+      ((await ldap.search(gdn(cn), { scope: 'base', attributes: ['member'] }))
+        .searchEntries[0]['member'] as string | string[]) ?? [],
+    );
+  const groupId = async (name: string) =>
+    (
+      await ctx.prisma.group.findFirstOrThrow({
+        where: { realmId: seeded.realm.id, name },
+      })
+    ).id;
+  const withoutTls = async (fn: () => Promise<void>) => {
+    await ctx.prisma.userFederation.update({
+      where: { id: fedId },
+      data: { startTls: false },
+    });
+    try {
+      await fn();
+    } finally {
+      await ctx.prisma.userFederation.update({
+        where: { id: fedId },
+        data: { startTls: true },
+      });
+    }
+  };
+  const exists = async (uid: string) =>
+    ldap
+      .search(wdn(uid), { scope: 'base' })
+      .then(() => true)
+      .catch(() => false);
+
+  it('writes a group membership to LDAP first; the last member leaves a placeholder', async () => {
+    await ldap.add(gdn('qa'), {
+      objectClass: ['top', 'groupOfNames'],
+      cn: 'qa',
+      member: [wdn('kim')],
+    });
+    await sync().expect(201);
+    const qa = await groupId('qa');
+    const ivan = await user('ivan.petrov');
+    const kim = await user('kim');
+    expect(kim.userGroups.map((g) => g.group.name)).toContain('qa');
+
+    await key(api().put(admin(`/users/${ivan.id}/groups/${qa}`))).expect(
+      (res) => expect(res.status).toBeLessThan(300),
+    );
+    expect((await membersOf('qa')).sort()).toEqual(
+      [wdn('ivan.petrov'), wdn('kim')].sort(),
+    );
+    expect(
+      (await user('ivan.petrov')).userGroups.map((g) => g.group.name),
+    ).toContain('qa');
+
+    await key(api().delete(admin(`/users/${kim.id}/groups/${qa}`))).expect(
+      (res) => expect(res.status).toBeLessThan(300),
+    );
+    expect(await membersOf('qa')).toEqual([wdn('ivan.petrov')]);
+    // groupOfNames needs a member: the last one leaves a placeholder ...
+    await key(api().delete(admin(`/users/${ivan.id}/groups/${qa}`))).expect(
+      (res) => expect(res.status).toBeLessThan(300),
+    );
+    expect(await membersOf('qa')).toEqual([EMPTY_MEMBERSHIP_PLACEHOLDER]);
+    expect(await ctx.prisma.userGroup.count({ where: { groupId: qa } })).toBe(
+      0,
+    );
+    // ... which the next member replaces.
+    await key(api().put(admin(`/users/${kim.id}/groups/${qa}`))).expect((res) =>
+      expect(res.status).toBeLessThan(300),
+    );
+    expect(await membersOf('qa')).toEqual([wdn('kim')]);
+
+    // When LDAP refuses, nothing changes locally.
+    await withoutTls(async () => {
+      await key(api().put(admin(`/users/${ivan.id}/groups/${qa}`))).expect(502);
+      await key(api().delete(admin(`/users/${kim.id}/groups/${qa}`))).expect(
+        502,
+      );
+    });
+    expect(await membersOf('qa')).toEqual([wdn('kim')]);
+    expect(
+      (await ctx.prisma.userGroup.findMany({ where: { groupId: qa } })).map(
+        (m) => m.userId,
+      ),
+    ).toEqual([kim.id]);
+  });
+
+  it('creates and deletes entries only with sync registrations on', async () => {
+    // Off (the default): a new user stays local.
+    const local = await key(api().post(admin('/users')))
+      .send({ username: 'olga', password: 'Olga-Passw0rd-1!' })
+      .expect(201);
+    expect(await exists('olga')).toBe(false);
+    expect(
+      await ctx.prisma.user.findUniqueOrThrow({ where: { id: local.body.id } }),
+    ).toMatchObject({ federationLink: null });
+
+    const updated = await key(api().put(admin(`/user-federation/${fedId}`)))
+      .send({ syncRegistrations: true })
+      .expect(200);
+    expect(updated.body).toMatchObject({ syncRegistrations: true });
+
+    const leo = await key(api().post(admin('/users')))
+      .send({
+        username: 'leo',
+        email: 'leo@staff.example.test',
+        firstName: 'Leo',
+        lastName: 'Lion',
+        password: 'Leo-Passw0rd-1!',
+      })
+      .expect(201);
+    const entry = await entryOf('leo');
+    expect(entry).toMatchObject({
+      uid: 'leo',
+      cn: 'Leo Lion',
+      sn: 'Lion',
+      givenName: 'Leo',
+      mail: 'leo@staff.example.test',
+    });
+    expect(await canBind('leo', 'Leo-Passw0rd-1!')).toBe(true);
+    expect(await user('leo')).toMatchObject({
+      id: leo.body.id,
+      federationLink: fedId,
+      federationExternalId: entry['entryUUID'],
+      passwordHash: null,
+    });
+
+    // No last name: sn (required) is a single space, read back as none.
+    await key(api().post(admin('/users')))
+      .send({ username: 'mia', email: 'mia@staff.example.test' })
+      .expect(201);
+    expect((await entryOf('mia'))['sn']).toBe(' ');
+    await sync().expect(201);
+    expect((await user('mia')).lastName).toBeNull();
+
+    // A name the directory already has: 409, and nothing local.
+    await ldap.add(wdn('nina'), person('nina', 'NINA'));
+    await key(api().post(admin('/users')))
+      .send({ username: 'nina' })
+      .expect(409);
+    expect(
+      await ctx.prisma.user.findFirst({
+        where: { realmId: seeded.realm.id, username: 'nina' },
+      }),
+    ).toBeNull();
+
+    // When LDAP refuses, the user is not created, nor deleted.
+    await withoutTls(async () => {
+      await key(api().post(admin('/users')))
+        .send({ username: 'oscar' })
+        .expect(502);
+      await key(api().delete(admin(`/users/${leo.body.id}`))).expect(502);
+    });
+    expect(
+      await ctx.prisma.user.findFirst({
+        where: { realmId: seeded.realm.id, username: 'oscar' },
+      }),
+    ).toBeNull();
+    expect(await exists('oscar')).toBe(false);
+    expect(await exists('leo')).toBe(true);
+
+    await key(api().delete(admin(`/users/${leo.body.id}`))).expect((res) =>
+      expect(res.status).toBeLessThan(300),
+    );
+    expect(await exists('leo')).toBe(false);
+    expect(
+      await ctx.prisma.user.findUnique({ where: { id: leo.body.id } }),
+    ).toBeNull();
+  });
+
+  it('self-registration creates the entry, on the sign-up page and by API', async () => {
+    await ctx.prisma.realm.update({
+      where: { id: seeded.realm.id },
+      data: { registrationAllowed: true },
+    });
+    const signUp = async (username: string) => {
+      const browser = new Browser(app);
+      const page = await browser.get(`/realms/${W_REALM}/register`);
+      expect(page.status).toBe(200);
+      return browser.post(`/realms/${W_REALM}/register`, {
+        _csrf: csrfFrom(page.text),
+        username,
+        email: `${username}@staff.example.test`,
+        password: 'Pia-Passw0rd-1!',
+        confirmPassword: 'Pia-Passw0rd-1!',
+      });
+    };
+
+    const res = await signUp('pia');
+    expect(res.status).toBe(302);
+    expect(res.headers['location']).toContain(`/realms/${W_REALM}/login?info=`);
+    expect(await canBind('pia', 'Pia-Passw0rd-1!')).toBe(true);
+    expect(await user('pia')).toMatchObject({
+      federationLink: fedId,
+      federationExternalId: (await entryOf('pia'))['entryUUID'],
+      passwordHash: null,
+    });
+
+    // A name only the directory has: refused, and nothing local.
+    const taken = await signUp('nina');
+    expect(taken.headers['location']).toContain('register?error=');
+    expect(
+      await ctx.prisma.user.findFirst({
+        where: { realmId: seeded.realm.id, username: 'nina' },
+      }),
+    ).toBeNull();
+
+    await api()
+      .post(`/realms/${W_REALM}/registration/register`)
+      .send({
+        username: 'quinn',
+        email: 'quinn@staff.example.test',
+        password: 'Quinn-Passw0rd-1!',
+      })
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await canBind('quinn', 'Quinn-Passw0rd-1!')).toBe(true);
+    expect((await user('quinn')).federationLink).toBe(fedId);
+  });
+
+  it('SCIM sets the password in LDAP and renames the entry', async () => {
+    await key(api().patch(admin('')))
+      .send({ scimEnabled: true })
+      .expect(200);
+    const scimToken = (
+      (
+        await key(api().post(admin('/scim/tokens')))
+          .send({ name: 'e2e-ldap' })
+          .expect(201)
+      ).body as { token: string }
+    ).token;
+    const mia = await user('mia');
+    const uuid = mia.federationExternalId;
+    const SCIM_JSON = 'application/scim+json';
+    const patch = (ops: unknown[]) =>
+      api()
+        .patch(`/scim/v2/${W_REALM}/Users/${mia.id}`)
+        .set('Authorization', `Bearer ${scimToken}`)
+        .set('Accept', SCIM_JSON)
+        .set('Content-Type', SCIM_JSON)
+        .send(
+          JSON.stringify({
+            schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
+            Operations: ops,
+          }),
+        );
+
+    await patch([
+      { op: 'Replace', path: 'password', value: 'Mia-Passw0rd-1!' },
+    ]).expect(200);
+    expect(await canBind('mia', 'Mia-Passw0rd-1!')).toBe(true);
+    expect((await user('mia')).passwordHash).toBeNull();
+
+    await patch([
+      { op: 'Replace', path: 'userName', value: 'mia.wong' },
+    ]).expect(200);
+    expect(await exists('mia')).toBe(false);
+    expect((await entryOf('mia.wong'))['entryUUID']).toBe(uuid);
+    expect(await canBind('mia.wong', 'Mia-Passw0rd-1!')).toBe(true);
+    expect((await user('mia.wong')).id).toBe(mia.id);
+  });
+
+  it('a confirmed email change is written to LDAP', async () => {
+    const kim = await user('kim');
+    const raw = 'e2e-ldap-email-change-token';
+    await ctx.prisma.pendingAction.create({
+      data: {
+        tokenHash: app.get(CryptoService).sha256(raw),
+        type: 'email_change',
+        data: {
+          userId: kim.id,
+          realmId: seeded.realm.id,
+          email: 'kim.new@staff.example.test',
+          previousEmail: kim.email,
+        },
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    const res = await api().get(
+      `/realms/${W_REALM}/account/email/confirm?token=${raw}`,
+    );
+    expect(decodeURIComponent(String(res.headers['location']))).toContain(
+      'info=',
+    );
+    expect((await entryOf('kim'))['mail']).toBe('kim.new@staff.example.test');
+    expect((await user('kim')).email).toBe('kim.new@staff.example.test');
+  });
+
+  it('locks the account of a user renamed in LDAP, signing in with the new name', async () => {
+    await ctx.prisma.realm.update({
+      where: { id: seeded.realm.id },
+      data: { bruteForceEnabled: true, maxLoginFailures: 2 },
+    });
+    const kim = await user('kim');
+    await ldap.modifyDN(wdn('kim'), 'uid=kim.lee');
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const login = app.get(LoginService);
+    for (let i = 0; i < 2; i++) {
+      await expect(
+        login.validateCredentials(realm, 'kim.lee', 'wrong-password'),
+      ).rejects.toThrow();
+    }
+    await expect(
+      login.validateCredentials(realm, 'kim.lee', 'Kim-new-Passw0rd!'),
+    ).rejects.toThrow(/temporarily locked/);
+    // Still the same account, not renamed while locked.
+    expect((await user('kim')).id).toBe(kim.id);
+  });
+
   it('exports and imports the WRITABLE edit mode', async () => {
     const exported = (
       await key(api().get(admin('/export?includeSecrets=true'))).expect(200)
@@ -871,6 +1202,10 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
     const fed = exported.userFederations.find(
       (f: { name: string }) => f.name === 'staff',
     );
-    expect(fed).toMatchObject({ editMode: 'WRITABLE', startTls: true });
+    expect(fed).toMatchObject({
+      editMode: 'WRITABLE',
+      startTls: true,
+      syncRegistrations: true,
+    });
   });
 });

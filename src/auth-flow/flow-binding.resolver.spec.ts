@@ -35,6 +35,7 @@ describe('FlowBindingResolver.resolve', () => {
   const original = process.env[AUTH_FLOW_RUNTIME_ENV];
   let findFirst: jest.Mock;
   let idpFindMany: jest.Mock;
+  let pluginFindMany: jest.Mock;
   let resolver: FlowBindingResolver;
 
   const enabledRealm = {
@@ -47,9 +48,11 @@ describe('FlowBindingResolver.resolve', () => {
     process.env[AUTH_FLOW_RUNTIME_ENV] = 'true';
     findFirst = jest.fn();
     idpFindMany = jest.fn().mockResolvedValue([]);
+    pluginFindMany = jest.fn().mockResolvedValue([]);
     resolver = new FlowBindingResolver({
       authenticationFlow: { findFirst },
       identityProvider: { findMany: idpFindMany },
+      installedPlugin: { findMany: pluginFindMany },
     } as never);
   });
 
@@ -75,6 +78,28 @@ describe('FlowBindingResolver.resolve', () => {
     });
 
     idpFindMany.mockResolvedValue([{ alias: 'google' }]);
+    expect(await resolver.resolve(enabledRealm, null)).toMatchObject({
+      kind: 'bound',
+    });
+  });
+
+  it('checks a plugin step against the enabled auth-provider plugins (fail closed when disabled)', async () => {
+    const steps = [
+      {
+        id: 'p',
+        type: 'plugin',
+        required: true,
+        order: 1,
+        config: { plugin: 'hardware-token' },
+      },
+    ];
+    findFirst.mockResolvedValue(flow('realm-flow', steps));
+    expect(await resolver.resolve(enabledRealm, null)).toMatchObject({
+      kind: 'misconfigured',
+      reason: 'flow_invalid',
+    });
+
+    pluginFindMany.mockResolvedValue([{ name: 'hardware-token' }]);
     expect(await resolver.resolve(enabledRealm, null)).toMatchObject({
       kind: 'bound',
     });

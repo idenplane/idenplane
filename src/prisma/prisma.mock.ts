@@ -212,6 +212,7 @@ export function createMockPrismaService(): MockPrismaService {
       delete: jest.fn(),
     },
     userGroup: {
+      findFirst: jest.fn(),
       findMany: jest.fn(),
       create: jest.fn(),
       createMany: jest.fn(),

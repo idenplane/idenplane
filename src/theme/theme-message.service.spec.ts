@@ -17,6 +17,7 @@ describe('ThemeMessageService', () => {
   let themeService: {
     getInheritanceChain: jest.Mock;
     getThemesDir: jest.Mock;
+    getThemeRoot: jest.Mock;
     getAvailableThemes: jest.Mock;
   };
 
@@ -24,6 +25,7 @@ describe('ThemeMessageService', () => {
     themeService = {
       getInheritanceChain: jest.fn(),
       getThemesDir: jest.fn().mockReturnValue('/app/themes'),
+      getThemeRoot: jest.fn().mockReturnValue('/app/themes'),
       getAvailableThemes: jest.fn().mockReturnValue([]),
     };
     service = new ThemeMessageService(themeService as any);

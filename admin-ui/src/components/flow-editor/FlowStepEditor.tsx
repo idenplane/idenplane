@@ -18,6 +18,7 @@ const ALL_STEP_TYPES: StepType[] = [
   'ldap',
   'email_otp',
   'magic_link',
+  'plugin',
   'consent',
 ];
 
@@ -27,7 +28,9 @@ export default function FlowStepEditor({
   onChange,
   onClose,
 }: FlowStepEditorProps) {
-  const [activeTab, setActiveTab] = useState<'general' | 'condition' | 'config'>('general');
+  const [activeTab, setActiveTab] = useState<
+    'general' | 'condition' | 'config'
+  >('general');
 
   // Other steps that can be selected as fallback
   const fallbackCandidates = allSteps.filter((s) => s.id !== step.id);
@@ -41,20 +44,32 @@ export default function FlowStepEditor({
       {/* Header */}
       <div className="flex items-center justify-between border-b border-line px-4 py-3">
         <div className="flex items-center gap-2">
-          <span className="text-lg" role="img" aria-label={STEP_TYPE_META[step.type].label}>
+          <span
+            className="text-lg"
+            role="img"
+            aria-label={STEP_TYPE_META[step.type].label}
+          >
             {STEP_TYPE_META[step.type].icon}
           </span>
-          <h3 className="text-sm font-semibold text-fg">
-            Edit Step
-          </h3>
+          <h3 className="text-sm font-semibold text-fg">Edit Step</h3>
         </div>
         <button
           onClick={onClose}
           aria-label="Close step editor"
           className="rounded p-1 text-subtle hover:bg-hover hover:text-muted"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
+          <svg
+            className="h-4 w-4"
+            fill="none"
+            viewBox="0 0 24 24"
+            stroke="currentColor"
+          >
+            <path
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              strokeWidth={2}
+              d="M6 18L18 6M6 6l12 12"
+            />
           </svg>
         </button>
       </div>
@@ -82,7 +97,10 @@ export default function FlowStepEditor({
           <>
             {/* Step ID (read-only) */}
             <div>
-              <label htmlFor="step-id" className="block text-xs font-medium text-muted mb-1">
+              <label
+                htmlFor="step-id"
+                className="block text-xs font-medium text-muted mb-1"
+              >
                 Step ID
               </label>
               <input
@@ -95,7 +113,10 @@ export default function FlowStepEditor({
 
             {/* Type */}
             <div>
-              <label htmlFor="step-type" className="block text-xs font-medium text-muted mb-1">
+              <label
+                htmlFor="step-type"
+                className="block text-xs font-medium text-muted mb-1"
+              >
                 Type
               </label>
               <select
@@ -125,13 +146,18 @@ export default function FlowStepEditor({
 
             {/* Fallback step */}
             <div>
-              <label htmlFor="step-fallback" className="block text-xs font-medium text-muted mb-1">
+              <label
+                htmlFor="step-fallback"
+                className="block text-xs font-medium text-muted mb-1"
+              >
                 Fallback step on failure
               </label>
               <select
                 id="step-fallback"
                 value={step.fallbackStepId ?? ''}
-                onChange={(e) => update({ fallbackStepId: e.target.value || null })}
+                onChange={(e) =>
+                  update({ fallbackStepId: e.target.value || null })
+                }
                 className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               >
                 <option value="">— None —</option>
@@ -206,7 +232,9 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             >
               {['SHA1', 'SHA256', 'SHA512'].map((a) => (
-                <option key={a} value={a}>{a}</option>
+                <option key={a} value={a}>
+                  {a}
+                </option>
               ))}
             </select>
           </ConfigField>
@@ -231,7 +259,9 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             >
               {['required', 'preferred', 'discouraged'].map((v) => (
-                <option key={v} value={v}>{v}</option>
+                <option key={v} value={v}>
+                  {v}
+                </option>
               ))}
             </select>
           </ConfigField>
@@ -279,7 +309,9 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             >
               {[6, 8].map((n) => (
-                <option key={n} value={n}>{n}</option>
+                <option key={n} value={n}>
+                  {n}
+                </option>
               ))}
             </select>
           </ConfigField>
@@ -315,6 +347,24 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
         </div>
       );
 
+    case 'plugin':
+      return (
+        <div className="space-y-3">
+          <ConfigField label="Plugin (required)">
+            <input
+              value={String(config.plugin ?? '')}
+              onChange={(e) => set('plugin', e.target.value)}
+              placeholder="e.g. hardware-token"
+              className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
+            />
+          </ConfigField>
+          <p className="text-xs text-subtle">
+            The name of an enabled auth-provider plugin (see Plugins). The
+            plugin checks what the user enters on this step&apos;s page.
+          </p>
+        </div>
+      );
+
     default:
       return (
         <p className="text-sm text-subtle">
@@ -333,7 +383,9 @@ function ConfigField({
 }) {
   return (
     <div>
-      <label className="block text-xs font-medium text-muted mb-1">{label}</label>
+      <label className="block text-xs font-medium text-muted mb-1">
+        {label}
+      </label>
       {children}
     </div>
   );

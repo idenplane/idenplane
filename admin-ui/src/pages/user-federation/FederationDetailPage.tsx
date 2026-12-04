@@ -52,6 +52,7 @@ export default function FederationDetailPage() {
     removeMissing: 'disable',
     pageSize: 500,
     editMode: 'READ_ONLY',
+    syncRegistrations: false,
   });
 
   // Seed the editable form from fetched data when the loaded federation changes.
@@ -80,6 +81,7 @@ export default function FederationDetailPage() {
       removeMissing: federation.removeMissing ?? 'ignore',
       pageSize: federation.pageSize ?? 500,
       editMode: federation.editMode ?? 'READ_ONLY',
+      syncRegistrations: federation.syncRegistrations ?? false,
     });
   }
 
@@ -106,6 +108,7 @@ export default function FederationDetailPage() {
         removeMissing: form.removeMissing,
         pageSize: form.pageSize,
         editMode: form.editMode,
+        syncRegistrations: form.syncRegistrations,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['user-federation', name, id] });
@@ -541,6 +544,26 @@ export default function FederationDetailPage() {
                     Writing to LDAP needs an encrypted connection: use ldaps:// or turn on StartTLS.
                   </p>
                 )}
+              {form.editMode === 'WRITABLE' && (
+                <div className="mt-3">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      id="field-federation-syncRegistrations"
+                      checked={form.syncRegistrations}
+                      onChange={(e) => set('syncRegistrations', e.target.checked)}
+                      className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+                    />
+                    <label htmlFor="field-federation-syncRegistrations" className="text-sm font-medium text-muted">
+                      Sync Registrations
+                    </label>
+                  </div>
+                  <p className="mt-1 text-xs text-subtle">
+                    Users created in this realm get an LDAP entry under the Users DN first; deleting or renaming a linked user deletes or
+                    renames their entry.
+                  </p>
+                </div>
+              )}
             </div>
             <div className="flex items-end gap-2 pb-1">
               <input

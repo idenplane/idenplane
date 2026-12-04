@@ -35,19 +35,19 @@ The backend (`src/`) is a single NestJS application — there's no separate micr
 
 The backend has about 70 NestJS modules under `src/`, each a self-contained `*.module.ts` with its own controllers/services/DTOs. There's no strict layered architecture beyond that — modules import each other directly where they have a real dependency (e.g. `continuous-verification` imports `sessions` and `email`). Grouping them by concern:
 
-| Group | Modules (non-exhaustive) |
-|---|---|
-| **Core identity** | `realms`, `users`, `groups`, `roles`, `clients`, `client-scopes`, `scopes` |
-| **Authentication protocols** | `auth`, `oauth`, `saml`, `scim`, `broker` (external IdP brokering), `well-known` (OIDC discovery) |
-| **Auth methods & flows** | `login`, `registration`, `mfa`, `webauthn`, `magic-link`, `device`, `auth-flow`, `password-policy`, `step-up` |
-| **Sessions & tokens** | `sessions`, `tokens`, `impersonation`, `brute-force` |
-| **Continuous security** | `continuous-verification`, `risk-assessment`, `realtime` (WebSocket push) |
-| **Federation & migration** | `identity-providers`, `user-federation`, `migration` (Keycloak/Auth0/Zitadel/Authentik importers) |
-| **Non-human identity** | `nhi`, `service-accounts`, `organizations` |
-| **Extensibility** | `plugins`, `theme`, `custom-attributes` |
-| **Admin-facing** | `admin-auth`, `authorization` (admin RBAC), `webhooks`, `events`, `stats`, `consent`, `setup-wizard` |
-| **Infrastructure** | `prisma`, `redis`, `cache`, `crypto`, `rate-limit`, `cors`, `email`, `sms`, `metrics`, `health`, `database`, `upgrade`, `versioning`, `verification` |
-| **Cross-cutting** | `common` (guards, decorators, filters, utils shared across modules) |
+| Group                        | Modules (non-exhaustive)                                                                                                                             |
+| ---------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Core identity**            | `realms`, `users`, `groups`, `roles`, `clients`, `client-scopes`, `scopes`                                                                           |
+| **Authentication protocols** | `auth`, `oauth`, `saml`, `scim`, `broker` (external IdP brokering), `well-known` (OIDC discovery)                                                    |
+| **Auth methods & flows**     | `login`, `registration`, `mfa`, `webauthn`, `magic-link`, `device`, `auth-flow`, `password-policy`, `step-up`                                        |
+| **Sessions & tokens**        | `sessions`, `tokens`, `impersonation`, `brute-force`                                                                                                 |
+| **Continuous security**      | `continuous-verification`, `risk-assessment`, `realtime` (WebSocket push)                                                                            |
+| **Federation & migration**   | `identity-providers`, `user-federation`, `migration` (Keycloak/Auth0/Zitadel/Authentik importers)                                                    |
+| **Non-human identity**       | `nhi`, `service-accounts`, `organizations`                                                                                                           |
+| **Extensibility**            | `plugins`, `theme`, `custom-attributes`                                                                                                              |
+| **Admin-facing**             | `admin-auth`, `authorization` (admin RBAC), `webhooks`, `events`, `stats`, `consent`, `setup-wizard`                                                 |
+| **Infrastructure**           | `prisma`, `redis`, `cache`, `crypto`, `rate-limit`, `cors`, `email`, `sms`, `metrics`, `health`, `database`, `upgrade`, `versioning`, `verification` |
+| **Cross-cutting**            | `common` (guards, decorators, filters, utils shared across modules)                                                                                  |
 
 If you're not sure which module owns something, `grep -rl` for the Prisma model name is usually faster than guessing from the list above — most modules map closely to one or two Prisma models.
 
@@ -82,7 +82,7 @@ erDiagram
     Group }o--o{ UserGroup : "granted via"
 ```
 
-A few things that surprise people coming from Keycloak: `Session` keys off `realmId` as a plain scalar with no `@relation` to `Realm` (resolving a session's realm *name* means a separate `realm.findUnique({ where: { id } })` lookup, not a Prisma `include`); and roles/groups are two independent grant paths into the same `UserRole`/`UserGroup` join tables rather than groups being "bags of roles."
+A few things that surprise people coming from Keycloak: `Session` keys off `realmId` as a plain scalar with no `@relation` to `Realm` (resolving a session's realm _name_ means a separate `realm.findUnique({ where: { id } })` lookup, not a Prisma `include`); and roles/groups are two independent grant paths into the same `UserRole`/`UserGroup` join tables rather than groups being "bags of roles."
 
 ---
 
@@ -100,12 +100,12 @@ Flows run during real logins: `FlowRuntimeService` (`src/auth-flow/flow-runtime.
 
 `src/plugins/` implements a lightweight extension mechanism with four plugin types (`plugin.interface.ts`):
 
-- **`auth-provider`** — custom authentication logic
+- **`auth-provider`** — a custom step of an authentication flow (step type `plugin`, run by `FlowStepHandlers.plugin` through `PluginManagerService.authenticateWithProvider`)
 - **`event-listener`** — react to events like `user.login` (the same event types webhooks subscribe to)
 - **`token-enrichment`** — add custom claims to issued tokens
-- **`theme`** — supply templates/styles for an alternate look
+- **`theme`** — a theme realms can select; `PluginThemeService` (in `src/theme/`) checks it, writes it to a per-process directory and registers it with `ThemeService`
 
-Plugins are discovered from two sources: a local `plugins/<name>/` directory (each with its own entry file: `index.js`, `dist/index.js` or `index.ts`) or npm packages installed in `node_modules` matching the `idenplane-plugin-*` naming convention. Before importing a plugin, `PluginLoaderService` checks the SHA-256 of its entry file against an integrity manifest (`plugins/.manifest.json`, or `node_modules/.idenplane-plugin-manifest.json`) written by `idenplane plugins hash --write`; in production a plugin without a matching entry is not loaded (ADR-007). It scans both sources at startup; `PluginRegistry` holds the loaded instances; `PluginManagerService` handles install/enable/disable/uninstall lifecycle calls.
+Plugins are discovered from two sources: a local `plugins/<name>/` directory (each with its own entry file: `index.js`, `dist/index.js` or `index.ts`) or npm packages installed in `node_modules` matching the `idenplane-plugin-*` naming convention. Before importing a plugin, `PluginLoaderService` checks the SHA-256 of its entry file against an integrity manifest (`plugins/.manifest.json`, or `node_modules/.idenplane-plugin-manifest.json`) written by `idenplane plugins hash --write`; in production a plugin without a matching entry is not loaded (ADR-007). It scans both sources at startup; `PluginRegistry` holds the loaded instances; `PluginManagerService` handles install/enable/disable/uninstall lifecycle calls. Every type is invoked only while the plugin is enabled; see the [plugins guide](../guides/plugins.mdx).
 
 ---
 

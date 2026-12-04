@@ -16,15 +16,72 @@ import { CacheBusService } from '../cache/cache-bus.service.js';
 /** Bus topic: a plugin was enabled, disabled or uninstalled somewhere. */
 const TOPIC = 'plugin-state';
 import type {
+  AuthProviderField,
+  AuthProviderPlugin,
+  AuthProviderRequest,
+  AuthResult,
   IdenplanePlugin,
   PluginContext,
   EventListenerPlugin,
   TokenEnrichmentPlugin,
 } from './plugin.interface.js';
 import {
+  isAuthProviderPlugin,
   isEventListenerPlugin,
   isTokenEnrichmentPlugin,
 } from './plugin.interface.js';
+
+/** How long an `auth-provider` plugin may take to answer; then it fails. */
+export const AUTH_PROVIDER_TIMEOUT_MS = 10_000;
+/** The most fields an `auth-provider` step's page shows. */
+export const MAX_AUTH_PROVIDER_FIELDS = 10;
+/** The longest value of one field passed to an `auth-provider` plugin. */
+export const MAX_AUTH_PROVIDER_FIELD_LENGTH = 2048;
+
+const FIELD_NAME = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+const AUTOCOMPLETE = /^[a-z0-9 -]{1,50}$/;
+const DEFAULT_AUTH_PROVIDER_FIELDS: readonly AuthProviderField[] = [
+  { name: 'code', label: 'Code', type: 'text', autocomplete: 'one-time-code' },
+];
+
+/**
+ * The fields an `auth-provider` plugin's step page shows: the declared ones
+ * that are well formed (a valid name, once; a label; a known type), at most
+ * MAX_AUTH_PROVIDER_FIELDS. One `code` field when the plugin declares none
+ * (or none usable).
+ */
+export function authProviderFields(
+  plugin: Pick<AuthProviderPlugin, 'fields'>,
+): AuthProviderField[] {
+  const declared: unknown = plugin.fields;
+  const out: AuthProviderField[] = [];
+  if (Array.isArray(declared)) {
+    for (const raw of declared as unknown[]) {
+      if (out.length >= MAX_AUTH_PROVIDER_FIELDS) break;
+      if (!raw || typeof raw !== 'object') continue;
+      const f = raw as Record<string, unknown>;
+      const name = f['name'];
+      if (typeof name !== 'string' || !FIELD_NAME.test(name)) continue;
+      if (out.some((o) => o.name === name)) continue;
+      const label =
+        typeof f['label'] === 'string' && f['label'].trim()
+          ? f['label'].slice(0, 100)
+          : name;
+      const autocomplete =
+        typeof f['autocomplete'] === 'string' &&
+        AUTOCOMPLETE.test(f['autocomplete'])
+          ? f['autocomplete']
+          : undefined;
+      out.push({
+        name,
+        label,
+        type: f['type'] === 'password' ? 'password' : 'text',
+        ...(autocomplete ? { autocomplete } : {}),
+      });
+    }
+  }
+  return out.length ? out : DEFAULT_AUTH_PROVIDER_FIELDS.map((f) => ({ ...f }));
+}
 
 export interface PluginSummary {
   name: string;
@@ -433,6 +490,107 @@ export class PluginManagerService implements OnModuleInit {
     }
 
     return result;
+  }
+
+  /**
+   * The enabled `auth-provider` plugin called `name`, or null when there is
+   * none on this instance (not loaded here, disabled, or another type).
+   */
+  getAuthProvider(name: string): AuthProviderPlugin | null {
+    const entry = this.registry.get(name);
+    if (!entry?.enabled || !isAuthProviderPlugin(entry.plugin)) return null;
+    return entry.plugin;
+  }
+
+  /**
+   * Runs a flow step through the `auth-provider` plugin `name`. Fails
+   * closed: it throws (and the sign-in ends) when the plugin is not enabled
+   * here or in the database, throws itself, takes longer than
+   * AUTH_PROVIDER_TIMEOUT_MS, or answers with something that is not an
+   * AuthResult. The plugin gets copies: only the declared fields (strings),
+   * the realm's name, and the request (frozen), never server objects.
+   */
+  async authenticateWithProvider(
+    name: string,
+    credentials: Record<string, string>,
+    request: Omit<AuthProviderRequest, 'config'>,
+  ): Promise<AuthResult> {
+    const plugin = this.getAuthProvider(name);
+    if (!plugin) {
+      throw new Error(`Auth-provider plugin '${name}' is not enabled`);
+    }
+    // The registry follows the database through the cache bus; read the
+    // database too, so a plugin disabled a moment ago is not called.
+    const record = await this.prisma.installedPlugin.findUnique({
+      where: { name },
+    });
+    if (!record?.enabled) {
+      throw new Error(`Auth-provider plugin '${name}' is not enabled`);
+    }
+    const fields = authProviderFields(plugin).map((f) => f.name);
+    const input: Record<string, string> = Object.create(null) as Record<
+      string,
+      string
+    >;
+    for (const field of fields) {
+      const value = credentials[field];
+      input[field] =
+        typeof value === 'string'
+          ? value.slice(0, MAX_AUTH_PROVIDER_FIELD_LENGTH)
+          : '';
+    }
+    const config = structuredClone(
+      (record.config ?? {}) as Record<string, unknown>,
+    );
+    const frozenRequest: AuthProviderRequest = Object.freeze({
+      ...request,
+      user: request.user ? Object.freeze({ ...request.user }) : null,
+      config,
+    });
+
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              `Auth-provider plugin '${name}' did not answer within ${AUTH_PROVIDER_TIMEOUT_MS} ms`,
+            ),
+          ),
+        AUTH_PROVIDER_TIMEOUT_MS,
+      );
+    });
+    let raw: unknown;
+    try {
+      raw = await Promise.race([
+        plugin.authenticate(input, request.realmName, frozenRequest),
+        timeout,
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+
+    if (
+      !raw ||
+      typeof raw !== 'object' ||
+      typeof (raw as AuthResult).success !== 'boolean'
+    ) {
+      throw new Error(
+        `Auth-provider plugin '${name}' returned something that is not an AuthResult`,
+      );
+    }
+    const result = raw as AuthResult;
+    if (result.success && typeof result.userId !== 'string') {
+      throw new Error(
+        `Auth-provider plugin '${name}' reported success without a userId`,
+      );
+    }
+    return {
+      success: result.success,
+      ...(result.success ? { userId: result.userId } : {}),
+      ...(typeof result.error === 'string' ? { error: result.error } : {}),
+      locked: result.locked === true,
+    };
   }
 
   // ─── Helpers ──────────────────────────────────────────────────────────────

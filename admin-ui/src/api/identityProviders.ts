@@ -96,6 +96,7 @@ export interface IdpMapperPayload {
   syncMode?: string;
   claim?: string | null;
   claimValue?: string | null;
+  claimValueRegex?: boolean;
   target: string;
   targetClientId?: string | null;
 }

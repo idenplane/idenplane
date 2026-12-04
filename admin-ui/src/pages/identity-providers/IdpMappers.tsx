@@ -26,6 +26,7 @@ const emptyForm = {
   syncMode: 'FORCE',
   claim: '',
   claimValue: '',
+  claimValueRegex: false,
   target: '',
   targetClientId: '',
 };
@@ -40,9 +41,14 @@ function describeIdpMapper(m: IdentityProviderMapper): string {
       : m.mapperType === 'group'
         ? `group ${m.target}`
         : m.target;
-  if (m.mapperType === 'attribute') return `${m.claim ?? ''} → ${target}`;
+  if (m.mapperType === 'attribute') {
+    return m.claimValueRegex && m.claimValue
+      ? `${m.claim ?? ''} (matching /${m.claimValue}/) → ${target}`
+      : `${m.claim ?? ''} → ${target}`;
+  }
   if (!m.claim) return `always → ${target}`;
   if (!m.claimValue) return `${m.claim} (any value) → ${target}`;
+  if (m.claimValueRegex) return `${m.claim} matches /${m.claimValue}/ → ${target}`;
   return `${m.claim} = ${m.claimValue} → ${target}`;
 }
 
@@ -106,15 +112,20 @@ export default function IdpMappers({
       mapperType: form.mapperType,
       syncMode: form.syncMode,
       claim: form.claim || null,
-      claimValue: isAttribute ? null : form.claimValue || null,
+      claimValue:
+        isAttribute && !form.claimValueRegex ? null : form.claimValue || null,
+      claimValueRegex: form.claimValueRegex,
       target: form.target,
       targetClientId:
         form.mapperType === 'role' ? form.targetClientId || null : null,
     });
   }
 
-  const set = (field: keyof typeof emptyForm, value: string) =>
-    setForm((f) => ({ ...f, [field]: value }));
+  const set = (
+    field: Exclude<keyof typeof emptyForm, 'claimValueRegex'>,
+    value: string,
+  ) => setForm((f) => ({ ...f, [field]: value }));
+  const showValue = form.mapperType !== 'attribute' || form.claimValueRegex;
 
   const claimLabel = saml ? 'Attribute Name' : 'Claim';
   const list = mappers ?? [];
@@ -283,23 +294,60 @@ export default function IdpMappers({
                 </p>
               )}
             </div>
-            {form.mapperType !== 'attribute' && (
+            {showValue && (
               <div>
                 <label htmlFor="field-idp-mapper-value" className={labelClass}>
-                  Value
+                  {form.claimValueRegex ? 'Pattern' : 'Value'}
+                  {form.claimValueRegex ? ' *' : ''}
                 </label>
                 <input
                   id="field-idp-mapper-value"
+                  required={form.claimValueRegex}
+                  maxLength={form.claimValueRegex ? 256 : undefined}
                   value={form.claimValue}
                   onChange={(e) => set('claimValue', e.target.value)}
-                  placeholder="engineering"
+                  placeholder={form.claimValueRegex ? 'eng-.*' : 'engineering'}
                   className={inputClass}
                 />
                 <p className="mt-1 text-xs text-subtle">
-                  Exact match, or one of a list. Empty: any value.
+                  {form.claimValueRegex
+                    ? form.mapperType === 'attribute'
+                      ? 'Copies the first value that matches the whole pattern.'
+                      : 'Applies when a value matches the whole pattern.'
+                    : 'Exact match, or one of a list. Empty: any value.'}
                 </p>
               </div>
             )}
+          </div>
+
+          <div className="flex items-start gap-2">
+            <input
+              id="field-idp-mapper-regex"
+              type="checkbox"
+              checked={form.claimValueRegex}
+              onChange={(e) =>
+                setForm((f) => ({ ...f, claimValueRegex: e.target.checked }))
+              }
+              aria-describedby="field-idp-mapper-regex-help"
+              className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <div>
+              <label
+                htmlFor="field-idp-mapper-regex"
+                className="text-sm text-muted"
+              >
+                Regular expression
+              </label>
+              <p
+                id="field-idp-mapper-regex-help"
+                className="text-xs text-subtle"
+              >
+                The value is a pattern matched against the whole claim value
+                (for example <code>eng-.*</code> or{' '}
+                <code>(sales|support)</code>). No backreferences or
+                lookarounds; at most 256 characters.
+              </p>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

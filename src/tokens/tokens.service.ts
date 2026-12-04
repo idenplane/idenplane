@@ -47,6 +47,7 @@ import {
   authenticates,
   nhiCredentialStatus,
 } from '../nhi/nhi-credential-status.js';
+import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
 
 @Injectable()
 export class TokensService {
@@ -115,6 +116,7 @@ export class TokensService {
       const client = azp ? await this.lookups.client(realm.id, azp) : null;
 
       const nhiIdentityId = nhiIdentityIdOfSubject(sub);
+      const serviceAccountId = serviceAccountIdOfSubject(sub);
       if (nhiIdentityId) {
         // A token an NHI identity got with an API_KEY, JWT or OAUTH
         // credential: active while that credential (nhi_cid) still
@@ -131,6 +133,20 @@ export class TokensService {
           payload[NHI_CREDENTIAL_CLAIM],
         );
         if (!credentialLive) return { active: false };
+      } else if (serviceAccountId) {
+        // A token a service account got for one of its API keys: active
+        // while that key (api_key_id) is not revoked or expired and its
+        // service account is enabled.
+        if (
+          azp !== sub ||
+          !(await this.apiKeyActive(
+            realm.id,
+            serviceAccountId,
+            payload['api_key_id'],
+          ))
+        ) {
+          return { active: false };
+        }
       } else if (client?.nhiIdentityId) {
         // A token of an NHI-backed client (RFC 8705 NHI binding). Its subject
         // is the client, never a user, so no user is looked up. It is active
@@ -188,6 +204,38 @@ export class TokensService {
       // refresh token must report active:true, not false.
       return this.introspectRefreshToken(realm, token);
     }
+  }
+
+  /**
+   * Whether the service-account API key a token names still works: it
+   * exists for that service account in this realm, is not revoked or
+   * expired, and the service account is enabled. A token without the claim
+   * is not active.
+   */
+  private async apiKeyActive(
+    realmId: string,
+    serviceAccountId: string,
+    apiKeyId: unknown,
+  ): Promise<boolean> {
+    if (typeof apiKeyId !== 'string') return false;
+    const key = await this.prisma.apiKey.findFirst({
+      where: {
+        id: apiKeyId,
+        serviceAccountId,
+        serviceAccount: { realmId },
+      },
+      select: {
+        revoked: true,
+        expiresAt: true,
+        serviceAccount: { select: { enabled: true } },
+      },
+    });
+    return (
+      !!key &&
+      !key.revoked &&
+      (!key.expiresAt || key.expiresAt.getTime() > Date.now()) &&
+      key.serviceAccount.enabled
+    );
   }
 
   /**

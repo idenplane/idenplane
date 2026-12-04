@@ -6,6 +6,10 @@ import {
 } from './certificate-pem.js';
 import { computeX5tS256 } from '../mtls/client-certificate.source.js';
 import { issue, type TestIdentity } from './__mocks__/test-pki.js';
+import {
+  growthRatio,
+  LINEAR_GROWTH_LIMIT,
+} from '../common/__mocks__/linear-time.js';
 
 describe('parseSingleCertificatePem', () => {
   let a: TestIdentity;
@@ -37,15 +41,22 @@ describe('parseSingleCertificatePem', () => {
 
   it('refuses adversarial input in linear time', () => {
     // The shape CodeQL flagged for the old multi-line regular expression.
-    const hostile = '-----BEGIN  -----' + '-----BEGIN  -----a'.repeat(3500);
-    const started = Date.now();
-    expect(() => parseSingleCertificatePem(hostile)).toThrow(
+    const hostile = (n: number) =>
+      '-----BEGIN  -----' + '-----BEGIN  -----a'.repeat(n);
+    expect(() => parseSingleCertificatePem(hostile(3500))).toThrow(
       CertificatePemError,
     );
-    // Linear parsing takes milliseconds; the backtracking regex it replaced
-    // took seconds to minutes on this input. The generous bound keeps the
-    // test meaningful on slow, busy CI machines (WSL ran it at over 200 ms).
-    expect(Date.now() - started).toBeLessThan(2000);
+    // The backtracking regex it replaced took seconds to minutes on this
+    // input. Measured against itself on a smaller input, not against a fixed
+    // limit, which the slow macOS runner exceeded.
+    const ratio = growthRatio((n) => {
+      try {
+        parseSingleCertificatePem(hostile(n));
+      } catch {
+        // refused, as checked above
+      }
+    }, 3500);
+    expect(ratio).toBeLessThan(LINEAR_GROWTH_LIMIT());
   });
 
   it.each([

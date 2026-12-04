@@ -91,6 +91,7 @@ import {
   EmailOtpDto,
   LoginDto,
   MagicLinkSendDto,
+  PluginStepDto,
   TotpDto,
   ChangePasswordDto,
   ForgotPasswordDto,
@@ -101,7 +102,14 @@ import {
   themeMessage,
   type ThemeMessage,
 } from '../theme/server-messages.js';
-import { LdapWriteService } from '../user-federation/ldap-write.service.js';
+import {
+  LdapWriteService,
+  type CreatedLdapEntry,
+} from '../user-federation/ldap-write.service.js';
+import {
+  LDAP_ENTRY_ALREADY_EXISTS,
+  LdapOperationError,
+} from '../user-federation/ldap.client.js';
 import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
 @ApiExcludeController()
@@ -564,6 +572,38 @@ export class LoginController {
       await this.flowRuntime.dispatch(
         realm,
         { endpoint: 'email_otp', code: body.code },
+        req,
+        res,
+      )
+    ) {
+      return;
+    }
+    this.noSignInInProgress(realm, req, res);
+  }
+
+  /** `plugin` step: the fields an auth-provider plugin asks for. */
+  @Post('login/plugin')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async verifyFlowPluginStep(
+    @CurrentRealm() realm: Realm,
+    @Body() body: PluginStepDto,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    // Only string values; the plugin's declaration picks the names.
+    const fields: Record<string, string> = Object.create(null) as Record<
+      string,
+      string
+    >;
+    for (const [name, value] of Object.entries(body.fields ?? {})) {
+      if (typeof value === 'string') fields[name] = value;
+    }
+    if (
+      await this.flowRuntime.dispatch(
+        realm,
+        { endpoint: 'plugin', fields },
         req,
         res,
       )
@@ -1491,8 +1531,35 @@ export class LoginController {
     // If approval is required, create user as disabled
     const requiresApproval = realm.registrationApprovalRequired === true;
 
+    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
+    // is created first, with the password (kept only there).
+    let entry: CreatedLdapEntry | null = null;
+    if (this.ldapWrite) {
+      try {
+        entry = await this.ldapWrite.createEntry(
+          realm.id,
+          { username, email, firstName, lastName },
+          password,
+        );
+      } catch (err) {
+        this.logger.warn(
+          `Registration of '${username}' not written to LDAP: ${(err as Error).message}`,
+        );
+        const message =
+          err instanceof LdapOperationError &&
+          err.code === LDAP_ENTRY_ALREADY_EXISTS
+            ? serverText('msgAccountExists')
+            : serverText('msgDirectoryUpdateFailed');
+        return res.redirect(
+          `/realms/${realm.name}/register?error=${encodeURIComponent(message)}${preserveFields}`,
+        );
+      }
+    }
+
     // Create user
-    const passwordHash = await this.crypto.hashPassword(password);
+    const passwordHash = entry
+      ? null
+      : await this.crypto.hashPassword(password);
     let user;
     try {
       user = await this.prisma.user.create({
@@ -1504,12 +1571,19 @@ export class LoginController {
           lastName: lastName || undefined,
           enabled: !requiresApproval,
           passwordHash,
-          passwordChangedAt: new Date(),
+          passwordChangedAt: passwordHash ? new Date() : null,
           // The language picked on these pages, if any (as Keycloak does).
           locale: this.i18n?.chosenLocale(req, realm) ?? undefined,
+          ...(entry
+            ? {
+                federationLink: entry.federationId,
+                federationExternalId: entry.externalId,
+              }
+            : {}),
         },
       });
     } catch (error) {
+      await entry?.undo();
       if (
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
@@ -1522,7 +1596,7 @@ export class LoginController {
     }
 
     // Record password history
-    if (realm.passwordHistoryCount > 0) {
+    if (passwordHash && realm.passwordHistoryCount > 0) {
       await this.passwordPolicyService.recordHistory(
         user.id,
         realm.id,
@@ -1543,6 +1617,7 @@ export class LoginController {
       await this.prisma.user
         .delete({ where: { id: user.id } })
         .catch(() => undefined);
+      await entry?.undo();
       return res.redirect(
         `/realms/${realm.name}/register?error=${encodeURIComponent(serverText('msgSaveAttributesFailed'))}${preserveFields}`,
       );

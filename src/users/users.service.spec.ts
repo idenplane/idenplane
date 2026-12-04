@@ -120,6 +120,21 @@ describe('UsersService', () => {
       );
     });
 
+    it('refuses a language the realm does not offer', async () => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      await expect(
+        service.create(
+          {
+            ...mockRealm,
+            defaultLocale: 'de',
+            supportedLocales: ['de'],
+          } as Realm,
+          { username: 'testuser', locale: 'en' },
+        ),
+      ).rejects.toThrow("locale 'en' is not one of the realm's languages (de)");
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
     it('should create a user with a hashed password', async () => {
       prisma.user.findUnique.mockResolvedValue(null);
       cryptoService.hashPassword.mockResolvedValue('hashed-password');
@@ -417,6 +432,36 @@ describe('UsersService', () => {
       );
     });
 
+    it('refuses a language the realm does not offer, but keeps a saved one sent back', async () => {
+      const narrowed = {
+        ...mockRealm,
+        defaultLocale: 'en',
+        supportedLocales: ['en', 'fr'],
+      } as Realm;
+      prisma.user.findFirst.mockResolvedValue({ ...mockUser, locale: 'de' });
+      prisma.user.update.mockResolvedValue(mockUser);
+
+      await expect(
+        service.update(narrowed, 'user-1', { locale: 'ar' }),
+      ).rejects.toThrow(
+        "locale 'ar' is not one of the realm's languages (en, fr)",
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+
+      // Saved before the realm narrowed its languages: still readable, and
+      // the form may send it back unchanged.
+      await service.update(narrowed, 'user-1', {
+        locale: 'de',
+        firstName: 'X',
+      });
+      await service.update(narrowed, 'user-1', { locale: 'fr' });
+      expect(prisma.user.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ locale: 'fr' }),
+        }),
+      );
+    });
+
     it('should throw NotFoundException when user does not exist', async () => {
       prisma.user.findFirst.mockResolvedValue(null);
 
@@ -534,6 +579,8 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
     writableProvider: jest.Mock;
     writeProfile: jest.Mock;
     writePassword: jest.Mock;
+    createEntry: jest.Mock;
+    deleteEntry: jest.Mock;
   };
   let crypto: { hashPassword: jest.Mock };
   let sessions: { revokeAllUserSessions: jest.Mock };
@@ -553,6 +600,8 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
       writableProvider: jest.fn().mockResolvedValue({ id: 'fed-1' }),
       writeProfile: jest.fn().mockResolvedValue(true),
       writePassword: jest.fn().mockResolvedValue(true),
+      createEntry: jest.fn().mockResolvedValue(null),
+      deleteEntry: jest.fn().mockResolvedValue(false),
     };
     crypto = { hashPassword: jest.fn() };
     sessions = { revokeAllUserSessions: jest.fn() };
@@ -623,6 +672,92 @@ describe('UsersService with a WRITABLE LDAP provider', () => {
     ).rejects.toThrow(/LDAP write failed: constraint violation/);
     expect(prisma.user.update).not.toHaveBeenCalled();
     expect(sessions.revokeAllUserSessions).not.toHaveBeenCalled();
+  });
+
+  describe('sync registrations', () => {
+    const undo = jest.fn().mockResolvedValue(undefined);
+    const dto = {
+      username: 'nina',
+      firstName: 'Nina',
+      lastName: 'North',
+      password: 'N1na-password',
+    };
+
+    beforeEach(() => {
+      prisma.user.findUnique.mockResolvedValue(null);
+      crypto.hashPassword.mockResolvedValue('hash');
+      undo.mockClear();
+    });
+
+    it('creates the LDAP entry first and links the user to it, with no local password', async () => {
+      ldapWrite.createEntry.mockResolvedValue({
+        federationId: 'fed-1',
+        externalId: 'uuid-nina',
+        dn: 'uid=nina,ou=people',
+        undo,
+      });
+      prisma.user.create.mockResolvedValue({ ...user, id: 'user-2' });
+      await service.create(realm, dto as never);
+      expect(ldapWrite.createEntry).toHaveBeenCalledWith(
+        'realm-1',
+        {
+          username: 'nina',
+          email: undefined,
+          firstName: 'Nina',
+          lastName: 'North',
+        },
+        'N1na-password',
+      );
+      expect(prisma.user.create.mock.calls[0][0].data).toMatchObject({
+        username: 'nina',
+        passwordHash: undefined,
+        federationLink: 'fed-1',
+        federationExternalId: 'uuid-nina',
+      });
+      expect(policy.recordHistory).not.toHaveBeenCalled();
+    });
+
+    it('deletes the new entry when the local user cannot be created', async () => {
+      ldapWrite.createEntry.mockResolvedValue({
+        federationId: 'fed-1',
+        externalId: 'uuid-nina',
+        dn: 'uid=nina,ou=people',
+        undo,
+      });
+      prisma.user.create.mockRejectedValue(new Error('db down'));
+      await expect(service.create(realm, dto as never)).rejects.toThrow(
+        'db down',
+      );
+      expect(undo).toHaveBeenCalled();
+    });
+
+    it('creates no user when LDAP refuses (409 for a taken name)', async () => {
+      ldapWrite.createEntry.mockRejectedValue(
+        new LdapOperationError('write', 'entry already exists', 68),
+      );
+      await expect(service.create(realm, dto as never)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('deletes the LDAP entry before the user, and keeps the user when LDAP refuses', async () => {
+      prisma.user.findUnique.mockResolvedValue(ref);
+      await service.remove(realm, 'user-1');
+      expect(ldapWrite.deleteEntry).toHaveBeenCalledWith(ref);
+      expect(ldapWrite.deleteEntry.mock.invocationCallOrder[0]).toBeLessThan(
+        prisma.user.delete.mock.invocationCallOrder[0],
+      );
+
+      prisma.user.delete.mockClear();
+      ldapWrite.deleteEntry.mockRejectedValue(
+        new LdapOperationError('write', 'insufficient access rights'),
+      );
+      await expect(service.remove(realm, 'user-1')).rejects.toBeInstanceOf(
+        BadGatewayException,
+      );
+      expect(prisma.user.delete).not.toHaveBeenCalled();
+    });
   });
 
   it('keeps a read-only provider’s users as before (local hash)', async () => {

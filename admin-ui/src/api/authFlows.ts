@@ -10,15 +10,11 @@ export type StepType =
   | 'ldap'
   | 'email_otp'
   | 'magic_link'
+  | 'plugin'
   | 'consent';
 
 export type ConditionOperator =
-  | 'eq'
-  | 'neq'
-  | 'in'
-  | 'not_in'
-  | 'exists'
-  | 'not_exists';
+  'eq' | 'neq' | 'in' | 'not_in' | 'exists' | 'not_exists';
 
 export interface FlowStepCondition {
   field: string;
@@ -161,7 +157,9 @@ export interface UpdateFlowBindingsPayload {
   clients?: Array<{ clientId: string; authFlowId: string | null }>;
 }
 
-export async function getFlowBindings(realmName: string): Promise<FlowBindings> {
+export async function getFlowBindings(
+  realmName: string,
+): Promise<FlowBindings> {
   const { data } = await apiClient.get<FlowBindings>(
     `/realms/${realmName}/auth-flows/bindings`,
   );
@@ -186,15 +184,19 @@ export type FlowBindingRef =
 
 /** The `errors` list of a 400 validation / binding response, if any. */
 export function getFlowValidationErrors(err: unknown): FlowValidationError[] {
-  const data = (err as { response?: { status?: number; data?: { errors?: unknown } } })
-    ?.response?.data;
-  return Array.isArray(data?.errors) ? (data.errors as FlowValidationError[]) : [];
+  const data = (
+    err as { response?: { status?: number; data?: { errors?: unknown } } }
+  )?.response?.data;
+  return Array.isArray(data?.errors)
+    ? (data.errors as FlowValidationError[])
+    : [];
 }
 
 /** The `bindings` list of a 409 delete response, if any. */
 export function getFlowBindingConflicts(err: unknown): FlowBindingRef[] {
-  const res = (err as { response?: { status?: number; data?: { bindings?: unknown } } })
-    ?.response;
+  const res = (
+    err as { response?: { status?: number; data?: { bindings?: unknown } } }
+  )?.response;
   return res?.status === 409 && Array.isArray(res.data?.bindings)
     ? (res.data.bindings as FlowBindingRef[])
     : [];

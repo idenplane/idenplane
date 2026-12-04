@@ -31,7 +31,10 @@ import {
   keycloakTokenExchange,
 } from './keycloak-client-registration.js';
 import { keycloakSamlServiceProvider } from './keycloak-saml-clients.js';
-import { normalizeLocaleTag } from '../theme/i18n.service.js';
+import {
+  normalizeLocaleTag,
+  userLocaleProblem,
+} from '../theme/i18n.service.js';
 import { wouldCreateCycle } from '../roles/effective-roles.js';
 import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
 import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
@@ -1029,6 +1032,19 @@ export class KeycloakImporterService {
     },
   ): Promise<void> {
     const db = tx ?? this.prisma;
+    // The realm's languages, as imported: a user's saved language outside
+    // them is left out (Keycloak would not use it either).
+    const { settings: realmLocales } = keycloakLocales(data);
+    const localeRealm = {
+      defaultLocale: realmLocales.defaultLocale ?? 'en',
+      supportedLocales: realmLocales.supportedLocales ?? [],
+    };
+    const userLocale = (raw: string | undefined): string | null => {
+      const locale = normalizeLocaleTag(raw ?? '');
+      return locale && userLocaleProblem(locale, localeRealm) === null
+        ? locale
+        : null;
+    };
     for (const user of data.users ?? []) {
       try {
         const existing = await db.user.findFirst({
@@ -1085,9 +1101,7 @@ export class KeycloakImporterService {
                   }
                 : {}),
               // Keycloak keeps the user's language in the `locale` attribute.
-              locale: normalizeLocaleTag(
-                user.attributes?.['locale']?.[0] ?? '',
-              ),
+              locale: userLocale(user.attributes?.['locale']?.[0]),
             },
           });
 

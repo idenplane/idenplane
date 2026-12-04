@@ -44,7 +44,7 @@ export class UpdateUserDto {
     example: 'ar',
     enum: [...SUPPORTED_LOCALES, ''],
     description:
-      "The user's language (pages and emails). An empty string clears it, so the realm's default applies.",
+      "The user's language (pages and emails): one of the realm's languages (its supportedLocales, or every bundled language when it lists none). Sending back a saved value the realm no longer offers keeps it. An empty string clears it, so the realm's default applies.",
   })
   @IsOptional()
   @IsIn([...SUPPORTED_LOCALES, ''])
