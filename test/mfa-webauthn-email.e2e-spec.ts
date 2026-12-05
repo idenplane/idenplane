@@ -17,6 +17,7 @@ import {
 } from './helpers/soft-authenticator';
 import { EmailService } from '../src/email/email.service.js';
 import { BruteForceService } from '../src/brute-force/brute-force.service.js';
+import { MfaService } from '../src/mfa/mfa.service.js';
 
 /**
  * Passkeys and security keys, and email codes, as the second factor after a
@@ -715,6 +716,142 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       } finally {
         await setRealm({ webAuthnMfaEnabled: true });
       }
+    });
+  });
+
+  describe('the token API password grant', () => {
+    const tokenUrl = `/realms/${REALM}/protocol/openid-connect/token`;
+    const client = {
+      client_id: 'test-client',
+      client_secret: 'test-client-secret',
+    };
+    let userId: string;
+
+    const passwordGrant = async () => {
+      const res = await request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'password',
+          username: 'apiemail',
+          password: PASSWORD,
+          scope: 'openid',
+        });
+      expect(res.status).toBe(401);
+      expect(res.body.error).toBe('mfa_required');
+      return res.body as { mfa_token: string; mfa_methods: string[] };
+    };
+    const sendCode = (mfaToken: string) =>
+      request(app.getHttpServer())
+        .post(`/realms/${REALM}/protocol/openid-connect/mfa/email`)
+        .type('form')
+        .send({ ...client, mfa_token: mfaToken });
+    const answer = (mfaToken: string, otp: string) =>
+      request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'mfa_otp',
+          mfa_token: mfaToken,
+          mfa_method: 'email',
+          otp,
+        });
+
+    beforeAll(async () => {
+      const user = await ctx.prisma.user.create({
+        data: {
+          realmId: seeded.realm.id,
+          username: 'apiemail',
+          email: 'apiemail@example.com',
+          emailVerified: true,
+          enabled: true,
+          passwordHash: await argon2.hash(PASSWORD),
+        },
+      });
+      userId = user.id;
+      await app.get(MfaService).enableEmail(userId);
+    });
+
+    it('answers mfa_required with an emailed code (amr otp); a wrong code counts', async () => {
+      const failures = jest.spyOn(
+        app.get(BruteForceService),
+        'recordTotpFailure',
+      );
+      const challenge = await passwordGrant();
+      expect(challenge.mfa_methods).toEqual(['email', 'recovery']);
+
+      const sent = await sendCode(challenge.mfa_token);
+      expect(sent.status).toBe(200);
+      expect(sent.body).toMatchObject({ expires_in: expect.any(Number) });
+      expect(sent.body.masked_email).not.toContain('apiemail@');
+      expect(mail[mail.length - 1].to).toBe('apiemail@example.com');
+
+      const wrong = await answer(challenge.mfa_token, wrongCode(lastCode()));
+      expect(wrong.status).toBe(400);
+      expect(wrong.body.error).toBe('invalid_grant');
+      expect(failures).toHaveBeenCalledTimes(1);
+
+      const ok = await answer(challenge.mfa_token, lastCode());
+      expect(ok.status).toBe(200);
+      const payload = (ok.body as { id_token: string }).id_token.split('.')[1];
+      const claims = JSON.parse(
+        Buffer.from(payload, 'base64url').toString(),
+      ) as Record<string, unknown>;
+      expect(claims['acr']).toBe(ACR_MFA);
+      expect(claims['amr']).toEqual(['pwd', 'otp']);
+    });
+
+    it('refuses a code sent for another challenge, and an emailed code without mfa_method', async () => {
+      const first = await passwordGrant();
+      await sendCode(first.mfa_token);
+      const codeForFirst = lastCode();
+
+      const second = await passwordGrant();
+      const foreign = await answer(second.mfa_token, codeForFirst);
+      expect(foreign.body.error).toBe('invalid_grant');
+
+      // Without mfa_method=email the code is tried as an authenticator or
+      // recovery code only.
+      const plain = await request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'mfa_otp',
+          mfa_token: first.mfa_token,
+          otp: codeForFirst,
+        });
+      expect(plain.body.error).toBe('invalid_grant');
+    });
+
+    it('checks no code while the user is locked out of second factors', async () => {
+      const challenge = await passwordGrant();
+      await sendCode(challenge.mfa_token);
+      jest
+        .spyOn(app.get(BruteForceService), 'checkTotpRateLimit')
+        .mockResolvedValue({ blocked: true, remainingAttempts: 0 } as never);
+      const verify = jest.spyOn(app.get(MfaService), 'verifySecondFactor');
+      const res = await answer(challenge.mfa_token, lastCode());
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_grant');
+      expect(verify).not.toHaveBeenCalled();
+    });
+
+    it('sends no code once the user turned email codes off, nor for an unknown token', async () => {
+      const challenge = await passwordGrant();
+      await ctx.prisma.userCredential.deleteMany({
+        where: { userId, type: 'email' },
+      });
+      const sent = mail.length;
+      const off = await sendCode(challenge.mfa_token);
+      expect(off.status).toBe(400);
+      expect(off.body.error).toBe('invalid_request');
+      const unknown = await sendCode('not-a-token');
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error).toBe('invalid_grant');
+      expect(mail).toHaveLength(sent);
     });
   });
 });

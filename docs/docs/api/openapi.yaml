@@ -445,6 +445,26 @@ paths:
       summary: Send an SMS code for an MFA challenge (mfa_token)
       tags:
         - Authentication
+  /realms/{realmName}/protocol/openid-connect/mfa/email:
+    post:
+      operationId: AuthController_mfaEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Code sent
+        '400':
+          description: Invalid mfa_token, or email codes not available for the user
+        '429':
+          description: Too many codes requested
+      summary: Email a code for an MFA challenge (mfa_token)
+      tags:
+        - Authentication
   /admin/realms/{realmName}/user-federation:
     post:
       operationId: UserFederationController_create
@@ -2499,98 +2519,6 @@ paths:
       summary: Get service account user for a client
       tags:
         - Clients
-  /realms/{realmName}/step-up/challenge:
-    get:
-      operationId: StepUpController_challenge
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: acr
-          required: true
-          in: query
-          description: Required ACR value
-          schema:
-            type: string
-        - name: client_id
-          required: true
-          in: query
-          description: OAuth client_id
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Challenge details (type, mfa_token) or satisfied status
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
-        '401':
-          description: Invalid or expired session token
-      summary: Initiate step-up authentication challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/sms:
-    post:
-      operationId: StepUpController_sendSms
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked number
-        '400':
-          description: SMS not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Send an SMS code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/email:
-    post:
-      operationId: StepUpController_sendEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked address
-        '400':
-          description: Email codes not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Email a code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/verify:
-    post:
-      operationId: StepUpController_verify
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Step-up verified; returns new ACR level and AMR
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or client not found
-        '401':
-          description: Invalid session, expired MFA token, or wrong credential
-      summary: Complete step-up verification
-      tags:
-        - Step-Up Authentication
   /admin/realms/{realmName}/themes:
     post:
       operationId: ThemeController_create
@@ -2907,6 +2835,98 @@ paths:
       summary: Upload theme assets (logos, favicons, etc.)
       tags:
         - Themes
+  /realms/{realmName}/step-up/challenge:
+    get:
+      operationId: StepUpController_challenge
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: acr
+          required: true
+          in: query
+          description: Required ACR value
+          schema:
+            type: string
+        - name: client_id
+          required: true
+          in: query
+          description: OAuth client_id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Challenge details (type, mfa_token) or satisfied status
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
+        '401':
+          description: Invalid or expired session token
+      summary: Initiate step-up authentication challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/sms:
+    post:
+      operationId: StepUpController_sendSms
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked number
+        '400':
+          description: SMS not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Send an SMS code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/email:
+    post:
+      operationId: StepUpController_sendEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked address
+        '400':
+          description: Email codes not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Email a code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/verify:
+    post:
+      operationId: StepUpController_verify
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Step-up verified; returns new ACR level and AMR
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or client not found
+        '401':
+          description: Invalid session, expired MFA token, or wrong credential
+      summary: Complete step-up verification
+      tags:
+        - Step-Up Authentication
   /realms/{realmName}/protocol/openid-connect/auth:
     get:
       operationId: OAuthController_authorize
