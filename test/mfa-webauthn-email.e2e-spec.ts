@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import * as argon2 from 'argon2';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import {
@@ -507,6 +508,171 @@ describe('Security keys and email codes as second factors (e2e)', () => {
           codeFrom(res.headers['location'] as string),
         );
         expect(claims['amr']).toEqual(['pwd']);
+      } finally {
+        await setRealm({ webAuthnMfaEnabled: true });
+      }
+    });
+  });
+
+  describe('required-MFA enrolment with a security key', () => {
+    const USERNAME = 'keyenrol';
+    let userId: string;
+    let key: SoftAuthenticator;
+
+    /** Password sign-in of the enrolling user, paused for enrolment. */
+    const signInEnrolling = async (browser: Browser) => {
+      const page = await browser.get(
+        `/realms/${REALM}/login?${new URLSearchParams(oauthQuery).toString()}`,
+      );
+      const res = await browser.post(`/realms/${REALM}/login`, {
+        ...oauthQuery,
+        username: USERNAME,
+        password: PASSWORD,
+        _csrf: csrfFrom(page.text),
+      });
+      expect(res.headers['location']).toContain(
+        `/realms/${REALM}/account/totp-setup?info=`,
+      );
+      return res;
+    };
+
+    beforeAll(async () => {
+      const user = await ctx.prisma.user.create({
+        data: {
+          realmId: seeded.realm.id,
+          username: USERNAME,
+          email: 'keyenrol@example.com',
+          emailVerified: true,
+          enabled: true,
+          passwordHash: await argon2.hash(PASSWORD),
+        },
+      });
+      userId = user.id;
+      key = new SoftAuthenticator(RP_ID, expectedOrigin(RP_ID));
+      await setRealm({ mfaRequired: true });
+    });
+
+    afterAll(async () => {
+      await setRealm({ mfaRequired: false });
+    });
+
+    it('is offered on the enrolment page, bound to that sign-in, and finishes it at MFA (amr hwk)', async () => {
+      const since = new Date();
+      const browser = new Browser(app);
+      await signInEnrolling(browser);
+
+      const totpSetup = await browser.get(
+        `/realms/${REALM}/account/totp-setup`,
+      );
+      expect(totpSetup.text).toContain(
+        `href="/realms/${REALM}/account/security-key-setup"`,
+      );
+
+      const page = await browser.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      expect(page.status).toBe(200);
+      expect(page.text).toContain(
+        `data-options-url="/realms/${REALM}/account/security-key-setup/options"`,
+      );
+      // The page's script runs under the CSP nonce.
+      expect(page.text).toMatch(/<script nonce="[^"]+">/);
+
+      const options = await browser.postJson(
+        `/realms/${REALM}/account/security-key-setup/options`,
+        { _csrf: csrfFrom(page.text) },
+      );
+      expect(options.status).toBe(201);
+      expect(options.body.rp.id).toBe(RP_ID);
+
+      // Another sign-in of the same user cannot answer these options.
+      const other = new Browser(app);
+      await signInEnrolling(other);
+      const otherPage = await other.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      const foreign = await other.post(
+        `/realms/${REALM}/account/security-key-setup`,
+        {
+          webauthnResponse: JSON.stringify(
+            new SoftAuthenticator(RP_ID, expectedOrigin(RP_ID)).register(
+              options.body as CreationOptions,
+            ),
+          ),
+          _csrf: csrfFrom(otherPage.text),
+        },
+      );
+      expect(foreign.headers['location']).toContain(
+        `/realms/${REALM}/account/security-key-setup?error=`,
+      );
+
+      const activated = await browser.post(
+        `/realms/${REALM}/account/security-key-setup`,
+        {
+          webauthnResponse: JSON.stringify(
+            key.register(options.body as CreationOptions),
+          ),
+          _csrf: csrfFrom(page.text),
+        },
+      );
+      expect(activated.status).toBe(201);
+      expect(activated.text).toContain(
+        `action="/realms/${REALM}/mfa-enrollment/continue"`,
+      );
+      await expect(
+        ctx.prisma.webAuthnCredential.count({ where: { userId } }),
+      ).resolves.toBe(1);
+      await expect(
+        ctx.prisma.recoveryCode.count({ where: { userId } }),
+      ).resolves.toBe(10);
+      const event = await eventOf('UPDATE_CREDENTIAL', since);
+      expect(event.userId).toBe(userId);
+      expect(event.details).toEqual({ credentialType: 'webauthn' });
+
+      const done = await browser.post(
+        `/realms/${REALM}/mfa-enrollment/continue`,
+        { _csrf: csrfFrom(activated.text) },
+      );
+      expect(done.status).toBe(302);
+      const claims = await idTokenClaims(
+        codeFrom(done.headers['location'] as string),
+      );
+      expect(claims['acr']).toBe(ACR_MFA);
+      expect(claims['amr']).toEqual(['pwd', 'hwk']);
+    });
+
+    it('is not offered, and refused, when passkeys do not count as a second factor', async () => {
+      await setRealm({ webAuthnMfaEnabled: false });
+      try {
+        const user = await ctx.prisma.user.create({
+          data: {
+            realmId: seeded.realm.id,
+            username: 'keyenrol2',
+            email: 'keyenrol2@example.com',
+            emailVerified: true,
+            enabled: true,
+            passwordHash: await argon2.hash(PASSWORD),
+          },
+        });
+        const browser = new Browser(app);
+        const page = await browser.get(
+          `/realms/${REALM}/login?${new URLSearchParams(oauthQuery).toString()}`,
+        );
+        await browser.post(`/realms/${REALM}/login`, {
+          ...oauthQuery,
+          username: user.username,
+          password: PASSWORD,
+          _csrf: csrfFrom(page.text),
+        });
+        const totpSetup = await browser.get(
+          `/realms/${REALM}/account/totp-setup`,
+        );
+        expect(totpSetup.text).not.toContain('security-key-setup');
+        const options = await browser.postJson(
+          `/realms/${REALM}/account/security-key-setup/options`,
+          { _csrf: csrfFrom(totpSetup.text) },
+        );
+        expect(options.status).toBe(400);
       } finally {
         await setRealm({ webAuthnMfaEnabled: true });
       }

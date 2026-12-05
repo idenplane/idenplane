@@ -170,6 +170,33 @@ describe('WebAuthnService', () => {
       );
     });
 
+    it('stores a bound registration challenge apart from the user’s own', async () => {
+      const realm = makeRealm();
+      prisma.webAuthnCredential.findMany.mockResolvedValue([]);
+      prisma.pendingAction.deleteMany.mockResolvedValue({ count: 0 });
+      prisma.pendingAction.create.mockResolvedValue({} as any);
+      (
+        simpleWebAuthn.generateRegistrationOptions as jest.Mock
+      ).mockResolvedValue({ challenge: 'challenge-bound' });
+
+      await service.generateRegistrationOptions(
+        makeUser(),
+        realm,
+        undefined,
+        'mfa-enroll:abc',
+      );
+
+      const stored = prisma.pendingAction.create.mock.calls[0][0] as {
+        data: { data: { key: string } };
+      };
+      expect(stored.data.data.key).toBe(
+        `register:mfa-enroll:abc:${makeUser().id}`,
+      );
+      expect(crypto.sha256).toHaveBeenCalledWith(
+        `register:mfa-enroll:abc:${makeUser().id}:${realm.id}:webauthn_registration_challenge`,
+      );
+    });
+
     it('should use realm name as rpName when webAuthnRpName is null', async () => {
       const realm = makeRealm({
         webAuthnRpName: null,
@@ -216,6 +243,25 @@ describe('WebAuthnService', () => {
       await expect(
         service.verifyRegistration(makeUser(), realm, mockResponse),
       ).rejects.toThrow(BadRequestException);
+    });
+
+    it('answers a bound challenge only with the same binding', async () => {
+      const realm = makeRealm();
+      prisma.pendingAction.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.verifyRegistration(
+          makeUser(),
+          realm,
+          mockResponse,
+          undefined,
+          undefined,
+          'mfa-enroll:abc',
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(crypto.sha256).toHaveBeenCalledWith(
+        `register:mfa-enroll:abc:${makeUser().id}:${realm.id}:webauthn_registration_challenge`,
+      );
     });
 
     it('should throw BadRequestException when verification fails', async () => {

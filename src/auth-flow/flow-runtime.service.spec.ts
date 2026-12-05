@@ -859,6 +859,21 @@ describe('FlowRuntimeService.dispatch', () => {
     });
 
     it.each([
+      ['sms', 'sms'],
+      ['email', 'otp'],
+      ['webauthn', 'hwk'],
+    ] as const)(
+      'records a %s enrolment with its own method (%s)',
+      async (factor, amr) => {
+        await resume(enrollment({ factor }));
+        expect(sessionIssuer.issue.mock.calls[0][2]).toEqual({
+          acr: ACR_MFA,
+          amr: ['pwd', amr],
+        });
+      },
+    );
+
+    it.each([
       ['another transaction', { authnTxnId: 'txn-other' }],
       ['another user', { userId: 'user-mallory' }],
     ])('fails closed for %s', async (_label, overrides) => {

@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **A security key can be enrolled when MFA is required.** A user who must enrol a second factor (realm or organization requires MFA) was offered only an authenticator app, a phone or email codes on the enrolment page, although a passkey or security key satisfies required MFA since 0.27.0. With `webAuthnMfaEnabled` (and passkeys) on, the page now offers **Use a security key instead**: the browser creates a passkey or registers a security key through the account console's WebAuthn registration, with the challenge bound to that paused sign-in (`POST /realms/{realm}/account/security-key-setup/options`, then the form), the user gets recovery codes, and **Continue** finishes the sign-in at `urn:idenplane:acr:mfa` with `amr` `["pwd", "hwk"]`. An `UPDATE_CREDENTIAL` event (`credentialType: webauthn`) is recorded. A custom flow that sends the user to enrol now records `hwk` for a security key too (it recorded `otp`). Both themes, all ten languages. See [Security keys and passkeys](docs/docs/guides/mfa.mdx#security-keys-and-passkeys-webauthn).
+
 ## [0.27.0] - 2026-12-04
 
 Passkeys and security keys can be the second factor after the password (on for new realms), and email codes are a new, optional second factor (off for every realm). Adding and removing a second factor is recorded as an audit event. Writable LDAP providers also write SCIM profile and group membership changes, and create entries for users created at their first sign-in through an identity provider. The docs get operations runbooks (upgrade and rollback, backup and restore, incident response) and the maintainer's release procedure, and the repository gets a CODEOWNERS file. The DAST scan no longer fails on SQL injection alerts whose responses differ only by throttling or by a timestamp. A database migration runs at startup: read _Before you upgrade_.
