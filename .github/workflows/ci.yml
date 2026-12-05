@@ -586,6 +586,18 @@ jobs:
       - name: Unit tests
         run: ./gradlew $GRADLE_RETRY testDebugUnitTest --stacktrace
 
+      # Robolectric runs offline (see build.gradle.kts): its android-all jar is
+      # a Gradle dependency, cached with the others, and the tests download
+      # nothing themselves. Online, Robolectric saves what it downloads under
+      # ~/.m2, so anything there means the offline settings stopped applying.
+      - name: Check Robolectric downloaded nothing
+        run: |
+          ls -l build/robolectric-android-all
+          if [ -d ~/.m2/repository/org/robolectric ]; then
+            find ~/.m2/repository/org/robolectric -type f
+            exit 1
+          fi
+
       - name: Assemble (debug + release AAR)
         run: ./gradlew $GRADLE_RETRY assembleDebug assembleRelease --stacktrace
 
