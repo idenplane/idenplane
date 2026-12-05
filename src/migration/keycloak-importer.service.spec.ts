@@ -291,6 +291,62 @@ describe('KeycloakImporterService', () => {
       );
     });
 
+    it('maps the browser flow’s security key to passkeys as a second factor, with a warning', async () => {
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          browserFlow: 'mfa',
+          webAuthnPolicyUserVerificationRequirement: 'required',
+          authenticationFlows: [
+            {
+              alias: 'mfa',
+              authenticationExecutions: [
+                {
+                  authenticator: 'auth-username-password-form',
+                  requirement: 'REQUIRED',
+                },
+                {
+                  authenticator: 'webauthn-authenticator',
+                  requirement: 'REQUIRED',
+                },
+              ],
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.realm.create).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            webAuthnEnabled: true,
+            webAuthnMfaEnabled: true,
+            webAuthnUserVerificationRequired: true,
+            emailMfaEnabled: false,
+          }),
+        }),
+      );
+      expect(report.warnings).toContainEqual({
+        entity: 'realm',
+        message: expect.stringContaining('webAuthnMfaEnabled'),
+      });
+    });
+
+    it('imports a realm without WebAuthn with passkeys not a second factor, as an existing realm', async () => {
+      await service.importRealm(mockKeycloakExport, { dryRun: false });
+      const data = (
+        prisma.realm.create.mock.calls.at(-1) as [
+          { data: Record<string, unknown> },
+        ]
+      )[0].data;
+      expect(data).toEqual(
+        expect.objectContaining({
+          webAuthnMfaEnabled: false,
+          emailMfaEnabled: false,
+        }),
+      );
+      expect(data).not.toHaveProperty('webAuthnEnabled');
+    });
+
     it('should use targetRealm if provided', async () => {
       await service.importRealm(mockKeycloakExport, {
         dryRun: false,
