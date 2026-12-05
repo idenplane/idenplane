@@ -28,7 +28,10 @@ import {
 } from './upstream-oidc.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
-import { BrokerMappersService } from './broker-mappers.service.js';
+import {
+  BrokerMappersService,
+  type SyncedProfile,
+} from './broker-mappers.service.js';
 import {
   LdapWriteService,
   type CreatedLdapEntry,
@@ -769,15 +772,29 @@ export class BrokerService {
   /**
    * The provider's mappers, for the user this sign-in resolved to (see
    * BrokerMappersService). `firstLogin`: the account was created or linked
-   * by this sign-in.
+   * by this sign-in. `synced`: the `syncUserProfile` values, saved with
+   * the mappers' changes (and, for a user of a WRITABLE LDAP provider,
+   * written to LDAP first: BrokeredProfileNotSavedException when the
+   * directory refuses).
    */
   private async applyMappers(
     idp: IdentityProvider,
     external: ExternalUserInfo,
     user: User,
     firstLogin: boolean,
+    synced?: SyncedProfile,
   ): Promise<void> {
-    await this.mappers?.apply(idp, external.claims, user.id, firstLogin);
+    if (this.mappers) {
+      await this.mappers.apply(
+        idp,
+        external.claims,
+        user.id,
+        firstLogin,
+        synced,
+      );
+    } else if (synced) {
+      await this.prisma.user.update({ where: { id: user.id }, data: synced });
+    }
   }
 
   /**
@@ -1136,20 +1153,25 @@ export class BrokerService {
     idp: IdentityProvider,
     external: ExternalUserInfo,
   ): Promise<User> {
-    const { user, firstLogin } = await this.findLinkOrCreateUser(
+    const { user, firstLogin, synced } = await this.findLinkOrCreateUser(
       realm,
       idp,
       external,
     );
-    await this.applyMappers(idp, external, user, firstLogin);
+    await this.applyMappers(idp, external, user, firstLogin, synced);
     return user;
   }
 
+  /**
+   * The account the external identity resolves to; `synced`: the profile
+   * values `syncUserProfile` sets on an existing account (applyMappers
+   * saves them).
+   */
   private async findLinkOrCreateUser(
     realm: Realm,
     idp: IdentityProvider,
     external: ExternalUserInfo,
-  ): Promise<{ user: User; firstLogin: boolean }> {
+  ): Promise<{ user: User; firstLogin: boolean; synced?: SyncedProfile }> {
     // Case A: Existing federated identity
     const existingLink = await this.prisma.federatedIdentity.findUnique({
       where: {
@@ -1162,18 +1184,16 @@ export class BrokerService {
     });
 
     if (existingLink) {
-      // Optionally sync profile
-      if (idp.syncUserProfile) {
-        await this.prisma.user.update({
-          where: { id: existingLink.userId },
-          data: {
+      // Optionally sync profile (saved with the mappers' changes, and
+      // written to a WRITABLE LDAP provider first).
+      const synced = idp.syncUserProfile
+        ? {
             email: external.email ?? undefined,
             firstName: external.givenName ?? undefined,
             lastName: external.familyName ?? undefined,
-          },
-        });
-      }
-      return { user: existingLink.user, firstLogin: false };
+          }
+        : undefined;
+      return { user: existingLink.user, firstLogin: false, synced };
     }
 
     // Case B: Match by email. Only an address the provider says it verified

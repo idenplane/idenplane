@@ -28,6 +28,7 @@ import {
   FederatedLinkConflictException,
   type ExternalIdentity,
 } from '../broker/broker.service.js';
+import { BrokeredProfileNotSavedException } from '../broker/broker-mappers.service.js';
 import { STEP_AMR, type StepOutcome } from '../authn-core/flow-contracts.js';
 import type { RuntimeStep } from './flow-graph.js';
 import { EmailOtpService } from './email-otp.service.js';
@@ -342,7 +343,10 @@ export class FlowStepHandlers {
       try {
         owner = await this.broker.belongsToUser(identity, pinned);
       } catch (err) {
-        if (err instanceof FederatedLinkConflictException) {
+        if (
+          err instanceof FederatedLinkConflictException ||
+          err instanceof BrokeredProfileNotSavedException
+        ) {
           return { kind: 'failed', message: err.message };
         }
         throw err;
@@ -369,11 +373,13 @@ export class FlowStepHandlers {
       if (
         err instanceof UnauthorizedException ||
         err instanceof FederatedLinkConflictException ||
-        err instanceof BrokeredUserNotCreatedException
+        err instanceof BrokeredUserNotCreatedException ||
+        err instanceof BrokeredProfileNotSavedException
       ) {
         // A link-only provider with no matching account, an account
-        // already linked to this provider through another external one, or
-        // a new account whose LDAP entry the directory refused.
+        // already linked to this provider through another external one, a
+        // new account whose LDAP entry the directory refused, or a profile
+        // change it refused.
         return { kind: 'failed', message: err.message };
       }
       throw err;

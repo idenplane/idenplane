@@ -8,6 +8,7 @@ import {
   BrokeredUserNotCreatedException,
   FederatedLinkConflictException,
 } from '../broker/broker.service.js';
+import { BrokeredProfileNotSavedException } from '../broker/broker-mappers.service.js';
 import { LdapOperationError } from '../user-federation/ldap.client.js';
 import { PasskeyUserMismatchError } from '../webauthn/webauthn.service.js';
 import type { RuntimeStep } from './flow-graph.js';
@@ -240,6 +241,23 @@ describe('FlowStepHandlers', () => {
       expect((out as { message: string }).message).toMatch(
         /could not be saved in your organization's directory/,
       );
+    });
+
+    it('fails the step cleanly when LDAP refuses the profile the sign-in changes', async () => {
+      broker.resolveFederatedUser.mockRejectedValueOnce(
+        new BrokeredProfileNotSavedException(),
+      );
+      const before = await handlers.social(realm, social, input(), null);
+      expect(before).toMatchObject({ kind: 'failed' });
+      expect((before as { message: string }).message).toMatch(
+        /could not be saved in your organization's directory/,
+      );
+      broker.belongsToUser.mockRejectedValueOnce(
+        new BrokeredProfileNotSavedException(),
+      );
+      expect(
+        (await handlers.social(realm, social, input(), alice as never)).kind,
+      ).toBe('failed');
     });
 
     it('takes a SAML identity the ACS verified, without an OAuth code', async () => {

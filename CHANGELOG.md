@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Writable LDAP providers write the profile an identity provider sets at sign-in.** When a user linked to a `WRITABLE` provider signs in through an identity provider, the name and email `syncUserProfile` refreshes and the values the provider's attribute mappers set or take back (`firstName`, `lastName`, custom attributes) were saved only locally, so the directory drifted and the next sync could undo them. The values the sign-in changes, and an LDAP attribute mapper maps, are now written to LDAP in one modify before anything changes locally, as SCIM and the admin API do; unchanged values are not sent, so a sign-in that changes nothing does not write to LDAP. When the directory refuses or cannot be reached, the sign-in ends on the error page ("could not be saved in your organization's directory", `502`) and nothing changes, as for a brokered user's first sign-in. `READ_ONLY` providers and local users work as before. See [Writable LDAP providers](https://docs.idenplane.com/configuration/options#writable-ldap-providers).
+
+### Before you upgrade
+
+- **Sign-ins through an identity provider can now write to a writable LDAP provider.** `syncUserProfile` is on by default, so for users linked to a `WRITABLE` provider, a sign-in whose name or email (or attribute-mapper value) differs from the stored one now writes it to LDAP: the provider's value replaces the directory's instead of being undone by the next sync. The bind DN needs write access to the mapped attributes (it already does for admin and SCIM changes), and a sign-in that carries a change fails while the directory refuses it or is down. To keep the directory's values, turn `syncUserProfile` off on the identity provider and don't map those fields with `FORCE` attribute mappers.
+
 ## [0.27.0] - 2026-12-04
 
 Passkeys and security keys can be the second factor after the password (on for new realms), and email codes are a new, optional second factor (off for every realm). Adding and removing a second factor is recorded as an audit event. Writable LDAP providers also write SCIM profile and group membership changes, and create entries for users created at their first sign-in through an identity provider. The docs get operations runbooks (upgrade and rollback, backup and restore, incident response) and the maintainer's release procedure, and the repository gets a CODEOWNERS file. The DAST scan no longer fails on SQL injection alerts whose responses differ only by throttling or by a timestamp. A database migration runs at startup: read _Before you upgrade_.

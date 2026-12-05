@@ -1,5 +1,10 @@
 import { BadRequestException } from '@nestjs/common';
-import { BrokerMappersService } from './broker-mappers.service.js';
+import {
+  BrokerMappersService,
+  BrokeredProfileNotSavedException,
+} from './broker-mappers.service.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * The runner against a small in-memory realm: roles, groups, custom
@@ -26,16 +31,38 @@ function world(realmName = 'acme') {
     { id: 'g-adm', name: 'admins', parentId: null, roles: ['super-admin'] },
     { id: 'g-leads', name: 'leads', parentId: null, roles: ['lead'] },
   ];
-  const customAttributes = [{ id: 'a-dept', name: 'department' }];
+  const customAttributes = [
+    {
+      id: 'a-dept',
+      name: 'department',
+      displayName: 'Department',
+      type: 'text',
+      required: false,
+      options: null as string[] | null,
+    },
+    {
+      id: 'a-level',
+      name: 'level',
+      displayName: 'Level',
+      type: 'select',
+      required: false,
+      options: ['junior', 'senior'],
+    },
+  ];
   let mappers: Record<string, unknown>[] = [];
   const state = {
     userRoles: new Set<string>(),
     userGroups: new Set<string>(),
     attributes: new Map<string, string>(),
-    user: { firstName: 'Old', lastName: 'Name' } as Record<
-      string,
-      string | null
-    >,
+    user: {
+      username: 'amira',
+      email: 'old@example.test',
+      firstName: 'Old',
+      lastName: 'Name',
+      // 'fed-w': a WRITABLE LDAP provider; 'fed-ro': a READ_ONLY one.
+      federationLink: null,
+      federationExternalId: null,
+    } as Record<string, string | null>,
     grants: [] as {
       id: string;
       mapperId: string;
@@ -99,6 +126,9 @@ function world(realmName = 'acme') {
       findFirst: jest.fn(async ({ where }: any) => {
         return customAttributes.find((a) => a.name === where.name) ?? null;
       }),
+      findMany: jest.fn(async ({ where }: any) =>
+        customAttributes.filter((a) => where.id.in.includes(a.id)),
+      ),
     },
     userRole: {
       findFirst: jest.fn(async ({ where }: any) =>
@@ -116,14 +146,33 @@ function world(realmName = 'acme') {
         state.attributes.delete(a.name);
         return { count: 1 };
       }),
+      findMany: jest.fn(async ({ where }: any) =>
+        customAttributes
+          .filter(
+            (a) =>
+              where.attributeId.in.includes(a.id) &&
+              state.attributes.has(a.name),
+          )
+          .map((a) => ({
+            attributeId: a.id,
+            value: state.attributes.get(a.name),
+          })),
+      ),
     },
     user: {
+      findUnique: jest.fn(async () => ({ id: 'user-1', ...state.user })),
       update: jest.fn(async ({ data }: any) => {
         Object.assign(state.user, data);
         return state.user;
       }),
     },
     identityProviderMapperGrant: {
+      findMany: jest.fn(async ({ where }: any) =>
+        state.grants.filter(
+          (g) =>
+            g.userId === where.userId && where.targetId.in.includes(g.targetId),
+        ),
+      ),
       findFirst: jest.fn(async ({ where }: any) => {
         return (
           state.grants.find(
@@ -196,11 +245,21 @@ function world(realmName = 'acme') {
     ),
   };
 
+  // LdapWriteService: the user's provider is WRITABLE when linked to
+  // 'fed-w'; writeProfile records what it is asked to write.
+  const ldapWrite = {
+    writableProvider: jest.fn(async (u: { federationLink: string | null }) =>
+      u.federationLink === 'fed-w' ? { id: 'fed-w' } : null,
+    ),
+    writeProfile: jest.fn(async () => true),
+  };
+
   const service = new BrokerMappersService(
     prisma as any,
     rolesService as any,
     groupsService as any,
     attributesService as any,
+    ldapWrite as any,
   );
   const idp = { id: 'idp-1', alias: 'entra', realmId: 'realm-1' };
   let n = 0;
@@ -214,11 +273,15 @@ function world(realmName = 'acme') {
       ...m,
     }));
   };
-  const signIn = (claims: Record<string, unknown>, firstLogin = false) =>
-    service.apply(idp, claims, 'user-1', firstLogin);
+  const signIn = (
+    claims: Record<string, unknown>,
+    firstLogin = false,
+    synced?: Record<string, string>,
+  ) => service.apply(idp, claims, 'user-1', firstLogin, synced);
   return {
     state,
     prisma,
+    ldapWrite,
     rolesService,
     groupsService,
     attributesService,
@@ -537,6 +600,7 @@ describe('BrokerMappersService', () => {
         expect.anything(),
         'user-1',
         { department: 'R&D' },
+        { writeLdap: false },
       );
       expect(w.state.attributes.get('department')).toBe('R&D');
 
@@ -608,6 +672,193 @@ describe('BrokerMappersService', () => {
       w.setMappers([{ ...deptMapper, target: 'cost-center' }]);
       await w.signIn({ department: 'R&D' });
       expect(w.attributesService.setUserAttributes).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('syncUserProfile values', () => {
+    it('are saved even for a provider without mappers', async () => {
+      const w = world();
+      w.setMappers([]);
+      await w.signIn({}, false, { email: 'new@example.test' });
+      expect(w.state.user.email).toBe('new@example.test');
+    });
+
+    it('a mapper on the same field wins over them', async () => {
+      const w = world();
+      w.setMappers([
+        {
+          name: 'fn',
+          mapperType: 'attribute',
+          claim: 'givenname',
+          target: 'firstName',
+        },
+      ]);
+      await w.signIn({ givenname: 'Mapped' }, false, { firstName: 'Synced' });
+      expect(w.state.user.firstName).toBe('Mapped');
+    });
+  });
+
+  describe('LDAP write-back (user of a WRITABLE provider)', () => {
+    const mappers = [
+      roleMapper,
+      {
+        name: 'dept',
+        mapperType: 'attribute',
+        claim: 'department',
+        target: 'department',
+      },
+      {
+        name: 'fn',
+        mapperType: 'attribute',
+        claim: 'givenname',
+        target: 'firstName',
+      },
+      {
+        name: 'level',
+        mapperType: 'attribute',
+        claim: 'level',
+        target: 'level',
+      },
+      {
+        name: 'ln',
+        mapperType: 'attribute',
+        claim: 'surname',
+        target: 'lastName',
+      },
+    ];
+    const linked = (federationLink = 'fed-w') => {
+      const w = world();
+      w.state.user.federationLink = federationLink;
+      w.setMappers(mappers);
+      return w;
+    };
+
+    it('writes the changed values in one modify, before saving them', async () => {
+      const w = linked();
+      await w.signIn(
+        {
+          groups: ['engineering'],
+          department: 'R&D',
+          givenname: 'Amira',
+          surname: 'Name',
+        },
+        false,
+        { email: 'new@example.test', firstName: 'Synced', lastName: 'Name' },
+      );
+      // Only what changes: lastName stays 'Name'; the mapper's firstName
+      // wins over the synced one.
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledTimes(1);
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'user-1', federationLink: 'fed-w' }),
+        {
+          fields: { email: 'new@example.test', firstName: 'Amira' },
+          custom: { department: 'R&D' },
+        },
+      );
+      const written =
+        w.ldapWrite.writeProfile.mock.invocationCallOrder[0] ?? Infinity;
+      expect(written).toBeLessThan(
+        Math.min(
+          ...w.prisma.user.update.mock.invocationCallOrder,
+          ...w.attributesService.setUserAttributes.mock.invocationCallOrder,
+          ...w.rolesService.assignRealmRoles.mock.invocationCallOrder,
+        ),
+      );
+      expect(w.state.user).toMatchObject({
+        email: 'new@example.test',
+        firstName: 'Amira',
+        lastName: 'Name',
+      });
+      expect(w.state.attributes.get('department')).toBe('R&D');
+      // Not written a second time by CustomAttributesService.
+      expect(w.attributesService.setUserAttributes).toHaveBeenCalledWith(
+        expect.anything(),
+        'user-1',
+        { department: 'R&D' },
+        { writeLdap: false },
+      );
+    });
+
+    it('does not reach the directory when nothing changes', async () => {
+      const w = linked();
+      const claims = { department: 'R&D', givenname: 'Amira', surname: 'Lee' };
+      await w.signIn(claims, true, { email: 'old@example.test' });
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledTimes(1);
+      w.ldapWrite.writeProfile.mockClear();
+      await w.signIn(claims, false, { email: 'old@example.test' });
+      expect(w.ldapWrite.writeProfile).not.toHaveBeenCalled();
+    });
+
+    it('clears a value a FORCE mapper gave when its claim is gone, not one an admin set', async () => {
+      const w = linked();
+      await w.signIn({ department: 'R&D', surname: 'Lee' });
+      w.ldapWrite.writeProfile.mockClear();
+      await w.signIn({});
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledWith(expect.anything(), {
+        fields: { lastName: null },
+        custom: { department: null },
+      });
+      expect(w.state.user.lastName).toBeNull();
+      expect(w.state.attributes.has('department')).toBe(false);
+
+      // A value no mapper gave stays, in LDAP too.
+      const admin = linked();
+      admin.state.attributes.set('department', 'Set by admin');
+      await admin.signIn({});
+      expect(admin.ldapWrite.writeProfile).not.toHaveBeenCalled();
+      expect(admin.state.attributes.get('department')).toBe('Set by admin');
+    });
+
+    it('does not send a value the attribute refuses', async () => {
+      const w = linked();
+      await w.signIn({ level: 'principal', givenname: 'Amira' });
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledWith(expect.anything(), {
+        fields: { firstName: 'Amira' },
+        custom: {},
+      });
+    });
+
+    it('fails the sign-in and changes nothing when the directory refuses', async () => {
+      const w = linked();
+      w.ldapWrite.writeProfile.mockRejectedValueOnce(
+        new LdapOperationError('write', 'object class violation', 65),
+      );
+      const err = await w
+        .signIn(
+          { groups: ['engineering'], department: 'R&D', givenname: 'Amira' },
+          false,
+          { email: 'new@example.test' },
+        )
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BrokeredProfileNotSavedException);
+      expect((err as BrokeredProfileNotSavedException).getStatus()).toBe(502);
+      expect((err as Error).message).toBe(
+        serverText('msgDirectoryUpdateFailed'),
+      );
+      expect(w.state.user).toMatchObject({
+        email: 'old@example.test',
+        firstName: 'Old',
+      });
+      expect(w.state.attributes.size).toBe(0);
+      expect(w.state.userRoles.size).toBe(0);
+      expect(w.state.grants).toHaveLength(0);
+    });
+
+    it('leaves the directory alone for READ_ONLY and local users', async () => {
+      for (const link of ['fed-ro', null]) {
+        const w = world();
+        w.state.user.federationLink = link;
+        w.setMappers(mappers);
+        await w.signIn({ department: 'R&D', givenname: 'Amira' }, false, {
+          email: 'new@example.test',
+        });
+        expect(w.ldapWrite.writeProfile).not.toHaveBeenCalled();
+        expect(w.state.user).toMatchObject({
+          email: 'new@example.test',
+          firstName: 'Amira',
+        });
+        expect(w.state.attributes.get('department')).toBe('R&D');
+      }
     });
   });
 

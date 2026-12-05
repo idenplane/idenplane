@@ -45,6 +45,8 @@ import type { Realm } from '@prisma/client';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { clearUpstreamJwksCache } from './upstream-oidc.js';
 import { LdapOperationError } from '../user-federation/ldap.client.js';
+import { BrokeredProfileNotSavedException } from './broker-mappers.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 describe('BrokerService', () => {
   let service: BrokerService;
@@ -1854,12 +1856,50 @@ describe('BrokerService', () => {
 
       await callback(mockIdp);
 
+      // syncUserProfile: the values go to the mappers, which save them
+      // (after writing them to a WRITABLE LDAP provider).
       expect(mappers.apply).toHaveBeenCalledWith(
         expect.objectContaining({ id: 'idp-1' }),
         expect.objectContaining({ groups: ['engineering'] }),
         'user-1',
         false,
+        expect.objectContaining({ email: 'test@example.com' }),
       );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('hands the mappers no profile values without syncUserProfile', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue({
+        userId: 'user-1',
+        user: mockUser,
+      });
+
+      await callback({ ...mockIdp, syncUserProfile: false });
+
+      expect(mappers.apply).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'user-1',
+        false,
+        undefined,
+      );
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
+    it('fails the sign-in when the directory refuses the profile change', async () => {
+      prisma.federatedIdentity.findUnique.mockResolvedValue({
+        userId: 'user-1',
+        user: mockUser,
+      });
+      mappers.apply.mockRejectedValueOnce(
+        new BrokeredProfileNotSavedException(),
+      );
+
+      await expect(callback(mockIdp)).rejects.toMatchObject({
+        status: 502,
+        message: serverText('msgDirectoryUpdateFailed'),
+      });
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
     });
 
     it('runs them as the first sign-in for an account it creates', async () => {
@@ -1874,6 +1914,7 @@ describe('BrokerService', () => {
         expect.objectContaining({ groups: ['engineering'] }),
         'new-user',
         true,
+        undefined,
       );
     });
 
@@ -1889,6 +1930,7 @@ describe('BrokerService', () => {
         expect.anything(),
         'user-1',
         true,
+        undefined,
       );
     });
 
@@ -1917,6 +1959,7 @@ describe('BrokerService', () => {
         { groups: ['x'] },
         'user-1',
         false,
+        undefined,
       );
 
       mappers.apply.mockClear();
