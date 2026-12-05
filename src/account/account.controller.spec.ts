@@ -891,6 +891,301 @@ describe('AccountController', () => {
       );
       expect(mockRes.redirect).toHaveBeenCalledWith('/realms/test-realm/login');
     });
+
+    describe('with a security key', () => {
+      const webAuthnRealm = {
+        ...realm,
+        webAuthnEnabled: true,
+        webAuthnMfaEnabled: true,
+      } as any as Realm;
+      const attestation = JSON.stringify({
+        id: 'cred-1',
+        rawId: 'cred-1',
+        type: 'public-key',
+        response: { clientDataJSON: 'cdj', attestationObject: 'att' },
+      });
+      let events: { recordLoginEvent: jest.Mock };
+      let keyController: AccountController;
+
+      beforeEach(() => {
+        crypto.sha256.mockImplementation((v: string) => `sha(${v})`);
+        (webAuthnService as any).generateRegistrationOptions = jest
+          .fn()
+          .mockResolvedValue({ challenge: 'chal' });
+        (webAuthnService as any).verifyRegistration = jest
+          .fn()
+          .mockResolvedValue({ id: 'wa-1' });
+        mfaService.ensureRecoveryCodes.mockResolvedValue(['R1', 'R2']);
+        events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
+        keyController = new AccountController(
+          loginService as any,
+          prisma as any,
+          crypto as any,
+          passwords as any,
+          passwordPolicyService as any,
+          mfaService as any,
+          themeRender as any,
+          webAuthnService as any,
+          undefined as any,
+          undefined as any,
+          {
+            validate: jest.fn().mockReturnValue(true),
+            generateToken: jest.fn().mockReturnValue('csrf-token-test'),
+            cookieName: jest.fn().mockReturnValue('XSRF-TOKEN-test'),
+          } as any,
+          emailService as any,
+          smsOtp as any,
+          sessions as any,
+          bruteForce as any,
+          themeEmail as any,
+          undefined,
+          undefined,
+          undefined,
+          events as any,
+        );
+      });
+
+      it('is offered on the setup page of a required enrolment', async () => {
+        mfaService.isTotpEnabled.mockResolvedValue(false);
+        mfaService.setupTotp.mockResolvedValue({
+          qrCodeDataUrl: 'q',
+          secret: 's',
+        });
+
+        await keyController.showTotpSetup(
+          webAuthnRealm,
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(themeRender.render).toHaveBeenCalledWith(
+          mockRes,
+          webAuthnRealm,
+          'account',
+          'totp-setup',
+          expect.objectContaining({
+            securityKeySetupUrl:
+              '/realms/test-realm/account/security-key-setup',
+          }),
+          reqEnrolling,
+        );
+      });
+
+      it.each([
+        ['passkeys off', { webAuthnEnabled: false, webAuthnMfaEnabled: true }],
+        [
+          'passkeys not a second factor',
+          { webAuthnEnabled: true, webAuthnMfaEnabled: false },
+        ],
+      ])('is not offered with %s', async (_label, settings) => {
+        mfaService.isTotpEnabled.mockResolvedValue(false);
+        mfaService.setupTotp.mockResolvedValue({
+          qrCodeDataUrl: 'q',
+          secret: 's',
+        });
+
+        await keyController.showTotpSetup(
+          { ...realm, ...settings } as any,
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(themeRender.render.mock.calls[0][4]).toMatchObject({
+          securityKeySetupUrl: '',
+        });
+      });
+
+      it('is not offered to a signed-in user (the Passkeys section is)', async () => {
+        mfaService.isTotpEnabled.mockResolvedValue(false);
+        mfaService.setupTotp.mockResolvedValue({
+          qrCodeDataUrl: 'q',
+          secret: 's',
+        });
+
+        await keyController.showTotpSetup(
+          webAuthnRealm,
+          mockReqWithSession,
+          mockRes as any,
+        );
+
+        expect(themeRender.render.mock.calls[0][4]).toMatchObject({
+          securityKeySetupUrl: '',
+        });
+
+        await keyController.showSecurityKeySetup(
+          webAuthnRealm,
+          mockReqWithSession,
+          mockRes as any,
+        );
+        expect(mockRes.redirect).toHaveBeenCalledWith(
+          '/realms/test-realm/account',
+        );
+      });
+
+      it('shows the page for the enrolling user', async () => {
+        await keyController.showSecurityKeySetup(
+          webAuthnRealm,
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(themeRender.render).toHaveBeenCalledWith(
+          mockRes,
+          webAuthnRealm,
+          'account',
+          'security-key-setup',
+          expect.objectContaining({
+            csrfToken: 'csrf-token-test',
+            totpSetupUrl: '/realms/test-realm/account/totp-setup',
+            cancelUrl: '/realms/test-realm/login',
+          }),
+          reqEnrolling,
+        );
+      });
+
+      it('sends the user back to the app setup when the realm does not count passkeys', async () => {
+        await keyController.showSecurityKeySetup(
+          realm,
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(mockRes.redirect).toHaveBeenCalledWith(
+          expect.stringContaining(
+            '/realms/test-realm/account/totp-setup?error=',
+          ),
+        );
+        expect(themeRender.render).not.toHaveBeenCalled();
+      });
+
+      it('binds the registration options to the enrolment, never storing its token', async () => {
+        const options = await keyController.securityKeySetupOptions(
+          webAuthnRealm,
+          { _csrf: 'csrf-token-test' },
+          reqEnrolling,
+        );
+
+        expect(options).toEqual({ challenge: 'chal' });
+        expect(
+          (webAuthnService as any).generateRegistrationOptions,
+        ).toHaveBeenCalledWith(
+          enrollingUser,
+          webAuthnRealm,
+          undefined,
+          'mfa-enroll:sha(enrol-token)',
+        );
+      });
+
+      it('refuses options without a required enrolment or in a realm without it', async () => {
+        await expect(
+          keyController.securityKeySetupOptions(
+            webAuthnRealm,
+            { _csrf: 'csrf-token-test' },
+            mockReqWithSession,
+          ),
+        ).rejects.toThrow(serverText('msgSecurityKeySetupUnavailable'));
+        await expect(
+          keyController.securityKeySetupOptions(
+            realm,
+            { _csrf: 'csrf-token-test' },
+            reqEnrolling,
+          ),
+        ).rejects.toThrow(serverText('msgSecurityKeySetupUnavailable'));
+        expect(
+          (webAuthnService as any).generateRegistrationOptions,
+        ).not.toHaveBeenCalled();
+      });
+
+      it('registers the key, marks the enrolment verified with webauthn and records the event', async () => {
+        await keyController.handleSecurityKeySetup(
+          webAuthnRealm,
+          { _csrf: 'csrf-token-test', webauthnResponse: attestation },
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(
+          (webAuthnService as any).verifyRegistration,
+        ).toHaveBeenCalledWith(
+          enrollingUser,
+          webAuthnRealm,
+          expect.objectContaining({ id: 'cred-1' }),
+          undefined,
+          undefined,
+          'mfa-enroll:sha(enrol-token)',
+        );
+        expect(mfaService.markMfaEnrollmentVerified).toHaveBeenCalledWith(
+          'enrol-token',
+          'webauthn',
+        );
+        expect(events.recordLoginEvent).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'UPDATE_CREDENTIAL',
+            userId: 'user-2',
+            details: { credentialType: 'webauthn' },
+          }),
+        );
+        expect(themeRender.render).toHaveBeenCalledWith(
+          mockRes,
+          webAuthnRealm,
+          'account',
+          'security-key-setup',
+          expect.objectContaining({
+            activated: true,
+            recoveryCodes: ['R1', 'R2'],
+            continueAction: '/realms/test-realm/mfa-enrollment/continue',
+          }),
+          reqEnrolling,
+        );
+      });
+
+      it.each([
+        ['an answer that is not an attestation', '{"id":"x"}', false],
+        ['a key that does not verify', attestation, true],
+      ])(
+        'keeps the enrolment open after %s',
+        async (_label, webauthnResponse, rejects) => {
+          if (rejects) {
+            (webAuthnService as any).verifyRegistration.mockRejectedValue(
+              new Error('Registration verification failed'),
+            );
+          }
+
+          await keyController.handleSecurityKeySetup(
+            webAuthnRealm,
+            { _csrf: 'csrf-token-test', webauthnResponse },
+            reqEnrolling,
+            mockRes as any,
+          );
+
+          expect(mockRes.redirect).toHaveBeenCalledWith(
+            `/realms/test-realm/account/security-key-setup?error=${encodeURIComponent(serverText('msgSecurityKeySetupFailed'))}`,
+          );
+          expect(mfaService.markMfaEnrollmentVerified).not.toHaveBeenCalled();
+          expect(events.recordLoginEvent).not.toHaveBeenCalled();
+        },
+      );
+
+      it('shows Continue again when the page is reloaded after the key was set up', async () => {
+        (mfaService as any).getMfaEnrollment.mockResolvedValue({
+          userId: 'user-2',
+          realmId: 'realm-1',
+          verified: true,
+          factor: 'webauthn',
+        });
+
+        await keyController.showSecurityKeySetup(
+          webAuthnRealm,
+          reqEnrolling,
+          mockRes as any,
+        );
+
+        expect(themeRender.render.mock.calls[0][4]).toMatchObject({
+          activated: true,
+          continueAction: '/realms/test-realm/mfa-enrollment/continue',
+        });
+      });
+    });
   });
 
   describe('SMS phone enrolment', () => {

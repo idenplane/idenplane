@@ -217,6 +217,12 @@ export const SERVER_MESSAGES = {
   msgEmailMfaTurnedOff: 'Email codes have been turned off.',
   msgEmailMfaCodeExpired: 'The code has expired. Please send a new one.',
   msgSecurityKeyUnavailable: 'A security key cannot be used for this sign-in.',
+  pageTitleSecurityKeySetup: 'Set Up a Security Key',
+  pageTitleSecurityKeyEnabled: 'Security Key Set Up',
+  msgSecurityKeySetupUnavailable:
+    'A security key cannot be set up for this sign-in.',
+  msgSecurityKeySetupFailed:
+    'The security key could not be set up. Please try again.',
   msgTooManyIncorrectCodesSignIn:
     'Too many incorrect codes. Please sign in again.',
   msgTooManyCodesSignIn: 'Too many codes were requested. Please sign in again.',

@@ -110,6 +110,7 @@ import {
   type CaptchaWidget,
 } from '../captcha/captcha-config.js';
 import { serverText } from '../theme/server-messages.js';
+import { amrOfSecondFactor } from '../authn-core/auth-context.js';
 import {
   PluginManagerService,
   authProviderFields,
@@ -1676,7 +1677,7 @@ export class FlowRuntimeService {
     state.receipts.push({
       stepId: state.currentStepId,
       kind: 'enrolment',
-      amr: [enrollment.factor === 'sms' ? 'sms' : 'otp'],
+      amr: [amrOfSecondFactor(enrollment.factor)],
       at: new Date().toISOString(),
     });
     const next = { ...active, txn };

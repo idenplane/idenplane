@@ -1,4 +1,5 @@
 import type { INestApplication } from '@nestjs/common';
+import * as argon2 from 'argon2';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import {
@@ -16,6 +17,7 @@ import {
 } from './helpers/soft-authenticator';
 import { EmailService } from '../src/email/email.service.js';
 import { BruteForceService } from '../src/brute-force/brute-force.service.js';
+import { MfaService } from '../src/mfa/mfa.service.js';
 
 /**
  * Passkeys and security keys, and email codes, as the second factor after a
@@ -510,6 +512,346 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       } finally {
         await setRealm({ webAuthnMfaEnabled: true });
       }
+    });
+
+    it.each(['idenplane', 'midnight'])(
+      'are listed with their second-factor note in the %s account page, under the CSP nonce',
+      async (theme) => {
+        await setRealm({ accountTheme: theme });
+        try {
+          const stored = await ctx.prisma.webAuthnCredential.findFirstOrThrow({
+            where: { userId: seeded.user.id },
+          });
+          const account = await signedIn.get(`/realms/${REALM}/account`);
+          expect(account.status).toBe(200);
+          expect(account.text).toContain('id="passkeys-section"');
+          expect(account.text).toContain('Soft key');
+          expect(account.text).toContain(`data-credential-id="${stored.id}"`);
+          expect(account.text).toContain('id="register-passkey-btn"');
+          expect(account.text).toContain(
+            'Your passkeys and security keys also work as a second step after your password.',
+          );
+          // The page's script calls the same registration endpoints.
+          expect(account.text).toContain('/webauthn/register/options');
+          expect(account.text).toContain('/account/webauthn/credentials/');
+          expect(account.text).not.toMatch(/<script(?![^>]*nonce=)/);
+        } finally {
+          await setRealm({ accountTheme: 'idenplane' });
+        }
+      },
+    );
+  });
+
+  describe('required-MFA enrolment with a security key', () => {
+    const USERNAME = 'keyenrol';
+    let userId: string;
+    let key: SoftAuthenticator;
+
+    /** Password sign-in of the enrolling user, paused for enrolment. */
+    const signInEnrolling = async (browser: Browser) => {
+      const page = await browser.get(
+        `/realms/${REALM}/login?${new URLSearchParams(oauthQuery).toString()}`,
+      );
+      const res = await browser.post(`/realms/${REALM}/login`, {
+        ...oauthQuery,
+        username: USERNAME,
+        password: PASSWORD,
+        _csrf: csrfFrom(page.text),
+      });
+      expect(res.headers['location']).toContain(
+        `/realms/${REALM}/account/totp-setup?info=`,
+      );
+      return res;
+    };
+
+    beforeAll(async () => {
+      const user = await ctx.prisma.user.create({
+        data: {
+          realmId: seeded.realm.id,
+          username: USERNAME,
+          email: 'keyenrol@example.com',
+          emailVerified: true,
+          enabled: true,
+          passwordHash: await argon2.hash(PASSWORD),
+        },
+      });
+      userId = user.id;
+      key = new SoftAuthenticator(RP_ID, expectedOrigin(RP_ID));
+      await setRealm({ mfaRequired: true });
+    });
+
+    afterAll(async () => {
+      await setRealm({ mfaRequired: false });
+    });
+
+    it('is offered on the enrolment page, bound to that sign-in, and finishes it at MFA (amr hwk)', async () => {
+      const since = new Date();
+      const browser = new Browser(app);
+      await signInEnrolling(browser);
+
+      const totpSetup = await browser.get(
+        `/realms/${REALM}/account/totp-setup`,
+      );
+      expect(totpSetup.text).toContain(
+        `href="/realms/${REALM}/account/security-key-setup"`,
+      );
+
+      // The midnight theme has the page too.
+      await setRealm({ accountTheme: 'midnight' });
+      try {
+        const midnight = await browser.get(
+          `/realms/${REALM}/account/security-key-setup`,
+        );
+        expect(midnight.text).toContain('id="securityKeySetupBtn"');
+        expect(midnight.text).not.toMatch(/<script(?![^>]*nonce=)/);
+      } finally {
+        await setRealm({ accountTheme: 'idenplane' });
+      }
+
+      const page = await browser.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      expect(page.status).toBe(200);
+      expect(page.text).toContain(
+        `data-options-url="/realms/${REALM}/account/security-key-setup/options"`,
+      );
+      // The page's script runs under the CSP nonce.
+      expect(page.text).toMatch(/<script nonce="[^"]+">/);
+
+      const options = await browser.postJson(
+        `/realms/${REALM}/account/security-key-setup/options`,
+        { _csrf: csrfFrom(page.text) },
+      );
+      expect(options.status).toBe(201);
+      expect(options.body.rp.id).toBe(RP_ID);
+
+      // Another sign-in of the same user cannot answer these options.
+      const other = new Browser(app);
+      await signInEnrolling(other);
+      const otherPage = await other.get(
+        `/realms/${REALM}/account/security-key-setup`,
+      );
+      const foreign = await other.post(
+        `/realms/${REALM}/account/security-key-setup`,
+        {
+          webauthnResponse: JSON.stringify(
+            new SoftAuthenticator(RP_ID, expectedOrigin(RP_ID)).register(
+              options.body as CreationOptions,
+            ),
+          ),
+          _csrf: csrfFrom(otherPage.text),
+        },
+      );
+      expect(foreign.headers['location']).toContain(
+        `/realms/${REALM}/account/security-key-setup?error=`,
+      );
+
+      const activated = await browser.post(
+        `/realms/${REALM}/account/security-key-setup`,
+        {
+          webauthnResponse: JSON.stringify(
+            key.register(options.body as CreationOptions),
+          ),
+          _csrf: csrfFrom(page.text),
+        },
+      );
+      expect(activated.status).toBe(201);
+      expect(activated.text).toContain(
+        `action="/realms/${REALM}/mfa-enrollment/continue"`,
+      );
+      await expect(
+        ctx.prisma.webAuthnCredential.count({ where: { userId } }),
+      ).resolves.toBe(1);
+      await expect(
+        ctx.prisma.recoveryCode.count({ where: { userId } }),
+      ).resolves.toBe(10);
+      const event = await eventOf('UPDATE_CREDENTIAL', since);
+      expect(event.userId).toBe(userId);
+      expect(event.details).toEqual({ credentialType: 'webauthn' });
+
+      const done = await browser.post(
+        `/realms/${REALM}/mfa-enrollment/continue`,
+        { _csrf: csrfFrom(activated.text) },
+      );
+      expect(done.status).toBe(302);
+      const claims = await idTokenClaims(
+        codeFrom(done.headers['location'] as string),
+      );
+      expect(claims['acr']).toBe(ACR_MFA);
+      expect(claims['amr']).toEqual(['pwd', 'hwk']);
+    });
+
+    it('is not offered, and refused, when passkeys do not count as a second factor', async () => {
+      await setRealm({ webAuthnMfaEnabled: false });
+      try {
+        const user = await ctx.prisma.user.create({
+          data: {
+            realmId: seeded.realm.id,
+            username: 'keyenrol2',
+            email: 'keyenrol2@example.com',
+            emailVerified: true,
+            enabled: true,
+            passwordHash: await argon2.hash(PASSWORD),
+          },
+        });
+        const browser = new Browser(app);
+        const page = await browser.get(
+          `/realms/${REALM}/login?${new URLSearchParams(oauthQuery).toString()}`,
+        );
+        await browser.post(`/realms/${REALM}/login`, {
+          ...oauthQuery,
+          username: user.username,
+          password: PASSWORD,
+          _csrf: csrfFrom(page.text),
+        });
+        const totpSetup = await browser.get(
+          `/realms/${REALM}/account/totp-setup`,
+        );
+        expect(totpSetup.text).not.toContain('security-key-setup');
+        const options = await browser.postJson(
+          `/realms/${REALM}/account/security-key-setup/options`,
+          { _csrf: csrfFrom(totpSetup.text) },
+        );
+        expect(options.status).toBe(400);
+      } finally {
+        await setRealm({ webAuthnMfaEnabled: true });
+      }
+    });
+  });
+
+  describe('the token API password grant', () => {
+    const tokenUrl = `/realms/${REALM}/protocol/openid-connect/token`;
+    const client = {
+      client_id: 'test-client',
+      client_secret: 'test-client-secret',
+    };
+    let userId: string;
+
+    const passwordGrant = async () => {
+      const res = await request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'password',
+          username: 'apiemail',
+          password: PASSWORD,
+          scope: 'openid',
+        });
+      expect(res.status).toBe(401);
+      expect(res.body.error).toBe('mfa_required');
+      return res.body as { mfa_token: string; mfa_methods: string[] };
+    };
+    const sendCode = (mfaToken: string) =>
+      request(app.getHttpServer())
+        .post(`/realms/${REALM}/protocol/openid-connect/mfa/email`)
+        .type('form')
+        .send({ ...client, mfa_token: mfaToken });
+    const answer = (mfaToken: string, otp: string) =>
+      request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'mfa_otp',
+          mfa_token: mfaToken,
+          mfa_method: 'email',
+          otp,
+        });
+
+    beforeAll(async () => {
+      const user = await ctx.prisma.user.create({
+        data: {
+          realmId: seeded.realm.id,
+          username: 'apiemail',
+          email: 'apiemail@example.com',
+          emailVerified: true,
+          enabled: true,
+          passwordHash: await argon2.hash(PASSWORD),
+        },
+      });
+      userId = user.id;
+      await app.get(MfaService).enableEmail(userId);
+    });
+
+    it('answers mfa_required with an emailed code (amr otp); a wrong code counts', async () => {
+      const failures = jest.spyOn(
+        app.get(BruteForceService),
+        'recordTotpFailure',
+      );
+      const challenge = await passwordGrant();
+      expect(challenge.mfa_methods).toEqual(['email', 'recovery']);
+
+      const sent = await sendCode(challenge.mfa_token);
+      expect(sent.status).toBe(200);
+      expect(sent.body).toMatchObject({ expires_in: expect.any(Number) });
+      expect(sent.body.masked_email).not.toContain('apiemail@');
+      expect(mail[mail.length - 1].to).toBe('apiemail@example.com');
+
+      const wrong = await answer(challenge.mfa_token, wrongCode(lastCode()));
+      expect(wrong.status).toBe(400);
+      expect(wrong.body.error).toBe('invalid_grant');
+      expect(failures).toHaveBeenCalledTimes(1);
+
+      const ok = await answer(challenge.mfa_token, lastCode());
+      expect(ok.status).toBe(200);
+      const payload = (ok.body as { id_token: string }).id_token.split('.')[1];
+      const claims = JSON.parse(
+        Buffer.from(payload, 'base64url').toString(),
+      ) as Record<string, unknown>;
+      expect(claims['acr']).toBe(ACR_MFA);
+      expect(claims['amr']).toEqual(['pwd', 'otp']);
+    });
+
+    it('refuses a code sent for another challenge, and an emailed code without mfa_method', async () => {
+      const first = await passwordGrant();
+      await sendCode(first.mfa_token);
+      const codeForFirst = lastCode();
+
+      const second = await passwordGrant();
+      const foreign = await answer(second.mfa_token, codeForFirst);
+      expect(foreign.body.error).toBe('invalid_grant');
+
+      // Without mfa_method=email the code is tried as an authenticator or
+      // recovery code only.
+      const plain = await request(app.getHttpServer())
+        .post(tokenUrl)
+        .type('form')
+        .send({
+          ...client,
+          grant_type: 'mfa_otp',
+          mfa_token: first.mfa_token,
+          otp: codeForFirst,
+        });
+      expect(plain.body.error).toBe('invalid_grant');
+    });
+
+    it('checks no code while the user is locked out of second factors', async () => {
+      const challenge = await passwordGrant();
+      await sendCode(challenge.mfa_token);
+      jest
+        .spyOn(app.get(BruteForceService), 'checkTotpRateLimit')
+        .mockResolvedValue({ blocked: true, remainingAttempts: 0 } as never);
+      const verify = jest.spyOn(app.get(MfaService), 'verifySecondFactor');
+      const res = await answer(challenge.mfa_token, lastCode());
+      expect(res.status).toBe(400);
+      expect(res.body.error).toBe('invalid_grant');
+      expect(verify).not.toHaveBeenCalled();
+    });
+
+    it('sends no code once the user turned email codes off, nor for an unknown token', async () => {
+      const challenge = await passwordGrant();
+      await ctx.prisma.userCredential.deleteMany({
+        where: { userId, type: 'email' },
+      });
+      const sent = mail.length;
+      const off = await sendCode(challenge.mfa_token);
+      expect(off.status).toBe(400);
+      expect(off.body.error).toBe('invalid_request');
+      const unknown = await sendCode('not-a-token');
+      expect(unknown.status).toBe(400);
+      expect(unknown.body.error).toBe('invalid_grant');
+      expect(mail).toHaveLength(sent);
     });
   });
 });

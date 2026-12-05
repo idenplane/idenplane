@@ -80,7 +80,9 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
   -d mfa_token=${MFA_TOKEN} -d otp=123456
 ```
 
-`otp` takes a code from the authenticator app or a recovery code. For a texted code, add `mfa_method=sms` (see below). A wrong code returns `invalid_grant`; the `mfa_token` allows a limited number of attempts and expires after a few minutes.
+`otp` takes a code from the authenticator app or a recovery code. For a texted code, add `mfa_method=sms`, for an emailed code `mfa_method=email` (see [SMS](#sms-text-message-codes) and [Email codes](#email-codes)). A wrong code returns `invalid_grant` and counts towards the user's second-factor lockout, as on the sign-in page; while the user is locked out, no code is checked. The `mfa_token` allows a limited number of attempts and expires after a few minutes.
+
+`mfa_methods` lists `totp`, `sms` and `email` for the factors the user has (and can receive), then `recovery`. A passkey or security key is never listed: see [Security keys and passkeys](#security-keys-and-passkeys-webauthn).
 
 ---
 
@@ -157,13 +159,14 @@ With `webAuthnMfaEnabled` on (and passkeys on, `webAuthnEnabled`), a user's pass
 
 - **Sign-in.** A user who registered one is asked for a second factor after the password. The second-factor page offers **Use security key**; the browser asks for one of the user's own credentials (the challenge is bound to this sign-in). A user who also has an authenticator app, a phone or email codes can switch between them. The ID token's `amr` is `["pwd", "hwk"]`, at the `urn:idenplane:acr:mfa` level. The security key needs JavaScript; without it the page offers the other factors.
 - **Required MFA.** In a realm (or organization) that requires MFA, a user with a passkey or security key already has a second factor: no TOTP enrolment is forced on them. In the account console, the last one cannot be removed while MFA is required and no other factor is left.
+- **Enrolling one when MFA is required.** A user who has no second factor yet is sent to the enrolment page after the password. Besides the authenticator app (and email codes, when on), it offers **Use a security key instead**: the browser creates a passkey or registers a security key, the registration is bound to that paused sign-in, and the user gets recovery codes. **Continue** finishes the sign-in at `urn:idenplane:acr:mfa` with `amr` `["pwd", "hwk"]`, and an `UPDATE_CREDENTIAL` event (`credentialType: webauthn`) is recorded. This needs JavaScript; without it the page offers the other factors.
 - **Step-up.** `GET /realms/:realm/step-up/challenge?acr=urn:idenplane:acr:mfa` lists `webauthn` in `methods` and returns `webauthn_options`. Answer with `POST /realms/:realm/step-up/verify`, `"method": "webauthn"`, the `mfa_token`, and the assertion fields (`id`, `rawId`, `response`, `type`). A step-up to `urn:idenplane:acr:webauthn` works as before.
 - **Custom auth flows.** A `webauthn` step after a `password` step checks the identified user's own passkey, as before. When the flow must reach MFA and the user has no authenticator app or phone, the flow now uses the passkey for it instead of sending the user to enrol one.
 - **Lockout.** A failed security key counts towards the second-factor lockout like a wrong code.
 
 Users add and remove passkeys and security keys in the account console (**Passkeys**). Admins see them under the user's **Security** tab (and `webauthn` in `GET .../mfa/status` `methods`).
 
-`webAuthnMfaEnabled` is on for realms created from 0.27.0. Realms created before keep it off, so their users who registered a passkey for passwordless sign-in are not suddenly asked for it after their password: turn it on in **Realm settings → Security → WebAuthn** or with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. The token API's password grant cannot answer with a security key: a user whose only second factor is a security key answers `mfa_required` with a recovery code there, or uses the browser sign-in.
+`webAuthnMfaEnabled` is on for realms created from 0.27.0. Realms created before keep it off, so their users who registered a passkey for passwordless sign-in are not suddenly asked for it after their password: turn it on in **Realm settings → Security → WebAuthn** or with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. The token API's password grant cannot answer with a security key, and `mfa_methods` does not list one. A WebAuthn assertion signs the origin it was made for, and Idenplane accepts only its own origin (the realm's relying party): the browser or the operating system lets only a page of that origin, or an app associated with that domain, ask the authenticator for it. A password-grant client is by definition not Idenplane's own page (it collects the password itself), so an assertion it could obtain would not verify, and accepting one made for another origin would let any site that tricks the user into touching their key replay it. The MFA step-up endpoints, which do accept an assertion bound to an `mfa_token`, are for a browser session on Idenplane's origin and need its session cookie. A user whose only second factor is a security key answers `mfa_required` with a recovery code, or the application moves to the browser sign-in (authorization code with PKCE), where the key works.
 
 ---
 
@@ -189,7 +192,21 @@ Protections (shared with the `email_otp` flow step):
 - **Sending limits.** A resend needs a 30-second wait; at most 5 codes per sign-in and 10 per user in 15 minutes.
 - **Lockout.** A wrong code at sign-in counts towards the second-factor lockout like a wrong authenticator code.
 
-The token API's password grant does not send email codes: a user whose only second factor is email codes answers `mfa_required` with a recovery code there.
+**Token API (password grant).** `mfa_required` lists `email` in `mfa_methods` for a user who turned email codes on (and has an address the realm can send to). Request a code for the challenge, then answer it with `mfa_method=email`; the client authenticates as for the token request:
+
+```bash
+# 1. Email a code
+curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/mfa/email" \
+  -d client_id=my-app -d client_secret=… -d mfa_token=${MFA_TOKEN}
+# → { "masked_email": "j•••@example.com", "expires_in": 300 }
+
+# 2. Answer the challenge
+curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
+  -d grant_type=mfa_otp -d client_id=my-app -d client_secret=… \
+  -d mfa_token=${MFA_TOKEN} -d mfa_method=email -d otp=123456
+```
+
+The code is bound to that `mfa_token`, as on the sign-in page, with the same limits (a refused send answers `429` `slow_down`). A wrong code counts towards the second-factor lockout. `amr` is `["pwd", "otp"]`.
 
 ---
 

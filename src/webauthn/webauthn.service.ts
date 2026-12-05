@@ -121,6 +121,12 @@ export class WebAuthnService {
     user: User,
     realm: Realm,
     rp?: WebAuthnRelyingParty,
+    /**
+     * A handle the registration is bound to (a required-MFA enrolment):
+     * the challenge is stored under it, so only that enrolment can answer
+     * it. Without it the challenge is the user's own (account console).
+     */
+    binding?: string,
   ): Promise<PublicKeyCredentialCreationOptionsJSON> {
     const party = this.relyingParty(realm, rp);
     const rpId = party.id;
@@ -154,7 +160,7 @@ export class WebAuthnService {
 
     // Store challenge in PendingAction for later verification
     await this.storeWebAuthnChallenge(
-      user.id,
+      WebAuthnService.registrationKey(user.id, binding),
       realm.id,
       'registration',
       options.challenge,
@@ -163,17 +169,24 @@ export class WebAuthnService {
     return options;
   }
 
+  /** The challenge slot of a registration (see generateRegistrationOptions). */
+  private static registrationKey(userId: string, binding?: string): string {
+    return binding ? `register:${binding}:${userId}` : userId;
+  }
+
   async verifyRegistration(
     user: User,
     realm: Realm,
     response: RegistrationResponseJSON,
     friendlyName?: string,
     rp?: WebAuthnRelyingParty,
+    /** The handle the options were bound to, if any. */
+    binding?: string,
   ): Promise<WebAuthnCredential> {
     const party = this.relyingParty(realm, rp);
     const rpId = party.id;
     const expectedChallenge = await this.consumeWebAuthnChallenge(
-      user.id,
+      WebAuthnService.registrationKey(user.id, binding),
       realm.id,
       'registration',
     );

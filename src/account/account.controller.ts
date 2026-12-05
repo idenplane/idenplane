@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import {
+  BadRequestException,
   Controller,
   ForbiddenException,
   Get,
@@ -52,6 +53,7 @@ import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { attachLocaleUser } from '../theme/i18n.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
+import { parseRegistrationAnswer } from '../login/webauthn-answer.js';
 import { DataExportService } from './data-export.service.js';
 import { AccountDeletionService } from './account-deletion.service.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
@@ -716,6 +718,13 @@ export class AccountController {
         emailSetupUrl: (await this.canEnrollEmail(realm, user))
           ? `/realms/${realm.name}/account/email-otp-setup`
           : '',
+        // A passkey or security key satisfies required MFA too: offered
+        // during required enrolment (signed-in users add passkeys in the
+        // account console's Passkeys section).
+        securityKeySetupUrl:
+          enrollmentToken && webAuthnCountsAsSecondFactor(realm)
+            ? `/realms/${realm.name}/account/security-key-setup`
+            : '',
       },
       req,
     );
@@ -1478,6 +1487,196 @@ export class AccountController {
     );
     return res.redirect(
       `/realms/${realm.name}/account?success=${encodeURIComponent(serverText('msgEmailMfaTurnedOff'))}`,
+    );
+  }
+
+  // ─── Security key as the required second factor ─────────
+
+  /**
+   * The challenge handle of a security key registered during required-MFA
+   * enrolment: a hash of the enrolment token, so the options only answer
+   * this paused sign-in (as an enrolment's emailed code does) and the
+   * token itself is never stored.
+   */
+  private securityKeyBinding(enrollmentToken: string): string {
+    return `mfa-enroll:${this.crypto.sha256(enrollmentToken)}`;
+  }
+
+  private securityKeySetupRedirect(realm: Realm, res: Response) {
+    return res.redirect(
+      `/realms/${realm.name}/account/security-key-setup?error=${encodeURIComponent(serverText('msgSecurityKeySetupFailed'))}`,
+    );
+  }
+
+  /**
+   * Who registers a security key as the factor a realm or organization
+   * requires: only a sign-in paused for required-MFA enrolment, in a realm
+   * that counts passkeys as a second factor. A signed-in user adds passkeys
+   * in the account console's Passkeys section instead.
+   */
+  private async securityKeyEnrollment(realm: Realm, req: Request) {
+    const setupUser = await this.getTotpSetupUser(realm, req);
+    if (!setupUser?.enrollmentToken) return null;
+    return { ...setupUser, enrollmentToken: setupUser.enrollmentToken };
+  }
+
+  @Get('security-key-setup')
+  async showSecurityKeySetup(
+    @CurrentRealm() realm: Realm,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    const setupUser = await this.securityKeyEnrollment(realm, req);
+    if (!setupUser) {
+      return res.redirect(`/realms/${realm.name}/account`);
+    }
+    const query = req.query as Record<string, string>;
+    const csrfToken = this.setCsrfCookie(realm, res);
+
+    if (setupUser.enrollmentVerified) {
+      // Activated here but the page was reloaded before "Continue".
+      return this.themeRender.render(
+        res,
+        realm,
+        'account',
+        'security-key-setup',
+        {
+          pageTitle: serverText('pageTitleSecurityKeyEnabled'),
+          activated: true,
+          continueAction: this.enrollmentContinueAction(realm),
+          csrfToken,
+        },
+        req,
+      );
+    }
+    if (!webAuthnCountsAsSecondFactor(realm)) {
+      return res.redirect(
+        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent(serverText('msgSecurityKeySetupUnavailable'))}`,
+      );
+    }
+
+    this.themeRender.render(
+      res,
+      realm,
+      'account',
+      'security-key-setup',
+      {
+        pageTitle: serverText('pageTitleSecurityKeySetup'),
+        error: query['error'] ?? '',
+        csrfToken,
+        totpSetupUrl: `/realms/${realm.name}/account/totp-setup`,
+        cancelUrl: `/realms/${realm.name}/login`,
+      },
+      req,
+    );
+  }
+
+  /**
+   * Registration options for the security key of a required-MFA
+   * enrolment: the account console's passkey registration, with the
+   * challenge bound to this enrolment. JSON for the page's script; a POST
+   * with the CSRF token.
+   */
+  @Post('security-key-setup/options')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async securityKeySetupOptions(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const setupUser = await this.securityKeyEnrollment(realm, req);
+    if (!setupUser || !webAuthnCountsAsSecondFactor(realm)) {
+      throw new BadRequestException(
+        serverText('msgSecurityKeySetupUnavailable'),
+      );
+    }
+    return this.webAuthnService.generateRegistrationOptions(
+      setupUser.user,
+      realm,
+      undefined,
+      this.securityKeyBinding(setupUser.enrollmentToken),
+    );
+  }
+
+  /**
+   * The new security key's answer (posted by the page's script as
+   * `webauthnResponse`). Once it verifies, the key is the user's second
+   * factor: the enrolment is marked done, so "Continue" finishes the sign-in
+   * at the MFA level with `amr` `hwk`.
+   */
+  @Post('security-key-setup')
+  @UseGuards(RateLimitGuard)
+  @RateLimitByIp()
+  async handleSecurityKeySetup(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res() res: Response,
+  ) {
+    this.validateCsrf(realm, body, req);
+    const setupUser = await this.securityKeyEnrollment(realm, req);
+    if (!setupUser) {
+      return res.redirect(`/realms/${realm.name}/login`);
+    }
+    if (!webAuthnCountsAsSecondFactor(realm)) {
+      return res.redirect(
+        `/realms/${realm.name}/account/totp-setup?error=${encodeURIComponent(serverText('msgSecurityKeySetupUnavailable'))}`,
+      );
+    }
+    const { user, enrollmentToken } = setupUser;
+
+    const response = parseRegistrationAnswer(body['webauthnResponse']);
+    if (!response) return this.securityKeySetupRedirect(realm, res);
+    try {
+      await this.webAuthnService.verifyRegistration(
+        user,
+        realm,
+        response,
+        undefined,
+        undefined,
+        this.securityKeyBinding(enrollmentToken),
+      );
+    } catch (err) {
+      this.logger.warn(
+        `Security key enrolment failed for user ${user.id}: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return this.securityKeySetupRedirect(realm, res);
+    }
+
+    // Recovery codes come with the first factor.
+    const recoveryCodes =
+      (await this.mfaService.ensureRecoveryCodes(user.id)) ?? [];
+    await this.mfaService.markMfaEnrollmentVerified(
+      enrollmentToken,
+      'webauthn',
+    );
+    this.recordCredentialEvent(
+      realm,
+      user.id,
+      'UPDATE_CREDENTIAL',
+      'webauthn',
+      req,
+    );
+    this.logger.log(
+      `User ${user.id} set up a security key for required MFA in realm ${realm.name}`,
+    );
+
+    const csrfToken = this.setCsrfCookie(realm, res);
+    return this.themeRender.render(
+      res,
+      realm,
+      'account',
+      'security-key-setup',
+      {
+        pageTitle: serverText('pageTitleSecurityKeyEnabled'),
+        activated: true,
+        recoveryCodes,
+        continueAction: this.enrollmentContinueAction(realm),
+        csrfToken,
+      },
+      req,
     );
   }
 

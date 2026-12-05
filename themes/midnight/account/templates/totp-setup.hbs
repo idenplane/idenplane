@@ -61,6 +61,12 @@
 </div>
 {{/if}}
 
+{{#if securityKeySetupUrl}}
+<div style="margin-top: 1rem; text-align: center;">
+  <a href="{{securityKeySetupUrl}}" style="color: #06b6d4; font-size: 0.85rem;">{{msg "totpSetupUseSecurityKey"}}</a>
+</div>
+{{/if}}
+
 {{#if emailSetupUrl}}
 <div style="margin-top: 1rem; text-align: center;">
   <a href="{{emailSetupUrl}}" style="color: #06b6d4; font-size: 0.85rem;">{{msg "totpSetupUseEmail"}}</a>

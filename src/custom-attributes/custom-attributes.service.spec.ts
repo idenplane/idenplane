@@ -497,4 +497,15 @@ describe('CustomAttributesService with a WRITABLE LDAP provider', () => {
     ).rejects.toBeInstanceOf(BadGatewayException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
+
+  it('leaves LDAP alone when the caller already wrote it (writeLdap: false)', async () => {
+    await service.setUserAttributes(
+      mockRealm,
+      'user-1',
+      { department: 'R&D' },
+      { writeLdap: false },
+    );
+    expect(ldapWrite.writeProfile).not.toHaveBeenCalled();
+    expect(prisma.$transaction).toHaveBeenCalled();
+  });
 });

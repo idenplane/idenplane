@@ -28,6 +28,7 @@ import {
   BrokerService,
   BrokeredUserNotCreatedException,
 } from '../src/broker/broker.service';
+import { BrokeredProfileNotSavedException } from '../src/broker/broker-mappers.service';
 
 /**
  * LDAP user federation against a real OpenLDAP server (slapd): full and
@@ -1357,6 +1358,168 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
       ).toBeNull();
     }
     expect(await exists('sam')).toBe(false);
+  });
+
+  it('a later sign-in through an identity provider writes the profile it changes to LDAP', async () => {
+    const idp = await ctx.prisma.identityProvider.findFirstOrThrow({
+      where: { realmId: seeded.realm.id, alias: 'e2e-ldap-idp' },
+    });
+    expect(idp.syncUserProfile).toBe(true);
+    await ctx.prisma.identityProviderMapper.createMany({
+      data: [
+        {
+          identityProviderId: idp.id,
+          name: 'department',
+          mapperType: 'attribute',
+          claim: 'department',
+          target: 'department',
+        },
+        {
+          identityProviderId: idp.id,
+          name: 'nickname',
+          mapperType: 'attribute',
+          claim: 'nickname',
+          target: 'firstName',
+        },
+      ],
+    });
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const broker = app.get(BrokerService);
+    const signIn = (familyName: string, claims: Record<string, unknown>) =>
+      broker.resolveFederatedUser(realm, {
+        idp,
+        external: {
+          sub: 'ext-rosa',
+          preferredUsername: 'rosa',
+          email: 'rosa@staff.example.test',
+          givenName: 'Rosa',
+          familyName,
+          claims,
+        },
+      });
+    const rosa = await user('rosa');
+    const department = async () =>
+      (
+        await ctx.prisma.userAttribute.findFirst({
+          where: { userId: rosa.id, attribute: { name: 'department' } },
+        })
+      )?.value ?? null;
+
+    // syncUserProfile changes the last name; the mappers set the first
+    // name (over the synced one) and the department.
+    await signIn('Diaz-Santiago', { nickname: 'Rosie', department: 'Ops' });
+    expect(await entryOf('rosa')).toMatchObject({
+      sn: 'Diaz-Santiago',
+      givenName: 'Rosie',
+      departmentNumber: 'Ops',
+    });
+    expect(await user('rosa')).toMatchObject({
+      firstName: 'Rosie',
+      lastName: 'Diaz-Santiago',
+    });
+    expect(await department()).toBe('Ops');
+
+    // Nothing changes: the directory is not written to (a write over this
+    // connection would be refused).
+    await withoutTls(async () => {
+      await signIn('Diaz-Santiago', { nickname: 'Rosie', department: 'Ops' });
+    });
+
+    // When LDAP refuses, the sign-in fails and nothing changes.
+    await withoutTls(async () => {
+      const err = await signIn('Santiago', {
+        nickname: 'Rosie',
+        department: 'Sales',
+      }).catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(BrokeredProfileNotSavedException);
+      expect((err as BrokeredProfileNotSavedException).getStatus()).toBe(502);
+    });
+    expect(await entryOf('rosa')).toMatchObject({
+      sn: 'Diaz-Santiago',
+      departmentNumber: 'Ops',
+    });
+    expect((await user('rosa')).lastName).toBe('Diaz-Santiago');
+    expect(await department()).toBe('Ops');
+
+    // A FORCE mapper whose claim is gone takes back its value, in LDAP too.
+    await signIn('Diaz-Santiago', { nickname: 'Rosie' });
+    expect(await entryOf('rosa')).not.toHaveProperty('departmentNumber');
+    expect(await department()).toBeNull();
+
+    // And a sync keeps what the sign-in wrote.
+    await sync().expect(201);
+    expect(await user('rosa')).toMatchObject({
+      firstName: 'Rosie',
+      lastName: 'Diaz-Santiago',
+    });
+  });
+
+  it('a link by email that LDAP refuses to write the profile for is taken back', async () => {
+    const idp = await ctx.prisma.identityProvider.create({
+      data: {
+        realmId: seeded.realm.id,
+        alias: 'e2e-ldap-idp-link',
+        clientId: 'e2e-client',
+        clientSecret: 'e2e-secret',
+        authorizationUrl: 'https://idp.example.test/authorize',
+        tokenUrl: 'https://idp.example.test/token',
+        trustEmail: true,
+      },
+    });
+    await ctx.prisma.identityProviderMapper.create({
+      data: {
+        identityProviderId: idp.id,
+        name: 'department',
+        mapperType: 'attribute',
+        syncMode: 'IMPORT',
+        claim: 'department',
+        target: 'department',
+      },
+    });
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const kim = await user('kim');
+    const before = (await entryOf('kim'))['departmentNumber'];
+    expect(before).not.toBe('Support');
+    const broker = app.get(BrokerService);
+    const signIn = () =>
+      broker.resolveFederatedUser(realm, {
+        idp,
+        external: {
+          sub: 'ext-kim',
+          email: kim.email!,
+          emailVerified: true,
+          preferredUsername: 'kim.at.idp',
+          claims: { department: 'Support' },
+        },
+      });
+    const link = () =>
+      ctx.prisma.federatedIdentity.findFirst({
+        where: { identityProviderId: idp.id, externalUserId: 'ext-kim' },
+      });
+
+    // The first sign-in links kim by email; LDAP refuses the IMPORT
+    // mapper's value: the sign-in fails and the link is taken back.
+    await withoutTls(async () => {
+      await expect(signIn()).rejects.toBeInstanceOf(
+        BrokeredProfileNotSavedException,
+      );
+    });
+    expect(await link()).toBeNull();
+    expect((await entryOf('kim'))['departmentNumber']).toBe(before);
+
+    // The next sign-in is a first one again: the IMPORT mapper applies.
+    expect((await signIn()).id).toBe(kim.id);
+    expect(await link()).toMatchObject({ userId: kim.id });
+    expect((await entryOf('kim'))['departmentNumber']).toBe('Support');
+    expect(
+      await ctx.prisma.userAttribute.findFirst({
+        where: { userId: kim.id, attribute: { name: 'department' } },
+      }),
+    ).toMatchObject({ value: 'Support' });
   });
 
   it('a confirmed email change is written to LDAP', async () => {
