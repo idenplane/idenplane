@@ -512,6 +512,33 @@ describe('Security keys and email codes as second factors (e2e)', () => {
         await setRealm({ webAuthnMfaEnabled: true });
       }
     });
+
+    it.each(['idenplane', 'midnight'])(
+      'are listed with their second-factor note in the %s account page, under the CSP nonce',
+      async (theme) => {
+        await setRealm({ accountTheme: theme });
+        try {
+          const stored = await ctx.prisma.webAuthnCredential.findFirstOrThrow({
+            where: { userId: seeded.user.id },
+          });
+          const account = await signedIn.get(`/realms/${REALM}/account`);
+          expect(account.status).toBe(200);
+          expect(account.text).toContain('id="passkeys-section"');
+          expect(account.text).toContain('Soft key');
+          expect(account.text).toContain(`data-credential-id="${stored.id}"`);
+          expect(account.text).toContain('id="register-passkey-btn"');
+          expect(account.text).toContain(
+            'Your passkeys and security keys also work as a second step after your password.',
+          );
+          // The page's script calls the same registration endpoints.
+          expect(account.text).toContain('/webauthn/register/options');
+          expect(account.text).toContain('/account/webauthn/credentials/');
+          expect(account.text).not.toMatch(/<script(?![^>]*nonce=)/);
+        } finally {
+          await setRealm({ accountTheme: 'idenplane' });
+        }
+      },
+    );
   });
 
   describe('required-MFA enrolment with a security key', () => {
@@ -567,6 +594,18 @@ describe('Security keys and email codes as second factors (e2e)', () => {
       expect(totpSetup.text).toContain(
         `href="/realms/${REALM}/account/security-key-setup"`,
       );
+
+      // The midnight theme has the page too.
+      await setRealm({ accountTheme: 'midnight' });
+      try {
+        const midnight = await browser.get(
+          `/realms/${REALM}/account/security-key-setup`,
+        );
+        expect(midnight.text).toContain('id="securityKeySetupBtn"');
+        expect(midnight.text).not.toMatch(/<script(?![^>]*nonce=)/);
+      } finally {
+        await setRealm({ accountTheme: 'idenplane' });
+      }
 
       const page = await browser.get(
         `/realms/${REALM}/account/security-key-setup`,
