@@ -9,9 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.28.0] - 2026-12-05
 
-- **Sign-ins through an identity provider can now write to a writable LDAP provider.** `syncUserProfile` is on by default, so for users linked to a `WRITABLE` provider, a sign-in whose name or email (or attribute-mapper value) differs from the stored one now writes it to LDAP: the provider's value replaces the directory's instead of being undone by the next sync. The bind DN needs write access to the mapped attributes (it already does for admin and SCIM changes), and a sign-in that carries a change fails while the directory refuses it or is down. To keep the directory's values, turn `syncUserProfile` off on the identity provider and don't map those fields with `FORCE` attribute mappers.
+Finishes the 0.27.0 second-factor and LDAP work. A user who must enrol a second factor can enrol a security key, the midnight theme's account page manages passkeys, the Keycloak importer maps WebAuthn second factors, and the token API's password grant accepts email codes. Profile values an identity provider sets at sign-in are written to writable LDAP providers; when the directory refuses, the sign-in fails and leaves nothing behind. The Android SDK tests no longer download anything at test time. No database migration: read _Before you upgrade_.
 
 ### Added
 
@@ -27,6 +27,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - **The midnight theme's account page lists, adds and removes passkeys.** Only the idenplane theme had the account page's **Passkeys** section, so users of a realm on the midnight theme could not register a passkey or security key in the account console, nor see that it is their second factor. The midnight page now has the same section in its own styles: the user's passkeys and security keys (name, synced badge, when added and last used), **Add a passkey** with an optional name, **Remove**, and the note that they work as a second step after the password where the realm counts them so. Its script uses the same endpoints and runs under the page's CSP nonce.
+
+### Before you upgrade
+
+- **No database migration.** 0.28.0 adds no migration; the schema is the one 0.27.0 left.
+- **The password grant now locks out on wrong second-factor codes.** `mfa_otp` answers count towards the same second-factor lockout as the sign-in page, for every method. Clients that retry wrong codes in a loop will see the user locked out, as on the sign-in page.
+- **Sign-ins through an identity provider can now write to a writable LDAP provider.** `syncUserProfile` is on by default, so for users linked to a `WRITABLE` provider, a sign-in whose name or email (or attribute-mapper value) differs from the stored one now writes it to LDAP: the provider's value replaces the directory's instead of being undone by the next sync. The bind DN needs write access to the mapped attributes (it already does for admin and SCIM changes), and a sign-in that carries a change fails while the directory refuses it or is down. To keep the directory's values, turn `syncUserProfile` off on the identity provider and don't map those fields with `FORCE` attribute mappers.
 
 ## [0.27.0] - 2026-12-04
 
@@ -1738,7 +1744,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.27.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.28.0...HEAD
+[0.28.0]: https://github.com/idenplane/idenplane/releases/tag/v0.28.0
 [0.27.0]: https://github.com/idenplane/idenplane/releases/tag/v0.27.0
 [0.26.0]: https://github.com/idenplane/idenplane/releases/tag/v0.26.0
 [0.25.0]: https://github.com/idenplane/idenplane/releases/tag/v0.25.0
