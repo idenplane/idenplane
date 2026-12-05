@@ -1,9 +1,22 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import type { IdentityProvider, Realm } from '@prisma/client';
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
+import type { CustomAttribute, IdentityProvider, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { RolesService } from '../roles/roles.service.js';
 import { GroupsService } from '../groups/groups.service.js';
-import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
+import {
+  CustomAttributesService,
+  attributeValueProblem,
+} from '../custom-attributes/custom-attributes.service.js';
+import { LdapWriteService } from '../user-federation/ldap-write.service.js';
+import { LdapOperationError } from '../user-federation/ldap.client.js';
+import { serverText } from '../theme/server-messages.js';
 import {
   checkIdpMapper,
   mappedValue,
@@ -23,6 +36,44 @@ interface Planned {
   targetId: string;
 }
 
+const SYNCED_FIELDS = ['email', 'firstName', 'lastName'] as const;
+type SyncedField = (typeof SYNCED_FIELDS)[number];
+
+/** The profile values an identity provider's `syncUserProfile` sets. */
+export type SyncedProfile = Partial<Record<SyncedField, string>>;
+
+/**
+ * A sign-in through an identity provider that changes the profile of a
+ * user linked to a WRITABLE LDAP provider, which the directory refused to
+ * write: the sign-in fails (502) and nothing changes, as when the
+ * directory refuses a brokered user's entry. The user sees `message`.
+ */
+export class BrokeredProfileNotSavedException extends HttpException {
+  constructor() {
+    super(serverText('msgDirectoryUpdateFailed'), HttpStatus.BAD_GATEWAY);
+    this.name = 'BrokeredProfileNotSavedException';
+  }
+}
+
+/** Whether a custom attribute refuses a value (setUserAttributes would). */
+function attributeRefuses(
+  definition: Pick<
+    CustomAttribute,
+    'displayName' | 'type' | 'required' | 'options'
+  >,
+  value: string,
+): boolean {
+  if (definition.required && !value.trim()) return true;
+  return (
+    attributeValueProblem(
+      definition.type,
+      value,
+      definition.displayName,
+      definition.options as string[] | null,
+    ) !== null
+  );
+}
+
 /**
  * Applies an identity provider's mappers (see idp-mappers.ts) to the user a
  * sign-in through it resolved to. Roles and group memberships go through
@@ -32,6 +83,10 @@ interface Planned {
  * Each grant a mapper makes is recorded, so a FORCE mapper whose claim no
  * longer matches takes back what it gave, and only that: a role an admin
  * assigned, or another mapper still gives, stays.
+ *
+ * The provider's `syncUserProfile` values are saved here too, so that for
+ * a user of a WRITABLE LDAP provider everything the sign-in changes in the
+ * profile is written to LDAP first, once.
  */
 @Injectable()
 export class BrokerMappersService {
@@ -42,23 +97,33 @@ export class BrokerMappersService {
     private readonly roles: RolesService,
     private readonly groups: GroupsService,
     private readonly attributes: CustomAttributesService,
+    @Optional() private readonly ldapWrite?: LdapWriteService,
   ) {}
 
   /**
    * @param firstLogin the sign-in that created or linked the account: IMPORT
    *   mappers apply only then.
+   * @param synced the profile values the provider's `syncUserProfile` sets
+   *   at this sign-in (mappers then override them).
+   *
+   * For a user linked to a WRITABLE LDAP provider, the profile values this
+   * sign-in changes (and the provider's attribute mappers map) are written
+   * to LDAP first, in one modify; when the directory refuses, nothing
+   * changes and BrokeredProfileNotSavedException is thrown.
    */
   async apply(
     idp: Pick<IdentityProvider, 'id' | 'alias' | 'realmId'>,
     claims: Record<string, unknown> | undefined,
     userId: string,
     firstLogin: boolean,
+    synced: SyncedProfile = {},
   ): Promise<void> {
     const rows = await this.prisma.identityProviderMapper.findMany({
       where: { identityProviderId: idp.id },
       orderBy: { name: 'asc' },
     });
-    if (rows.length === 0) return;
+    const syncing = Object.values(synced).some((v) => v !== undefined);
+    if (rows.length === 0 && !syncing) return;
     const realm = await this.prisma.realm.findUnique({
       where: { id: idp.realmId },
     });
@@ -86,13 +151,24 @@ export class BrokerMappersService {
       });
     }
 
+    const values = new Map<Planned, string | undefined>();
+    for (const p of planned) {
+      if (p.mapper.mapperType === 'attribute') {
+        values.set(p, mappedValue(p.mapper, claims));
+      }
+    }
+    await this.writeProfileToLdap(idp, userId, planned, values, synced);
+    if (syncing) {
+      await this.prisma.user.update({ where: { id: userId }, data: synced });
+    }
+
     // Grants first, then what is taken back: a role another mapper still
     // gives (or now records) is never removed by the one that stops.
     const wanted = new Set<string>();
     const removals: Planned[] = [];
     for (const p of planned) {
       if (p.mapper.mapperType === 'attribute') {
-        const value = mappedValue(p.mapper, claims);
+        const value = values.get(p);
         if (value !== undefined) {
           await this.setAttribute(realm, idp, p, userId, value);
         } else if (p.mapper.syncMode === 'FORCE') {
@@ -109,6 +185,149 @@ export class BrokerMappersService {
     }
     for (const p of removals) {
       await this.takeBack(realm, p, userId, wanted);
+    }
+  }
+
+  /**
+   * For a user linked to a WRITABLE LDAP provider: writes to LDAP, before
+   * anything changes here, the profile values this sign-in changes. Each
+   * target ends as `apply` leaves it: the synced value, then the attribute
+   * mappers' values in order (the last one wins), then the removal by a
+   * FORCE mapper whose claim is gone of a value only such mappers gave.
+   * Values equal to the stored ones are not sent, so a sign-in that changes
+   * nothing does not reach the directory; nor are values the custom
+   * attribute refuses (`apply` skips them).
+   */
+  private async writeProfileToLdap(
+    idp: Pick<IdentityProvider, 'alias'>,
+    userId: string,
+    planned: Planned[],
+    values: Map<Planned, string | undefined>,
+    synced: SyncedProfile,
+  ): Promise<void> {
+    if (!this.ldapWrite) return;
+    const profile = planned.filter(
+      (p) => p.target.kind === 'profile' || p.target.kind === 'attribute',
+    );
+    const fields: Partial<Record<SyncedField, string | null>> = {};
+    for (const field of SYNCED_FIELDS) {
+      if (synced[field] !== undefined) fields[field] = synced[field];
+    }
+    if (!profile.length && !Object.keys(fields).length) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+        federationLink: true,
+        federationExternalId: true,
+      },
+    });
+    if (!user?.federationLink) return;
+    if (!(await this.ldapWrite.writableProvider(user))) return;
+
+    const attributeIds = profile.flatMap((p) =>
+      p.target.kind === 'attribute' ? [p.target.attributeId] : [],
+    );
+    const definitions = attributeIds.length
+      ? await this.prisma.customAttribute.findMany({
+          where: { id: { in: attributeIds } },
+          select: {
+            id: true,
+            displayName: true,
+            type: true,
+            required: true,
+            options: true,
+          },
+        })
+      : [];
+    const definitionOf = new Map(definitions.map((d) => [d.id, d]));
+
+    // The value each target ends with (null: removed), by attribute id.
+    const custom = new Map<string, { name: string; value: string | null }>();
+    const set = new Set<string>();
+    const removals: Planned[] = [];
+    for (const p of profile) {
+      const value = values.get(p);
+      if (value === undefined) {
+        if (p.mapper.syncMode === 'FORCE') removals.push(p);
+        continue;
+      }
+      if (p.target.kind === 'profile') {
+        fields[p.target.field] = value;
+      } else if (p.target.kind === 'attribute') {
+        const definition = definitionOf.get(p.target.attributeId);
+        if (!definition || attributeRefuses(definition, value)) continue;
+        custom.set(p.target.attributeId, { name: p.target.name, value });
+      }
+      set.add(p.targetId);
+    }
+    // A target is taken back when one of the stopping mappers gave it and
+    // no other mapper's grant holds it (see takeBack).
+    const stopping = removals.filter((p) => !set.has(p.targetId));
+    if (stopping.length) {
+      const targetIds = [...new Set(stopping.map((p) => p.targetId))];
+      const grants = await this.prisma.identityProviderMapperGrant.findMany({
+        where: { userId, targetId: { in: targetIds } },
+        select: { mapperId: true, targetId: true },
+      });
+      for (const targetId of targetIds) {
+        const mine = stopping.filter((p) => p.targetId === targetId);
+        const ids = new Set(mine.map((p) => p.id));
+        const held = grants.filter((g) => g.targetId === targetId);
+        if (
+          !held.some((g) => ids.has(g.mapperId)) ||
+          held.some((g) => !ids.has(g.mapperId))
+        ) {
+          continue;
+        }
+        const target = mine[0].target;
+        if (target.kind === 'profile') fields[target.field] = null;
+        if (target.kind === 'attribute') {
+          custom.set(target.attributeId, { name: target.name, value: null });
+        }
+      }
+    }
+
+    const changedFields: Partial<Record<SyncedField, string | null>> = {};
+    for (const field of SYNCED_FIELDS) {
+      const value = fields[field];
+      if (value !== undefined && (user[field] ?? null) !== value) {
+        changedFields[field] = value;
+      }
+    }
+    const changedCustom: Record<string, string | null> = {};
+    if (custom.size) {
+      const stored = await this.prisma.userAttribute.findMany({
+        where: { userId, attributeId: { in: [...custom.keys()] } },
+        select: { attributeId: true, value: true },
+      });
+      const current = new Map(stored.map((a) => [a.attributeId, a.value]));
+      for (const [attributeId, { name, value }] of custom) {
+        if ((current.get(attributeId) ?? null) !== value) {
+          changedCustom[name] = value;
+        }
+      }
+    }
+    if (
+      !Object.keys(changedFields).length &&
+      !Object.keys(changedCustom).length
+    )
+      return;
+    try {
+      await this.ldapWrite.writeProfile(user, {
+        fields: changedFields,
+        custom: changedCustom,
+      });
+    } catch (err) {
+      if (!(err instanceof LdapOperationError)) throw err;
+      this.logger.warn(
+        `Identity provider '${idp.alias}': the profile of user ${userId} was not written to LDAP, so the sign-in failed: ${err.message}`,
+      );
+      throw new BrokeredProfileNotSavedException();
     }
   }
 
@@ -243,9 +462,13 @@ export class BrokerMappersService {
       });
     } else if (target.kind === 'attribute') {
       try {
-        await this.attributes.setUserAttributes(realm, userId, {
-          [target.name]: value,
-        });
+        // Already written to LDAP, if it changed (writeProfileToLdap).
+        await this.attributes.setUserAttributes(
+          realm,
+          userId,
+          { [target.name]: value },
+          { writeLdap: false },
+        );
       } catch (err) {
         // A value the attribute's type refuses (not a number, not one of
         // its options): the sign-in goes on without it.

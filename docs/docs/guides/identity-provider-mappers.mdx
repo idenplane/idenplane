@@ -67,6 +67,8 @@ A FORCE mapper only takes back **what it gave**. Idenplane records each role, me
 
 An attribute mapper in FORCE mode overwrites the value at every sign-in, and removes the value it set when the claim is missing. A value the custom attribute refuses (not one of its options, not a number for a number attribute) is skipped with a warning in the server log; the sign-in goes on.
 
+For a user linked to a `WRITABLE` LDAP provider, the profile values a sign-in changes (with those `syncUserProfile` refreshes) are written to LDAP first, when an LDAP attribute mapper maps them: if the directory refuses, the sign-in fails and nothing changes. See [Writable LDAP providers](../configuration/options.md#writable-ldap-providers).
+
 Roles and groups change at sign-in only: a user removed from a group at the provider keeps the role here until they next sign in through the provider. To remove access as soon as the directory changes, also provision users with [SCIM](/guides/scim).
 
 ### Admin console access
