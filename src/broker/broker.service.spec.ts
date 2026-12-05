@@ -1550,6 +1550,48 @@ describe('BrokerService', () => {
       });
     });
 
+    it('deletes the account and its entry when LDAP refuses the profile the mappers change', async () => {
+      const undo = jest.fn().mockResolvedValue(undefined);
+      ldapWrite.createEntry.mockResolvedValue({
+        federationId: 'fed-1',
+        externalId: 'uuid-new',
+        dn: 'uid=new.person,ou=people',
+        undo,
+      });
+      const mappers = {
+        apply: jest
+          .fn()
+          .mockRejectedValue(new BrokeredProfileNotSavedException()),
+      };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        undefined,
+        mappers as any,
+        ldapWrite as any,
+      );
+      prisma.user.delete.mockResolvedValue({});
+
+      await expect(
+        service.resolveFederatedUser(mockRealm, {
+          idp: mockIdp as any,
+          external,
+        }),
+      ).rejects.toBeInstanceOf(BrokeredProfileNotSavedException);
+      expect(prisma.user.delete).toHaveBeenCalledWith({
+        where: { id: 'new-user' },
+      });
+      expect(undo).toHaveBeenCalledTimes(1);
+      expect(prisma.user.delete.mock.invocationCallOrder[0]).toBeLessThan(
+        undo.mock.invocationCallOrder[0],
+      );
+    });
+
     it('creates a local user, as before, when no provider syncs registrations', async () => {
       ldapWrite.createEntry.mockResolvedValue(null);
       await service.resolveFederatedUser(mockRealm, {
@@ -1934,6 +1976,113 @@ describe('BrokerService', () => {
       );
     });
 
+    describe('when LDAP refuses the profile a first sign-in changes', () => {
+      let deleteLink: jest.Mock;
+
+      beforeEach(() => {
+        mappers.apply.mockRejectedValue(new BrokeredProfileNotSavedException());
+        deleteLink = jest.fn().mockResolvedValue({ count: 1 });
+        (prisma.federatedIdentity as any).deleteMany = deleteLink;
+        prisma.user.delete.mockResolvedValue({});
+      });
+
+      const refused = (p: Promise<unknown>) =>
+        expect(p).rejects.toBeInstanceOf(BrokeredProfileNotSavedException);
+
+      it('takes back the link it made by email', async () => {
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.federatedIdentity.create.mockResolvedValue({});
+
+        await refused(callback({ ...mockIdp, trustEmail: true }));
+
+        expect(deleteLink).toHaveBeenCalledWith({
+          where: {
+            identityProviderId: 'idp-1',
+            externalUserId: 'ext-user-123',
+            userId: 'user-1',
+          },
+        });
+        expect(deleteLink.mock.invocationCallOrder[0]).toBeGreaterThan(
+          mappers.apply.mock.invocationCallOrder[0],
+        );
+        expect(prisma.user.delete).not.toHaveBeenCalled();
+        expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+      });
+
+      it('deletes the account it created (its link goes with it)', async () => {
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
+        prisma.federatedIdentity.create.mockResolvedValue({});
+
+        await refused(callback(mockIdp));
+
+        expect(prisma.user.delete).toHaveBeenCalledWith({
+          where: { id: 'new-user' },
+        });
+      });
+
+      it('leaves an existing link alone', async () => {
+        prisma.federatedIdentity.findUnique.mockResolvedValue({
+          userId: 'user-1',
+          user: mockUser,
+        });
+
+        await refused(callback(mockIdp));
+
+        expect(deleteLink).not.toHaveBeenCalled();
+        expect(prisma.user.delete).not.toHaveBeenCalled();
+      });
+
+      it('leaves a link a concurrent sign-in made', async () => {
+        prisma.federatedIdentity.findUnique
+          .mockResolvedValueOnce(null) // no link by subject
+          .mockResolvedValueOnce(null) // the user has none for the provider
+          .mockResolvedValueOnce({ externalUserId: 'ext-user-123' });
+        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.federatedIdentity.create.mockRejectedValue({ code: 'P2002' });
+
+        await refused(callback({ ...mockIdp, trustEmail: true }));
+
+        expect(deleteLink).not.toHaveBeenCalled();
+      });
+
+      it('takes nothing back for any other failure', async () => {
+        mappers.apply.mockRejectedValue(new Error('database down'));
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.federatedIdentity.create.mockResolvedValue({});
+
+        await expect(
+          callback({ ...mockIdp, trustEmail: true }),
+        ).rejects.toThrow('database down');
+        expect(deleteLink).not.toHaveBeenCalled();
+      });
+
+      it('takes back the link it made for a pinned user', async () => {
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.federatedIdentity.create.mockResolvedValue({});
+        const identity = {
+          idp: { ...mockIdp, trustEmail: true } as any,
+          external: {
+            sub: 'ext-user-123',
+            email: 'test@example.com',
+            emailVerified: true,
+          },
+        };
+
+        await refused(service.belongsToUser(identity, mockUser as any));
+
+        expect(deleteLink).toHaveBeenCalledWith({
+          where: {
+            identityProviderId: 'idp-1',
+            externalUserId: 'ext-user-123',
+            userId: 'user-1',
+          },
+        });
+      });
+    });
+
     it('does not run them when the sign-in is refused', async () => {
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
 
@@ -2062,6 +2211,41 @@ describe('BrokerService', () => {
           ipAddress: '203.0.113.7',
         }),
       );
+    });
+
+    it('takes the link back when LDAP refuses the profile the mappers change', async () => {
+      const mappers = {
+        apply: jest
+          .fn()
+          .mockRejectedValue(new BrokeredProfileNotSavedException()),
+      };
+      service = new BrokerService(
+        lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        jwkService as any,
+        idpService as any,
+        new CryptoService(),
+        samlBroker as any,
+        events as any,
+        undefined,
+        mappers as any,
+      );
+      const deleteLink = jest.fn().mockResolvedValue({ count: 1 });
+      (prisma.federatedIdentity as any).deleteMany = deleteLink;
+
+      await expect(
+        service.completeAccountLink(mockRealm, state, identity, 'link-nonce', {
+          ipAddress: '203.0.113.7',
+        }),
+      ).rejects.toBeInstanceOf(BrokeredProfileNotSavedException);
+      expect(deleteLink).toHaveBeenCalledWith({
+        where: {
+          identityProviderId: 'idp-1',
+          externalUserId: 'google-sub-1',
+          userId: 'user-1',
+        },
+      });
+      expect(events.recordLoginEvent).not.toHaveBeenCalled();
     });
 
     it.each([

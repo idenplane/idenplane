@@ -1456,6 +1456,72 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
     });
   });
 
+  it('a link by email that LDAP refuses to write the profile for is taken back', async () => {
+    const idp = await ctx.prisma.identityProvider.create({
+      data: {
+        realmId: seeded.realm.id,
+        alias: 'e2e-ldap-idp-link',
+        clientId: 'e2e-client',
+        clientSecret: 'e2e-secret',
+        authorizationUrl: 'https://idp.example.test/authorize',
+        tokenUrl: 'https://idp.example.test/token',
+        trustEmail: true,
+      },
+    });
+    await ctx.prisma.identityProviderMapper.create({
+      data: {
+        identityProviderId: idp.id,
+        name: 'department',
+        mapperType: 'attribute',
+        syncMode: 'IMPORT',
+        claim: 'department',
+        target: 'department',
+      },
+    });
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const kim = await user('kim');
+    const before = (await entryOf('kim'))['departmentNumber'];
+    expect(before).not.toBe('Support');
+    const broker = app.get(BrokerService);
+    const signIn = () =>
+      broker.resolveFederatedUser(realm, {
+        idp,
+        external: {
+          sub: 'ext-kim',
+          email: kim.email!,
+          emailVerified: true,
+          preferredUsername: 'kim.at.idp',
+          claims: { department: 'Support' },
+        },
+      });
+    const link = () =>
+      ctx.prisma.federatedIdentity.findFirst({
+        where: { identityProviderId: idp.id, externalUserId: 'ext-kim' },
+      });
+
+    // The first sign-in links kim by email; LDAP refuses the IMPORT
+    // mapper's value: the sign-in fails and the link is taken back.
+    await withoutTls(async () => {
+      await expect(signIn()).rejects.toBeInstanceOf(
+        BrokeredProfileNotSavedException,
+      );
+    });
+    expect(await link()).toBeNull();
+    expect((await entryOf('kim'))['departmentNumber']).toBe(before);
+
+    // The next sign-in is a first one again: the IMPORT mapper applies.
+    expect((await signIn()).id).toBe(kim.id);
+    expect(await link()).toMatchObject({ userId: kim.id });
+    expect((await entryOf('kim'))['departmentNumber']).toBe('Support');
+    expect(
+      await ctx.prisma.userAttribute.findFirst({
+        where: { userId: kim.id, attribute: { name: 'department' } },
+      }),
+    ).toMatchObject({ value: 'Support' });
+  });
+
   it('a confirmed email change is written to LDAP', async () => {
     const kim = await user('kim');
     const raw = 'e2e-ldap-email-change-token';
