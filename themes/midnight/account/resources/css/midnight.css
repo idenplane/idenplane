@@ -711,6 +711,46 @@ a:hover {
   border: 1px solid rgba(245, 158, 11, 0.15);
 }
 
+/* ─── Account page: passkeys ─── */
+.account-passkeys-note {
+  color: #64748b;
+  font-size: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.account-passkeys-list {
+  margin-bottom: 1rem;
+}
+
+.account-passkey {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  border-radius: 12px;
+  padding: 0.75rem 1rem;
+  margin-bottom: 0.5rem;
+}
+
+.account-passkey-meta {
+  font-size: 0.8rem;
+  color: #64748b;
+  margin-top: 0.2rem;
+}
+
+.btn-danger.account-passkey-remove {
+  padding: 0.35rem 0.85rem;
+  font-size: 0.8rem;
+  border-radius: 8px;
+}
+
+.account-passkey-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
 /* ─── Change password policy hints ─── */
 .policy-hints {
   background: rgba(255, 255, 255, 0.02);

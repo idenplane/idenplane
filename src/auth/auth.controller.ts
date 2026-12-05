@@ -174,4 +174,51 @@ export class AuthController {
       throw err;
     }
   }
+
+  /**
+   * Email a code for an `mfa_required` challenge to a user who turned
+   * email codes on. Answer it with the mfa_otp grant and `mfa_method=email`.
+   */
+  @Post('mfa/email')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Email a code for an MFA challenge (mfa_token)',
+  })
+  @ApiResponse({ status: 200, description: 'Code sent' })
+  @ApiResponse({
+    status: 400,
+    description: 'Invalid mfa_token, or email codes not available for the user',
+  })
+  @ApiResponse({ status: 429, description: 'Too many codes requested' })
+  @SkipThrottle()
+  @UseGuards(RateLimitGuard)
+  @RateLimitBy('ip', 'client')
+  async mfaEmail(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, string>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.set('Cache-Control', 'no-store');
+    try {
+      return await this.authService.sendMfaEmail(
+        realm,
+        body,
+        resolveClientIp(req),
+        {
+          authorization: req.headers['authorization'],
+          clientCert: this.clientCertificates.fromRequest(req),
+        },
+      );
+    } catch (err) {
+      if (err instanceof OAuthTokenError) {
+        res.status(err.httpStatus).json({
+          error: err.code,
+          ...(err.description ? { error_description: err.description } : {}),
+        });
+        return;
+      }
+      throw err;
+    }
+  }
 }

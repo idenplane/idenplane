@@ -1,5 +1,6 @@
 import {
   MAX_WEBAUTHN_ANSWER_LENGTH,
+  parseRegistrationAnswer,
   parseWebAuthnAnswer,
 } from './webauthn-answer.js';
 
@@ -65,5 +66,72 @@ describe('parseWebAuthnAnswer', () => {
     ['too long', 'x'.repeat(MAX_WEBAUTHN_ANSWER_LENGTH + 1)],
   ])('refuses %s', (_label, value) => {
     expect(parseWebAuthnAnswer(value)).toBeNull();
+  });
+});
+
+describe('parseRegistrationAnswer', () => {
+  const attestation = {
+    id: 'cred-id',
+    rawId: 'cred-id',
+    type: 'public-key',
+    response: {
+      clientDataJSON: 'eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIn0',
+      attestationObject: 'o2NmbXRkbm9uZQ',
+      transports: ['usb', 'nfc'],
+    },
+    clientExtensionResults: { credProps: { rk: true } },
+  };
+
+  it('keeps the fields the verifier reads, and only those', () => {
+    expect(parseRegistrationAnswer(JSON.stringify(attestation))).toEqual({
+      id: 'cred-id',
+      rawId: 'cred-id',
+      type: 'public-key',
+      response: {
+        clientDataJSON: attestation.response.clientDataJSON,
+        attestationObject: attestation.response.attestationObject,
+        transports: ['usb', 'nfc'],
+      },
+      clientExtensionResults: {},
+    });
+  });
+
+  it('drops transports that are not a list of names', () => {
+    const parsed = parseRegistrationAnswer(
+      JSON.stringify({
+        ...attestation,
+        response: { ...attestation.response, transports: [1, 2] },
+      }),
+    );
+    expect(parsed?.response).not.toHaveProperty('transports');
+  });
+
+  it.each([
+    ['not a string', 42],
+    ['not JSON', '{nope'],
+    ['JSON null', 'null'],
+    ['another credential type', JSON.stringify({ ...attestation, type: 'x' })],
+    ['no raw id', JSON.stringify({ ...attestation, rawId: '' })],
+    [
+      'no attestation object',
+      JSON.stringify({
+        ...attestation,
+        response: { clientDataJSON: 'x' },
+      }),
+    ],
+    [
+      'an assertion',
+      JSON.stringify({
+        ...attestation,
+        response: {
+          clientDataJSON: 'x',
+          authenticatorData: 'y',
+          signature: 'z',
+        },
+      }),
+    ],
+    ['too long', 'x'.repeat(MAX_WEBAUTHN_ANSWER_LENGTH + 1)],
+  ])('refuses %s', (_label, value) => {
+    expect(parseRegistrationAnswer(value)).toBeNull();
   });
 });

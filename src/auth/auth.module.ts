@@ -11,6 +11,7 @@ import { ServiceAccountsModule } from '../service-accounts/service-accounts.modu
 import { AuthorizationCoreModule } from '../authorization/authorization-core.module.js';
 import { TokenExchangeModule } from '../token-exchange/token-exchange.module.js';
 import { NhiModule } from '../nhi/nhi.module.js';
+import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,8 @@ import { NhiModule } from '../nhi/nhi.module.js';
     TokenExchangeModule,
     // NHI identities' API_KEY, JWT and OAUTH credentials (NhiTokenService).
     NhiModule,
+    // Email codes answer the password grant's mfa_required challenge.
+    EmailOtpModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],

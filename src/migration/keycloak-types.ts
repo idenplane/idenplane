@@ -152,6 +152,34 @@ export interface KeycloakComponent {
   subComponents?: Record<string, KeycloakComponent[]>;
 }
 
+/** One step of an authentication flow. */
+export interface KeycloakAuthenticationExecution {
+  /** The authenticator's provider id, e.g. `auth-otp-form`. */
+  authenticator?: string;
+  /** True for a sub-flow step (named by `flowAlias`). */
+  authenticatorFlow?: boolean;
+  flowAlias?: string;
+  /** REQUIRED, ALTERNATIVE, CONDITIONAL or DISABLED. */
+  requirement?: string;
+  priority?: number;
+}
+
+export interface KeycloakAuthenticationFlow {
+  alias: string;
+  providerId?: string;
+  topLevel?: boolean;
+  builtIn?: boolean;
+  authenticationExecutions?: KeycloakAuthenticationExecution[];
+}
+
+export interface KeycloakRequiredAction {
+  alias: string;
+  providerId?: string;
+  enabled?: boolean;
+  /** Set on every new user. */
+  defaultAction?: boolean;
+}
+
 export interface KeycloakRealmExport {
   realm: string;
   displayName?: string;
@@ -191,4 +219,15 @@ export interface KeycloakRealmExport {
   defaultOptionalClientScopes?: string[];
   /** By provider type, e.g. the client registration policies. */
   components?: Record<string, KeycloakComponent[]>;
+  /** The alias of the flow browser sign-ins run (`browser` by default). */
+  browserFlow?: string;
+  authenticationFlows?: KeycloakAuthenticationFlow[];
+  requiredActions?: KeycloakRequiredAction[];
+  /** The WebAuthn (second factor) policy. */
+  webAuthnPolicyRpId?: string;
+  /** `required`, `preferred`, `discouraged` or `not specified`. */
+  webAuthnPolicyUserVerificationRequirement?: string;
+  /** The WebAuthn Passwordless (passkey sign-in) policy. */
+  webAuthnPolicyPasswordlessRpId?: string;
+  webAuthnPolicyPasswordlessUserVerificationRequirement?: string;
 }

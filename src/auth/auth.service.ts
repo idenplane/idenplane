@@ -39,7 +39,11 @@ import {
 } from '../authn-core/resource-indicators.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
-import { MfaService } from '../mfa/mfa.service.js';
+import { MfaService, emailOtpBinding } from '../mfa/mfa.service.js';
+import {
+  EmailOtpError,
+  EmailOtpService,
+} from '../auth-flow/email-otp.service.js';
 import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
 import { EventsService } from '../events/events.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
@@ -340,6 +344,7 @@ export class AuthService {
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
     @Optional() private readonly tokenExchange?: TokenExchangeService,
     @Optional() private readonly nhiTokens?: NhiTokenService,
+    @Optional() private readonly emailOtp?: EmailOtpService,
   ) {}
 
   /**
@@ -641,9 +646,9 @@ export class AuthService {
           error_description:
             'MFA verification is required to complete authentication',
           mfa_token: mfaToken,
-          // Factors the user can answer with. For 'sms', request a code via
-          // POST .../protocol/openid-connect/mfa/sms, then send it with
-          // mfa_method=sms on the mfa_otp grant.
+          // Factors the user can answer with. For 'sms' ('email'), request
+          // a code via POST .../protocol/openid-connect/mfa/sms (mfa/email),
+          // then send it with mfa_method=sms (email) on the mfa_otp grant.
           mfa_methods: await this.availableMfaMethods(realm, user.id),
         },
         HttpStatus.UNAUTHORIZED,
@@ -708,7 +713,7 @@ export class AuthService {
     ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
     const { client_id, mfa_token, otp, scope } = body;
-    const smsMethod = body['mfa_method'] === 'sms';
+    const mfaMethod = body['mfa_method'];
 
     // The MFA OTP grant is a custom extension — pass the registered grant-type
     // URN so that clients configured with `urn:ietf:params:oauth:grant-type:mfa-otp`
@@ -767,10 +772,29 @@ export class AuthService {
       );
     }
 
-    // A texted code (mfa_method=sms), or an authenticator then recovery code.
+    // The second-factor lockout of the sign-in page: while the user has too
+    // many recent wrong answers, nothing is checked.
+    const rateLimit = await this.bruteForceService.checkTotpRateLimit(
+      realm,
+      challenge.userId,
+    );
+    if (rateLimit.blocked) {
+      this.logger.warn(
+        `TOTP rate limit exceeded for user ${challenge.userId} in realm ${realm.id}`,
+      );
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'Too many failed attempts. Please try again later.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    // A texted code (mfa_method=sms), an emailed code (mfa_method=email,
+    // bound to this challenge as on the sign-in page), or an authenticator
+    // then recovery code.
     const { verified, factor } = await this.mfaService.verifySecondFactor(
       challenge.userId,
-      smsMethod
+      mfaMethod === 'sms'
         ? {
             method: 'sms',
             code: otp,
@@ -778,9 +802,21 @@ export class AuthService {
             purpose: 'login',
             binding: mfa_token,
           }
-        : { method: 'otp', code: otp },
+        : mfaMethod === 'email'
+          ? {
+              method: 'email',
+              code: otp,
+              realmId: realm.id,
+              binding: emailOtpBinding('login', mfa_token),
+            }
+          : { method: 'otp', code: otp },
     );
     if (!verified) {
+      await this.bruteForceService.recordTotpFailure(
+        realm,
+        challenge.userId,
+        ip,
+      );
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,
         type: LoginEventType.MFA_VERIFY_ERROR,
@@ -803,6 +839,8 @@ export class AuthService {
         HttpStatus.BAD_REQUEST,
       );
     }
+
+    await this.bruteForceService.resetTotpFailures(realm.id, challenge.userId);
 
     const user = await this.prisma.user.findUnique({
       where: { id: challenge.userId },
@@ -1815,28 +1853,91 @@ export class AuthService {
     if (factors.includes('sms') && SmsOtpService.canDeliver(realm)) {
       methods.push('sms');
     }
+    if (factors.includes('email') && this.emailOtp) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: userId },
+      });
+      if (user && (await this.emailOtp.canDeliver(realm, user))) {
+        methods.push('email');
+      }
+    }
+    // A passkey or security key cannot answer here: its assertion is made
+    // for the realm's own origin, which a password-grant client is not.
     methods.push('recovery');
     return methods;
   }
 
   /**
-   * Text a code for an API MFA challenge (from the password grant's
-   * `mfa_required` response) to the user's enrolled phone. The client must
-   * authenticate as for the mfa_otp grant, and the code only answers that
-   * challenge.
+   * Email a code for an API MFA challenge (from the password grant's
+   * `mfa_required` response) to a user who turned email codes on. The
+   * client must authenticate as for the mfa_otp grant; the code is bound to
+   * that challenge (as on the sign-in page), expires after 5 minutes, works
+   * once and has the sending limits of EmailOtpService. Answer it with
+   * `mfa_method=email` on the mfa_otp grant.
    */
-  async sendMfaSms(
+  async sendMfaEmail(
     realm: Realm,
     body: Record<string, string>,
     ip?: string,
     ctx: TokenRequestContext = {},
-  ): Promise<{
-    masked_phone: string;
-    expires_in: number;
-    resend_after: number;
-  }> {
-    // Client authentication exactly as at the token endpoint: HTTP Basic,
-    // and the certificate of a tls_client_auth client.
+  ): Promise<{ masked_email: string; expires_in: number }> {
+    const challenge = await this.mfaCodeChallenge(realm, body, ctx);
+    const user = await this.prisma.user.findUnique({
+      where: { id: challenge.userId },
+    });
+    if (
+      !user ||
+      !this.emailOtp ||
+      !(await this.mfaService.isEmailEnabled(user.id))
+    ) {
+      throw new OAuthTokenError(
+        'invalid_request',
+        'Email codes are not available for this account.',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    try {
+      const sent = await this.emailOtp.send({
+        realm,
+        user,
+        binding: emailOtpBinding('login', body['mfa_token']),
+      });
+      void this.eventsService.recordLoginEvent({
+        realmId: realm.id,
+        type: LoginEventType.MFA_CHALLENGE,
+        userId: user.id,
+        clientId: challenge.clientId,
+        ipAddress: ip,
+        details: { method: 'email' },
+      });
+      return {
+        masked_email: sent.maskedEmail,
+        expires_in: Math.round((sent.expiresAt.getTime() - Date.now()) / 1000),
+      };
+    } catch (err) {
+      if (err instanceof EmailOtpError) {
+        const throttled = err.code !== 'unavailable';
+        throw new OAuthTokenError(
+          throttled ? 'slow_down' : 'invalid_request',
+          err.message,
+          throttled ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_REQUEST,
+        );
+      }
+      throw err;
+    }
+  }
+
+  /**
+   * The live challenge of an `mfa_token` a code is requested for, after
+   * authenticating the client exactly as at the token endpoint (HTTP Basic,
+   * the certificate of a tls_client_auth client). Reading it spends no
+   * attempt.
+   */
+  private async mfaCodeChallenge(
+    realm: Realm,
+    body: Record<string, string>,
+    ctx: TokenRequestContext,
+  ): Promise<{ userId: string; realmId: string; clientId?: string }> {
     body = this.withPresentedClientId(body, ctx);
     const { client_id, mfa_token } = body;
     await this.validateClient(
@@ -1864,6 +1965,27 @@ export class AuthService {
         HttpStatus.BAD_REQUEST,
       );
     }
+    return challenge;
+  }
+
+  /**
+   * Text a code for an API MFA challenge (from the password grant's
+   * `mfa_required` response) to the user's enrolled phone. The client must
+   * authenticate as for the mfa_otp grant, and the code only answers that
+   * challenge.
+   */
+  async sendMfaSms(
+    realm: Realm,
+    body: Record<string, string>,
+    ip?: string,
+    ctx: TokenRequestContext = {},
+  ): Promise<{
+    masked_phone: string;
+    expires_in: number;
+    resend_after: number;
+  }> {
+    const challenge = await this.mfaCodeChallenge(realm, body, ctx);
+    const mfa_token = body['mfa_token'];
     if (!this.smsOtp) {
       throw new OAuthTokenError(
         'invalid_request',

@@ -31,3 +31,20 @@ describe('isMtlsUpgradePath', () => {
     expect(isMtlsAliasPath('/ws/events')).toBe(false);
   });
 });
+
+describe('isMtlsAliasPath', () => {
+  it.each(['mfa/sms', 'mfa/email'])(
+    'serves the %s step of the mfa_otp grant',
+    (step) => {
+      expect(
+        isMtlsAliasPath(`/realms/acme/protocol/openid-connect/${step}`),
+      ).toBe(true);
+    },
+  );
+
+  it('does not serve the other MFA paths', () => {
+    expect(
+      isMtlsAliasPath('/realms/acme/protocol/openid-connect/mfa/totp'),
+    ).toBe(false);
+  });
+});

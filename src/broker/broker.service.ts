@@ -28,7 +28,11 @@ import {
 } from './upstream-oidc.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OrganizationHomeRealmService } from '../organizations/organization-home-realm.service.js';
-import { BrokerMappersService } from './broker-mappers.service.js';
+import {
+  BrokerMappersService,
+  BrokeredProfileNotSavedException,
+  type SyncedProfile,
+} from './broker-mappers.service.js';
 import {
   LdapWriteService,
   type CreatedLdapEntry,
@@ -570,8 +574,11 @@ export class BrokerService {
         provider,
       };
     }
-    // As for a first federated sign-in that links an account.
-    await this.applyMappers(idp, external, user, true);
+    // As for a first federated sign-in that links an account; if LDAP
+    // refuses the profile they change, the link is taken back.
+    await this.applyMappers(idp, external, user, true, undefined, () =>
+      this.removeLink(idp, external, user),
+    );
     await this.events?.recordLoginEvent({
       realmId: realm.id,
       userId: user.id,
@@ -769,15 +776,47 @@ export class BrokerService {
   /**
    * The provider's mappers, for the user this sign-in resolved to (see
    * BrokerMappersService). `firstLogin`: the account was created or linked
-   * by this sign-in.
+   * by this sign-in. `synced`: the `syncUserProfile` values, saved with
+   * the mappers' changes (and, for a user of a WRITABLE LDAP provider,
+   * written to LDAP first: BrokeredProfileNotSavedException when the
+   * directory refuses).
+   *
+   * `undo` takes back what this sign-in created (the link, or the new
+   * account and its entry) when the directory refuses that write. The
+   * mappers change nothing locally before it, so the sign-in then leaves
+   * nothing behind, and the next one is again a first sign-in (IMPORT
+   * mappers apply).
    */
   private async applyMappers(
     idp: IdentityProvider,
     external: ExternalUserInfo,
     user: User,
     firstLogin: boolean,
+    synced?: SyncedProfile,
+    undo?: () => Promise<void>,
   ): Promise<void> {
-    await this.mappers?.apply(idp, external.claims, user.id, firstLogin);
+    if (this.mappers) {
+      try {
+        await this.mappers.apply(
+          idp,
+          external.claims,
+          user.id,
+          firstLogin,
+          synced,
+        );
+      } catch (err) {
+        if (undo && err instanceof BrokeredProfileNotSavedException) {
+          await undo().catch((undoErr: Error) =>
+            this.logger.error(
+              `Sign-in of user ${user.id} through '${idp.alias}' failed, and what it created could not be taken back: ${undoErr.message}`,
+            ),
+          );
+        }
+        throw err;
+      }
+    } else if (synced) {
+      await this.prisma.user.update({ where: { id: user.id }, data: synced });
+    }
   }
 
   /**
@@ -840,8 +879,15 @@ export class BrokerService {
       !!user.email &&
       external.email.toLowerCase() === user.email.toLowerCase()
     ) {
-      await this.linkByEmail(idp, external, user);
-      await this.applyMappers(idp, external, user, true);
+      const linked = await this.linkByEmail(idp, external, user);
+      await this.applyMappers(
+        idp,
+        external,
+        user,
+        true,
+        undefined,
+        linked ? () => this.removeLink(idp, external, user) : undefined,
+      );
       return 'linked';
     }
     return 'not_linked';
@@ -1136,20 +1182,30 @@ export class BrokerService {
     idp: IdentityProvider,
     external: ExternalUserInfo,
   ): Promise<User> {
-    const { user, firstLogin } = await this.findLinkOrCreateUser(
+    const { user, firstLogin, synced, undo } = await this.findLinkOrCreateUser(
       realm,
       idp,
       external,
     );
-    await this.applyMappers(idp, external, user, firstLogin);
+    await this.applyMappers(idp, external, user, firstLogin, synced, undo);
     return user;
   }
 
+  /**
+   * The account the external identity resolves to; `synced`: the profile
+   * values `syncUserProfile` sets on an existing account (applyMappers
+   * saves them); `undo`: takes back the link or account this sign-in made.
+   */
   private async findLinkOrCreateUser(
     realm: Realm,
     idp: IdentityProvider,
     external: ExternalUserInfo,
-  ): Promise<{ user: User; firstLogin: boolean }> {
+  ): Promise<{
+    user: User;
+    firstLogin: boolean;
+    synced?: SyncedProfile;
+    undo?: () => Promise<void>;
+  }> {
     // Case A: Existing federated identity
     const existingLink = await this.prisma.federatedIdentity.findUnique({
       where: {
@@ -1162,18 +1218,16 @@ export class BrokerService {
     });
 
     if (existingLink) {
-      // Optionally sync profile
-      if (idp.syncUserProfile) {
-        await this.prisma.user.update({
-          where: { id: existingLink.userId },
-          data: {
+      // Optionally sync profile (saved with the mappers' changes, and
+      // written to a WRITABLE LDAP provider first).
+      const synced = idp.syncUserProfile
+        ? {
             email: external.email ?? undefined,
             firstName: external.givenName ?? undefined,
             lastName: external.familyName ?? undefined,
-          },
-        });
-      }
-      return { user: existingLink.user, firstLogin: false };
+          }
+        : undefined;
+      return { user: existingLink.user, firstLogin: false, synced };
     }
 
     // Case B: Match by email. Only an address the provider says it verified
@@ -1185,8 +1239,14 @@ export class BrokerService {
       });
 
       if (existingUser) {
-        await this.linkByEmail(idp, external, existingUser);
-        return { user: existingUser, firstLogin: true };
+        const linked = await this.linkByEmail(idp, external, existingUser);
+        return {
+          user: existingUser,
+          firstLogin: true,
+          undo: linked
+            ? () => this.removeLink(idp, external, existingUser)
+            : undefined,
+        };
       }
     }
 
@@ -1258,7 +1318,14 @@ export class BrokerService {
       },
     });
 
-    return { user, firstLogin: true };
+    // If LDAP then refuses the profile the mappers change, the account
+    // (and its link, by cascade) and its entry go again.
+    const created = user;
+    const undo = async () => {
+      await this.prisma.user.delete({ where: { id: created.id } });
+      await entry?.undo();
+    };
+    return { user, firstLogin: true, undo };
   }
 
   /**
@@ -1267,12 +1334,14 @@ export class BrokerService {
    * through another external account, the sign-in is refused
    * (FederatedLinkConflictException) and recorded, never relinked. The
    * unique (user, provider) index catches a concurrent link the same way.
+   * Returns false when a concurrent sign-in of the same external account
+   * made the link (not this one).
    */
   private async linkByEmail(
     idp: IdentityProvider,
     external: ExternalUserInfo,
     user: User,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const existing = await this.prisma.federatedIdentity.findUnique({
       where: {
         userId_identityProviderId: {
@@ -1307,9 +1376,28 @@ export class BrokerService {
         },
         select: { externalUserId: true },
       });
-      if (now?.externalUserId === external.sub) return;
+      if (now?.externalUserId === external.sub) return false;
       await this.linkConflict(idp, external, user, now?.externalUserId ?? null);
     }
+    return true;
+  }
+
+  /**
+   * Takes back the link of `external` to `user` that this sign-in made,
+   * when LDAP refused the profile the provider's mappers change.
+   */
+  private async removeLink(
+    idp: IdentityProvider,
+    external: ExternalUserInfo,
+    user: User,
+  ): Promise<void> {
+    await this.prisma.federatedIdentity.deleteMany({
+      where: {
+        identityProviderId: idp.id,
+        externalUserId: external.sub,
+        userId: user.id,
+      },
+    });
   }
 
   private async linkConflict(

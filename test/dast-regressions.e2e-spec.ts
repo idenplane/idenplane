@@ -85,6 +85,12 @@ describe('DAST regressions (e2e)', () => {
         `/realms/${REALM}/protocol/openid-connect/mfa/sms`,
         false,
       ],
+      [
+        'MFA email',
+        'post',
+        `/realms/${REALM}/protocol/openid-connect/mfa/email`,
+        false,
+      ],
       ['step-up verify', 'post', `/realms/${REALM}/step-up/verify`, false],
       ['device verification', 'post', `/realms/${REALM}/device`, false],
       [

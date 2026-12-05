@@ -127,6 +127,45 @@ dependencies {
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
 }
 
+// Robolectric runs the unit tests on a real Android framework jar
+// (android-all-instrumented), and by default downloads it from Maven Central
+// itself, with HttpURLConnection, in the middle of the test run: outside
+// Gradle's dependency cache and retries, so a refused download failed the CI
+// job with an IOException. Instead, Gradle resolves the jar like any other
+// dependency (cached in the Gradle user home with everything else), copies it
+// into build/robolectric-android-all, and Robolectric runs offline against
+// that directory: it never opens a connection, and a missing jar fails the
+// test with the file name it looked for.
+//
+// One jar per API level the tests run on: 34, set in
+// src/test/resources/robolectric.properties. The version is the one
+// Robolectric's DefaultSdkProvider names for that level ("14" for API 34,
+// build 10818077, preinstrumentation "i7" in Robolectric 4.16.x). When
+// Robolectric is upgraded, take the new version from its DefaultSdkProvider
+// (a mismatch fails every Robolectric test, naming the expected file).
+val robolectricAndroidAll: Configuration by configurations.creating {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+
+dependencies {
+    robolectricAndroidAll("org.robolectric:android-all-instrumented:14-robolectric-10818077-i7")
+}
+
+val robolectricJarDir = layout.buildDirectory.dir("robolectric-android-all")
+
+val syncRobolectricAndroidAll by tasks.registering(Sync::class) {
+    from(robolectricAndroidAll)
+    into(robolectricJarDir)
+}
+
+tasks.withType<Test>().configureEach {
+    dependsOn(syncRobolectricAndroidAll)
+    inputs.files(robolectricAndroidAll).withPropertyName("robolectricAndroidAll")
+    systemProperty("robolectric.offline", "true")
+    systemProperty("robolectric.dependency.dir", robolectricJarDir.get().asFile.absolutePath)
+}
+
 // Real Maven Central publishing via the Central Portal (the old OSSRH
 // Nexus host is retired). Credentials and the GPG signing key are never
 // hardcoded here — the plugin reads them from Gradle properties, which

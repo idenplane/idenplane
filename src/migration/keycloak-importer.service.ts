@@ -40,6 +40,7 @@ import { keycloakIdpMappers } from './keycloak-idp-mappers.js';
 import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { keycloakOtp } from './keycloak-credentials.js';
+import { keycloakSecondFactors } from './keycloak-second-factors.js';
 import { totpSecret } from '../mfa/totp-secret.js';
 import {
   KEYCLOAK_USER_STORAGE,
@@ -355,10 +356,18 @@ export class KeycloakImporterService {
           message: registration.warning,
         });
       }
+      const secondFactors = keycloakSecondFactors(data);
+      for (const message of secondFactors.warnings) {
+        report.warnings.push({ entity: 'realm', message });
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
           ...registration.settings,
+          // WebAuthn and email codes as second factors, from the browser
+          // flow; off where Keycloak has no equivalent, as in a realm that
+          // existed before them.
+          ...secondFactors.settings,
           displayName: data.displayName,
           enabled: data.enabled ?? true,
           registrationAllowed: data.registrationAllowed ?? false,

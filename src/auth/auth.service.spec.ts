@@ -171,7 +171,11 @@ describe('AuthService', () => {
     recordIpFailure: jest.Mock;
     recordFailure: jest.Mock;
     resetFailures: jest.Mock;
+    checkTotpRateLimit: jest.Mock;
+    recordTotpFailure: jest.Mock;
+    resetTotpFailures: jest.Mock;
   };
+  let mfaService: Record<string, jest.Mock>;
   let userFederationService: { authenticateViaFederation: jest.Mock };
   let backchannel: { notifySessionsEnded: jest.Mock };
   let usage: { record: jest.Mock };
@@ -199,12 +203,17 @@ describe('AuthService', () => {
       recordIpFailure: jest.fn().mockResolvedValue(undefined),
       recordFailure: jest.fn().mockResolvedValue(undefined),
       resetFailures: jest.fn().mockResolvedValue(undefined),
+      checkTotpRateLimit: jest
+        .fn()
+        .mockResolvedValue({ blocked: false, remainingAttempts: 5 }),
+      recordTotpFailure: jest.fn().mockResolvedValue(undefined),
+      resetTotpFailures: jest.fn().mockResolvedValue(undefined),
     };
     const passwordPolicyService = {
       isExpired: jest.fn().mockReturnValue(false),
       validate: jest.fn().mockReturnValue({ valid: true, errors: [] }),
     };
-    const mfaService = {
+    mfaService = {
       isMfaEnabled: jest.fn().mockResolvedValue(false),
       isMfaRequired: jest.fn().mockReturnValue(false),
       createMfaChallenge: jest.fn(),
@@ -1555,6 +1564,183 @@ describe('AuthService', () => {
         await expectOAuthError(request(), 'unauthorized_client', 400);
         expect(jwkService.signJwt).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('mfa_otp grant and its email codes', () => {
+    const challenge = {
+      userId: dbUser.id,
+      realmId: realm.id,
+      clientId: 'my-client',
+    };
+    let emailOtp: { send: jest.Mock; canDeliver: jest.Mock };
+
+    const mfaOtp = (extra: Record<string, string>) =>
+      service.handleTokenRequest(
+        realm,
+        {
+          grant_type: 'mfa_otp',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          mfa_token: 'mfa-tok',
+          otp: '123456',
+          ...extra,
+        },
+        '127.0.0.1',
+      );
+
+    beforeEach(() => {
+      emailOtp = {
+        send: jest.fn().mockResolvedValue({
+          maskedEmail: 't••t@example.com',
+          expiresAt: new Date(Date.now() + 300_000),
+        }),
+        canDeliver: jest.fn().mockResolvedValue(true),
+      };
+      (service as any).emailOtp = emailOtp;
+      mfaService.validateMfaChallengeWithAttemptCheck = jest
+        .fn()
+        .mockResolvedValue(challenge);
+      mfaService.getMfaChallenge = jest.fn().mockResolvedValue(challenge);
+      mfaService.consumeMfaChallenge = jest.fn().mockResolvedValue(true);
+      mfaService.isEmailEnabled = jest.fn().mockResolvedValue(true);
+      mfaService.getEnrolledFactors = jest.fn().mockResolvedValue(['email']);
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+    });
+
+    it('lists email codes among the methods of mfa_required', async () => {
+      await expect(
+        (service as any).availableMfaMethods(realm, dbUser.id),
+      ).resolves.toEqual(['email', 'recovery']);
+      emailOtp.canDeliver.mockResolvedValue(false);
+      await expect(
+        (service as any).availableMfaMethods(realm, dbUser.id),
+      ).resolves.toEqual(['recovery']);
+    });
+
+    it('emails a code bound to the challenge, as the sign-in page does', async () => {
+      setupValidClient();
+      const sent = await service.sendMfaEmail(
+        realm,
+        {
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          mfa_token: 'mfa-tok',
+        },
+        '127.0.0.1',
+      );
+      expect(sent).toEqual({
+        masked_email: 't••t@example.com',
+        expires_in: expect.any(Number),
+      });
+      expect(emailOtp.send).toHaveBeenCalledWith({
+        realm,
+        user: dbUser,
+        binding: 'mfa-login:mfa-tok',
+      });
+      // Reading the challenge to send a code spends no attempt.
+      expect(
+        mfaService.validateMfaChallengeWithAttemptCheck,
+      ).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['another client', { ...challenge, clientId: 'other' }, 'invalid_grant'],
+      ['an unknown token', null, 'invalid_grant'],
+    ])('refuses to send for %s', async (_label, found, code) => {
+      setupValidClient();
+      mfaService.getMfaChallenge.mockResolvedValue(found);
+      await expectOAuthError(
+        service.sendMfaEmail(realm, {
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          mfa_token: 'mfa-tok',
+        }),
+        code,
+        400,
+      );
+      expect(emailOtp.send).not.toHaveBeenCalled();
+    });
+
+    it('refuses to send to a user without email codes', async () => {
+      setupValidClient();
+      mfaService.isEmailEnabled.mockResolvedValue(false);
+      await expectOAuthError(
+        service.sendMfaEmail(realm, {
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          mfa_token: 'mfa-tok',
+        }),
+        'invalid_request',
+        400,
+      );
+      expect(emailOtp.send).not.toHaveBeenCalled();
+    });
+
+    it('answers slow_down when the sending limits refuse', async () => {
+      setupValidClient();
+      const { EmailOtpError } =
+        await import('../auth-flow/email-otp.service.js');
+      emailOtp.send.mockRejectedValue(
+        new EmailOtpError('cooldown', 'Please wait'),
+      );
+      await expectOAuthError(
+        service.sendMfaEmail(realm, {
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+          mfa_token: 'mfa-tok',
+        }),
+        'slow_down',
+        429,
+      );
+    });
+
+    it('checks mfa_method=email as an emailed code bound to the challenge, and clears the failures', async () => {
+      setupForTokenIssuance();
+      mfaService.verifySecondFactor.mockResolvedValue({
+        verified: true,
+        factor: 'email',
+      });
+
+      const tokens = await mfaOtp({ mfa_method: 'email' });
+
+      expect(tokens.access_token).toBeDefined();
+      expect(mfaService.verifySecondFactor).toHaveBeenCalledWith(dbUser.id, {
+        method: 'email',
+        code: '123456',
+        realmId: realm.id,
+        binding: 'mfa-login:mfa-tok',
+      });
+      expect(bruteForceService.resetTotpFailures).toHaveBeenCalledWith(
+        realm.id,
+        dbUser.id,
+      );
+    });
+
+    it('counts a wrong code towards the second-factor lockout', async () => {
+      setupValidClient();
+      await expectOAuthError(
+        mfaOtp({ mfa_method: 'email' }),
+        'invalid_grant',
+        400,
+      );
+      expect(bruteForceService.recordTotpFailure).toHaveBeenCalledWith(
+        realm,
+        dbUser.id,
+        '127.0.0.1',
+      );
+      expect(mfaService.consumeMfaChallenge).not.toHaveBeenCalled();
+    });
+
+    it('checks nothing while the user is locked out of second factors', async () => {
+      setupValidClient();
+      bruteForceService.checkTotpRateLimit.mockResolvedValue({
+        blocked: true,
+        remainingAttempts: 0,
+      });
+      await expectOAuthError(mfaOtp({}), 'invalid_grant', 400);
+      expect(mfaService.verifySecondFactor).not.toHaveBeenCalled();
+      expect(mfaService.consumeMfaChallenge).not.toHaveBeenCalled();
     });
   });
 

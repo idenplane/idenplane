@@ -146,10 +146,15 @@ export class CustomAttributesService {
     }));
   }
 
+  /**
+   * @param options.writeLdap false when the caller has already written the
+   *   changed values to LDAP (an identity provider's sign-in does).
+   */
   async setUserAttributes(
     realm: Realm,
     userId: string,
     attributes: Record<string, string>,
+    options: { writeLdap?: boolean } = {},
   ) {
     await this.assertUserInRealm(realm.id, userId);
 
@@ -185,7 +190,7 @@ export class CustomAttributesService {
 
     // A user of a WRITABLE LDAP provider: mapped attributes are written to
     // LDAP first; if LDAP refuses, nothing changes here.
-    if (this.ldapWrite) {
+    if (this.ldapWrite && options.writeLdap !== false) {
       const ref = await this.prisma.user.findUnique({
         where: { id: userId },
         select: {
