@@ -9,9 +9,17 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- **`/admin/...` responses no longer carry `Deprecation` or `Sunset`.** Nothing to change in scripts or clients. A monitor or client that alerted on, or planned around, those headers stops seeing them; the 2028 sunset no longer applies.
+
 ### Added
 
 - **The admin console speaks Arabic, right to left.** A language menu in the console's header and on its login page switches between English and العربية at once, without a reload. The choice is kept in the browser (`localStorage`); the first time, the console follows the browser and opens in Arabic when that is the browser's language. In Arabic, `<html lang dir>` is `ar` / `rtl` and the whole layout mirrors: the sidebar moves to the right, menus, notices, tables and forms follow, and chevrons and arrows point the other way. Code, JSON, URLs, IDs, emails and secrets stay left to right inside Arabic text, and numbers keep Latin digits so IDs, counts and logs match the docs. The Arabic font (Noto Sans Arabic) is self-hosted and, with the Arabic strings, downloaded only when Arabic is chosen. This release translates the console's frame: navigation, header, breadcrumbs, login, dashboard, dialogs and error pages; the other pages are translated in the next changes of 0.30.0 and show English until then. Messages from the server (validation errors, event types) stay in English. See [Languages](docs/docs/getting-started/admin-console.md#languages); adding another language is copying one folder of JSON files and adding one line.
+
+### Changed
+
+- **The admin API no longer sends `Deprecation` and `Sunset` headers.** Every successful `/admin/...` response said `Deprecation: Tue, 01 Jan 2027 00:00:00 GMT` and `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`, telling clients to leave an API that has no successor: nothing is served under `/api/v1`. `/admin/...` is the admin API, and it is not versioned before 1.0. Its breaking changes follow the deprecation policy like any other feature: announced in the CHANGELOG, at least one minor release of notice, and listed under _Before you upgrade_. A versioned admin API may come with 1.0. URI versioning stays turned on but no route declares a version, so no route and nothing in `openapi.yaml` changes. The password grant's `Deprecation: true` at the token endpoint stays: that deprecation is real. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10).
 
 ## [0.29.0] - 2026-12-06
 

@@ -113,7 +113,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Redis Support** | Optional Redis shared by instances for the cache, revoked tokens and rate limits (Sentinel support for HA) |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
 | **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://docs.idenplane.com/deployment/upgrading) |
-| **API Deprecation Headers** | `Deprecation` and `Sunset` headers (RFC 8594) on the admin API. There is no versioned `/api/v1` admin API yet; use `/admin/...` ([details](docs/docs/project/versioning-and-support.md)) |
+| **Admin API Stability** | `/admin/...` is the admin API and is not versioned before 1.0; breaking changes are announced in the CHANGELOG at least one minor release ahead ([details](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10)) |
 | **CORS Management** | Dynamic origin validation with two-level caching (in-process + Redis) |
 | **Realm Theming** | Custom logos, colors, and CSS per realm for login, consent, account, and email pages |
 
@@ -468,7 +468,6 @@ sequenceDiagram
 | WebAuthn / FIDO2 | Credential registration, platform & roaming authenticators |
 | TOTP (RFC 6238) | MFA with QR provisioning and recovery codes |
 | Argon2id (RFC 9106) | Password hashing |
-| API Deprecation (RFC 8594) | Deprecation and Sunset headers |
 
 ---
 
@@ -596,7 +595,7 @@ Idenplane/
 │   ├── well-known/                # OIDC discovery
 │   ├── account/                   # User self-service portal
 │   ├── admin-auth/                # Admin API authentication
-│   ├── versioning/                # Deprecation and Sunset headers
+│   ├── versioning/                # Server version and migration status
 │   ├── migration/                 # Keycloak, Auth0, Zitadel & Authentik importers
 │   ├── rate-limit/                # Request throttling
 │   ├── registration/              # User registration flow
