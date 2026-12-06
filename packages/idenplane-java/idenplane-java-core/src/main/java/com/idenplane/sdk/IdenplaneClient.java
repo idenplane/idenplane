@@ -4,18 +4,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.idenplane.sdk.internal.ApacheHttpTransport;
 import com.idenplane.sdk.internal.HttpTransport;
 import com.idenplane.sdk.internal.JwksCache;
+import com.idenplane.sdk.internal.JwsSignatures;
 import com.idenplane.sdk.models.OpenIDConfiguration;
 import com.idenplane.sdk.models.TokenClaims;
 import com.idenplane.sdk.models.TokenResponse;
 import com.idenplane.sdk.models.UserInfo;
-import com.nimbusds.jose.JOSEException;
-import com.nimbusds.jose.JWSAlgorithm;
-import com.nimbusds.jose.crypto.RSASSAVerifier;
 import com.nimbusds.jwt.SignedJWT;
 
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.security.interfaces.RSAPublicKey;
 import java.text.ParseException;
 import java.time.Clock;
 import java.time.Duration;
@@ -108,8 +105,8 @@ public final class IdenplaneClient {
     }
 
     /**
-     * Validates an ID token: verifies its RS256 signature against the realm's JWKS, then checks
-     * expiry, issuer, audience, and that it really is an ID token (not an access token).
+     * Validates an ID token: verifies its RS256, ES256 or EdDSA signature against the realm's JWKS,
+     * then checks expiry, issuer, audience, and that it really is an ID token (not an access token).
      *
      * @param idToken the raw ID token JWT
      * @return the validated claims
@@ -124,8 +121,9 @@ public final class IdenplaneClient {
     }
 
     /**
-     * Validates an access token: verifies its RS256 signature against the realm's JWKS, then
-     * checks expiry, issuer, audience, and that it really is an access token (not an ID token).
+     * Validates an access token: verifies its RS256, ES256 or EdDSA signature against the realm's
+     * JWKS, then checks expiry, issuer, audience, and that it really is an access token (not an ID
+     * token).
      *
      * @param accessToken the raw access token JWT
      * @return the validated claims
@@ -283,12 +281,12 @@ public final class IdenplaneClient {
             throw new TokenValidationException("Malformed JWT", e);
         }
 
-        // Pinned rather than accepted from the token: RSASSAVerifier alone would happily accept
-        // RS384/RS512/PS256/etc, and this realm only ever issues RS256 (see auth.service.ts /
-        // jwk.service.ts). Not pinning this wouldn't allow a signature bypass here, but it's
-        // exactly the kind of "he server changed, the client silently widened" gap OIDC Core
-        // 3.1.3.7 (verify alg matches what was negotiated) exists to close.
-        if (!JWSAlgorithm.RS256.equals(signedJwt.getHeader().getAlgorithm())) {
+        // An explicit allow-list rather than whatever the token names: a realm signs with RS256,
+        // or ES256 / EdDSA where the realm or the client chooses them (see jwk.service.ts), so
+        // RS384/RS512/PS256, HMAC and "none" are refused up front, the way OIDC Core 3.1.3.7
+        // (verify alg matches what was negotiated) asks. The key the kid names must also fit the
+        // algorithm (JwsSignatures).
+        if (!JwsSignatures.SUPPORTED_ALGORITHMS.contains(signedJwt.getHeader().getAlgorithm())) {
             throw new TokenValidationException(
                     "Unexpected JWS algorithm: " + signedJwt.getHeader().getAlgorithm());
         }
@@ -297,17 +295,7 @@ public final class IdenplaneClient {
         if (keyId == null) {
             throw new TokenValidationException("JWT header is missing 'kid'");
         }
-        RSAPublicKey publicKey = jwks().getRsaPublicKey(keyId);
-
-        boolean signatureValid;
-        try {
-            signatureValid = signedJwt.verify(new RSASSAVerifier(publicKey));
-        } catch (JOSEException e) {
-            throw new TokenValidationException("Signature verification failed", e);
-        }
-        if (!signatureValid) {
-            throw new TokenValidationException("Invalid token signature");
-        }
+        JwsSignatures.verify(signedJwt, jwks().getKey(keyId));
 
         TokenClaims claims;
         try {

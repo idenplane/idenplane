@@ -20,8 +20,16 @@ import { matchesRedirectUri } from '../common/redirect-uri.utils.js';
 import type { AuthContext } from '../authn-core/auth-context.js';
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
 import { ClientAccessPolicyService } from '../authorization/client-access-policy.service.js';
+import {
+  PushedAuthorizationService,
+  requiresPushedAuthorizationRequests,
+} from './par.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 export type { AuthorizeParams };
+
+/** A JWK SHA-256 thumbprint: 32 bytes, base64url without padding. */
+const DPOP_JKT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
 /**
  * The authentication context actually *satisfied* by the flow that produced an
@@ -31,6 +39,21 @@ export type { AuthorizeParams };
  */
 export type SatisfiedAuthContext = AuthContext;
 
+/**
+ * An authorization request the authorization endpoint refuses, with the
+ * RFC 6749 §4.1.2.1 error code it stands for. Still a 400 with the same
+ * message for every caller; the PAR endpoint answers with the code as JSON
+ * (RFC 9126 §2.3).
+ */
+export class AuthorizationRequestError extends BadRequestException {
+  constructor(
+    readonly oauthError: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
 @Injectable()
 export class OAuthService {
   private readonly logger = new Logger(OAuthService.name);
@@ -39,6 +62,7 @@ export class OAuthService {
     private readonly prisma: PrismaService,
     private readonly scopesService: ScopesService,
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
+    @Optional() private readonly par?: PushedAuthorizationService,
   ) {}
 
   /**
@@ -50,11 +74,17 @@ export class OAuthService {
     params: AuthorizeParams,
   ): Promise<Client> {
     if (params.response_type !== 'code') {
-      throw new BadRequestException('Only response_type=code is supported');
+      throw new AuthorizationRequestError(
+        'unsupported_response_type',
+        'Only response_type=code is supported',
+      );
     }
 
     if (!params.client_id || !params.redirect_uri) {
-      throw new BadRequestException('client_id and redirect_uri are required');
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'client_id and redirect_uri are required',
+      );
     }
 
     const client = await this.prisma.client.findUnique({
@@ -72,11 +102,15 @@ export class OAuthService {
         allowWildcard: client.allowInsecureWildcardRedirectUris,
       })
     ) {
-      throw new BadRequestException('Invalid redirect_uri');
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'Invalid redirect_uri',
+      );
     }
 
     if (!client.grantTypes.includes('authorization_code')) {
-      throw new BadRequestException(
+      throw new AuthorizationRequestError(
+        'unauthorized_client',
         'Client does not support authorization_code grant',
       );
     }
@@ -85,15 +119,31 @@ export class OAuthService {
       params.code_challenge_method &&
       params.code_challenge_method !== 'S256'
     ) {
-      throw new BadRequestException(
+      throw new AuthorizationRequestError(
+        'invalid_request',
         'Only S256 code_challenge_method is supported',
+      );
+    }
+
+    // RFC 9449 §10: dpop_jkt is a JWK SHA-256 thumbprint (RFC 7638),
+    // base64url without padding. invalid_request, so the PAR endpoint
+    // answers it as JSON (RFC 9126 §2.3); still a 400 everywhere else.
+    if (
+      params.dpop_jkt !== undefined &&
+      params.dpop_jkt !== '' &&
+      !DPOP_JKT_PATTERN.test(params.dpop_jkt)
+    ) {
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'dpop_jkt must be the base64url SHA-256 thumbprint of a JWK',
       );
     }
 
     // PKCE is required for PUBLIC clients only (OAuth 2.1 / RFC 7636)
     // Confidential clients are assumed to have secure storage for client secrets
     if (client.clientType === 'PUBLIC' && !params.code_challenge) {
-      throw new BadRequestException(
+      throw new AuthorizationRequestError(
+        'invalid_request',
         'PKCE (code_challenge) is required for public clients',
       );
     }
@@ -157,6 +207,20 @@ export class OAuthService {
     }
     const { resources } = targets;
 
+    // RFC 9126 §5/§6: a client that must use PAR gets a code only for the
+    // exact parameters of a request_uri the authorization endpoint used,
+    // and only one. The parameters came back through the browser, so a
+    // sign-in that never went through the authorization endpoint gets none.
+    if (
+      requiresPushedAuthorizationRequests(realm, client) &&
+      !(await this.par?.redeemGrant(realm, { ...params }))
+    ) {
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        serverText('msgSignInRequestExpired'),
+      );
+    }
+
     // The client's authorization policy (opt-in): a user it refuses gets no
     // code, and the client gets the error at its redirect URI.
     const access = await this.clientAccess?.check(
@@ -209,6 +273,8 @@ export class OAuthService {
         amr: authContext.amr ?? [],
         ...(resources.length > 0 ? { resource: resources } : {}),
         authTime: authContext.authTime ?? new Date(),
+        // RFC 9449 §10: redeemed only with a proof of this key.
+        ...(params.dpop_jkt ? { dpopJkt: params.dpop_jkt } : {}),
         expiresAt: new Date(Date.now() + 60 * 1000),
       },
     });

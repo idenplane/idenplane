@@ -217,6 +217,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/dpop',
+          label: 'DPoP Sender-Constrained Tokens',
+        },
+        {
+          type: 'doc',
           id: 'guides/nhi-credentials',
           label: 'NHI Credentials',
         },
@@ -224,6 +229,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/private-key-jwt',
           label: 'private_key_jwt Client Authentication',
+        },
+        {
+          type: 'doc',
+          id: 'guides/pushed-authorization-requests',
+          label: 'Pushed Authorization Requests',
         },
         {
           type: 'doc',

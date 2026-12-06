@@ -178,3 +178,194 @@ describe('ClientDetailPage: policy enforcement', () => {
     await waitFor(() => expect(field).toHaveValue('PERMISSIVE'));
   });
 });
+
+describe('ClientDetailPage: token signing algorithms', () => {
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    saved = null;
+    server.use(
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+  });
+
+  it('shows the realm default for a client without a choice, and saves a chosen algorithm', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ clientId: 'orders-api' })),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const idToken = await screen.findByLabelText('ID token signing algorithm');
+    const accessToken = screen.getByLabelText('Access token signing algorithm');
+    await waitFor(() => expect(idToken).toHaveValue(''));
+    expect(accessToken).toHaveValue('');
+    expect(
+      screen.getAllByRole('option', { name: 'Realm default' }),
+    ).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).not.toHaveProperty('idTokenSignedResponseAlg');
+    expect(saved).not.toHaveProperty('accessTokenSignedResponseAlg');
+
+    saved = null;
+    await user.selectOptions(idToken, 'ES256');
+    await user.selectOptions(accessToken, 'EdDSA');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toEqual(
+      expect.objectContaining({
+        idTokenSignedResponseAlg: 'ES256',
+        accessTokenSignedResponseAlg: 'EdDSA',
+      }),
+    );
+  });
+
+  it('shows the stored choice, and sends null to go back to the realm default', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            idTokenSignedResponseAlg: 'ES256',
+          }),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+
+    const idToken = await screen.findByLabelText('ID token signing algorithm');
+    await waitFor(() => expect(idToken).toHaveValue('ES256'));
+    await user.selectOptions(idToken, '');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toEqual(
+      expect.objectContaining({ idTokenSignedResponseAlg: null }),
+    );
+    expect(saved).not.toHaveProperty('accessTokenSignedResponseAlg');
+  });
+});
+
+describe('ClientDetailPage: pushed authorization requests', () => {
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    saved = null;
+    server.use(
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+  });
+
+  it('is off for a client without the setting, and saves it turned on', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ clientId: 'orders-api' })),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(
+      /^require pushed authorization requests$/i,
+    );
+    expect(box).not.toBeChecked();
+
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['requirePushedAuthorizationRequests']).toBe(true);
+  });
+
+  it('shows the stored setting', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            requirePushedAuthorizationRequests: true,
+          }),
+        ),
+      ),
+    );
+    renderPage();
+    const box = await screen.findByLabelText(
+      /^require pushed authorization requests$/i,
+    );
+    await waitFor(() => expect(box).toBeChecked());
+  });
+});
+
+describe('ClientDetailPage: DPoP-bound tokens (RFC 9449)', () => {
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    saved = null;
+    server.use(
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+  });
+
+  it('is off for a client without the setting, and saves it when turned on', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(/require dpop-bound tokens/i);
+    await screen.findByDisplayValue('My Application');
+    expect(box).not.toBeChecked();
+
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['requireDpopBoundTokens']).toBe(true);
+  });
+
+  it('shows a client that requires DPoP', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ requireDpopBoundTokens: true })),
+      ),
+    );
+    renderPage();
+    const box = await screen.findByLabelText(/require dpop-bound tokens/i);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+});

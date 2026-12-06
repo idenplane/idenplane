@@ -1,5 +1,7 @@
 import { CachedLookupsService } from './cached-lookups.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { Logger } from '@nestjs/common';
+import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 
 const makeCache = () => {
   const rows = new Map<string, unknown>();
@@ -11,9 +13,11 @@ const makeCache = () => {
     setLocalClientRow: jest.fn((r: string, c: string, v: unknown) =>
       rows.set(`c:${r}:${c}`, v),
     ),
-    getLocalSigningKey: jest.fn((r: string) => rows.get(`k:${r}`) ?? null),
-    setLocalSigningKey: jest.fn((r: string, v: unknown) =>
-      rows.set(`k:${r}`, v),
+    getLocalSigningKey: jest.fn(
+      (r: string, alg = 'RS256') => rows.get(`k:${r}:${alg}`) ?? null,
+    ),
+    setLocalSigningKey: jest.fn((r: string, v: unknown, alg = 'RS256') =>
+      rows.set(`k:${r}:${alg}`, v),
     ),
     getLocalVerificationKeys: jest.fn(
       (r: string) => rows.get(`v:${r}`) ?? null,
@@ -88,8 +92,86 @@ describe('CachedLookupsService', () => {
     expect(await lookups.activeSigningKey('r1')).toEqual(key);
     expect(prisma.realmSigningKey.findFirst).toHaveBeenCalledTimes(1);
     expect(prisma.realmSigningKey.findFirst).toHaveBeenCalledWith({
-      where: { realmId: 'r1', active: true },
+      where: { realmId: 'r1', active: true, algorithm: 'RS256' },
       orderBy: { createdAt: 'desc' },
+    });
+  });
+
+  describe('signing algorithms', () => {
+    const keys: Record<string, { kid: string; algorithm: string }> = {
+      RS256: { kid: 'rsa-1', algorithm: 'RS256' },
+      ES256: { kid: 'ec-1', algorithm: 'ES256' },
+    };
+    beforeEach(() => {
+      prisma.realmSigningKey.findFirst.mockImplementation(
+        async ({ where }: { where: { algorithm: string } }) =>
+          keys[where.algorithm] ? { ...key, ...keys[where.algorithm] } : null,
+      );
+    });
+
+    it('keeps one current key per algorithm, each cached on its own', async () => {
+      expect((await lookups.activeSigningKey('r1', 'ES256'))?.kid).toBe('ec-1');
+      expect((await lookups.activeSigningKey('r1'))?.kid).toBe('rsa-1');
+      expect((await lookups.activeSigningKey('r1', 'ES256'))?.kid).toBe('ec-1');
+      expect(prisma.realmSigningKey.findFirst).toHaveBeenCalledTimes(2);
+      expect(await lookups.activeSigningKey('r1', 'EdDSA')).toBeNull();
+    });
+
+    it("signs with the client's choice, else the realm default, else RS256", async () => {
+      const realm = { id: 'r1', name: 'acme', defaultSigningAlg: 'ES256' };
+      expect((await lookups.tokenSigningKey(realm, null))?.kid).toBe('ec-1');
+      expect((await lookups.tokenSigningKey(realm, 'RS256'))?.kid).toBe(
+        'rsa-1',
+      );
+      expect(
+        (
+          await lookups.tokenSigningKey({
+            id: 'r1',
+            defaultSigningAlg: 'RS256',
+          })
+        )?.kid,
+      ).toBe('rsa-1');
+    });
+
+    it('fails closed when the chosen algorithm has no key: never RS256 instead', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        const realm = { id: 'r1', name: 'acme', defaultSigningAlg: 'RS256' };
+        const refused = lookups.tokenSigningKey(realm, 'EdDSA', 'fapi-app');
+        await expect(refused).rejects.toBeInstanceOf(
+          SigningKeyUnavailableError,
+        );
+        const err = (await refused.catch(
+          (e: unknown) => e,
+        )) as SigningKeyUnavailableError;
+        expect(err.code).toBe('server_error');
+        expect(err.httpStatus).toBe(500);
+        expect(error).toHaveBeenCalledWith(
+          expect.stringMatching(/realm acme, client fapi-app, algorithm EdDSA/),
+        );
+        // The realm default too.
+        await expect(
+          lookups.tokenSigningKey({ id: 'r1', defaultSigningAlg: 'EdDSA' }),
+        ).rejects.toBeInstanceOf(SigningKeyUnavailableError);
+        expect(prisma.realmSigningKey.findFirst).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ algorithm: 'RS256' }),
+          }),
+        );
+      } finally {
+        error.mockRestore();
+      }
+    });
+
+    it('lists the algorithms of the active keys, RS256 first', async () => {
+      prisma.realmSigningKey.findMany.mockResolvedValue([
+        { ...published[0], algorithm: 'EdDSA', active: true },
+        { ...published[1], algorithm: 'RS256', active: true },
+        { kid: 'next', algorithm: 'ES256', active: false },
+      ]);
+      expect(await lookups.signingAlgorithms('r1')).toEqual(['RS256', 'EdDSA']);
     });
   });
 
@@ -104,6 +186,7 @@ describe('CachedLookupsService', () => {
     expect(cache.setLocalSigningKey).toHaveBeenCalledWith(
       'r1',
       expect.objectContaining({ privateKey: '-----BEGIN PRIVATE KEY-----x' }),
+      'RS256',
     );
   });
 
@@ -140,6 +223,7 @@ describe('CachedLookupsService', () => {
           algorithm: true,
           publicKey: true,
           createdAt: true,
+          active: true,
         },
       });
     });

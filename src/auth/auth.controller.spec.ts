@@ -6,10 +6,12 @@ import { OAuthTokenError } from './oauth-token-error.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { loadMtlsConfig } from '../mtls/mtls-config.js';
 import type { Realm } from '@prisma/client';
+import { DpopProofError } from '../dpop/dpop-proof.js';
 
 describe('AuthController', () => {
   let controller: AuthController;
   let mockAuthService: { handleTokenRequest: jest.Mock };
+  let dpop: { verify: jest.Mock; issueNonce: jest.Mock };
 
   const realm = {
     id: 'realm-1',
@@ -34,6 +36,10 @@ describe('AuthController', () => {
     mockAuthService = {
       handleTokenRequest: jest.fn(),
     };
+    dpop = {
+      verify: jest.fn(),
+      issueNonce: jest.fn().mockReturnValue('nonce-1'),
+    };
 
     res = {
       set: jest.fn(),
@@ -44,10 +50,67 @@ describe('AuthController', () => {
     controller = new AuthController(
       mockAuthService as any,
       new ClientCertificateSource(loadMtlsConfig({})),
+      dpop as any,
     );
   });
 
   describe('token', () => {
+    describe('DPoP (RFC 9449)', () => {
+      const proofReq = (proof = 'eyJ.proof.sig') => ({
+        ...req,
+        method: 'POST',
+        headers: { ...req.headers, dpop: proof },
+      });
+
+      it('checks the proof for the token endpoint and passes it to the service', async () => {
+        const verified = { jkt: 'jkt-1', jti: 'j', iat: 1 };
+        dpop.verify.mockResolvedValue(verified);
+        await controller.token(realm, {}, proofReq() as any, res as any);
+        expect(dpop.verify).toHaveBeenCalledWith(
+          realm,
+          { proof: 'eyJ.proof.sig', method: 'POST' },
+          {
+            path: '/realms/test-realm/protocol/openid-connect/token',
+            requireNonce: false,
+          },
+        );
+        const ctx = mockAuthService.handleTokenRequest.mock.calls[0][4];
+        expect(ctx.dpop).toBe(verified);
+      });
+
+      it('answers 400 invalid_dpop_proof for a refused proof', async () => {
+        dpop.verify.mockRejectedValue(new DpopProofError('htu'));
+        await controller.token(realm, {}, proofReq() as any, res as any);
+        expect(mockAuthService.handleTokenRequest).not.toHaveBeenCalled();
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith({
+          error: 'invalid_dpop_proof',
+          error_description: new DpopProofError('htu').message,
+        });
+      });
+
+      it('asks for a nonce with use_dpop_nonce and a DPoP-Nonce header where the realm requires one', async () => {
+        const nonceRealm = { ...realm, dpopNonceRequired: true } as Realm;
+        dpop.verify.mockRejectedValue(new DpopProofError('nonce'));
+        await controller.token(nonceRealm, {}, proofReq() as any, res as any);
+        expect(dpop.verify.mock.calls[0][2]).toMatchObject({
+          requireNonce: true,
+        });
+        expect(res.set).toHaveBeenCalledWith('DPoP-Nonce', 'nonce-1');
+        expect(res.status).toHaveBeenCalledWith(400);
+        expect(res.json).toHaveBeenCalledWith(
+          expect.objectContaining({ error: 'use_dpop_nonce' }),
+        );
+      });
+
+      it('sends no nonce where the realm does not require them', async () => {
+        mockAuthService.handleTokenRequest.mockResolvedValue({});
+        await controller.token(realm, {}, req as any, res as any);
+        expect(dpop.issueNonce).not.toHaveBeenCalled();
+        expect(dpop.verify).not.toHaveBeenCalled();
+      });
+    });
+
     it('should call authService.handleTokenRequest with correct arguments', () => {
       const body = {
         grant_type: 'password',
@@ -93,6 +156,7 @@ describe('AuthController', () => {
             MTLS_TRUSTED_PROXY_CIDRS: '127.0.0.1',
           }),
         ),
+        dpop as any,
       );
 
       await controller.token(

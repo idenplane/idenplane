@@ -33,6 +33,7 @@ Idenplane's server settings come from environment variables; realm settings are 
 | `GEOIP_API_KEY`           | —                                                        | With `ip-api-pro` | ip-api Pro key. Without it, `ip-api-pro` makes no lookups                                                                                                                                                                                                                                                                                                  |
 | `SWAGGER_ENABLED`         | on outside production, off in production                 | No                | `true` publishes Swagger UI (`/api`) and the OpenAPI document (`/api-json`) in production too; `false` turns them off everywhere                                                                                                                                                                                                                           |
 | `MTLS_ENABLED`            | `false`                                                  | No                | Client certificates (RFC 8705); see [Client Certificates](#client-certificates-mtls)                                                                                                                                                                                                                                                                       |
+| `DPOP_PROOF_MAX_AGE_SECONDS`| `60`                                                     | No                | Accepted clock difference of a DPoP proof (RFC 9449), 5 to 600; see [DPoP](#dpop)                                                                                                                                                                                                                                                                          |
 | `BOOTSTRAP_FILE`          | —                                                        | No                | Path of a bootstrap document: at the first start of a fresh instance, its realms are created and the setup wizard is closed; see [Unattended Bootstrap](../deployment/unattended-bootstrap.md)                                                                                                                                                             |
 | `BOOTSTRAP_JSON`          | —                                                        | No                | The bootstrap document itself, instead of `BOOTSTRAP_FILE` (not both). Treat it as a secret if it holds any                                                                                                                                                                                                                                                |
 
@@ -457,6 +458,16 @@ MTLS_BASE_URL=https://mtls.idp.example.com:8443
 :::warning
 Only a proxy you control may set the certificate header. Make sure the proxy overwrites any copy of the header that a client sends.
 :::
+
+---
+
+## DPoP
+
+Sender-constrained tokens with DPoP proofs ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)). A client that sends a `DPoP` proof gets DPoP-bound tokens; nothing needs to be turned on. See the [DPoP guide](../guides/dpop.mdx).
+
+| Variable                     | Default | Description                                                                                                                                                                     |
+| ---------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DPOP_PROOF_MAX_AGE_SECONDS` | `60`    | How far a proof's `iat` may be from the server's clock, in seconds (5 to 600; any other value means the default). Also how long a proof's `jti` is remembered, and a nonce's period. |
 
 ---
 

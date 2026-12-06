@@ -54,6 +54,10 @@ import {
   MAX_ROTATION_DAYS,
 } from '../signing-key-schedule.js';
 import { redirectUriListProblem } from '../../common/redirect-uri.utils.js';
+import {
+  isSigningAlgorithm,
+  SIGNING_ALGORITHMS,
+} from '../../crypto/signing-algorithms.js';
 import { isClientBaseUrl } from '../../clients/client-base-url.js';
 import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
@@ -412,6 +416,14 @@ export function validateV2Import(payload: Item): ValidatedImport {
       'must be shorter than the rotation period (signingKeyRotationDays)',
     );
   }
+  // Token signing algorithms: the target realm gets a key of each one used.
+  const defaultAlg = realm['defaultSigningAlg'];
+  if (defaultAlg !== undefined && !isSigningAlgorithm(defaultAlg)) {
+    fail(
+      'realm.defaultSigningAlg',
+      `must be one of ${SIGNING_ALGORITHMS.join(', ')}`,
+    );
+  }
   // Dynamic client registration policy, as the realm admin API checks it.
   const policyProblem = registrationPolicyProblem({
     clientRegistrationGrantTypes: realm['clientRegistrationGrantTypes'],
@@ -527,6 +539,18 @@ export function validateV2Import(payload: Item): ValidatedImport {
       if (typeof v === 'string' && !valid(v)) {
         fail(`${path}.${field}`, 'is not a valid value for this rule');
         rulesValid = false;
+      }
+    }
+    for (const field of [
+      'idTokenSignedResponseAlg',
+      'accessTokenSignedResponseAlg',
+    ]) {
+      const v = c[field];
+      if (v !== undefined && v !== null && !isSigningAlgorithm(v)) {
+        fail(
+          `${path}.${field}`,
+          `must be one of ${SIGNING_ALGORITHMS.join(', ')}, or null`,
+        );
       }
     }
     const clientType = c['clientType'] ?? 'CONFIDENTIAL';

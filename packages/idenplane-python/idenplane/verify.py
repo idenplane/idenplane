@@ -69,7 +69,8 @@ __all__ = [
 ACCESS_TOKEN_TYPE = "Bearer"
 
 #: The JWS algorithms accepted unless ``algorithms`` narrows them. Idenplane
-#: signs with RS256. ``none`` and the HMAC family (HS256, ...) are never
+#: signs with RS256 by default, and with ES256 or EdDSA (Ed25519) where a realm
+#: or client chooses them. ``none`` and the HMAC family (HS256, ...) are never
 #: accepted, whatever the token header says.
 DEFAULT_ALGORITHMS: tuple[str, ...] = (
     "RS256",

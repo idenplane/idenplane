@@ -17,8 +17,11 @@ export class SamlMetadataService {
   async generateMetadata(realm: Realm, baseUrl: string): Promise<string> {
     // Every published key, the current signing key first. After a key
     // rotation a service provider that reads this metadata trusts the new key
-    // as well as the old one, until the old one is retired.
-    const keys = await this.lookups.verificationKeys(realm.id);
+    // as well as the old one, until the old one is retired. RSA keys only:
+    // SAML signs with the realm's RS256 key, never its ES256 or EdDSA keys.
+    const keys = (await this.lookups.verificationKeys(realm.id)).filter(
+      (k) => k.algorithm === 'RS256',
+    );
 
     const entityId = `${baseUrl}/realms/${realm.name}`;
     const ssoUrl = samlSsoEndpoint(baseUrl, realm.name);

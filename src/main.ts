@@ -255,7 +255,15 @@ async function bootstrap() {
     },
     credentials: true,
     methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-admin-api-key'],
+    // DPoP (RFC 9449): a browser client sends its proof in the DPoP header,
+    // and reads the server's nonce and the DPoP challenge of a refusal.
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'x-admin-api-key',
+      'DPoP',
+    ],
+    exposedHeaders: ['DPoP-Nonce', 'WWW-Authenticate'],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });

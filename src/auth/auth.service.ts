@@ -83,6 +83,11 @@ import { TOKEN_EXCHANGE_GRANT_TYPE } from '../clients/grant-types.js';
 import { TokenExchangeService } from '../token-exchange/token-exchange.service.js';
 import { NhiTokenService } from '../nhi/nhi-token.service.js';
 import { JWT_BEARER_GRANT_TYPE } from '../nhi/nhi-token-grants.js';
+import {
+  CNF_JKT,
+  DPOP_TOKEN_TYPE,
+  type VerifiedDpopProof,
+} from '../dpop/dpop-proof.js';
 
 export interface TokenResponse {
   access_token: string;
@@ -106,6 +111,56 @@ export interface TokenRequestContext {
   authorization?: string;
   /** The certificate the client presented, if any. */
   clientCert?: PresentedClientCertificate | null;
+  /**
+   * The request's DPoP proof (RFC 9449), already checked by the token
+   * endpoint for its method, URI, time, nonce and replay; `null` or absent
+   * when the request carried none.
+   */
+  dpop?: VerifiedDpopProof | null;
+}
+
+/**
+ * What a token request's tokens are bound to by DPoP (RFC 9449 §5): the
+ * JWK thumbprint of the key of the request's proof.
+ */
+export interface DpopBinding {
+  /** Goes into the access token's `cnf.jkt`. */
+  jkt: string;
+  /**
+   * Bind the refresh token as well, so a refresh must prove the same key:
+   * for a public client only (§5). A confidential client's refresh token is
+   * bound to its client authentication, and its refreshed access tokens
+   * follow the proof of each refresh.
+   */
+  refreshToken: boolean;
+}
+
+/**
+ * The DPoP binding of the tokens a client is about to receive: the key of
+ * the request's proof, or none without a proof. A client registered with
+ * `requireDpopBoundTokens` (RFC 9449 §5.2 `dpop_bound_access_tokens`) that
+ * sent no proof gets `invalid_dpop_proof`, never an unbound token.
+ */
+export function dpopBindingFor(
+  client: Pick<Client, 'clientType' | 'requireDpopBoundTokens'>,
+  proof: VerifiedDpopProof | null | undefined,
+): DpopBinding | null {
+  if (!proof) {
+    if (client.requireDpopBoundTokens === true) {
+      throw new OAuthTokenError(
+        'invalid_dpop_proof',
+        'This client must send a DPoP proof',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    return null;
+  }
+  return { jkt: proof.jkt, refreshToken: client.clientType === 'PUBLIC' };
+}
+
+/** The `token_type` of an access token (RFC 6749 §7.1, RFC 9449 §5). */
+function tokenType(dpop: DpopBinding | null | undefined): string {
+  return dpop ? DPOP_TOKEN_TYPE : 'Bearer';
 }
 
 /**
@@ -128,6 +183,8 @@ export interface CertificateBinding {
 
 interface IssueTokensOptions {
   binding?: CertificateBinding | null;
+  /** RFC 9449: the DPoP key the tokens are bound to. */
+  dpop?: DpopBinding | null;
   /**
    * The expiry of the existing session a refresh token is issued into (the
    * refresh grant). A refresh token never outlives its session.
@@ -170,17 +227,28 @@ export function certificateBindingFor(
 }
 
 /**
- * The access token's `cnf` claim for a binding, with the resolver's binding
- * claims (only the known names), or nothing.
+ * The access token's `cnf` claim for its bindings: the certificate's
+ * `x5t#S256` (RFC 8705 §3.1) with the resolver's binding claims (only the
+ * known names), and the DPoP key's `jkt` (RFC 9449 §6.1). Nothing for an
+ * unbound token.
  */
-function cnfClaim(binding: CertificateBinding | null): JWTPayload {
-  if (!binding) return {};
+function cnfClaim(
+  binding: CertificateBinding | null,
+  dpop: DpopBinding | null = null,
+): JWTPayload {
+  if (!binding && !dpop) return {};
   const extra: JWTPayload = {};
   for (const name of CERTIFICATE_BINDING_CLAIMS) {
-    const value = binding.claims?.[name];
+    const value = binding?.claims?.[name];
     if (value !== undefined) extra[name] = value;
   }
-  return { cnf: { [X5T_S256]: binding.x5tS256 }, ...extra };
+  return {
+    cnf: {
+      ...(binding ? { [X5T_S256]: binding.x5tS256 } : {}),
+      ...(dpop ? { [CNF_JKT]: dpop.jkt } : {}),
+    },
+    ...extra,
+  };
 }
 
 /** See AuthService.newSession. */
@@ -418,6 +486,7 @@ export class AuthService {
             body,
             ip,
             ctx.authorization,
+            ctx.dpop?.jkt,
           )) ?? this.handleClientCredentialsGrant(realm, body, ip, ctx)
         );
       case 'refresh_token':
@@ -431,11 +500,11 @@ export class AuthService {
       case 'urn:ietf:params:oauth:grant-type:device_code':
         return this.handleDeviceCodeGrant(realm, body, ip, userAgent, ctx);
       case API_KEY_GRANT_TYPE:
-        return this.handleApiKeyGrant(realm, body, ip);
+        return this.handleApiKeyGrant(realm, body, ip, ctx);
       case TOKEN_EXCHANGE_GRANT_TYPE:
         return this.handleTokenExchangeGrant(realm, body, ip, ctx);
       case JWT_BEARER_GRANT_TYPE:
-        return this.handleJwtBearerGrant(realm, body, ip);
+        return this.handleJwtBearerGrant(realm, body, ip, ctx);
       default:
         throw new OAuthTokenError(
           'unsupported_grant_type',
@@ -460,7 +529,7 @@ export class AuthService {
 
     const { client_id, username, password, scope } = body;
 
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'password',
@@ -701,7 +770,7 @@ export class AuthService {
       ['pwd'],
       undefined,
       false,
-      { binding, resources },
+      { binding, dpop, resources },
     );
   }
 
@@ -721,7 +790,7 @@ export class AuthService {
     // also permitted by passing undefined (skipping the grant-type allowlist check)
     // because the user has already authenticated via the password grant and is
     // simply completing the second factor here.
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'urn:ietf:params:oauth:grant-type:mfa-otp',
@@ -887,7 +956,7 @@ export class AuthService {
       ['pwd', 'otp'],
       undefined,
       false,
-      { binding, resources },
+      { binding, dpop, resources },
     );
   }
 
@@ -898,7 +967,7 @@ export class AuthService {
     ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
     const { client_id, scope } = body;
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'client_credentials',
@@ -907,7 +976,14 @@ export class AuthService {
     // The OAuth client of an NHI identity, authenticated with one of its
     // certificate credentials (its secret credentials answered above).
     if (client.nhiIdentityId) {
-      return this.handleNhiCertificateGrant(realm, client, binding, body, ip);
+      return this.handleNhiCertificateGrant(
+        realm,
+        client,
+        binding,
+        dpop,
+        body,
+        ip,
+      );
     }
     const resources = await this.checkTokenRequest(realm, client, body);
 
@@ -933,14 +1009,18 @@ export class AuthService {
           undefined,
           undefined,
           false,
-          { binding, resources },
+          { binding, dpop, resources },
         );
       }
     }
 
     // Fallback: basic client_credentials token without user context. The
     // scope is validated like any other grant's, never copied as sent.
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client.accessTokenSignedResponseAlg,
+      client.clientId,
+    );
     const grantedScope = this.scopesService.toString(
       await this.grantedScopes(realm, client_id, scope, false),
     );
@@ -955,7 +1035,7 @@ export class AuthService {
         typ: 'Bearer',
         azp: client_id,
         // No mapper or plugin runs on this path; cnf is set like the rest.
-        ...cnfClaim(binding),
+        ...cnfClaim(binding, dpop),
       },
       signingKey.privateKey,
       signingKey.kid,
@@ -975,7 +1055,7 @@ export class AuthService {
 
     return {
       access_token: accessToken,
-      token_type: 'Bearer',
+      token_type: tokenType(dpop),
       expires_in: realm.accessTokenLifespan,
       scope: grantedScope,
     };
@@ -994,6 +1074,7 @@ export class AuthService {
     realm: Realm,
     client: Client,
     binding: CertificateBinding | null,
+    dpop: DpopBinding | null,
     body: Record<string, string>,
     ip?: string,
   ): Promise<TokenResponse> {
@@ -1012,7 +1093,11 @@ export class AuthService {
       body,
       ip,
     );
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client.accessTokenSignedResponseAlg,
+      client.clientId,
+    );
     const grantedScope = decision.scopes.join(' ');
     const accessToken = await this.jwkService.signJwt(
       {
@@ -1022,7 +1107,7 @@ export class AuthService {
         ...(grantedScope ? { scope: grantedScope } : {}),
         typ: 'Bearer',
         azp: client.clientId,
-        ...cnfClaim(binding),
+        ...cnfClaim(binding, dpop),
       },
       signingKey.privateKey,
       signingKey.kid,
@@ -1035,7 +1120,7 @@ export class AuthService {
     });
     return {
       access_token: accessToken,
-      token_type: 'Bearer',
+      token_type: tokenType(dpop),
       expires_in: realm.accessTokenLifespan,
       ...(grantedScope ? { scope: grantedScope } : {}),
     };
@@ -1060,7 +1145,7 @@ export class AuthService {
         HttpStatus.BAD_REQUEST,
       );
     }
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       TOKEN_EXCHANGE_GRANT_TYPE,
@@ -1069,7 +1154,7 @@ export class AuthService {
     return this.tokenExchange.exchange(
       realm,
       client,
-      cnfClaim(binding),
+      cnfClaim(binding, dpop),
       body,
       ip,
     );
@@ -1083,6 +1168,7 @@ export class AuthService {
     realm: Realm,
     body: Record<string, string>,
     ip?: string,
+    ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
     if (!this.nhiTokens) {
       throw new OAuthTokenError(
@@ -1090,7 +1176,7 @@ export class AuthService {
         `Unsupported grant_type: ${JWT_BEARER_GRANT_TYPE}`,
       );
     }
-    return this.nhiTokens.jwtBearerGrant(realm, body, ip);
+    return this.nhiTokens.jwtBearerGrant(realm, body, ip, ctx.dpop?.jkt);
   }
 
   /**
@@ -1113,6 +1199,7 @@ export class AuthService {
     realm: Realm,
     body: Record<string, string>,
     ip?: string,
+    ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
     const plainKey = body['api_key'];
     if (!plainKey) {
@@ -1121,7 +1208,12 @@ export class AuthService {
 
     // An NHI identity's API key answers here (NhiTokenService); null for
     // any other key, which is then a service account's or invalid.
-    const nhi = await this.nhiTokens?.apiKeyGrant(realm, body, ip);
+    const nhi = await this.nhiTokens?.apiKeyGrant(
+      realm,
+      body,
+      ip,
+      ctx.dpop?.jkt,
+    );
     if (nhi) return nhi;
 
     let apiKey: Awaited<ReturnType<ServiceAccountsService['authorizeApiKey']>>;
@@ -1184,7 +1276,12 @@ export class AuthService {
     }
 
     const subject = serviceAccountSubject(apiKey.serviceAccountId);
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    // No OAuth client, so no client setting: the proof alone binds.
+    const dpop: DpopBinding | null = ctx.dpop
+      ? { jkt: ctx.dpop.jkt, refreshToken: false }
+      : null;
+    // No client: the realm's default algorithm.
+    const signingKey = await this.getSigningKey(realm);
     const accessToken = await this.jwkService.signJwt(
       {
         iss: this.getIssuer(realm),
@@ -1197,6 +1294,8 @@ export class AuthService {
         // Which key: for the resource server's audit log, and so an admin
         // can trace a token back to the key to revoke.
         api_key_id: apiKey.id,
+        // RFC 9449: bound to the key of the request's proof, if any.
+        ...cnfClaim(null, dpop),
       },
       signingKey.privateKey,
       signingKey.kid,
@@ -1222,7 +1321,7 @@ export class AuthService {
 
     return {
       access_token: accessToken,
-      token_type: 'Bearer',
+      token_type: tokenType(dpop),
       expires_in: expiresIn,
       ...(grantedScope ? { scope: grantedScope } : {}),
     };
@@ -1268,7 +1367,7 @@ export class AuthService {
       );
     }
 
-    const { binding } = await this.validateClientForTokens(
+    const { binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'refresh_token',
@@ -1353,6 +1452,22 @@ export class AuthService {
       throw new OAuthTokenError(
         'invalid_grant',
         'The refresh token is bound to a different client certificate',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+    // RFC 9449 §5: the same for a refresh token bound to a DPoP key (a
+    // public client's): the refresh must carry a proof of that key.
+    if (storedToken.cnfJkt && dpop?.jkt !== storedToken.cnfJkt) {
+      void this.eventsService.recordLoginEvent({
+        realmId: realm.id,
+        type: LoginEventType.TOKEN_REFRESH_ERROR,
+        clientId: client_id,
+        ipAddress: ip,
+        error: 'Refresh token bound to a different DPoP key',
+      });
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'The refresh token is bound to a different DPoP key',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -1448,8 +1563,9 @@ export class AuthService {
       undefined,
       storedToken.isOffline,
       // RFC 8705 §3.1: the refreshed access token is bound to the
-      // certificate presented now (for a public client, the same one).
-      { binding, sessionExpiresAt: session.expiresAt, resources },
+      // certificate presented now (for a public client, the same one), and
+      // RFC 9449 §5 to the key of this request's proof.
+      { binding, dpop, sessionExpiresAt: session.expiresAt, resources },
     );
   }
 
@@ -1470,7 +1586,7 @@ export class AuthService {
       );
     }
 
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'authorization_code',
@@ -1526,6 +1642,16 @@ export class AuthService {
       throw new OAuthTokenError(
         'invalid_grant',
         'redirect_uri mismatch',
+        HttpStatus.BAD_REQUEST,
+      );
+    }
+
+    // RFC 9449 §10: a code bound to a DPoP key by the authorization
+    // request's dpop_jkt is redeemed only with a proof of that key.
+    if (authCode.dpopJkt && dpop?.jkt !== authCode.dpopJkt) {
+      throw new OAuthTokenError(
+        'invalid_grant',
+        'The authorization code is bound to a different DPoP key',
         HttpStatus.BAD_REQUEST,
       );
     }
@@ -1642,7 +1768,7 @@ export class AuthService {
       amr,
       authCode.code,
       await this.clientAllowsOfflineAccess(client.id),
-      { binding, resources },
+      { binding, dpop, resources },
     );
   }
 
@@ -1663,7 +1789,7 @@ export class AuthService {
       );
     }
 
-    const { client, binding } = await this.validateClientForTokens(
+    const { client, binding, dpop } = await this.validateClientForTokens(
       realm,
       body,
       'urn:ietf:params:oauth:grant-type:device_code',
@@ -1838,7 +1964,7 @@ export class AuthService {
       deviceCode.amr,
       undefined,
       await this.clientAllowsOfflineAccess(client.id),
-      { binding, resources },
+      { binding, dpop, resources },
     );
   }
 
@@ -2064,17 +2190,25 @@ export class AuthService {
 
   /**
    * {@link validateClient} for a grant that issues tokens: also decides what
-   * they are bound to (RFC 8705 §3), and refuses a client that must receive
-   * bound tokens but presented no certificate.
+   * they are bound to (RFC 8705 §3, RFC 9449 §5), and refuses a client that
+   * must receive bound tokens but presented no certificate or no DPoP proof.
    */
   private async validateClientForTokens(
     realm: Realm,
     body: Record<string, string>,
     grantType: string,
     opts: { skipSecret?: boolean; ctx?: TokenRequestContext } = {},
-  ): Promise<{ client: Client; binding: CertificateBinding | null }> {
+  ): Promise<{
+    client: Client;
+    binding: CertificateBinding | null;
+    dpop: DpopBinding | null;
+  }> {
     const auth = await this.authenticateClient(realm, body, grantType, opts);
-    return { client: auth.client, binding: certificateBindingFor(auth) };
+    return {
+      client: auth.client,
+      binding: certificateBindingFor(auth),
+      dpop: dpopBindingFor(auth.client, opts.ctx?.dpop),
+    };
   }
 
   private async authenticateClient(
@@ -2198,8 +2332,10 @@ export class AuthService {
     // issues tokens for a user (refresh included, so a policy change takes
     // effect at the next refresh). A service account's session-less token
     // is not for a user and is not checked.
+    // The client's row (cached): its authorization policy and the
+    // algorithms it chose for its tokens.
+    const client = await this.lookups.client(realm.id, clientId);
     if (session !== null && this.clientAccess) {
-      const client = await this.lookups.client(realm.id, clientId);
       const access = client
         ? await this.clientAccess.check(realm, client, user.id, 'token')
         : null;
@@ -2213,10 +2349,15 @@ export class AuthService {
     }
 
     const binding = options.binding ?? null;
+    const dpop = options.dpop ?? null;
     const resources = options.resources ?? [];
     const sessionId =
       typeof session === 'string' ? session : (session?.id ?? null);
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client?.accessTokenSignedResponseAlg,
+      clientId,
+    );
 
     const effectiveScopes = await this.grantedScopes(
       realm,
@@ -2225,6 +2366,15 @@ export class AuthService {
       offlineAccess,
     );
     const validatedScope = this.scopesService.toString(effectiveScopes);
+    // The ID token's key, resolved before anything is written: a missing key
+    // fails the request (server_error) rather than leave a session behind.
+    const idTokenSigningKey = this.scopesService.hasOpenidScope(effectiveScopes)
+      ? await this.getSigningKey(
+          realm,
+          client?.idTokenSignedResponseAlg,
+          clientId,
+        )
+      : null;
 
     // Resolve scope-filtered user claims
     const allowedClaims =
@@ -2305,9 +2455,10 @@ export class AuthService {
       // Mirror the id_token resolution (default acr = password).
       acr: acr ?? ACR_PASSWORD,
       ...(amr && amr.length > 0 ? { amr } : {}),
-      // RFC 8705 §3.1. Protected, so withProtectedClaims restores it after
-      // mappers and plugins: none of them can rebind or unbind a token.
-      ...cnfClaim(binding),
+      // RFC 8705 §3.1, RFC 9449 §6.1. Protected, so withProtectedClaims
+      // restores it after mappers and plugins: none of them can rebind or
+      // unbind a token.
+      ...cnfClaim(binding, dpop),
     };
 
     const accessTokenPayload: JWTPayload = {
@@ -2347,7 +2498,7 @@ export class AuthService {
     if (sessionId === null) {
       return {
         access_token: accessToken,
-        token_type: 'Bearer',
+        token_type: tokenType(dpop),
         expires_in: realm.accessTokenLifespan,
         scope: validatedScope,
       };
@@ -2386,6 +2537,8 @@ export class AuthService {
       // RFC 8705 §4: a public client's refresh token is bound too, so only
       // the holder of the certificate can refresh it.
       ...(binding?.refreshToken ? { cnfX5tS256: binding.x5tS256 } : {}),
+      // RFC 9449 §5: likewise to the DPoP key, for the holder of that key.
+      ...(dpop?.refreshToken ? { cnfJkt: dpop.jkt } : {}),
       // A refresh issues access tokens for the same resources (RFC 8707).
       ...(resources.length > 0 ? { resource: resources } : {}),
     };
@@ -2445,7 +2598,7 @@ export class AuthService {
 
     // Build ID token if openid scope is present
     let idToken: string | undefined;
-    if (this.scopesService.hasOpenidScope(effectiveScopes)) {
+    if (idTokenSigningKey) {
       idToken = await this.buildIdToken({
         realm,
         user,
@@ -2455,7 +2608,8 @@ export class AuthService {
         accessToken,
         nonce,
         authTime,
-        signingKey,
+        // OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg.
+        signingKey: idTokenSigningKey,
         acr,
         amr,
         code,
@@ -2474,7 +2628,7 @@ export class AuthService {
 
     return {
       access_token: accessToken,
-      token_type: 'Bearer',
+      token_type: tokenType(dpop),
       expires_in: realm.accessTokenLifespan,
       refresh_token: rawRefreshToken,
       scope: validatedScope,
@@ -2492,7 +2646,7 @@ export class AuthService {
     accessToken: string;
     nonce?: string;
     authTime?: Date;
-    signingKey: { privateKey: string; kid: string };
+    signingKey: { privateKey: string; kid: string; algorithm: string };
     acr?: string;
     amr?: string[];
     code?: string;
@@ -2524,14 +2678,23 @@ export class AuthService {
       azp: params.clientId,
       typ: 'ID',
       sid: params.sessionId,
-      at_hash: this.jwkService.computeAtHash(params.accessToken),
+      // Hashed with the hash of the ID token's own algorithm (§3.3.2.11).
+      at_hash: this.jwkService.computeAtHash(
+        params.accessToken,
+        params.signingKey.algorithm,
+      ),
       auth_time: params.authTime
         ? Math.floor(params.authTime.getTime() / 1000)
         : Math.floor(Date.now() / 1000),
       acr: resolvedAcr,
       ...(params.amr && params.amr.length > 0 ? { amr: params.amr } : {}),
       ...(params.code
-        ? { c_hash: this.jwkService.computeChash(params.code) }
+        ? {
+            c_hash: this.jwkService.computeChash(
+              params.code,
+              params.signingKey.algorithm,
+            ),
+          }
         : {}),
     };
 
@@ -2549,8 +2712,16 @@ export class AuthService {
     );
   }
 
-  private async getActiveSigningKey(realmId: string) {
-    const key = await this.lookups.activeSigningKey(realmId);
+  /**
+   * The key a token is signed with: the current key of the algorithm the
+   * client chose for this kind of token, or of the realm's default.
+   */
+  private async getSigningKey(
+    realm: Realm,
+    chosen?: string | null,
+    clientId?: string | null,
+  ) {
+    const key = await this.lookups.tokenSigningKey(realm, chosen, clientId);
     if (!key) {
       throw new Error('No active signing key found for realm');
     }

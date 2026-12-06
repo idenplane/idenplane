@@ -7,7 +7,11 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { JwkService } from '../crypto/jwk.service.js';
+import { JwkService, type GeneratedKeyPair } from '../crypto/jwk.service.js';
+import {
+  DEFAULT_SIGNING_ALGORITHM,
+  sortedAlgorithms,
+} from '../crypto/signing-algorithms.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { CacheService } from '../cache/cache.service.js';
 import { CorsOriginService } from '../cors/cors-origin.service.js';
@@ -482,7 +486,22 @@ export class RealmImportService {
       credentialsPassphrase,
     );
 
-    const keyPair = await this.jwkService.generateRsaKeyPair();
+    // Signing keys never travel: a new key of RS256 and of every algorithm
+    // the realm's settings choose.
+    const algorithms = sortedAlgorithms([
+      DEFAULT_SIGNING_ALGORITHM,
+      ...[
+        (payload['realm'] as Item)['defaultSigningAlg'],
+        ...items(payload, 'clients').flatMap((c) => [
+          c['idTokenSignedResponseAlg'],
+          c['accessTokenSignedResponseAlg'],
+        ]),
+      ].filter((a): a is string => typeof a === 'string'),
+    ]);
+    const keyPairs: GeneratedKeyPair[] = [];
+    for (const algorithm of algorithms) {
+      keyPairs.push(await this.jwkService.generateKeyPair(algorithm));
+    }
     const clientSecrets = new Map<string, string | null>();
     for (const c of items(payload, 'clients')) {
       clientSecrets.set(
@@ -498,7 +517,7 @@ export class RealmImportService {
           tx,
           payload,
           checked,
-          keyPair,
+          keyPairs,
           clientSecrets,
           credentials,
         );
@@ -564,7 +583,7 @@ export class RealmImportService {
     tx: Tx,
     payload: Item,
     checked: ValidatedImport,
-    keyPair: { kid: string; publicKeyPem: string; privateKeyPem: string },
+    keyPairs: GeneratedKeyPair[],
     clientSecrets: Map<string, string | null>,
     credentials: ExportedUserCredentials[] = [],
   ) {
@@ -601,7 +620,9 @@ export class RealmImportService {
       data: {
         ...(realmData as Prisma.RealmCreateInput),
         signingKeys: {
-          create: signingKeySecrets.createData(this.crypto, keyPair),
+          create: keyPairs.map((keyPair) =>
+            signingKeySecrets.createData(this.crypto, keyPair),
+          ),
         },
       },
       select: { id: true, name: true },

@@ -42,6 +42,15 @@ describe('isMtlsAliasPath', () => {
     },
   );
 
+  it('serves the pushed authorization request endpoint', () => {
+    expect(
+      isMtlsAliasPath('/realms/acme/protocol/openid-connect/ext/par/request'),
+    ).toBe(true);
+    expect(
+      isMtlsAliasPath('/realms/acme/protocol/openid-connect/ext/par/other'),
+    ).toBe(false);
+  });
+
   it('does not serve the other MFA paths', () => {
     expect(
       isMtlsAliasPath('/realms/acme/protocol/openid-connect/mfa/totp'),

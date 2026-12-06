@@ -10,6 +10,7 @@ import {
 } from './client-certificate.source.js';
 import { loadMtlsConfig } from './mtls-config.js';
 import { makeTestCertificate } from '../nhi/__mocks__/certificate.fixture.js';
+import { DpopTokenError } from '../dpop/dpop-binding.js';
 
 const X5T = 'n4bQgYhMfWWaL-qgxVrQFaO_TxsrC4Is0V1sFbDwCgg';
 const OTHER = 'AAAAgYhMfWWaL-qgxVrQFaO_TxsrC4Is0V1sFbDwCgg';
@@ -84,7 +85,7 @@ describe('assertCertificateBinding', () => {
     ['a string', 'x'],
     ['null', null],
     ['an array', [X5T]],
-    ['an object without x5t#S256', { jkt: 'abc' }],
+    ['an object without x5t#S256', { x5t: 'abc' }],
     ['an empty thumbprint', { 'x5t#S256': '' }],
     ['a numeric thumbprint', { 'x5t#S256': 42 }],
   ])('refuses a cnf it cannot check: %s', (_label, cnf) => {
@@ -144,5 +145,46 @@ describe('boundCertificateThumbprint', () => {
     expect(boundCertificateThumbprint(bound)).toBe(X5T);
     expect(boundCertificateThumbprint({ sub: 'u' })).toBeNull();
     expect(boundCertificateThumbprint({ cnf: undefined })).toBeNull();
+  });
+});
+
+describe('DPoP-bound tokens (RFC 9449, cnf.jkt)', () => {
+  const JKT = '0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I';
+
+  it('are not certificate-bound', () => {
+    expect(boundCertificateThumbprint({ cnf: { jkt: JKT } })).toBeNull();
+    expect(
+      boundCertificateThumbprint({ cnf: { jkt: JKT, 'x5t#S256': X5T } }),
+    ).toBe(X5T);
+  });
+
+  it('are refused with a DPoP challenge where no proof was checked', () => {
+    let err: unknown;
+    try {
+      assertCertificateBinding({ cnf: { jkt: JKT } }, null);
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(DpopTokenError);
+    expect((err as DpopTokenError).getStatus()).toBe(401);
+    expect((err as DpopTokenError).wwwAuthenticate).toMatch(
+      /^DPoP error="invalid_token", .*algs="ES256 /,
+    );
+  });
+
+  it('pass once the caller checked their proof', () => {
+    expect(() =>
+      assertCertificateBinding({ cnf: { jkt: JKT } }, null, {
+        dpopVerified: true,
+      }),
+    ).not.toThrow();
+  });
+
+  it('still need their certificate when bound to one as well', () => {
+    expect(() =>
+      assertCertificateBinding({ cnf: { jkt: JKT, 'x5t#S256': X5T } }, null, {
+        dpopVerified: true,
+      }),
+    ).toThrow(CertificateBindingError);
   });
 });

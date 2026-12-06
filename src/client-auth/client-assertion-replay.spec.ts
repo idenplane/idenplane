@@ -12,6 +12,11 @@ describe('ClientAssertionReplayCache', () => {
       updateMany: jest.Mock;
       deleteMany: jest.Mock;
     };
+    dpopProofJti: {
+      create: jest.Mock;
+      updateMany: jest.Mock;
+      deleteMany: jest.Mock;
+    };
   };
   let redis: { setIfAbsent: jest.Mock };
   let leader: { isLeader: jest.Mock };
@@ -27,6 +32,11 @@ describe('ClientAssertionReplayCache', () => {
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
       nhiAssertionJti: {
+        create: jest.fn().mockResolvedValue({}),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+      },
+      dpopProofJti: {
         create: jest.fn().mockResolvedValue({}),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
@@ -161,6 +171,44 @@ describe('ClientAssertionReplayCache', () => {
     });
   });
 
+  describe('DPoP proofs (per key)', () => {
+    it('claims by inserting the (jkt, jti) row without Redis', async () => {
+      const expiresAt = until();
+      await expect(
+        cache.claimDpopProof('jkt-1', 'jti-1', expiresAt),
+      ).resolves.toBe(true);
+      expect(prisma.dpopProofJti.create).toHaveBeenCalledWith({
+        data: { jkt: 'jkt-1', jti: 'jti-1', expiresAt },
+      });
+    });
+
+    it('is a replay when the row exists and has not expired', async () => {
+      prisma.dpopProofJti.create.mockRejectedValue(unique);
+      await expect(
+        cache.claimDpopProof('jkt-1', 'jti-1', until()),
+      ).resolves.toBe(false);
+      expect(prisma.dpopProofJti.updateMany).toHaveBeenCalledWith({
+        where: {
+          jkt: 'jkt-1',
+          jti: 'jti-1',
+          expiresAt: { lte: expect.any(Date) },
+        },
+        data: { expiresAt: expect.any(Date), createdAt: expect.any(Date) },
+      });
+    });
+
+    it('uses its own Redis key space', async () => {
+      redis.setIfAbsent.mockResolvedValue(true);
+      await cache.claimDpopProof('jkt-1', 'jti-1', until());
+      expect(redis.setIfAbsent).toHaveBeenCalledWith(
+        expect.stringMatching(/^dpop_proof:jti:/),
+        '1',
+        expect.any(Number),
+      );
+      expect(prisma.dpopProofJti.create).not.toHaveBeenCalled();
+    });
+  });
+
   describe('cleanupExpired', () => {
     it('deletes expired rows on the leader only', async () => {
       await cache.cleanupExpired();
@@ -168,6 +216,9 @@ describe('ClientAssertionReplayCache', () => {
         where: { expiresAt: { lt: expect.any(Date) } },
       });
       expect(prisma.nhiAssertionJti.deleteMany).toHaveBeenCalledWith({
+        where: { expiresAt: { lt: expect.any(Date) } },
+      });
+      expect(prisma.dpopProofJti.deleteMany).toHaveBeenCalledWith({
         where: { expiresAt: { lt: expect.any(Date) } },
       });
       prisma.clientAssertionJti.deleteMany.mockClear();

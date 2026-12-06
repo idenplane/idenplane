@@ -23,7 +23,19 @@ import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 import TokenExchangePanel from './TokenExchangePanel';
-import type { PolicyEnforcementMode } from '../../types';
+import {
+  SIGNING_ALGORITHMS,
+  type PolicyEnforcementMode,
+  type SigningAlgorithm,
+} from '../../types';
+
+/** The server's explanation of a refused update, if it gave one. */
+function serverMessage(err: unknown): string | null {
+  const m = (err as { response?: { data?: { message?: string | string[] } } })
+    ?.response?.data?.message;
+  if (!m) return null;
+  return Array.isArray(m) ? m.join(', ') : m;
+}
 
 export default function ClientDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -75,9 +87,13 @@ export default function ClientDetailPage() {
     webOrigins: '',
     grantTypes: '',
     requireConsent: false,
+    requirePushedAuthorizationRequests: false,
+    requireDpopBoundTokens: false,
     enabled: true,
     backchannelLogoutUri: '',
     backchannelLogoutSessionRequired: true,
+    idTokenSignedResponseAlg: '' as SigningAlgorithm | '',
+    accessTokenSignedResponseAlg: '' as SigningAlgorithm | '',
     allowInsecureWildcardRedirectUris: false,
     resourceIdentifier: '',
     baseUrl: '',
@@ -96,10 +112,15 @@ export default function ClientDetailPage() {
       webOrigins: (client.webOrigins || []).join('\n'),
       grantTypes: (client.grantTypes || []).join(', '),
       requireConsent: client.requireConsent,
+      requirePushedAuthorizationRequests:
+        client.requirePushedAuthorizationRequests ?? false,
+      requireDpopBoundTokens: client.requireDpopBoundTokens ?? false,
       enabled: client.enabled,
       backchannelLogoutUri: client.backchannelLogoutUri || '',
       backchannelLogoutSessionRequired:
         client.backchannelLogoutSessionRequired ?? true,
+      idTokenSignedResponseAlg: client.idTokenSignedResponseAlg ?? '',
+      accessTokenSignedResponseAlg: client.accessTokenSignedResponseAlg ?? '',
       allowInsecureWildcardRedirectUris:
         client.allowInsecureWildcardRedirectUris ?? false,
       resourceIdentifier: client.resourceIdentifier || '',
@@ -137,9 +158,20 @@ export default function ClientDetailPage() {
           .map((s) => s.trim())
           .filter(Boolean),
         requireConsent: form.requireConsent,
+        requirePushedAuthorizationRequests:
+          form.requirePushedAuthorizationRequests,
+        requireDpopBoundTokens: form.requireDpopBoundTokens,
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
+        // Sent only when changed (the server refuses an algorithm the realm
+        // has no key for); empty means the realm default (null).
+        ...((client?.idTokenSignedResponseAlg ?? '') !== form.idTokenSignedResponseAlg
+          ? { idTokenSignedResponseAlg: form.idTokenSignedResponseAlg || null }
+          : {}),
+        ...((client?.accessTokenSignedResponseAlg ?? '') !== form.accessTokenSignedResponseAlg
+          ? { accessTokenSignedResponseAlg: form.accessTokenSignedResponseAlg || null }
+          : {}),
         // Empty clears it: the client is then no longer a resource server.
         resourceIdentifier: form.resourceIdentifier.trim() || null,
         baseUrl: form.baseUrl.trim() || null,
@@ -462,6 +494,27 @@ export default function ClientDetailPage() {
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
+              id="requirePushedAuthorizationRequests"
+              checked={form.requirePushedAuthorizationRequests}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  requirePushedAuthorizationRequests: e.target.checked,
+                })
+              }
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="requirePushedAuthorizationRequests"
+              className="text-sm font-medium text-muted"
+              title="The authorization endpoint serves this client only requests it pushed to the PAR endpoint (RFC 9126)."
+            >
+              Require Pushed Authorization Requests
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
               id="enabled"
               checked={form.enabled}
               onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
@@ -471,6 +524,35 @@ export default function ClientDetailPage() {
               Enabled
             </label>
           </div>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="requireDpopBoundTokens"
+              checked={form.requireDpopBoundTokens}
+              onChange={(e) =>
+                setForm({ ...form, requireDpopBoundTokens: e.target.checked })
+              }
+              aria-describedby="requireDpopBoundTokens-help"
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="requireDpopBoundTokens"
+              className="text-sm font-medium text-muted"
+            >
+              Require DPoP-bound tokens
+            </label>
+          </div>
+          <p
+            id="requireDpopBoundTokens-help"
+            className="mt-1 text-xs text-muted"
+          >
+            Every token request must carry a DPoP proof (RFC 9449), so each
+            access token is bound to the client’s key. Without this, a client
+            that sends a proof still gets a bound token.
+          </p>
         </div>
 
         <div>
@@ -569,6 +651,53 @@ export default function ClientDetailPage() {
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
+            Token Signing
+          </h3>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {(
+              [
+                ['idTokenSignedResponseAlg', 'ID token signing algorithm'],
+                ['accessTokenSignedResponseAlg', 'Access token signing algorithm'],
+              ] as const
+            ).map(([field, label]) => (
+              <div key={field}>
+                <label
+                  htmlFor={`field-client-${field}`}
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {label}
+                </label>
+                <select
+                  id={`field-client-${field}`}
+                  value={form[field]}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      [field]: e.target.value as SigningAlgorithm | '',
+                    })
+                  }
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                >
+                  <option value="">Realm default</option>
+                  {SIGNING_ALGORITHMS.map((alg) => (
+                    <option key={alg} value={alg}>
+                      {alg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            The ID token algorithm also signs this client&apos;s logout tokens
+            (id_token_signed_response_alg in dynamic registration). The realm
+            needs an active key of the algorithm (Signing keys tab). RS256 works
+            with every client library; EdDSA is not supported by some.
+          </p>
+        </div>
+
+        <div className="border-t border-line pt-4">
+          <h3 className="mb-3 text-sm font-semibold text-fg">
             Backchannel Logout
           </h3>
           <div>
@@ -623,6 +752,9 @@ export default function ClientDetailPage() {
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
             Failed to update client.
+            {serverMessage(updateMutation.error)
+              ? ` ${serverMessage(updateMutation.error)}`
+              : ''}
           </div>
         )}
 

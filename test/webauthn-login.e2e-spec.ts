@@ -335,7 +335,7 @@ describe('WebAuthn passwordless login (e2e)', () => {
       `/realms/${REALM}/login?${new URLSearchParams({ ...oauthBody, prompt: 'consent' }).toString()}`,
     );
     expect(page.text).toContain(
-      "['prompt', 'acr_values', 'claims', 'resource'].forEach",
+      "['prompt', 'acr_values', 'claims', 'resource', 'dpop_jkt'].forEach",
     );
     expect(page.text).toContain("body.rememberMe = 'true'");
   });

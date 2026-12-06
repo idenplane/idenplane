@@ -63,17 +63,17 @@ describe('SigningKeysPanel', () => {
     const user = userEvent.setup();
     render(<SigningKeysPanel realm={makeRealm({ name: 'acme' })} />);
     await screen.findByText('kid-old');
-    await user.click(screen.getByRole('button', { name: 'Rotate key' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate or add key' }));
     await user.click(screen.getByRole('button', { name: 'Rotate' }));
-    expect(await screen.findByText(/New signing key kid-new\. The previous key stays published/)).toBeInTheDocument();
-    expect(bodies).toEqual([{ retirePrevious: false }]);
+    expect(await screen.findByText(/New RS256 signing key kid-new\. A previous RS256 key stays published/)).toBeInTheDocument();
+    expect(bodies).toEqual([{ retirePrevious: false, algorithm: 'RS256' }]);
     expect(screen.getByText('kid-new')).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Rotate key' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate or add key' }));
     await user.click(screen.getByLabelText('Also retire the previous keys now'));
     await user.click(screen.getByRole('button', { name: 'Rotate and sign everyone out' }));
-    await screen.findAllByText(/New signing key kid-new/);
-    expect(bodies[1]).toEqual({ retirePrevious: true });
+    await screen.findAllByText(/New RS256 signing key kid-new/);
+    expect(bodies[1]).toEqual({ retirePrevious: true, algorithm: 'RS256' });
   });
 
   it('retires a previous key after confirming, and shows a refusal from the server', async () => {
@@ -93,5 +93,67 @@ describe('SigningKeysPanel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Retire' }));
     expect(await screen.findByText(/Key kid-old retired/)).toBeInTheDocument();
     expect(screen.queryByText('kid-old', { selector: 'td' })).toBeNull();
+  });
+
+  it('groups the keys by algorithm, each with its current key, and lets only a non-RS256 current key be retired', async () => {
+    const ec = { kid: 'kid-ec', algorithm: 'ES256', createdAt: '2026-12-01T10:00:00.000Z', current: true };
+    const ed = { kid: 'kid-ed', algorithm: 'EdDSA', createdAt: '2026-12-02T10:00:00.000Z', current: true };
+    server.use(http.get('/admin/realms/:name/keys', () => HttpResponse.json([ed, ec, current, previous])));
+    render(<SigningKeysPanel realm={makeRealm({ name: 'acme', defaultSigningAlg: 'ES256' })} />);
+    await screen.findByText('kid-ec');
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(rows.map((r) => within(r).getAllByRole('cell')[0]!.textContent)).toEqual([
+      'kid-new',
+      'kid-old',
+      'kid-ec',
+      'kid-ed',
+    ]);
+    expect(screen.getAllByText('Current')).toHaveLength(3);
+    expect(within(rows[0]!).queryByRole('button', { name: 'Retire' })).toBeNull();
+    expect(within(rows[2]!).getByRole('button', { name: 'Retire' })).toBeInTheDocument();
+    expect(within(rows[3]!).getByRole('button', { name: 'Retire' })).toBeInTheDocument();
+    expect(screen.getByText(/the realm default\s+\(ES256/)).toBeInTheDocument();
+  });
+
+  it('adds a key of the chosen algorithm', async () => {
+    const bodies: unknown[] = [];
+    const ec = { kid: 'kid-ec', algorithm: 'ES256', createdAt: '2026-12-01T10:00:00.000Z', current: true };
+    server.use(
+      http.get('/admin/realms/:name/keys', () => HttpResponse.json([current])),
+      http.post('/admin/realms/:name/keys/rotate', async ({ request }) => {
+        bodies.push(await request.json());
+        return HttpResponse.json({ current: 'kid-ec', retired: [], keys: [current, ec] });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<SigningKeysPanel realm={makeRealm({ name: 'acme' })} />);
+    await screen.findByText('kid-new');
+    await user.click(screen.getByRole('button', { name: 'Rotate or add key' }));
+    await user.selectOptions(screen.getByLabelText('Key algorithm'), 'ES256');
+    expect(screen.getByLabelText('Also retire the previous keys now').closest('label')).toHaveTextContent(
+      'Also retire the previous ES256 keys now',
+    );
+    await user.click(screen.getByRole('button', { name: 'Rotate' }));
+    expect(await screen.findByText(/New ES256 signing key kid-ec\./)).toBeInTheDocument();
+    expect(bodies).toEqual([{ retirePrevious: false, algorithm: 'ES256' }]);
+    expect(screen.getByText('kid-ec')).toBeInTheDocument();
+  });
+
+  it('warns that retiring the current ES256 key removes the algorithm, and shows the refusal', async () => {
+    const ec = { kid: 'kid-ec', algorithm: 'ES256', createdAt: '2026-12-01T10:00:00.000Z', current: true };
+    server.use(
+      http.get('/admin/realms/:name/keys', () => HttpResponse.json([current, ec])),
+      http.delete('/admin/realms/:name/keys/:kid', () =>
+        HttpResponse.json({ message: 'ES256 is the realm default signing algorithm' }, { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<SigningKeysPanel realm={makeRealm({ name: 'acme' })} />);
+    await screen.findByText('kid-ec');
+    await user.click(screen.getByRole('button', { name: 'Retire' }));
+    const dialog = screen.getByRole('alertdialog');
+    expect(within(dialog).getByText(/It is the current ES256 key/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Retire' }));
+    expect(await screen.findByText('ES256 is the realm default signing algorithm')).toBeInTheDocument();
   });
 });

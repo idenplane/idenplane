@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { Realm } from '../../types';
+import { SIGNING_ALGORITHMS, type Realm, type SigningAlgorithm } from '../../types';
 import { getSigningKeys, retireSigningKey, rotateSigningKey, type SigningKey } from '../../api/realms';
 import ConfirmDialog from '../ConfirmDialog';
 import { SuperAdminOnly } from '../PermissionGate';
@@ -33,11 +33,39 @@ function keyStatus(k: SigningKey) {
   );
 }
 
+const ALGORITHM_LABELS: Record<SigningAlgorithm, string> = {
+  RS256: 'RS256 (RSA): every client library',
+  ES256: 'ES256 (EC P-256): smaller, faster tokens',
+  EdDSA: 'EdDSA (Ed25519, RFC 8037): not supported by some libraries',
+};
+
+/** RS256 keys first, then ES256, then EdDSA; the server's order within each. */
+function byAlgorithm(keys: SigningKey[]): SigningKey[] {
+  const rank = (alg: string) => {
+    const i = (SIGNING_ALGORITHMS as readonly string[]).indexOf(alg);
+    return i === -1 ? SIGNING_ALGORITHMS.length : i;
+  };
+  return keys
+    .map((k, i) => ({ k, i }))
+    .sort((a, b) => rank(a.k.algorithm) - rank(b.k.algorithm) || a.i - b.i)
+    .map(({ k }) => k);
+}
+
+/**
+ * A key may be retired once it no longer signs. The current key of ES256 or
+ * EdDSA may be too, which removes the algorithm (the server refuses while the
+ * realm default or a client uses it); RS256 always keeps one, for SAML.
+ */
+function canRetire(k: SigningKey): boolean {
+  return !k.current || k.algorithm !== 'RS256';
+}
+
 /**
  * The realm's signing keys: the one that signs new tokens and SAML
  * responses, the previous ones a rotation left published (they keep
  * verifying what they signed until retired), and the next one the rotation
- * schedule published ahead of time. Super-admins rotate and retire.
+ * schedule published ahead of time. Each algorithm (RS256, ES256, EdDSA)
+ * has its own current key. Super-admins add, rotate and retire keys.
  */
 export default function SigningKeysPanel({ realm }: Props) {
   const queryClient = useQueryClient();
@@ -46,20 +74,22 @@ export default function SigningKeysPanel({ realm }: Props) {
 
   const [confirmRotate, setConfirmRotate] = useState(false);
   const [retirePrevious, setRetirePrevious] = useState(false);
+  const [algorithm, setAlgorithm] = useState<SigningAlgorithm>('RS256');
   const [toRetire, setToRetire] = useState<SigningKey | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const rotate = useMutation({
-    mutationFn: () => rotateSigningKey(realm.name, { retirePrevious }),
+    mutationFn: () => rotateSigningKey(realm.name, { retirePrevious, algorithm }),
     onSuccess: (r) => {
       queryClient.setQueryData(queryKey, r.keys);
       setNotice(
         r.retired.length
-          ? `New signing key ${r.current}. ${r.retired.length} previous key(s) retired: every earlier token stopped working.`
-          : `New signing key ${r.current}. The previous key stays published until you retire it.`,
+          ? `New ${algorithm} signing key ${r.current}. ${r.retired.length} previous ${algorithm} key(s) retired: every earlier token they signed stopped working.`
+          : `New ${algorithm} signing key ${r.current}. A previous ${algorithm} key stays published until you retire it.`,
       );
       setConfirmRotate(false);
       setRetirePrevious(false);
+      setAlgorithm('RS256');
     },
   });
 
@@ -78,14 +108,16 @@ export default function SigningKeysPanel({ realm }: Props) {
         <div>
           <h2 className="text-lg font-semibold text-fg">Signing keys</h2>
           <p className="mt-1 text-sm text-subtle">
-            Tokens, ID tokens and SAML responses are signed with the current key. After a rotation the previous key stays
+            Tokens, ID tokens and SAML responses are signed with the current key of their algorithm: the realm default
+            ({realm.defaultSigningAlg ?? 'RS256'}, set on the Tokens tab) unless a client chooses another. SAML always
+            uses RS256. After a rotation the previous key stays
             published in the realm&apos;s JWKS and SAML metadata, so what it signed keeps working until you retire it. Wait at
             least as long as the longest token lifetime before retiring it.
           </p>
         </div>
         <SuperAdminOnly>
           <Button onClick={() => setConfirmRotate(true)} disabled={rotate.isPending}>
-            Rotate key
+            Rotate or add key
           </Button>
         </SuperAdminOnly>
       </div>
@@ -107,14 +139,14 @@ export default function SigningKeysPanel({ realm }: Props) {
             </tr>
           </thead>
           <tbody>
-            {keys.map((k) => (
+            {byAlgorithm(keys).map((k) => (
               <tr key={k.kid} className="border-b border-line last:border-0">
                 <td className="py-2 font-mono text-xs text-fg">{k.kid}</td>
                 <td className="py-2 text-muted">{k.algorithm}</td>
                 <td className="py-2 text-muted">{new Date(k.createdAt).toLocaleString()}</td>
                 <td className="py-2">{keyStatus(k)}</td>
                 <td className="py-2 text-right">
-                  {!k.current && (
+                  {canRetire(k) && (
                     <SuperAdminOnly>
                       <Button variant="danger" size="sm" onClick={() => setToRetire(k)} disabled={retire.isPending}>
                         Retire
@@ -132,17 +164,38 @@ export default function SigningKeysPanel({ realm }: Props) {
 
       <ConfirmDialog
         isOpen={confirmRotate}
-        title="Rotate the signing key"
+        title="Rotate or add a signing key"
         confirmText={retirePrevious ? 'Rotate and sign everyone out' : 'Rotate'}
         confirmDisabled={rotate.isPending}
         onConfirm={() => rotate.mutate()}
         onCancel={() => {
           setConfirmRotate(false);
           setRetirePrevious(false);
+          setAlgorithm('RS256');
         }}
         message={
           <div className="space-y-3">
-            <p>A new key signs everything from now on. Tokens already issued keep working while the previous key is published.</p>
+            <div>
+              <label htmlFor="signing-key-algorithm" className="mb-1.5 block text-sm font-medium text-muted">
+                Key algorithm
+              </label>
+              <select
+                id="signing-key-algorithm"
+                value={algorithm}
+                onChange={(e) => setAlgorithm(e.target.value as SigningAlgorithm)}
+                className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+              >
+                {SIGNING_ALGORITHMS.map((alg) => (
+                  <option key={alg} value={alg}>
+                    {ALGORITHM_LABELS[alg]}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p>
+              A new {algorithm} key signs every {algorithm} token from now on (the first {algorithm} key, if the realm has
+              none yet). Tokens already issued keep working while the previous key is published.
+            </p>
             <label className="flex items-start gap-2">
               <input
                 type="checkbox"
@@ -151,7 +204,7 @@ export default function SigningKeysPanel({ realm }: Props) {
                 aria-label="Also retire the previous keys now"
               />
               <span>
-                Also retire the previous keys now. Use this if a key leaked: every token issued before stops working and
+                Also retire the previous {algorithm} keys now. Use this if a key leaked: every token issued before stops working and
                 everyone signs in again.
               </span>
             </label>
@@ -167,10 +220,18 @@ export default function SigningKeysPanel({ realm }: Props) {
         onConfirm={() => toRetire && retire.mutate(toRetire.kid)}
         onCancel={() => setToRetire(null)}
         message={
-          <p>
-            Key <span className="font-mono">{toRetire?.kid}</span> leaves the JWKS and SAML metadata, and every token it signed
-            stops working at once. This cannot be undone.
-          </p>
+          <div className="space-y-2">
+            <p>
+              Key <span className="font-mono">{toRetire?.kid}</span> leaves the JWKS and SAML metadata, and every token it
+              signed stops working at once. This cannot be undone.
+            </p>
+            {toRetire?.current && (
+              <p>
+                It is the current {toRetire.algorithm} key: the realm stops signing with {toRetire.algorithm}. The server
+                refuses this while the realm default or a client uses {toRetire.algorithm}.
+              </p>
+            )}
+          </div>
         }
       />
     </div>

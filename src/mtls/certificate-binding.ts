@@ -1,6 +1,8 @@
 import { HttpException, HttpStatus } from '@nestjs/common';
 import { timingSafeEqual } from 'node:crypto';
 import type { PresentedClientCertificate } from './client-certificate.source.js';
+import { boundDpopThumbprint } from '../dpop/dpop-proof.js';
+import { DpopTokenError } from '../dpop/dpop-binding.js';
 
 /** The `cnf` member RFC 8705 §3.1 defines for a certificate-bound token. */
 export const X5T_S256 = 'x5t#S256';
@@ -42,9 +44,11 @@ export class CertificateBindingError extends HttpException {
 }
 
 /**
- * The `x5t#S256` a token is bound to, `null` for an unbound token. Throws
- * {@link CertificateBindingError} (`malformed`) for a `cnf` this server does
- * not issue: a binding it cannot check is not a binding it may ignore.
+ * The `x5t#S256` a token is bound to, `null` for a token that is not
+ * certificate-bound (unbound, or only DPoP-bound: RFC 9449 §6.1 `jkt`).
+ * Throws {@link CertificateBindingError} (`malformed`) for a `cnf` this
+ * server does not issue: a binding it cannot check is not a binding it may
+ * ignore.
  */
 export function boundCertificateThumbprint(
   payload: Record<string, unknown>,
@@ -55,6 +59,9 @@ export function boundCertificateThumbprint(
     throw new CertificateBindingError('malformed');
   }
   const thumbprint = (cnf as Record<string, unknown>)[X5T_S256];
+  if (thumbprint === undefined && boundDpopThumbprint(payload) !== null) {
+    return null;
+  }
   if (typeof thumbprint !== 'string' || thumbprint === '') {
     throw new CertificateBindingError('malformed');
   }
@@ -77,12 +84,20 @@ function sameThumbprint(a: string, b: string): boolean {
  * token: an unbound token's request behaves exactly as without mTLS. A
  * certificate that cannot be read (a malformed proxy header) counts as none.
  *
- * Throws {@link CertificateBindingError}.
+ * A DPoP-bound token (RFC 9449, `cnf.jkt`) is refused unless the caller
+ * checked its DPoP proof (`options.dpopVerified`): an endpoint that takes no
+ * proofs never accepts one, as if it were a bearer token (§7.2).
+ *
+ * Throws {@link CertificateBindingError} or DpopTokenError.
  */
 export function assertCertificateBinding(
   payload: Record<string, unknown>,
   presented: PresentedCertificateInput,
+  options: { dpopVerified?: boolean } = {},
 ): void {
+  if (!options.dpopVerified && boundDpopThumbprint(payload) !== null) {
+    throw DpopTokenError.of('bound_as_bearer');
+  }
   const bound = boundCertificateThumbprint(payload);
   if (bound === null) return;
 

@@ -65,6 +65,7 @@ describe('ClientRegistrationService', () => {
       postLogoutRedirectUris: stored['postLogoutRedirectUris'] ?? [],
       grantTypes: stored['grantTypes'] ?? ['authorization_code'],
       tokenEndpointAuthMethod: stored['tokenEndpointAuthMethod'] ?? null,
+      idTokenSignedResponseAlg: stored['idTokenSignedResponseAlg'] ?? null,
       jwks: stored['jwks'] ?? null,
       jwksUri: stored['jwksUri'] ?? null,
       serviceAccountUserId: stored['serviceAccountUserId'] ?? null,
@@ -178,6 +179,38 @@ describe('ClientRegistrationService', () => {
   });
 
   describe('register', () => {
+    it('registers id_token_signed_response_alg when the realm has a key of it', async () => {
+      prisma['realmSigningKey'] = { count: jest.fn().mockResolvedValue(1) };
+      const res = await service.register(
+        realm,
+        { redirect_uris: [REDIRECT], id_token_signed_response_alg: 'EdDSA' },
+        withToken(),
+      );
+      expect(prisma['realmSigningKey'].count).toHaveBeenCalledWith({
+        where: { realmId: realm.id, algorithm: 'EdDSA', active: true },
+      });
+      expect(clients.create).toHaveBeenCalledWith(
+        realm,
+        expect.objectContaining({ idTokenSignedResponseAlg: 'EdDSA' }),
+      );
+      expect(res['id_token_signed_response_alg']).toBe('EdDSA');
+    });
+
+    it('refuses id_token_signed_response_alg without a key of it in the realm', async () => {
+      prisma['realmSigningKey'] = { count: jest.fn().mockResolvedValue(0) };
+      const err = await refusal(
+        service.register(
+          realm,
+          { redirect_uris: [REDIRECT], id_token_signed_response_alg: 'ES256' },
+          withToken(),
+        ),
+      );
+      expect(err.code).toBe('invalid_client_metadata');
+      expect(err.description).toMatch(/no active ES256 signing key/);
+      expect(clients.create).not.toHaveBeenCalled();
+      expect(iat.consume).not.toHaveBeenCalled();
+    });
+
     it('registers a client with an initial access token', async () => {
       const res = await service.register(
         realm,

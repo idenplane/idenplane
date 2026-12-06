@@ -372,11 +372,46 @@ The named options win over an `extraParams` entry of the same name. `extraParams
 
 In React, `useAuth().login({ uiLocales: 'ar' })` takes the same options, and `<AuthProvider uiLocales="ar">` sets the default.
 
+### Pushed authorization requests
+
+With pushed authorization requests (RFC 9126), `login()` first sends the authorization request to the server's PAR endpoint and then sends the browser to the authorization endpoint with only `client_id` and the `request_uri` it got back, so the request's parameters never appear in the browser's address bar. By default the SDK does this when discovery says the realm requires it (`require_pushed_authorization_requests`). Set `pushedAuthorizationRequests: true` for a client that requires it on its own, or to use it whenever the server offers it; `false` turns it off. The browser calls the PAR endpoint, so the app's origin must be one of the client's web origins.
+
+```typescript
+const idenplane = new IdenplaneClient({ /* ... */ pushedAuthorizationRequests: true });
+```
+
 ## Login transaction and logout behavior
 
 Tokens default to memory. Only the PKCE verifier and state are saved in tab-scoped `sessionStorage` during a login redirect. This transaction is isolated by server, realm, client, and callback URI, expires after ten minutes, and is removed after successful login or logout. Login fails before redirecting if the browser cannot save the transaction. Memory tokens are lost on a full page reload; persistent token storage remains an explicit opt-in.
 
 In a browser, `logout()` revokes the refresh token, clears local authentication, and navigates to the discovered OpenID Connect logout endpoint to end the browser SSO session. The ID token is sent as `id_token_hint`; access and refresh tokens are not placed in the navigation URL. Set `postLogoutRedirectUri` to a URI registered in the client's `postLogoutRedirectUris` to return to your application. Without an ID token the SDK omits the return URI. If discovery is unavailable, local logout still occurs but provider logout cannot be guaranteed. Server-side logout uses POST without browser navigation.
+
+## DPoP (sender-constrained tokens)
+
+With `dpop: true` the client creates an ECDSA P-256 key with Web Crypto whose private key is **non-extractable**: page script can sign with it but can never read it. Every token request (code exchange, refresh) and UserInfo call carries a `DPoP` proof ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)), and Idenplane binds the access token (and, for this public client, the refresh token) to the key. A token copied out of the page is refused anywhere without the key.
+
+```typescript
+const idenplane = new IdenplaneClient({
+  url: 'https://auth.example.com',
+  realm: 'my-realm',
+  clientId: 'my-spa',
+  redirectUri: 'https://app.example.com/callback',
+  dpop: true,
+});
+
+// Calling your own API with a bound token:
+const url = 'https://api.example.com/orders';
+const res = await fetch(url, {
+  headers: {
+    Authorization: `DPoP ${idenplane.getAccessToken()}`,
+    DPoP: (await idenplane.createDpopProof('GET', url))!,
+  },
+});
+```
+
+- The key is kept in IndexedDB when `storage` is `sessionStorage` or `localStorage` (the stored refresh token is bound to it), and in memory with the default `memory` storage. `logout()` discards it.
+- When the server asks for a nonce (`use_dpop_nonce`), the request is retried once with the `DPoP-Nonce` it sent.
+- UserInfo uses the `DPoP` scheme only for a token that is actually bound (`cnf.jkt`), so `dpop: true` also works against a server that issues Bearer tokens.
 
 ## SSR Compatibility
 
@@ -423,6 +458,8 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `postLogoutRedirectUri` | `string`                                         | —                                | URL to redirect after logout                                                                    |
 | `uiLocales`             | `string \| string[]`                             | —                                | Language(s) of the hosted login page, sent as `ui_locales` on every `login()`                   |
 | `useBrowserLocale`      | `boolean`                                        | `false`                          | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
+| `pushedAuthorizationRequests` | `boolean`                              | —                                | Push the authorization request (RFC 9126): `true` whenever offered, `false` never; unset, only when the realm requires it |
+| `dpop`                  | `boolean`                                        | `false`                          | Bind tokens to a non-extractable browser key with DPoP (RFC 9449); see [DPoP](#dpop-sender-constrained-tokens) |
 | `onLogin`               | `(tokens: TokenResponse) => void`                | —                                | Called on successful login                                                                      |
 | `onLogout`              | `() => void`                                     | —                                | Called on logout                                                                                |
 | `onError`               | `(error: Error) => void`                         | —                                | Called on error                                                                                 |
@@ -448,6 +485,8 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `getRealmRoles()`               | `string[]`                  | All realm roles for the current user                                   |
 | `getClientRoles(clientId)`      | `string[]`                  | All client roles for a specific client                                 |
 | `refreshTokens()`               | `Promise<TokenResponse>`    | Manually trigger a token refresh                                       |
+| `createDpopProof(method, url)`  | `Promise<string \| null>`   | A DPoP proof for calling your API with the current token (`dpop: true`) |
+| `getDpopThumbprint()`           | `Promise<string \| null>`   | The RFC 7638 thumbprint of the DPoP key (`cnf.jkt` of bound tokens)    |
 | `on(event, handler)`            | `() => void`                | Subscribe to SDK events — returns unsubscribe function                 |
 | `off(event, handler)`           | `void`                      | Unsubscribe from SDK events                                            |
 

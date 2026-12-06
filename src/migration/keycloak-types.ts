@@ -74,7 +74,7 @@ export interface KeycloakClient {
   frontchannelLogout?: boolean;
   /** `client-secret` (default), `client-jwt`, `client-secret-jwt`, `client-x509`. */
   clientAuthenticatorType?: string;
-  /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`. */
+  /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`, `dpop.bound.access.tokens`. */
   attributes?: Record<string, string>;
   defaultClientScopes?: string[];
   optionalClientScopes?: string[];
@@ -186,6 +186,8 @@ export interface KeycloakRealmExport {
   enabled?: boolean;
   registrationAllowed?: boolean;
   accessTokenLifespan?: number;
+  /** The algorithm of the realm's tokens, e.g. RS256, ES256, EdDSA, PS256. */
+  defaultSignatureAlgorithm?: string;
   ssoSessionMaxLifespan?: number;
   ssoSessionIdleTimeout?: number;
   /** Whether the login page offers "remember me". */
@@ -196,6 +198,10 @@ export interface KeycloakRealmExport {
   ssoSessionIdleTimeoutRememberMe?: number;
   refreshTokenMaxReuse?: number;
   offlineSessionMaxLifespan?: number;
+  /** How long a pushed authorization request_uri is valid, in seconds. */
+  parRequestUriLifespan?: number | string;
+  /** Realm attributes, e.g. `parRequestUriLifespan`, as strings. */
+  attributes?: Record<string, string>;
   smtpServer?: KeycloakSmtpServer;
   passwordPolicy?: string;
   bruteForceProtected?: boolean;

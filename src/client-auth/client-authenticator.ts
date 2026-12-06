@@ -449,16 +449,25 @@ export class ClientAuthenticator {
   /**
    * The `aud` values a client assertion may carry: the token endpoint
    * (OIDC Core §9), also under MTLS_BASE_URL, and the issuer, which many
-   * libraries send instead (and RFC 7523 §3 allows).
+   * libraries send instead (and RFC 7523 §3 allows). The pushed
+   * authorization request endpoint too, as RFC 9126 §2 requires.
    */
   private assertionAudiences(realm: ClientAuthInput['realm']): string[] {
     if (!realm.name) return [];
     const path = `/realms/${realm.name}`;
     const token = '/protocol/openid-connect/token';
+    const par = '/protocol/openid-connect/ext/par/request';
     const base = process.env['BASE_URL'] ?? 'http://localhost:3000';
-    const audiences = [`${base}${path}`, `${base}${path}${token}`];
+    const audiences = [
+      `${base}${path}`,
+      `${base}${path}${token}`,
+      `${base}${path}${par}`,
+    ];
     if (this.mtls.baseUrl) {
-      audiences.push(`${this.mtls.baseUrl}${path}${token}`);
+      audiences.push(
+        `${this.mtls.baseUrl}${path}${token}`,
+        `${this.mtls.baseUrl}${path}${par}`,
+      );
     }
     return audiences;
   }

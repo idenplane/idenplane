@@ -7,14 +7,27 @@ import type {
   TokenResponse,
   UserInfo,
 } from './types.js';
-import { generateCodeChallenge, generateCodeVerifier, generateState } from './pkce.js';
+import {
+  generateCodeChallenge,
+  generateCodeVerifier,
+  generateState,
+} from './pkce.js';
 import { getRolesFromToken, isTokenExpired, parseJwt } from './token.js';
 import { createStorage, type TokenStorage } from './storage.js';
-import { saveLoginTransaction, readLoginTransaction, clearLoginTransaction } from './login-transaction.js';
+import {
+  saveLoginTransaction,
+  readLoginTransaction,
+  clearLoginTransaction,
+} from './login-transaction.js';
 import { EventEmitter } from './events.js';
 import { DiscoveryClient } from './discovery.js';
 import { TokenRefresher } from './token-refresh.js';
-import { applyAuthorizationParams, assertNoProtectedParams, browserLocales } from './authorization-params.js';
+import {
+  applyAuthorizationParams,
+  assertNoProtectedParams,
+  browserLocales,
+} from './authorization-params.js';
+import { DpopSigner, defaultDpopKeyStore } from './dpop.js';
 
 const DEFAULT_SCOPES = ['openid', 'profile', 'email'];
 const DEFAULT_REFRESH_BUFFER = 30; // seconds before expiry to trigger refresh
@@ -27,7 +40,10 @@ const DEFAULT_REFRESH_BUFFER = 30; // seconds before expiry to trigger refresh
  * `allowInsecureHttp: true` if plaintext HTTP is genuinely intended (e.g. an
  * internal network).
  */
-function assertSecureServerUrl(url: string, allowInsecureHttp: boolean | undefined): void {
+function assertSecureServerUrl(
+  url: string,
+  allowInsecureHttp: boolean | undefined,
+): void {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -37,14 +53,18 @@ function assertSecureServerUrl(url: string, allowInsecureHttp: boolean | undefin
   if (parsed.protocol === 'https:') return;
   if (parsed.protocol === 'http:') {
     const isLoopback =
-      parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1';
+      parsed.hostname === 'localhost' ||
+      parsed.hostname === '127.0.0.1' ||
+      parsed.hostname === '::1';
     if (isLoopback || allowInsecureHttp) return;
     throw new Error(
       `Idenplane: refusing insecure "http://" server URL "${url}". ` +
         `Use "https://", or pass allowInsecureHttp: true if this is intentional.`,
     );
   }
-  throw new Error(`Idenplane: server URL must use "https://" (got "${parsed.protocol}//" in "${url}")`);
+  throw new Error(
+    `Idenplane: server URL must use "https://" (got "${parsed.protocol}//" in "${url}")`,
+  );
 }
 
 /**
@@ -103,6 +123,7 @@ export class IdenplaneClient {
     postLogoutRedirectUri?: string;
     uiLocales?: string | string[];
     useBrowserLocale: boolean;
+    pushedAuthorizationRequests?: boolean;
     onLogin?: (tokens: TokenResponse) => void;
     onLogout?: () => void;
     onError?: (error: Error) => void;
@@ -110,6 +131,8 @@ export class IdenplaneClient {
   };
 
   private storage: TokenStorage;
+  /** RFC 9449: set when `dpop` is on; signs a proof for every token and UserInfo request. */
+  private readonly dpop: DpopSigner | null;
   private events = new EventEmitter<IdenplaneEventMap>();
   private discoveryClient: DiscoveryClient;
   private tokenRefresher: TokenRefresher;
@@ -117,7 +140,8 @@ export class IdenplaneClient {
   // Keyed by the raw token string, so a token change (refresh, login, logout)
   // naturally invalidates the cache without needing to hook into every
   // storage mutation site.
-  private cachedTokenClaims: { token: string; claims: TokenClaims } | null = null;
+  private cachedTokenClaims: { token: string; claims: TokenClaims } | null =
+    null;
   private initialized = false;
   // Bug #4 fix: guard against concurrent calls to init() (e.g. React StrictMode
   // double-mount, multiple components calling init simultaneously).
@@ -140,6 +164,7 @@ export class IdenplaneClient {
       postLogoutRedirectUri: config.postLogoutRedirectUri,
       uiLocales: config.uiLocales,
       useBrowserLocale: config.useBrowserLocale ?? false,
+      pushedAuthorizationRequests: config.pushedAuthorizationRequests,
       onLogin: config.onLogin,
       onLogout: config.onLogout,
       onError: config.onError,
@@ -149,8 +174,16 @@ export class IdenplaneClient {
     // sessionStorage/localStorage are accessible to any JS on the page.
     // Users can opt-in to persistent storage if they accept the risk.
     this.storage = createStorage(config.storage ?? 'memory');
+    this.dpop = config.dpop
+      ? new DpopSigner(
+          defaultDpopKeyStore(config.storage ?? 'memory', `${this.config.url}|${config.realm}|${config.clientId}`),
+        )
+      : null;
 
-    this.discoveryClient = new DiscoveryClient(this.config.url, this.config.realm);
+    this.discoveryClient = new DiscoveryClient(
+      this.config.url,
+      this.config.realm,
+    );
     this.tokenRefresher = new TokenRefresher({
       storage: this.storage,
       events: this.events,
@@ -164,6 +197,7 @@ export class IdenplaneClient {
       refreshStrategy: this.config.refreshStrategy,
       refreshBuffer: this.config.refreshBuffer,
       autoRefresh: this.config.autoRefresh,
+      tokenFetch: (url, init) => this.tokenFetch(url, init),
     });
 
     // Wire up callback-style config options to the event system
@@ -234,7 +268,10 @@ export class IdenplaneClient {
     }
 
     // Attempt silent auth if strategy is 'silent'
-    if (this.config.refreshStrategy === 'silent' && typeof window !== 'undefined') {
+    if (
+      this.config.refreshStrategy === 'silent' &&
+      typeof window !== 'undefined'
+    ) {
       try {
         const silentSuccess = await this.tokenRefresher.silentAuthenticate();
         this.initialized = true;
@@ -292,7 +329,59 @@ export class IdenplaneClient {
         (this.config.useBrowserLocale ? browserLocales() : undefined),
     });
 
+    const parEndpoint = config.pushed_authorization_request_endpoint;
+    const usePar =
+      !!parEndpoint &&
+      (this.config.pushedAuthorizationRequests ??
+        config.require_pushed_authorization_requests === true);
+    if (usePar) {
+      window.location.href = await this.pushAuthorizationRequest(
+        parEndpoint,
+        config.authorization_endpoint,
+        params,
+      );
+      return;
+    }
+
     window.location.href = `${config.authorization_endpoint}?${params.toString()}`;
+  }
+
+  /**
+   * RFC 9126: pushes the authorization request (this public client
+   * authenticates with its client_id alone) and returns the authorization
+   * URL carrying only client_id and the request_uri it got back.
+   */
+  private async pushAuthorizationRequest(
+    parEndpoint: string,
+    authorizationEndpoint: string,
+    params: URLSearchParams,
+  ): Promise<string> {
+    const response = await fetch(parEndpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
+    const body = (await response.json().catch(() => ({}))) as {
+      request_uri?: unknown;
+      error?: unknown;
+      error_description?: unknown;
+    };
+    if (!response.ok || typeof body.request_uri !== 'string') {
+      const reason =
+        typeof body.error === 'string' ? body.error : `HTTP ${response.status}`;
+      const detail =
+        typeof body.error_description === 'string'
+          ? `: ${body.error_description}`
+          : '';
+      throw new Error(
+        `Pushed authorization request failed (${reason})${detail}`,
+      );
+    }
+    const query = new URLSearchParams({
+      client_id: this.config.clientId,
+      request_uri: body.request_uri,
+    });
+    return `${authorizationEndpoint}?${query.toString()}`;
   }
 
   /**
@@ -312,7 +401,8 @@ export class IdenplaneClient {
   }
 
   private async _handleCallback(url?: string): Promise<boolean> {
-    const currentUrl = url ?? (typeof window !== 'undefined' ? window.location.href : '');
+    const currentUrl =
+      url ?? (typeof window !== 'undefined' ? window.location.href : '');
     const params = new URL(currentUrl).searchParams;
     const code = params.get('code');
     const state = params.get('state');
@@ -332,7 +422,10 @@ export class IdenplaneClient {
     const transaction = readLoginTransaction(this.config, this.storage);
     const storedState = transaction?.state;
     if (!storedState || state !== storedState) {
-      this.events.emit('error', new Error('State mismatch — possible CSRF attack'));
+      this.events.emit(
+        'error',
+        new Error('State mismatch — possible CSRF attack'),
+      );
       return false;
     }
 
@@ -351,14 +444,16 @@ export class IdenplaneClient {
       code_verifier: verifier,
     });
 
-    const response = await fetch(config.token_endpoint, {
+    const response = await this.tokenFetch(config.token_endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
     });
 
     if (!response.ok) {
-      const err = await response.json().catch(() => ({ error: 'token_exchange_failed' }));
+      const err = await response
+        .json()
+        .catch(() => ({ error: 'token_exchange_failed' }));
       this.events.emit('error', new Error(err.error_description ?? err.error));
       return false;
     }
@@ -401,7 +496,10 @@ export class IdenplaneClient {
           if (idToken) url.searchParams.set('id_token_hint', idToken);
           // The provider validates this URI against the client's registration.
           if (idToken && this.config.postLogoutRedirectUri) {
-            url.searchParams.set('post_logout_redirect_uri', this.config.postLogoutRedirectUri);
+            url.searchParams.set(
+              'post_logout_redirect_uri',
+              this.config.postLogoutRedirectUri,
+            );
           }
           browserLogoutUrl = url.toString();
         }
@@ -427,6 +525,7 @@ export class IdenplaneClient {
       // Denied browser transaction storage must not prevent local logout.
     }
     this.clearTokens();
+    await this.dpop?.reset();
     this.events.emit('logout');
 
     if (typeof window !== 'undefined') {
@@ -503,9 +602,14 @@ export class IdenplaneClient {
     if (!token) return null;
 
     const config = await this.getOidcConfig();
-    const response = await fetch(config.userinfo_endpoint, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    // A DPoP-bound token (cnf.jkt) goes with the DPoP scheme and a proof; a
+    // Bearer token (a server that did not bind it) stays Bearer.
+    const response =
+      this.dpop && this.isDpopBound(token)
+        ? await this.dpop.fetch(config.userinfo_endpoint, {}, token)
+        : await fetch(config.userinfo_endpoint, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
 
     if (!response.ok) return null;
 
@@ -563,7 +667,10 @@ export class IdenplaneClient {
    * Checks both realm roles and client roles for the configured clientId.
    */
   hasPermission(permission: string): boolean {
-    return this.hasRealmRole(permission) || this.hasClientRole(this.config.clientId, permission);
+    return (
+      this.hasRealmRole(permission) ||
+      this.hasClientRole(this.config.clientId, permission)
+    );
   }
 
   // ── Token Refresh ───────────────────────────────────────────────
@@ -581,7 +688,9 @@ export class IdenplaneClient {
   /** Subscribe to an event. Returns an unsubscribe function. */
   on<K extends keyof IdenplaneEventMap>(
     event: K,
-    handler: IdenplaneEventMap[K] extends void ? () => void : (data: IdenplaneEventMap[K]) => void,
+    handler: IdenplaneEventMap[K] extends void
+      ? () => void
+      : (data: IdenplaneEventMap[K]) => void,
   ): () => void {
     this.events.on(event, handler);
     return () => this.events.off(event, handler);
@@ -590,7 +699,9 @@ export class IdenplaneClient {
   /** Unsubscribe from an event. */
   off<K extends keyof IdenplaneEventMap>(
     event: K,
-    handler: IdenplaneEventMap[K] extends void ? () => void : (data: IdenplaneEventMap[K]) => void,
+    handler: IdenplaneEventMap[K] extends void
+      ? () => void
+      : (data: IdenplaneEventMap[K]) => void,
   ): void {
     this.events.off(event, handler);
   }
@@ -627,7 +738,40 @@ export class IdenplaneClient {
     };
   }
 
+  // ── DPoP (RFC 9449) ─────────────────────────────────────────────
+
+  /**
+   * A DPoP proof for calling your own API with the current access token
+   * (`Authorization: DPoP <token>` plus this as the `DPoP` header). Null
+   * when `dpop` is off or there is no access token.
+   */
+  async createDpopProof(method: string, url: string): Promise<string | null> {
+    const token = this.getAccessToken();
+    if (!this.dpop || !token) return null;
+    return this.dpop.proof(method, url, token);
+  }
+
+  /** The RFC 7638 thumbprint of the DPoP key, or null when `dpop` is off. */
+  async getDpopThumbprint(): Promise<string | null> {
+    return this.dpop ? this.dpop.thumbprint() : null;
+  }
+
   // ── Internal ────────────────────────────────────────────────────
+
+  /** A token endpoint request: with a DPoP proof when `dpop` is on. */
+  private tokenFetch(url: string, init: RequestInit): Promise<Response> {
+    return this.dpop ? this.dpop.fetch(url, init) : fetch(url, init);
+  }
+
+  private isDpopBound(token: string): boolean {
+    try {
+      const cnf = (parseJwt(token) as { cnf?: { jkt?: unknown } }).cnf;
+      return typeof cnf?.jkt === 'string';
+    } catch {
+      return false;
+    }
+  }
+
 
   private async getOidcConfig(): Promise<OpenIDConfiguration> {
     return this.discoveryClient.getConfig();

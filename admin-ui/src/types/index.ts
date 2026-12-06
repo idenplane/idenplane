@@ -109,6 +109,8 @@ export interface Realm {
   signingKeyPrePublishHours?: number;
   /** A replaced key stays published this many days (0 = automatic). */
   signingKeyRetainDays?: number;
+  /** The algorithm tokens are signed with unless a client chooses another. Default RS256. */
+  defaultSigningAlg?: SigningAlgorithm;
   /** Dynamic client registration (RFC 7591/7592); off by default. */
   clientRegistrationEnabled?: boolean;
   /** Registration without an initial access token. */
@@ -121,11 +123,17 @@ export interface Realm {
   clientRegistrationScopes?: string[];
   /** Registration policy: token endpoint auth methods a registered client may use. */
   clientRegistrationAuthMethods?: string[];
+  /** RFC 9126: every client must use pushed authorization requests. */
+  requirePushedAuthorizationRequests?: boolean;
+  /** How long a pushed request_uri is valid, in seconds (10 to 600). */
+  parRequestUriLifespan?: number;
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
   ssoSessionMaxLifespanRememberMe?: number;
   ssoSessionIdleTimeoutRememberMe?: number;
+  /** RFC 9449 §8: the token endpoint asks for a server-provided DPoP nonce. */
+  dpopNonceRequired?: boolean;
   adaptiveAuthEnabled?: boolean;
   riskThresholdStepUp?: number;
   riskThresholdBlock?: number;
@@ -200,6 +208,10 @@ export type TokenEndpointAuthMethod =
 
 export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
 
+/** The algorithms a realm can sign tokens with: RSA, EC P-256 and Ed25519 (RFC 8037). */
+export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'] as const;
+export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
+
 export interface Client {
   id: string;
   realmId: string;
@@ -219,8 +231,14 @@ export interface Client {
   webOrigins: string[];
   grantTypes: string[];
   requireConsent: boolean;
+  /** RFC 9126: the client must use pushed authorization requests. */
+  requirePushedAuthorizationRequests?: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
+  /** The algorithm of this client's ID tokens (and logout tokens); null = the realm default. */
+  idTokenSignedResponseAlg?: SigningAlgorithm | null;
+  /** The algorithm of this client's access tokens; null = the realm default. */
+  accessTokenSignedResponseAlg?: SigningAlgorithm | null;
   /**
    * Set on a resource server (an API): its RFC 8707 resource identifier. A
    * token requested with `resource` set to it has it as its `aud`.
@@ -247,6 +265,11 @@ export interface Client {
   tokenExchangeAudiences?: string[];
   /** Registered through dynamic client registration (RFC 7591). */
   dynamicallyRegistered?: boolean;
+  /**
+   * RFC 9449 §5.2: every token request must carry a DPoP proof, so all
+   * access tokens are DPoP-bound. Off by default.
+   */
+  requireDpopBoundTokens?: boolean;
   createdAt: string;
   updatedAt: string;
 }

@@ -229,9 +229,17 @@ describe('Auth-flow bindings (e2e)', () => {
       const again = await key(api().get(`${base}/bindings`)).expect(200);
       expect(again.body).toEqual(res.body);
 
-      const events = await ctx.prisma.adminEvent.findMany({
-        where: { realm: { name: REALM }, resourcePath: `${base}/bindings` },
-      });
+      // The controller records the event after the response (not awaited),
+      // so it may not be in the database yet when the response arrives.
+      const where = {
+        realm: { name: REALM },
+        resourcePath: `${base}/bindings`,
+      };
+      let events = await ctx.prisma.adminEvent.findMany({ where });
+      for (let i = 0; i < 50 && events.length === 0; i++) {
+        await new Promise((r) => setTimeout(r, 50));
+        events = await ctx.prisma.adminEvent.findMany({ where });
+      }
       expect(events).toHaveLength(1);
       expect(events[0]).toMatchObject({
         operationType: 'UPDATE',

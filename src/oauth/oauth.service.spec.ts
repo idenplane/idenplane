@@ -261,6 +261,80 @@ describe('OAuthService', () => {
     });
   });
 
+  describe('authorizeWithUser where PAR is required (RFC 9126)', () => {
+    const parClient = {
+      ...mockClient,
+      requirePushedAuthorizationRequests: true,
+    } as Client;
+
+    it('issues a code only against the grant a used request_uri left', async () => {
+      const par = { redeemGrant: jest.fn().mockResolvedValue(true) };
+      service = new OAuthService(
+        prisma as any,
+        mockScopesService as any,
+        undefined,
+        par as any,
+      );
+      prisma.client.findUnique.mockResolvedValue(parClient);
+      prisma.authorizationCode.create.mockResolvedValue({});
+
+      await service.authorizeWithUser(mockRealm, mockUser, validParams);
+
+      expect(par.redeemGrant).toHaveBeenCalledWith(mockRealm, validParams);
+      expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
+    });
+
+    it('issues none without that grant', async () => {
+      const par = { redeemGrant: jest.fn().mockResolvedValue(false) };
+      service = new OAuthService(
+        prisma as any,
+        mockScopesService as any,
+        undefined,
+        par as any,
+      );
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+
+      await expect(
+        service.authorizeWithUser(
+          { ...mockRealm, requirePushedAuthorizationRequests: true },
+          mockUser,
+          validParams,
+        ),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.authorizationCode.create).not.toHaveBeenCalled();
+    });
+
+    it('issues none when the PAR store is missing (fails closed)', async () => {
+      prisma.client.findUnique.mockResolvedValue(parClient);
+
+      await expect(
+        service.authorizeWithUser(mockRealm, mockUser, validParams),
+      ).rejects.toThrow(BadRequestException);
+    });
+  });
+
+  describe('validateAuthRequest error codes', () => {
+    it.each([
+      [{ response_type: 'token' }, 'unsupported_response_type'],
+      [{ redirect_uri: 'https://evil.example/cb' }, 'invalid_request'],
+    ])('%p is %s', async (override, code) => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      await expect(
+        service.validateAuthRequest(mockRealm, { ...validParams, ...override }),
+      ).rejects.toMatchObject({ oauthError: code });
+    });
+
+    it('a client without the code grant is unauthorized_client', async () => {
+      prisma.client.findUnique.mockResolvedValue({
+        ...mockClient,
+        grantTypes: ['client_credentials'],
+      });
+      await expect(
+        service.validateAuthRequest(mockRealm, validParams),
+      ).rejects.toMatchObject({ oauthError: 'unauthorized_client' });
+    });
+  });
+
   describe('authorizeWithUser', () => {
     it('should generate an authorization code and return a redirect URL', async () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);

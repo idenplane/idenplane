@@ -28,6 +28,15 @@ import { SmsProviderType } from '../../sms/dto/sms-config.dto.js';
 import { RealmSmsProviderConfigDto } from './sms-config.dto.js';
 import { CAPTCHA_PROVIDERS } from '../../captcha/captcha-config.js';
 import {
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../../crypto/signing-algorithms.js';
+import {
+  PAR_DEFAULT_LIFESPAN,
+  PAR_MAX_LIFESPAN,
+  PAR_MIN_LIFESPAN,
+} from '../../oauth/par.service.js';
+import {
   MAX_PRE_PUBLISH_HOURS,
   MAX_RETAIN_DAYS,
   MAX_ROTATION_DAYS,
@@ -941,6 +950,16 @@ export class CreateRealmDto {
   @Max(MAX_RETAIN_DAYS)
   signingKeyRetainDays?: number;
 
+  @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    default: 'RS256',
+    description:
+      "The JWS algorithm of the realm's tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  defaultSigningAlg?: SigningAlgorithm;
+
   // Dynamic client registration (client-registration/)
   @ApiPropertyOptional({
     default: false,
@@ -1014,6 +1033,29 @@ export class CreateRealmDto {
   @IsIn(REGISTRATION_AUTH_METHODS, { each: true })
   clientRegistrationAuthMethods?: string[];
 
+  // Pushed authorization requests (RFC 9126)
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requirePushedAuthorizationRequests?: boolean;
+
+  @ApiPropertyOptional({
+    default: PAR_DEFAULT_LIFESPAN,
+    minimum: PAR_MIN_LIFESPAN,
+    maximum: PAR_MAX_LIFESPAN,
+    description:
+      'How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(PAR_MIN_LIFESPAN)
+  @Max(PAR_MAX_LIFESPAN)
+  parRequestUriLifespan?: number;
+
   // User lifecycle
   @ApiPropertyOptional({
     default: 14,
@@ -1043,4 +1085,14 @@ export class CreateRealmDto {
   @IsOptional()
   @IsBoolean()
   mtlsTrustGlobalAnchors?: boolean;
+
+  // RFC 9449 §8 DPoP server nonces
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  dpopNonceRequired?: boolean;
 }

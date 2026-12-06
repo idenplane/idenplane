@@ -174,6 +174,63 @@ describe('KeycloakImporterService', () => {
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
     });
 
+    it('gives the realm new signing keys and carries ES256 and EdDSA settings over', async () => {
+      prisma.realmSigningKey = {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { algorithm: 'RS256' },
+            { algorithm: 'ES256' },
+            { algorithm: 'EdDSA' },
+          ]),
+      };
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          defaultSignatureAlgorithm: 'ES256',
+          clients: [
+            {
+              clientId: 'my-app',
+              publicClient: true,
+              redirectUris: ['http://localhost:3000/callback'],
+              standardFlowEnabled: true,
+              attributes: {
+                'id.token.signed.response.alg': 'EdDSA',
+                'access.token.signed.response.alg': 'PS256',
+              },
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      const realmData = prisma.realm.create.mock.calls[0][0].data;
+      expect(realmData.defaultSigningAlg).toBe('ES256');
+      expect(
+        realmData.signingKeys.create.map(
+          (k: { algorithm: string }) => k.algorithm,
+        ),
+      ).toEqual(['RS256', 'ES256', 'EdDSA']);
+      // Encrypted at rest, like every signing key.
+      for (const key of realmData.signingKeys.create) {
+        expect(key.privateKey).toMatch(/^sealed:/);
+      }
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'my-app',
+            idTokenSignedResponseAlg: 'EdDSA',
+          }),
+        }),
+      );
+      expect(
+        prisma.client.create.mock.calls[0][0].data.accessTokenSignedResponseAlg,
+      ).toBeUndefined();
+      expect(report.warnings).toContainEqual({
+        entity: 'client',
+        message: expect.stringMatching(/PS256/),
+      });
+    });
+
     it('should create realm with mapped settings', async () => {
       const report = await service.importRealm(mockKeycloakExport, {
         dryRun: false,
@@ -322,6 +379,7 @@ describe('KeycloakImporterService', () => {
             webAuthnMfaEnabled: true,
             webAuthnUserVerificationRequired: true,
             emailMfaEnabled: false,
+            mfaRequired: true,
           }),
         }),
       );
@@ -342,6 +400,7 @@ describe('KeycloakImporterService', () => {
         expect.objectContaining({
           webAuthnMfaEnabled: false,
           emailMfaEnabled: false,
+          mfaRequired: false,
         }),
       );
       expect(data).not.toHaveProperty('webAuthnEnabled');
@@ -480,6 +539,62 @@ describe('KeycloakImporterService', () => {
           }),
         }),
       );
+    });
+
+    it("maps a client's require.pushed.authorization.requests", async () => {
+      await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'par-app',
+              enabled: true,
+              publicClient: true,
+              redirectUris: ['https://par-app.example.com/cb'],
+              attributes: { 'require.pushed.authorization.requests': 'true' },
+            },
+            { clientId: 'plain-app', enabled: true, publicClient: true },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'par-app',
+            requirePushedAuthorizationRequests: true,
+          }),
+        }),
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'plain-app',
+            requirePushedAuthorizationRequests: false,
+          }),
+        }),
+      );
+    });
+
+    it("maps the realm's parRequestUriLifespan, within 10 to 600 seconds", async () => {
+      const imported = async (extra: object) => {
+        await service.importRealm(
+          { ...mockKeycloakExport, ...extra },
+          { dryRun: false },
+        );
+        return (prisma.realm.create.mock.calls.at(-1)![0] as any).data;
+      };
+      expect(
+        (await imported({ attributes: { parRequestUriLifespan: '90' } }))
+          .parRequestUriLifespan,
+      ).toBe(90);
+      expect(
+        (await imported({ parRequestUriLifespan: 3600 })).parRequestUriLifespan,
+      ).toBe(600);
+      expect(await imported({})).not.toHaveProperty('parRequestUriLifespan');
+      expect(
+        await imported({ attributes: { parRequestUriLifespan: 'soon' } }),
+      ).not.toHaveProperty('parRequestUriLifespan');
     });
 
     it('imports a Signed JWT (client-jwt) client as private_key_jwt, without its secret', async () => {
