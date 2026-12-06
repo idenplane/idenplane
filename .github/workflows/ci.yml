@@ -340,8 +340,8 @@ jobs:
       DEMO_MODE: 'true'
       ADMIN_USER: admin
       ADMIN_PASSWORD: e2e-test-admin-password
-      # Every spec signs in once; the default per-IP admin sign-in limit (5 a
-      # minute, src/rate-limit/rate-limit.service.ts) would refuse the sixth.
+      # Every Playwright test signs in; the default 5 admin sign-ins per
+      # minute per IP would throttle the later tests of the suite.
       ADMIN_IP_RL_PER_MINUTE: '60'
 
     steps:
