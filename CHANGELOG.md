@@ -9,9 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.30.0] - 2026-12-07
 
-- **`/admin/...` responses no longer carry `Deprecation` or `Sunset`.** Nothing to change in scripts or clients. A monitor or client that alerted on, or planned around, those headers stops seeing them; the 2028 sunset no longer applies.
+The admin console can be used in Arabic, right to left, as well as English: a language menu in the header and on the login page switches at once, and every page of the console is translated. The admin API stops sending `Deprecation` and `Sunset` headers: `/admin/...` is the admin API until 1.0. Creating a non-human identity no longer offers a Bot type the server does not have. No database migration: read _Before you upgrade_.
 
 ### Added
 
@@ -30,6 +30,11 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - **Creating a non-human identity of type Bot failed.** The admin console offered a Bot type that the server does not have, so the create page answered `400`. It now offers Service (`SERVICE`), the server's own type, and the identity list, detail page and analytics show identities of that type, which the API could already create. Nothing changes on the server.
+
+### Before you upgrade
+
+- **No database migration.** 0.30.0 adds no migration; the schema is the one 0.29.0 left.
+- **`/admin/...` responses no longer carry `Deprecation` or `Sunset`.** Nothing to change in scripts or clients. A monitor or client that alerted on, or planned around, those headers stops seeing them; the 2028 sunset no longer applies.
 
 ## [0.29.0] - 2026-12-06
 
@@ -1801,7 +1806,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/idenplane/idenplane/releases/tag/v0.30.0
 [0.29.0]: https://github.com/idenplane/idenplane/releases/tag/v0.29.0
 [0.28.0]: https://github.com/idenplane/idenplane/releases/tag/v0.28.0
 [0.27.0]: https://github.com/idenplane/idenplane/releases/tag/v0.27.0
