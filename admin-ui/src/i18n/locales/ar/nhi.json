@@ -139,7 +139,7 @@
   "credentialForm.anyAlgorithm": "أيٌّ من RS256 أو PS256 أو ES256",
   "credentialForm.issuer": "جهة الإصدار (iss، اختياري)",
   "credentialForm.issuerPlaceholder": "الافتراضي: معرّف الهوية",
-  "credentialForm.audience": "الجمهور (aud، اختياري)",
+  "credentialForm.audience": "الجهة المستهدفة (aud، اختياري)",
   "credentialForm.audiencePlaceholder": "الافتراضي: جهة إصدار المجال أو نقطة نهاية الرموز",
   "credentialForm.subject": "الموضوع (sub، اختياري)",
   "credentialForm.subjectPlaceholder": "مثال: system:serviceaccount:<namespace>:<name>",
