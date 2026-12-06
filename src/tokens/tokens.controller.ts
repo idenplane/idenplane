@@ -35,6 +35,7 @@ import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { nhiIdentityIdOfSubject } from '../nhi/nhi-token-grants.js';
 import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
+import { DPOP_HEADER } from '../dpop/dpop-proof.js';
 
 /**
  * The `error_description` introspection and revocation have always sent for
@@ -51,13 +52,21 @@ const CLIENT_AUTH_DESCRIPTIONS: Partial<Record<ClientAuthFailure, string>> = {
 };
 
 /**
- * The access token of a UserInfo request: `Authorization: Bearer` (any case,
- * RFC 7235) or the form parameter, but not both (RFC 6750 §2).
+ * The access token of a UserInfo request and how it was sent:
+ * `Authorization: Bearer` or `Authorization: DPoP` (RFC 9449 §7.1; schemes
+ * in any case, RFC 7235), or the form parameter (Bearer, RFC 6750 §2.2),
+ * but not both.
  */
-function bearerToken(req: Request, formToken: string | undefined): string {
+function accessTokenOf(
+  req: Request,
+  formToken: string | undefined,
+): { token: string; scheme: 'Bearer' | 'DPoP' } {
   const header = req.headers['authorization'];
+  const scheme = header && /^dpop /i.test(header) ? 'DPoP' : 'Bearer';
   const fromHeader =
-    header && /^bearer /i.test(header) ? header.slice(7).trim() : undefined;
+    header && /^(bearer|dpop) /i.test(header)
+      ? header.slice(header.indexOf(' ') + 1).trim()
+      : undefined;
   if (fromHeader && formToken) {
     throw new BadRequestException({
       error: 'invalid_request',
@@ -71,7 +80,7 @@ function bearerToken(req: Request, formToken: string | undefined): string {
       error_description: 'Missing Bearer token',
     });
   }
-  return token;
+  return { token, scheme: fromHeader ? scheme : 'Bearer' };
 }
 
 /**
@@ -413,11 +422,22 @@ export class TokensController {
     description: 'invalid_token — missing or invalid Bearer token',
   })
   userinfo(@CurrentRealm() realm: Realm, @Req() req: Request) {
+    const { token, scheme } = accessTokenOf(req, undefined);
     return this.tokensService.userinfo(
       realm,
-      bearerToken(req, undefined),
+      token,
       this.presentedCertificate(req),
+      this.dpopRequest(req, scheme),
     );
+  }
+
+  /** How the token was sent, and the request's DPoP proof (RFC 9449 §7). */
+  private dpopRequest(req: Request, scheme: 'Bearer' | 'DPoP') {
+    return {
+      scheme,
+      proof: req.headers[DPOP_HEADER],
+      method: req.method,
+    };
   }
 
   /**
@@ -454,10 +474,12 @@ export class TokensController {
       typeof body?.['access_token'] === 'string'
         ? body['access_token']
         : undefined;
+    const { token, scheme } = accessTokenOf(req, formToken);
     return this.tokensService.userinfo(
       realm,
-      bearerToken(req, formToken),
+      token,
       this.presentedCertificate(req),
+      this.dpopRequest(req, scheme),
     );
   }
 

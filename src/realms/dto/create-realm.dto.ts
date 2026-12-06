@@ -1043,4 +1043,14 @@ export class CreateRealmDto {
   @IsOptional()
   @IsBoolean()
   mtlsTrustGlobalAnchors?: boolean;
+
+  // RFC 9449 §8 DPoP server nonces
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  dpopNonceRequired?: boolean;
 }

@@ -178,3 +178,51 @@ describe('ClientDetailPage: policy enforcement', () => {
     await waitFor(() => expect(field).toHaveValue('PERMISSIVE'));
   });
 });
+
+describe('ClientDetailPage: DPoP-bound tokens (RFC 9449)', () => {
+  let saved: Record<string, unknown> | null;
+
+  beforeEach(() => {
+    saved = null;
+    server.use(
+      http.get('/admin/realms/:name/client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/default-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('/admin/realms/:name/clients/:id/optional-client-scopes', () =>
+        HttpResponse.json([]),
+      ),
+      http.put('/admin/realms/:name/clients/:id', async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeClient());
+      }),
+    );
+  });
+
+  it('is off for a client without the setting, and saves it when turned on', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(/require dpop-bound tokens/i);
+    await screen.findByDisplayValue('My Application');
+    expect(box).not.toBeChecked();
+
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['requireDpopBoundTokens']).toBe(true);
+  });
+
+  it('shows a client that requires DPoP', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(makeClient({ requireDpopBoundTokens: true })),
+      ),
+    );
+    renderPage();
+    const box = await screen.findByLabelText(/require dpop-bound tokens/i);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+});

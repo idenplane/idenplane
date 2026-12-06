@@ -81,6 +81,11 @@ export class LoginDto {
   @IsString()
   resource?: string;
 
+  // RFC 9449 §10: the DPoP key the authorization code is bound to.
+  @IsOptional()
+  @IsString()
+  dpop_jkt?: string;
+
   // Risk-assessment device fingerprint (injected by browser-side JS).
   @IsOptional()
   @IsString()
@@ -233,6 +238,11 @@ export class OAuthContextDto {
   @IsOptional()
   @IsString()
   resource?: string;
+
+  // RFC 9449 §10: the DPoP key the authorization code is bound to.
+  @IsOptional()
+  @IsString()
+  dpop_jkt?: string;
 }
 
 // Field names match the totp.hbs form: name="code" and name="recoveryCode".

@@ -149,7 +149,9 @@ export class AuthzDecisionController {
     );
     if (
       !introspection.active ||
-      'token_type' in introspection ||
+      // A refresh token (RFC 7662 token_type) is not a subject token.
+      ('token_type' in introspection &&
+        introspection.token_type === 'refresh_token') ||
       !mayIntrospect(introspection, caller) ||
       typeof introspection.sub !== 'string'
     ) {

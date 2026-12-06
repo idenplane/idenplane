@@ -17,6 +17,7 @@ import { MetricsService } from '../metrics/metrics.service.js';
 import { LoginEventType } from '../events/event-types.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import { ACCESS_TOKEN_TYP } from '../tokens/access-token-type.js';
+import { CNF_JKT, DPOP_TOKEN_TYPE } from '../dpop/dpop-proof.js';
 import {
   API_KEY_GRANT_TYPE,
   ipInRanges,
@@ -132,6 +133,11 @@ interface IssueRequest {
   clientId?: string;
   /** Runs once every check has passed, before the token is signed (the jti claim). */
   lastCheck?: () => Promise<string | undefined>;
+  /**
+   * The JWK thumbprint of the token request's DPoP proof (RFC 9449): the
+   * token is bound to that key (`cnf.jkt`) and its type is DPoP.
+   */
+  dpopJkt?: string;
 }
 
 /** What a request that passed every check gets. */
@@ -235,6 +241,7 @@ export class NhiTokenService {
     realm: Realm,
     body: Record<string, string>,
     ip?: string,
+    dpopJkt?: string,
   ): Promise<NhiTokenResponse | null> {
     const plainKey = body['api_key'];
     if (!plainKey) return null;
@@ -247,6 +254,7 @@ export class NhiTokenService {
       ip,
       scope: body['scope'],
       resource: body['resource'],
+      dpopJkt,
     });
   }
 
@@ -257,6 +265,7 @@ export class NhiTokenService {
     realm: Realm,
     body: Record<string, string>,
     ip?: string,
+    dpopJkt?: string,
   ): Promise<NhiTokenResponse> {
     const assertion = body['assertion'];
     if (!assertion) {
@@ -308,6 +317,7 @@ export class NhiTokenService {
         ip,
         scope: body['scope'],
         resource: body['resource'],
+        dpopJkt,
         // Remembered until the assertion expires, however long it may live.
         lastCheck: async () =>
           (await this.replay.claimForNhiIdentity(
@@ -379,6 +389,7 @@ export class NhiTokenService {
     body: Record<string, string>,
     ip?: string,
     authorization?: string,
+    dpopJkt?: string,
   ): Promise<NhiTokenResponse | null> {
     const basic = parseBasicClientCredentials(authorization);
     if (basic === 'malformed') return null;
@@ -462,6 +473,14 @@ export class NhiTokenService {
       );
       throw invalidClient();
     }
+    // RFC 9449 §5.2: a client that must receive DPoP-bound tokens sends a
+    // proof with every token request.
+    if (client.requireDpopBoundTokens && !dpopJkt) {
+      throw new OAuthTokenError(
+        'invalid_dpop_proof',
+        'This client must send a DPoP proof',
+      );
+    }
     return this.issue({
       realm,
       grant: 'client_credentials',
@@ -470,6 +489,7 @@ export class NhiTokenService {
       scope: body['scope'],
       resource: body['resource'],
       clientId,
+      dpopJkt,
     });
   }
 
@@ -877,6 +897,8 @@ export class NhiTokenService {
         typ: ACCESS_TOKEN_TYP,
         ...(grantedScope ? { scope: grantedScope } : {}),
         [NHI_CREDENTIAL_CLAIM]: credential.id,
+        // RFC 9449 §6.1: bound to the key of the request's DPoP proof.
+        ...(req.dpopJkt ? { cnf: { [CNF_JKT]: req.dpopJkt } } : {}),
       },
       signingKey.privateKey,
       signingKey.kid,
@@ -890,7 +912,7 @@ export class NhiTokenService {
     });
     return {
       access_token: accessToken,
-      token_type: 'Bearer',
+      token_type: req.dpopJkt ? DPOP_TOKEN_TYPE : 'Bearer',
       expires_in: expiresIn,
       ...(grantedScope ? { scope: grantedScope } : {}),
     };

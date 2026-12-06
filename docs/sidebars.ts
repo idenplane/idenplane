@@ -217,6 +217,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/dpop',
+          label: 'DPoP Sender-Constrained Tokens',
+        },
+        {
+          type: 'doc',
           id: 'guides/nhi-credentials',
           label: 'NHI Credentials',
         },

@@ -108,6 +108,8 @@ export interface ValidatedRegistration {
   tokenEndpointAuthMethod: RegistrationAuthMethod;
   jwks: Record<string, unknown> | null;
   jwksUri: string | null;
+  /** RFC 9449 §5.2 `dpop_bound_access_tokens` (default false). */
+  dpopBoundAccessTokens: boolean;
   /** The realm client scopes (not built-in) the client is given. */
   clientScopes: string[];
   metadata: StoredRegistrationMetadata;
@@ -291,6 +293,7 @@ function redirectList(
  * - Redirect URIs (and `post_logout_redirect_uris`): see redirectUriProblem.
  * - `jwks` and `jwks_uri` are exclusive, and only for `private_key_jwt`,
  *   which needs one of them.
+ * - `dpop_bound_access_tokens` (RFC 9449 §5.2) is a boolean.
  * - `scope`: the built-in OpenID Connect scopes, and the realm client scopes
  *   the policy lists; `realmScopes` are the names that exist in the realm.
  */
@@ -380,6 +383,12 @@ export function validateRegistration(
     throw metadataError('jwks_uri must be an https URL');
   }
 
+  // RFC 9449 §5.2: the client always sends DPoP proofs.
+  const dpopBound = b['dpop_bound_access_tokens'] ?? false;
+  if (typeof dpopBound !== 'boolean') {
+    throw metadataError('dpop_bound_access_tokens must be a boolean');
+  }
+
   // Redirect URIs.
   const hosts = policy.clientRegistrationRedirectHosts;
   const redirectUris = redirectList(b, 'redirect_uris', hosts);
@@ -460,6 +469,7 @@ export function validateRegistration(
     tokenEndpointAuthMethod: method as RegistrationAuthMethod,
     jwks: jwksValue as Record<string, unknown> | null,
     jwksUri: jwksUriValue as string | null,
+    dpopBoundAccessTokens: dpopBound,
     clientScopes,
     metadata,
   };

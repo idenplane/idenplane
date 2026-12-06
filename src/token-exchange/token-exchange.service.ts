@@ -28,6 +28,8 @@ import {
   tokenIsForClient,
 } from './token-exchange.js';
 
+import { DPOP_TOKEN_TYPE, boundDpopThumbprint } from '../dpop/dpop-proof.js';
+
 /** Claims of the subject token that are carried over as they are. */
 const CARRIED_CLAIMS = ['acr', 'amr', 'auth_time'] as const;
 
@@ -61,7 +63,8 @@ export class TokenExchangeService {
   /**
    * Exchanges the request's `subject_token`. `client` is the authenticated
    * client, already checked for the grant; `cnf` is the binding claims its
-   * tokens get (empty when unbound).
+   * tokens get (empty when unbound): the certificate it presented and the
+   * key of the request's DPoP proof, never the subject token's binding.
    */
   async exchange(
     realm: Realm,
@@ -301,7 +304,9 @@ export class TokenExchangeService {
     return {
       access_token: accessToken,
       issued_token_type: ACCESS_TOKEN_TYPE,
-      token_type: 'Bearer',
+      // DPoP-bound when the exchange request carried a proof (RFC 9449 §5).
+      token_type:
+        boundDpopThumbprint(cnf) !== null ? DPOP_TOKEN_TYPE : 'Bearer',
       expires_in: lifetime,
       scope,
     };

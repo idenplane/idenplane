@@ -45,6 +45,7 @@ const CLIENT_SELECT = {
   tlsClientAuthSanIp: true,
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
+  requireDpopBoundTokens: true,
   jwks: true,
   jwksUri: true,
   nhiIdentityId: true,
@@ -266,6 +267,7 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
+        requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
       select: CLIENT_SELECT,
@@ -520,6 +522,7 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
+        requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
       select: CLIENT_SELECT,

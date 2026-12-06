@@ -53,6 +53,15 @@ export interface IdenplaneConfig {
    */
   useBrowserLocale?: boolean;
   /**
+   * RFC 9449 DPoP (default: false). The client creates a non-extractable
+   * ECDSA P-256 key with Web Crypto and sends a `DPoP` proof with every token
+   * and UserInfo request, so the server binds the tokens to the key: a stolen
+   * token is useless without this browser. The key is kept in IndexedDB when
+   * `storage` is `sessionStorage` or `localStorage` (the refresh token is
+   * bound to it), in memory otherwise, and is discarded on `logout()`.
+   */
+  dpop?: boolean;
+  /**
    * Called when the user successfully logs in.
    * Receives the token response.
    */

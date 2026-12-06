@@ -325,6 +325,7 @@ Users that came from an LDAP provider (`federationLink`) stay linked to the impo
 | `implicitFlowEnabled` | Implicit flow |
 | `directAccessGrantsEnabled` | Direct access grants |
 | `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
+| `attributes["dpop.bound.access.tokens"]` | `requireDpopBoundTokens` ([DPoP](../guides/dpop.mdx)): `"true"` turns it on |
 
 ### Wildcard redirect URIs
 

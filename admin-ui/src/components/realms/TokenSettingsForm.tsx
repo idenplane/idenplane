@@ -17,6 +17,7 @@ function seedFromRealm(realm: Realm) {
     ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout ?? 0,
     ssoSessionMaxLifespanRememberMe: realm.ssoSessionMaxLifespanRememberMe ?? 2592000,
     ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
+    dpopNonceRequired: realm.dpopNonceRequired ?? false,
   };
 }
 
@@ -43,6 +44,7 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
         ssoSessionIdleTimeout: form.ssoSessionIdleTimeout,
         ssoSessionMaxLifespanRememberMe: form.ssoSessionMaxLifespanRememberMe,
         ssoSessionIdleTimeoutRememberMe: form.ssoSessionIdleTimeoutRememberMe,
+        dpopNonceRequired: form.dpopNonceRequired,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -221,6 +223,25 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
           <p className="mt-1 text-xs text-subtle">
             Signs out a remembered browser session after this long without activity. 0 (the default) uses the SSO
             session idle timeout above; otherwise at least 60 seconds.
+          </p>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <input
+              id="dpop-nonce-required"
+              type="checkbox"
+              checked={form.dpopNonceRequired}
+              onChange={(e) => setForm({ ...form, dpopNonceRequired: e.target.checked })}
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label htmlFor="dpop-nonce-required" className="text-sm font-medium text-muted">
+              Require a DPoP nonce
+            </label>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            The token endpoint answers a DPoP proof without a fresh server nonce with use_dpop_nonce and a DPoP-Nonce
+            header (RFC 9449 §8). This limits how long a pre-generated proof can be used. Off by default.
           </p>
         </div>
       </div>

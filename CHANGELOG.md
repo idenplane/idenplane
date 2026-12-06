@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **DPoP sender-constrained tokens (RFC 9449).** A token request that carries a `DPoP` proof now gets tokens bound to the proof's key: the access token has `cnf.jkt` and the response `token_type: DPoP`, with every grant (authorization code, refresh, client credentials, device code, token exchange, password, API key, JWT bearer). A public client's refresh token is bound too, so a refresh with another key is `invalid_grant`; `dpop_jkt` on the authorization request binds the code (§10). Proofs are checked for `typ`, an asymmetric `alg` (ES256, ES384, EdDSA, RS256, PS256; never `none` or `HS*`), the public `jwk` and signature, `htm`, `htu`, `iat` (within `DPOP_PROOF_MAX_AGE_SECONDS`, default 60) and a single-use `jti` in the cluster-wide replay store `private_key_jwt` uses; discovery publishes `dpop_signing_alg_values_supported`. UserInfo takes `Authorization: DPoP` with a proof carrying `ath`, and refuses a bound token sent as Bearer with `WWW-Authenticate: DPoP error="invalid_token"`; the admin API and the session events WebSocket refuse bound tokens. Introspection reports `cnf.jkt` and `token_type` (`DPoP` or `Bearer`) for access tokens. A client can be made to require DPoP (`requireDpopBoundTokens`, DCR `dpop_bound_access_tokens`, Keycloak `dpop.bound.access.tokens`, admin console), and a realm can require server nonces (`dpopNonceRequired`, `use_dpop_nonce` with a `DPoP-Nonce` header); both are off by default and both are in realm export and import. The JavaScript SDK sends proofs from a non-extractable Web Crypto key with `dpop: true`. See [DPoP](docs/docs/guides/dpop.mdx).
+
+### Before you upgrade
+
+- **A database migration runs at startup.** `20270325110000_dpop` adds `dpop_nonce_required` to realms and `dpop_bound_access_tokens` to clients (both `false`), nullable `cnf_jkt` and `dpop_jkt` columns to refresh tokens and authorization codes, and the `dpop_proof_jtis` replay table. Nothing changes for clients that send no DPoP proof, except that access-token introspection now also returns `token_type`.
+
 ## [0.28.0] - 2026-12-05
 
 Finishes the 0.27.0 second-factor and LDAP work. A user who must enrol a second factor can enrol a security key, the midnight theme's account page manages passkeys, the Keycloak importer maps WebAuthn second factors, and the token API's password grant accepts email codes. Profile values an identity provider sets at sign-in are written to writable LDAP providers; when the directory refuses, the sign-in fails and leaves nothing behind. The Android SDK tests no longer download anything at test time. No database migration: read _Before you upgrade_.

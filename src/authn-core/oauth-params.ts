@@ -24,6 +24,11 @@ export interface AuthorizeParams {
    * space-separated.
    */
   resource?: string | string[];
+  /**
+   * RFC 9449 §10: the JWK SHA-256 thumbprint of the DPoP key the client
+   * will redeem the code with. The code is bound to it.
+   */
+  dpop_jkt?: string;
 }
 
 /**
@@ -43,6 +48,8 @@ export const OAUTH_FORM_PARAM_KEYS = [
   'prompt',
   // RFC 8707: the APIs the access token is for (space-separated if several).
   'resource',
+  // RFC 9449 §10: the DPoP key the code is bound to.
+  'dpop_jkt',
 ] as const;
 
 /**

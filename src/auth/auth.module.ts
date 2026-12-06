@@ -12,6 +12,7 @@ import { AuthorizationCoreModule } from '../authorization/authorization-core.mod
 import { TokenExchangeModule } from '../token-exchange/token-exchange.module.js';
 import { NhiModule } from '../nhi/nhi.module.js';
 import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
+import { DpopModule } from '../dpop/dpop.module.js';
 
 @Module({
   imports: [
@@ -31,6 +32,8 @@ import { EmailOtpModule } from '../auth-flow/email-otp.module.js';
     NhiModule,
     // Email codes answer the password grant's mfa_required challenge.
     EmailOtpModule,
+    // DPoP proofs bind the issued tokens to the client's key (RFC 9449).
+    DpopModule,
   ],
   controllers: [AuthController],
   providers: [AuthService],

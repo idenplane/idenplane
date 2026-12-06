@@ -23,6 +23,9 @@ import { ClientAccessPolicyService } from '../authorization/client-access-policy
 
 export type { AuthorizeParams };
 
+/** A JWK SHA-256 thumbprint: 32 bytes, base64url without padding. */
+const DPOP_JKT_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
 /**
  * The authentication context actually *satisfied* by the flow that produced an
  * authorization code (as opposed to the `acr_values` *requested* by the client).
@@ -87,6 +90,18 @@ export class OAuthService {
     ) {
       throw new BadRequestException(
         'Only S256 code_challenge_method is supported',
+      );
+    }
+
+    // RFC 9449 §10: dpop_jkt is a JWK SHA-256 thumbprint (RFC 7638),
+    // base64url without padding.
+    if (
+      params.dpop_jkt !== undefined &&
+      params.dpop_jkt !== '' &&
+      !DPOP_JKT_PATTERN.test(params.dpop_jkt)
+    ) {
+      throw new BadRequestException(
+        'dpop_jkt must be the base64url SHA-256 thumbprint of a JWK',
       );
     }
 
@@ -209,6 +224,8 @@ export class OAuthService {
         amr: authContext.amr ?? [],
         ...(resources.length > 0 ? { resource: resources } : {}),
         authTime: authContext.authTime ?? new Date(),
+        // RFC 9449 §10: redeemed only with a proof of this key.
+        ...(params.dpop_jkt ? { dpopJkt: params.dpop_jkt } : {}),
         expiresAt: new Date(Date.now() + 60 * 1000),
       },
     });

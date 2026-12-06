@@ -12,6 +12,7 @@ import { ACR_VALUES_SUPPORTED } from '../authn-core/acr.js';
 import { MTLS_CONFIG, type MtlsConfig } from '../mtls/mtls-config.js';
 import { SUPPORTED_GRANT_TYPES } from '../clients/grant-types.js';
 import { CLIENT_ASSERTION_ALGORITHMS } from '../client-auth/client-jwks.js';
+import { DPOP_SIGNING_ALGORITHMS } from '../dpop/dpop-proof.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import {
   PUBLISHED_KEYS,
@@ -139,6 +140,8 @@ export class WellKnownController {
       revocation_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
       ...mtls.boundTokens,
       ...mtls.aliases,
+      // RFC 9449 §5.1: DPoP proofs are accepted, signed with these.
+      dpop_signing_alg_values_supported: [...DPOP_SIGNING_ALGORITHMS],
       claims_supported: [
         'sub',
         'iss',

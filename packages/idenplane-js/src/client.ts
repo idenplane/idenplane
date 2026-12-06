@@ -15,6 +15,7 @@ import { EventEmitter } from './events.js';
 import { DiscoveryClient } from './discovery.js';
 import { TokenRefresher } from './token-refresh.js';
 import { applyAuthorizationParams, assertNoProtectedParams, browserLocales } from './authorization-params.js';
+import { DpopSigner, defaultDpopKeyStore } from './dpop.js';
 
 const DEFAULT_SCOPES = ['openid', 'profile', 'email'];
 const DEFAULT_REFRESH_BUFFER = 30; // seconds before expiry to trigger refresh
@@ -110,6 +111,8 @@ export class IdenplaneClient {
   };
 
   private storage: TokenStorage;
+  /** RFC 9449: set when `dpop` is on; signs a proof for every token and UserInfo request. */
+  private readonly dpop: DpopSigner | null;
   private events = new EventEmitter<IdenplaneEventMap>();
   private discoveryClient: DiscoveryClient;
   private tokenRefresher: TokenRefresher;
@@ -149,6 +152,11 @@ export class IdenplaneClient {
     // sessionStorage/localStorage are accessible to any JS on the page.
     // Users can opt-in to persistent storage if they accept the risk.
     this.storage = createStorage(config.storage ?? 'memory');
+    this.dpop = config.dpop
+      ? new DpopSigner(
+          defaultDpopKeyStore(config.storage ?? 'memory', `${this.config.url}|${config.realm}|${config.clientId}`),
+        )
+      : null;
 
     this.discoveryClient = new DiscoveryClient(this.config.url, this.config.realm);
     this.tokenRefresher = new TokenRefresher({
@@ -164,6 +172,7 @@ export class IdenplaneClient {
       refreshStrategy: this.config.refreshStrategy,
       refreshBuffer: this.config.refreshBuffer,
       autoRefresh: this.config.autoRefresh,
+      tokenFetch: (url, init) => this.tokenFetch(url, init),
     });
 
     // Wire up callback-style config options to the event system
@@ -351,7 +360,7 @@ export class IdenplaneClient {
       code_verifier: verifier,
     });
 
-    const response = await fetch(config.token_endpoint, {
+    const response = await this.tokenFetch(config.token_endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
@@ -427,6 +436,7 @@ export class IdenplaneClient {
       // Denied browser transaction storage must not prevent local logout.
     }
     this.clearTokens();
+    await this.dpop?.reset();
     this.events.emit('logout');
 
     if (typeof window !== 'undefined') {
@@ -503,9 +513,14 @@ export class IdenplaneClient {
     if (!token) return null;
 
     const config = await this.getOidcConfig();
-    const response = await fetch(config.userinfo_endpoint, {
-      headers: { Authorization: `Bearer ${token}` },
-    });
+    // A DPoP-bound token (cnf.jkt) goes with the DPoP scheme and a proof; a
+    // Bearer token (a server that did not bind it) stays Bearer.
+    const response =
+      this.dpop && this.isDpopBound(token)
+        ? await this.dpop.fetch(config.userinfo_endpoint, {}, token)
+        : await fetch(config.userinfo_endpoint, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
 
     if (!response.ok) return null;
 
@@ -627,7 +642,40 @@ export class IdenplaneClient {
     };
   }
 
+  // ── DPoP (RFC 9449) ─────────────────────────────────────────────
+
+  /**
+   * A DPoP proof for calling your own API with the current access token
+   * (`Authorization: DPoP <token>` plus this as the `DPoP` header). Null
+   * when `dpop` is off or there is no access token.
+   */
+  async createDpopProof(method: string, url: string): Promise<string | null> {
+    const token = this.getAccessToken();
+    if (!this.dpop || !token) return null;
+    return this.dpop.proof(method, url, token);
+  }
+
+  /** The RFC 7638 thumbprint of the DPoP key, or null when `dpop` is off. */
+  async getDpopThumbprint(): Promise<string | null> {
+    return this.dpop ? this.dpop.thumbprint() : null;
+  }
+
   // ── Internal ────────────────────────────────────────────────────
+
+  /** A token endpoint request: with a DPoP proof when `dpop` is on. */
+  private tokenFetch(url: string, init: RequestInit): Promise<Response> {
+    return this.dpop ? this.dpop.fetch(url, init) : fetch(url, init);
+  }
+
+  private isDpopBound(token: string): boolean {
+    try {
+      const cnf = (parseJwt(token) as { cnf?: { jkt?: unknown } }).cnf;
+      return typeof cnf?.jkt === 'string';
+    } catch {
+      return false;
+    }
+  }
+
 
   private async getOidcConfig(): Promise<OpenIDConfiguration> {
     return this.discoveryClient.getConfig();

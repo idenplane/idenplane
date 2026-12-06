@@ -326,6 +326,15 @@ export class CreateClientDto {
   tlsClientCertificateBoundAccessTokens?: boolean;
 
   @ApiPropertyOptional({
+    default: false,
+    description:
+      'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requireDpopBoundTokens?: boolean;
+
+  @ApiPropertyOptional({
     nullable: true,
     type: 'object',
     additionalProperties: true,

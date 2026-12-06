@@ -318,6 +318,7 @@ export class LoginController {
         code_challenge_method: query['code_challenge_method'] ?? '',
         prompt: query['prompt'] ?? '',
         resource: query['resource'] ?? '',
+        dpop_jkt: query['dpop_jkt'] ?? '',
         // What the request asks of `acr`, carried only with
         // ENFORCE_ACR_ON_FRESH_LOGIN (the templates render them if set).
         acr_values: enforceAcr ? (query['acr_values'] ?? '') : '',
@@ -1536,6 +1537,7 @@ export class LoginController {
         code_challenge_method: query['code_challenge_method'] ?? '',
         prompt: query['prompt'] ?? '',
         resource: query['resource'] ?? '',
+        dpop_jkt: query['dpop_jkt'] ?? '',
         acr_values: isEnforceAcrOnFreshLoginEnabled()
           ? (query['acr_values'] ?? '')
           : '',

@@ -6332,6 +6332,8 @@ paths:
                         type: boolean
                       mtlsTrustGlobalAnchors:
                         type: boolean
+                      dpopNonceRequired:
+                        type: boolean
                       smtpPassword:
                         type: string
                         nullable: true
@@ -6473,6 +6475,8 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requireDpopBoundTokens:
                           type: boolean
                         jwks:
                           nullable: true
@@ -7657,6 +7661,8 @@ paths:
                         type: boolean
                       mtlsTrustGlobalAnchors:
                         type: boolean
+                      dpopNonceRequired:
+                        type: boolean
                       smtpPassword:
                         type: string
                         nullable: true
@@ -7798,6 +7804,8 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requireDpopBoundTokens:
                           type: boolean
                         jwks:
                           nullable: true
@@ -8987,6 +8995,8 @@ paths:
                       type: boolean
                     mtlsTrustGlobalAnchors:
                       type: boolean
+                    dpopNonceRequired:
+                      type: boolean
                     smtpPassword:
                       type: string
                       nullable: true
@@ -9128,6 +9138,8 @@ paths:
                         type: string
                         nullable: true
                       tlsClientCertificateBoundAccessTokens:
+                        type: boolean
+                      requireDpopBoundTokens:
                         type: boolean
                       jwks:
                         nullable: true
@@ -17867,6 +17879,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requireDpopBoundTokens:
+          type: boolean
+          default: false
+          description: 'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.'
         jwks:
           type: object
           nullable: true
@@ -18010,6 +18026,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requireDpopBoundTokens:
+          type: boolean
+          default: false
+          description: 'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.'
         jwks:
           type: object
           nullable: true
@@ -19471,6 +19491,10 @@ components:
           type: boolean
           default: false
           description: Also trust the CAs in MTLS_GLOBAL_TRUST_ANCHORS_FILE for tls_client_auth, besides the realm’s own trust anchors.
+        dpopNonceRequired:
+          type: boolean
+          default: false
+          description: DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.
       required:
         - name
     UpdateRealmDto:
@@ -19941,6 +19965,10 @@ components:
           type: boolean
           default: false
           description: Also trust the CAs in MTLS_GLOBAL_TRUST_ANCHORS_FILE for tls_client_auth, besides the realm’s own trust anchors.
+        dpopNonceRequired:
+          type: boolean
+          default: false
+          description: DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.
     ExportRealmDto:
       type: object
       properties:

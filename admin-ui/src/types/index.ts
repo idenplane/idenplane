@@ -126,6 +126,8 @@ export interface Realm {
   ssoSessionIdleTimeout?: number;
   ssoSessionMaxLifespanRememberMe?: number;
   ssoSessionIdleTimeoutRememberMe?: number;
+  /** RFC 9449 §8: the token endpoint asks for a server-provided DPoP nonce. */
+  dpopNonceRequired?: boolean;
   adaptiveAuthEnabled?: boolean;
   riskThresholdStepUp?: number;
   riskThresholdBlock?: number;
@@ -247,6 +249,11 @@ export interface Client {
   tokenExchangeAudiences?: string[];
   /** Registered through dynamic client registration (RFC 7591). */
   dynamicallyRegistered?: boolean;
+  /**
+   * RFC 9449 §5.2: every token request must carry a DPoP proof, so all
+   * access tokens are DPoP-bound. Off by default.
+   */
+  requireDpopBoundTokens?: boolean;
   createdAt: string;
   updatedAt: string;
 }

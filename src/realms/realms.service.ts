@@ -259,6 +259,8 @@ export class RealmsService {
         // RFC 8705 certificate client authentication
         mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
         mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,
+        // RFC 9449 §8 DPoP server nonces
+        dpopNonceRequired: dto.dpopNonceRequired,
         signingKeys: {
           create: signingKeySecrets.createData(this.crypto, keyPair),
         },
@@ -530,6 +532,8 @@ export class RealmsService {
       // RFC 8705 certificate client authentication
       mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
       mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,
+      // RFC 9449 §8 DPoP server nonces
+      dpopNonceRequired: dto.dpopNonceRequired,
     };
 
     // Only update password if a real value is provided (not the redacted placeholder)

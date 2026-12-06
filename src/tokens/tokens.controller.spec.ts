@@ -424,8 +424,26 @@ describe('TokensController', () => {
         realm,
         'abc-123',
         expect.any(Function),
+        expect.objectContaining({ scheme: 'Bearer' }),
       );
       expect(result).toEqual(expected);
+    });
+
+    it('takes a token sent with the DPoP scheme, with the request proof (RFC 9449 §7.1)', async () => {
+      const req = mockReq({
+        method: 'GET',
+        headers: { authorization: 'DPoP abc-123', dpop: 'eyJ.proof.sig' },
+      });
+      mockTokensService.userinfo.mockResolvedValue({ sub: 'user-1' });
+
+      await controller.userinfo(realm, req);
+
+      expect(mockTokensService.userinfo).toHaveBeenCalledWith(
+        realm,
+        'abc-123',
+        expect.any(Function),
+        { scheme: 'DPoP', proof: 'eyJ.proof.sig', method: 'GET' },
+      );
     });
 
     it('should throw UnauthorizedException when Authorization header is missing', () => {

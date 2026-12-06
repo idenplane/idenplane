@@ -194,6 +194,7 @@ export const EXPORT_MODELS = {
       deletionGracePeriodDays: 'Int @default',
       mtlsClientAuthEnabled: 'Boolean @default',
       mtlsTrustGlobalAnchors: 'Boolean @default',
+      dpopNonceRequired: 'Boolean @default',
     },
     secrets: {
       smtpPassword: { type: 'String?', kind: 'encrypted' },
@@ -282,6 +283,7 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanIp: 'String?',
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
+      requireDpopBoundTokens: 'Boolean @default',
       jwks: 'Json?',
       jwksUri: 'String?',
       resourceIdentifier: 'String?',
@@ -1028,6 +1030,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
   ClientAssertionJti:
     'private_key_jwt client assertion replay check; ' + RUNTIME,
   NhiAssertionJti: 'NHI JWT assertion replay check; ' + RUNTIME,
+  DpopProofJti: 'DPoP proof replay check; ' + RUNTIME,
   DeviceCode: RUNTIME,
   OtpAttempt: RUNTIME,
   ImpersonationSession: RUNTIME,

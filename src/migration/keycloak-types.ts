@@ -74,7 +74,7 @@ export interface KeycloakClient {
   frontchannelLogout?: boolean;
   /** `client-secret` (default), `client-jwt`, `client-secret-jwt`, `client-x509`. */
   clientAuthenticatorType?: string;
-  /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`. */
+  /** e.g. `use.jwks.url`, `jwks.url`, `jwt.credential.certificate`, `dpop.bound.access.tokens`. */
   attributes?: Record<string, string>;
   defaultClientScopes?: string[];
   optionalClientScopes?: string[];

@@ -890,6 +890,9 @@ export class KeycloakImporterService {
               grantTypes,
               requireConsent: client.consentRequired ?? false,
               baseUrl: keycloakHomeUrl(client),
+              // Keycloak's "Require DPoP bound tokens" (RFC 9449 §5.2).
+              requireDpopBoundTokens:
+                client.attributes?.['dpop.bound.access.tokens'] === 'true',
               ...(auth.tokenEndpointAuthMethod
                 ? {
                     tokenEndpointAuthMethod: auth.tokenEndpointAuthMethod,

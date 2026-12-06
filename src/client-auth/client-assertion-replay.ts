@@ -7,6 +7,7 @@ import { LeaderService } from '../cache/leader.service.js';
 
 const REDIS_PREFIX = 'client_assertion:jti:';
 const NHI_REDIS_PREFIX = 'nhi_assertion:jti:';
+const DPOP_REDIS_PREFIX = 'dpop_proof:jti:';
 
 /** The database side of one replay scope: insert a claim, take over an expired one. */
 interface ClaimStore {
@@ -18,7 +19,8 @@ interface ClaimStore {
  * The single-use check of private_key_jwt client assertions (RFC 7523 §3
  * item 7): a `jti` is accepted once per client until the assertion
  * expires. The JWT assertions NHI identities exchange at the token endpoint
- * (RFC 7523 §2.1) use the same check, per identity ({@link claimForNhiIdentity}).
+ * (RFC 7523 §2.1) use the same check, per identity ({@link claimForNhiIdentity}),
+ * and so do DPoP proofs (RFC 9449 §11.1), per key ({@link claimDpopProof}).
  *
  * With Redis available the claim is an atomic SET NX with the assertion's
  * remaining lifetime, shared by every replica. Without it, the claim is an
@@ -78,6 +80,25 @@ export class ClientAssertionReplayCache {
     });
   }
 
+  /**
+   * Records the `jti` of a DPoP proof signed by the key with thumbprint
+   * `jkt` until `until` (the end of the proof's acceptance window). True
+   * when the key had not used it, false for a replay.
+   */
+  claimDpopProof(jkt: string, jti: string, until: Date): Promise<boolean> {
+    return this.claimIn(DPOP_REDIS_PREFIX, jkt, jti, until, {
+      create: () =>
+        this.prisma.dpopProofJti.create({
+          data: { jkt, jti, expiresAt: until },
+        }),
+      takeOver: (now) =>
+        this.prisma.dpopProofJti.updateMany({
+          where: { jkt, jti, expiresAt: { lte: now } },
+          data: { expiresAt: until, createdAt: now },
+        }),
+    });
+  }
+
   private async claimIn(
     prefix: string,
     scopeId: string,
@@ -115,11 +136,12 @@ export class ClientAssertionReplayCache {
   async cleanupExpired(): Promise<void> {
     if (this.leader && !this.leader.isLeader()) return;
     const where = { expiresAt: { lt: new Date() } };
-    const [clients, identities] = await Promise.all([
+    const [clients, identities, proofs] = await Promise.all([
       this.prisma.clientAssertionJti.deleteMany({ where }),
       this.prisma.nhiAssertionJti.deleteMany({ where }),
+      this.prisma.dpopProofJti.deleteMany({ where }),
     ]);
-    const count = clients.count + identities.count;
+    const count = clients.count + identities.count + proofs.count;
     if (count > 0) {
       this.logger.debug(`Cleaned up ${count} expired client assertion jti(s)`);
     }

@@ -111,6 +111,33 @@ describe('TokenSettingsForm', () => {
       ssoSessionIdleTimeout: 1800,
       ssoSessionMaxLifespanRememberMe: 1209600,
       ssoSessionIdleTimeoutRememberMe: 0,
+      dpopNonceRequired: false,
     });
+  });
+
+  it('leaves DPoP nonces off by default, and saves them when turned on', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TokenSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
+    const nonce = screen.getByLabelText('Require a DPoP nonce');
+    expect(nonce).not.toBeChecked();
+
+    await user.click(nonce);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Token settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toEqual(expect.objectContaining({ dpopNonceRequired: true }));
+  });
+
+  it('shows a realm that requires DPoP nonces', () => {
+    render(<TokenSettingsForm realm={makeRealm({ dpopNonceRequired: true })} />);
+    expect(screen.getByLabelText('Require a DPoP nonce')).toBeChecked();
   });
 });

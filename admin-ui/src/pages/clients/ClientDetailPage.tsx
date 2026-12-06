@@ -75,6 +75,7 @@ export default function ClientDetailPage() {
     webOrigins: '',
     grantTypes: '',
     requireConsent: false,
+    requireDpopBoundTokens: false,
     enabled: true,
     backchannelLogoutUri: '',
     backchannelLogoutSessionRequired: true,
@@ -96,6 +97,7 @@ export default function ClientDetailPage() {
       webOrigins: (client.webOrigins || []).join('\n'),
       grantTypes: (client.grantTypes || []).join(', '),
       requireConsent: client.requireConsent,
+      requireDpopBoundTokens: client.requireDpopBoundTokens ?? false,
       enabled: client.enabled,
       backchannelLogoutUri: client.backchannelLogoutUri || '',
       backchannelLogoutSessionRequired:
@@ -137,6 +139,7 @@ export default function ClientDetailPage() {
           .map((s) => s.trim())
           .filter(Boolean),
         requireConsent: form.requireConsent,
+        requireDpopBoundTokens: form.requireDpopBoundTokens,
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
@@ -471,6 +474,35 @@ export default function ClientDetailPage() {
               Enabled
             </label>
           </div>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="requireDpopBoundTokens"
+              checked={form.requireDpopBoundTokens}
+              onChange={(e) =>
+                setForm({ ...form, requireDpopBoundTokens: e.target.checked })
+              }
+              aria-describedby="requireDpopBoundTokens-help"
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="requireDpopBoundTokens"
+              className="text-sm font-medium text-muted"
+            >
+              Require DPoP-bound tokens
+            </label>
+          </div>
+          <p
+            id="requireDpopBoundTokens-help"
+            className="mt-1 text-xs text-muted"
+          >
+            Every token request must carry a DPoP proof (RFC 9449), so each
+            access token is bound to the client’s key. Without this, a client
+            that sends a proof still gets a bound token.
+          </p>
         </div>
 
         <div>
