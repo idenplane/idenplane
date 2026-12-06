@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { readSamlMetadata } from '../../api/identityProviders';
 import type { SamlSpEndpoints } from '../../types';
+import { useT } from '../../i18n';
 import { NAMEID_FORMATS, applyMetadata, type SamlForm } from './samlForm';
 
 const INPUT =
@@ -21,6 +22,7 @@ interface Props {
 }
 
 function CopyField({ id, label, value }: { id: string; label: string; value: string }) {
+  const { t } = useT('identity-providers');
   const [copied, setCopied] = useState(false);
   return (
     <div>
@@ -33,6 +35,7 @@ function CopyField({ id, label, value }: { id: string; label: string; value: str
           type="text"
           readOnly
           value={value}
+          dir="ltr"
           className="w-full rounded-md border border-line bg-sunken px-3 py-2 font-mono text-xs text-muted"
         />
         <button
@@ -41,9 +44,9 @@ function CopyField({ id, label, value }: { id: string; label: string; value: str
             void navigator.clipboard?.writeText(value).then(() => setCopied(true));
           }}
           className="rounded-md border border-line-strong px-3 py-2 text-sm font-medium text-muted hover:bg-hover"
-          aria-label={`Copy ${label}`}
+          aria-label={t('saml.copyLabel', { label })}
         >
-          {copied ? 'Copied' : 'Copy'}
+          {copied ? t('common:status.copied') : t('common:actions.copy')}
         </button>
       </div>
     </div>
@@ -63,6 +66,7 @@ export default function SamlIdpFields({
   preview,
   disabled,
 }: Props) {
+  const { t } = useT('identity-providers');
   const [metadataXml, setMetadataXml] = useState('');
   const [metadataUrl, setMetadataUrl] = useState('');
   const set = <K extends keyof SamlForm>(key: K, value: SamlForm[K]) =>
@@ -81,34 +85,34 @@ export default function SamlIdpFields({
     <div className="space-y-6">
       {/* What the IdP needs */}
       <div className="space-y-3 rounded-md border border-line bg-sunken/40 p-4">
-        <h3 className="text-sm font-semibold text-fg">Register Idenplane at your identity provider</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.register.title')}</h3>
         <p className="text-xs text-subtle">
-          Give the IdP this SP metadata URL, or the entity ID and ACS URL below.
-          {preview && ' Shown for this console’s address; the saved provider shows the server’s values.'}
+          {preview ? t('saml.register.previewHint') : t('saml.register.hint')}
         </p>
-        <CopyField id="saml-sp-metadata" label="SP metadata URL" value={sp.metadataUrl} />
+        <CopyField id="saml-sp-metadata" label={t('saml.sp.metadataUrl')} value={sp.metadataUrl} />
         <div className="grid grid-cols-2 gap-4">
-          <CopyField id="saml-sp-entity" label="SP entity ID (audience)" value={sp.entityId} />
-          <CopyField id="saml-sp-acs" label="ACS URL (reply URL)" value={sp.acsUrl} />
+          <CopyField id="saml-sp-entity" label={t('saml.sp.entityId')} value={sp.entityId} />
+          <CopyField id="saml-sp-acs" label={t('saml.sp.acsUrl')} value={sp.acsUrl} />
         </div>
         {form.sloUrl.trim() && sp.sloUrl && (
-          <CopyField id="saml-sp-slo" label="SP single logout URL" value={sp.sloUrl} />
+          <CopyField id="saml-sp-slo" label={t('saml.sp.sloUrl')} value={sp.sloUrl} />
         )}
       </div>
 
       {/* Metadata import */}
       <div className="space-y-3">
-        <h3 className="text-sm font-semibold text-fg">Import IdP metadata</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.import.title')}</h3>
         <div>
           <label htmlFor="saml-metadata-xml" className={LABEL}>
-            Metadata XML
+            {t('saml.import.xml')}
           </label>
           <textarea
             id="saml-metadata-xml"
             rows={4}
             value={metadataXml}
             onChange={(e) => setMetadataXml(e.target.value)}
-            placeholder="<EntityDescriptor …>"
+            dir="ltr"
+            placeholder={t('saml.import.xmlPlaceholder')}
             className={`${INPUT} font-mono text-xs`}
             disabled={disabled}
           />
@@ -116,13 +120,14 @@ export default function SamlIdpFields({
         <div className="flex items-end gap-2">
           <div className="flex-1">
             <label htmlFor="saml-metadata-url" className={LABEL}>
-              …or metadata URL
+              {t('saml.import.url')}
             </label>
             <input
               id="saml-metadata-url"
               type="url"
               value={metadataUrl}
               onChange={(e) => setMetadataUrl(e.target.value)}
+              dir="ltr"
               placeholder="https://login.microsoftonline.com/…/federationmetadata.xml"
               className={INPUT}
               disabled={disabled}
@@ -134,25 +139,25 @@ export default function SamlIdpFields({
             onClick={() => importMutation.mutate()}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
           >
-            {importMutation.isPending ? 'Reading…' : 'Import metadata'}
+            {importMutation.isPending ? t('saml.import.reading') : t('saml.import.submit')}
           </button>
         </div>
         {importMutation.isSuccess && (
-          <p className="text-xs text-success-fg">Filled from the metadata. Review the settings below, then save.</p>
+          <p className="text-xs text-success-fg">{t('saml.import.success')}</p>
         )}
         {importMutation.isError && (
           <p role="alert" className="text-xs text-danger-fg">
-            {(importMutation.error as Error)?.message || 'The metadata could not be read.'}
+            {(importMutation.error as Error)?.message || t('saml.import.failed')}
           </p>
         )}
       </div>
 
       {/* IdP settings */}
       <div className="space-y-4">
-        <h3 className="text-sm font-semibold text-fg">Identity provider</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.idp.title')}</h3>
         <div>
           <label htmlFor="saml-entityId" className={LABEL}>
-            IdP entity ID *
+            {t('saml.idp.entityId')} *
           </label>
           <input
             id="saml-entityId"
@@ -160,6 +165,7 @@ export default function SamlIdpFields({
             required
             value={form.entityId}
             onChange={(e) => set('entityId', e.target.value)}
+            dir="ltr"
             className={INPUT}
             disabled={disabled}
           />
@@ -167,7 +173,7 @@ export default function SamlIdpFields({
         <div className="grid grid-cols-3 gap-4">
           <div className="col-span-2">
             <label htmlFor="saml-ssoUrl" className={LABEL}>
-              SSO URL *
+              {t('saml.idp.ssoUrl')} *
             </label>
             <input
               id="saml-ssoUrl"
@@ -175,13 +181,14 @@ export default function SamlIdpFields({
               required
               value={form.ssoUrl}
               onChange={(e) => set('ssoUrl', e.target.value)}
+              dir="ltr"
               className={INPUT}
               disabled={disabled}
             />
           </div>
           <div>
             <label htmlFor="saml-ssoBinding" className={LABEL}>
-              Request binding
+              {t('saml.idp.ssoBinding')}
             </label>
             <select
               id="saml-ssoBinding"
@@ -190,14 +197,18 @@ export default function SamlIdpFields({
               className={INPUT}
               disabled={disabled}
             >
-              <option value="redirect">HTTP-Redirect</option>
-              <option value="post">HTTP-POST</option>
+              <option value="redirect" translate="no">
+                HTTP-Redirect
+              </option>
+              <option value="post" translate="no">
+                HTTP-POST
+              </option>
             </select>
           </div>
         </div>
         <div>
           <label htmlFor="saml-certificates" className={LABEL}>
-            IdP signing certificates *
+            {t('saml.idp.certificates')} *
           </label>
           <textarea
             id="saml-certificates"
@@ -205,18 +216,19 @@ export default function SamlIdpFields({
             required
             value={form.certificates}
             onChange={(e) => set('certificates', e.target.value)}
-            placeholder="-----BEGIN CERTIFICATE-----…"
+            dir="ltr"
+            placeholder={t('saml.idp.certificatesPlaceholder')}
             className={`${INPUT} font-mono text-xs`}
             disabled={disabled}
           />
           <p className="mt-1 text-xs text-subtle">
-            PEM, one after another. Add the IdP’s next certificate here before it rolls over: a signature by any listed certificate is accepted.
+            {t('saml.idp.certificatesHint')}
           </p>
         </div>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="saml-nameIdFormat" className={LABEL}>
-              NameID format
+              {t('saml.idp.nameIdFormat')}
             </label>
             <select
               id="saml-nameIdFormat"
@@ -227,14 +239,14 @@ export default function SamlIdpFields({
             >
               {NAMEID_FORMATS.map((f) => (
                 <option key={f.value} value={f.value}>
-                  {f.label}
+                  {t(f.labelKey)}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="saml-clockSkew" className={LABEL}>
-              Allowed clock skew (seconds)
+              {t('saml.idp.clockSkew')}
             </label>
             <input
               id="saml-clockSkew"
@@ -250,24 +262,24 @@ export default function SamlIdpFields({
         </div>
         <div>
           <label htmlFor="saml-sloUrl" className={LABEL}>
-            Single logout URL
+            {t('saml.idp.sloUrl')}
           </label>
           <input
             id="saml-sloUrl"
             type="url"
             value={form.sloUrl}
             onChange={(e) => set('sloUrl', e.target.value)}
+            dir="ltr"
             className={INPUT}
             disabled={disabled}
           />
           <p className="mt-1 text-xs text-subtle">
-            Set it to sign users out at the IdP when they sign out of Idenplane, and to accept the IdP’s own logout
-            requests (signed). Register the SLO URL above at the IdP.
+            {t('saml.idp.sloUrlHint')}
           </p>
         </div>
         <div>
           <label htmlFor="saml-sloBinding" className={LABEL}>
-            Logout binding
+            {t('saml.idp.sloBinding')}
           </label>
           <select
             id="saml-sloBinding"
@@ -276,15 +288,19 @@ export default function SamlIdpFields({
             className={INPUT}
             disabled={disabled}
           >
-            <option value="redirect">HTTP-Redirect</option>
-            <option value="post">HTTP-POST</option>
+            <option value="redirect" translate="no">
+                HTTP-Redirect
+              </option>
+            <option value="post" translate="no">
+                HTTP-POST
+              </option>
           </select>
         </div>
       </div>
 
       {/* Signatures */}
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-fg">Signatures</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.signatures.title')}</h3>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -293,7 +309,7 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Require signed assertions</span>
+          <span className="text-sm text-muted">{t('saml.signatures.wantAssertionsSigned')}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -303,7 +319,7 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Require signed responses</span>
+          <span className="text-sm text-muted">{t('saml.signatures.wantResponseSigned')}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -313,7 +329,7 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Sign authentication requests (with the realm’s signing key)</span>
+          <span className="text-sm text-muted">{t('saml.signatures.signAuthnRequests')}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -323,16 +339,16 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Accept SHA-1 signatures (not recommended)</span>
+          <span className="text-sm text-muted">{t('saml.signatures.allowSha1')}</span>
         </label>
         <p className="text-xs text-subtle">
-          Whatever is chosen, a response is only accepted when a valid signature by a listed certificate covers the assertion.
+          {t('saml.signatures.hint')}
         </p>
       </div>
 
       {/* Encryption */}
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-fg">Encryption</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.encryption.title')}</h3>
         <label className="flex items-center gap-2">
           <input
             type="checkbox"
@@ -341,7 +357,7 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Require encrypted assertions</span>
+          <span className="text-sm text-muted">{t('saml.encryption.wantAssertionsEncrypted')}</span>
         </label>
         <label className="flex items-center gap-2">
           <input
@@ -351,36 +367,36 @@ export default function SamlIdpFields({
             className={CHECKBOX}
             disabled={disabled}
           />
-          <span className="text-sm text-muted">Accept RSA 1.5 key transport (not recommended; only for IdPs without RSA-OAEP)</span>
+          <span className="text-sm text-muted">{t('saml.encryption.allowRsa15')}</span>
         </label>
         <p className="text-xs text-subtle">
-          Encrypted assertions are always accepted. The IdP encrypts to the encryption certificate in the SP metadata
-          (RSA-OAEP with AES-GCM or AES-CBC); the signature checks above apply to the decrypted assertion too.
+          {t('saml.encryption.hint')}
         </p>
       </div>
 
       {/* Mapping */}
       <div className="space-y-4">
-        <h3 className="text-sm font-semibold text-fg">User mapping</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('saml.mapping.title')}</h3>
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="saml-subjectAttribute" className={LABEL}>
-              Subject attribute
+              {t('saml.mapping.subjectAttribute')}
             </label>
             <input
               id="saml-subjectAttribute"
               type="text"
               value={form.subjectAttribute}
               onChange={(e) => set('subjectAttribute', e.target.value)}
-              placeholder="NameID"
+              placeholder={t('saml.mapping.subjectAttributePlaceholder')}
+              dir="ltr"
               className={INPUT}
               disabled={disabled}
             />
-            <p className="mt-1 text-xs text-subtle">The attribute that identifies the user; empty uses the NameID.</p>
+            <p className="mt-1 text-xs text-subtle">{t('saml.mapping.subjectAttributeHint')}</p>
           </div>
           <div>
             <label htmlFor="saml-usernameSource" className={LABEL}>
-              Username from
+              {t('saml.mapping.usernameSource')}
             </label>
             <select
               id="saml-usernameSource"
@@ -389,31 +405,34 @@ export default function SamlIdpFields({
               className={INPUT}
               disabled={disabled}
             >
-              <option value="email">Email</option>
-              <option value="nameId">NameID</option>
-              <option value="attribute">Username attribute</option>
+              <option value="email">{t('saml.mapping.usernameSources.email')}</option>
+              <option value="nameId" translate="no">
+                NameID
+              </option>
+              <option value="attribute">{t('saml.mapping.usernameSources.attribute')}</option>
             </select>
           </div>
         </div>
         <div className="grid grid-cols-2 gap-4">
           {(
             [
-              ['emailAttribute', 'Email attribute', 'email, mail, …/claims/emailaddress'],
-              ['firstNameAttribute', 'First name attribute', 'firstName, givenName, …'],
-              ['lastNameAttribute', 'Last name attribute', 'lastName, sn, surname, …'],
-              ['usernameAttribute', 'Username attribute', 'uid'],
+              ['emailAttribute', 'saml.mapping.emailAttribute', 'saml.mapping.emailAttributePlaceholder'],
+              ['firstNameAttribute', 'saml.mapping.firstNameAttribute', 'saml.mapping.firstNameAttributePlaceholder'],
+              ['lastNameAttribute', 'saml.mapping.lastNameAttribute', 'saml.mapping.lastNameAttributePlaceholder'],
+              ['usernameAttribute', 'saml.mapping.usernameAttribute', 'saml.mapping.usernameAttributePlaceholder'],
             ] as const
-          ).map(([key, label, placeholder]) => (
+          ).map(([key, labelKey, placeholderKey]) => (
             <div key={key}>
               <label htmlFor={`saml-${key}`} className={LABEL}>
-                {label}
+                {t(labelKey)}
               </label>
               <input
                 id={`saml-${key}`}
                 type="text"
                 value={form[key]}
                 onChange={(e) => set(key, e.target.value)}
-                placeholder={placeholder}
+                placeholder={t(placeholderKey)}
+                dir="ltr"
                 className={INPUT}
                 disabled={disabled}
               />
@@ -421,7 +440,7 @@ export default function SamlIdpFields({
           ))}
         </div>
         <p className="text-xs text-subtle">
-          Empty attribute fields try the usual names (Okta, Google, Entra ID and ADFS claim URIs, LDAP OIDs). SAML has no “email verified” flag: email addresses count as verified only when “Trust email from provider” is on.
+          {t('saml.mapping.hint')}
         </p>
       </div>
     </div>

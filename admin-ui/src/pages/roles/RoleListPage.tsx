@@ -6,8 +6,12 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import RoleCompositesPanel from '../../components/roles/RoleCompositesPanel';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 export default function RoleListPage() {
+  const { t, rich } = useT('roles');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
@@ -48,7 +52,7 @@ export default function RoleListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading roles...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -56,7 +60,7 @@ export default function RoleListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load roles.')}
+        {getErrorMessage(error, t('list.loadFailed'))}
       </div>
     );
   }
@@ -65,9 +69,9 @@ export default function RoleListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Roles</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Manage realm roles for <span className="font-medium">{name}</span>
+            {rich('list.hint', { realm: <Ltr className="font-medium">{name}</Ltr> })}
           </p>
         </div>
         {canWrite && (
@@ -75,7 +79,7 @@ export default function RoleListPage() {
             onClick={() => setShowCreate(true)}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Role
+            {t('list.create')}
           </button>
         )}
       </div>
@@ -86,11 +90,11 @@ export default function RoleListPage() {
           onSubmit={handleCreateSubmit}
           className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
         >
-          <h2 className="text-lg font-semibold text-fg">New Role</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.title')}</h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="new-role-name" className="mb-1.5 block text-sm font-medium text-muted">
-                Role Name
+                {t('form.name')}
               </label>
               <input
                 id="new-role-name"
@@ -98,20 +102,21 @@ export default function RoleListPage() {
                 required
                 value={newRole.name}
                 onChange={(e) => setNewRole({ ...newRole, name: e.target.value })}
-                placeholder="e.g. admin"
+                placeholder={t('form.namePlaceholder')}
+                dir="ltr"
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
               <label htmlFor="new-role-description" className="mb-1.5 block text-sm font-medium text-muted">
-                Description
+                {t('form.description')}
               </label>
               <input
                 id="new-role-description"
                 type="text"
                 value={newRole.description}
                 onChange={(e) => setNewRole({ ...newRole, description: e.target.value })}
-                placeholder="Optional description"
+                placeholder={t('form.descriptionPlaceholder')}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
@@ -119,7 +124,7 @@ export default function RoleListPage() {
 
           {createMutation.isError && (
             <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(createMutation.error, 'Failed to create role.')}
+              {getErrorMessage(createMutation.error, t('form.createFailed'))}
             </div>
           )}
 
@@ -132,14 +137,14 @@ export default function RoleListPage() {
               }}
               className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={!canWrite || createMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {createMutation.isPending ? 'Creating...' : 'Create'}
+              {createMutation.isPending ? t('form.creating') : t('common:actions.create')}
             </button>
           </div>
         </form>
@@ -147,23 +152,23 @@ export default function RoleListPage() {
 
       {/* Role table */}
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table aria-label="Roles list" className="min-w-full divide-y divide-line">
+        <table aria-label={t('list.tableLabel')} className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+                {t('list.columns.name')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Description
+                {t('list.columns.description')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Composite
+                {t('list.columns.composite')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+                {t('list.columns.created')}
               </th>
               <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                Actions
+                {t('list.columns.actions')}
               </th>
             </tr>
           </thead>
@@ -179,10 +184,10 @@ export default function RoleListPage() {
                     {role.description || '-'}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                    {role.composite ? 'Yes' : 'No'}
+                    {role.composite ? t('common:status.yes') : t('common:status.no')}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(role.createdAt).toLocaleDateString()}
+                    {format.date(role.createdAt)}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-end">
                     <button
@@ -190,14 +195,14 @@ export default function RoleListPage() {
                       aria-expanded={expanded === role.name}
                       className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
                     >
-                      Associated roles
+                      {t('associatedRoles')}
                     </button>
                     {canWrite && (
                       <button
                         onClick={() => setDeleteTarget(role.name)}
                         className="text-sm font-medium text-danger hover:text-danger-fg"
                       >
-                        Delete
+                        {t('common:actions.delete')}
                       </button>
                     )}
                   </td>
@@ -214,7 +219,7 @@ export default function RoleListPage() {
             ) : (
               <tr>
                 <td colSpan={5} className="px-6 py-8 text-center text-sm text-subtle">
-                  No roles found in this realm.
+                  {t('list.empty')}
                 </td>
               </tr>
             )}
@@ -224,14 +229,14 @@ export default function RoleListPage() {
 
       {deleteMutation.isError && (
           <div className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(deleteMutation.error, 'Failed to delete role.')}
+            {getErrorMessage(deleteMutation.error, t('list.deleteFailed'))}
           </div>
         )}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Delete Role"
-        message={`Are you sure you want to delete the role "${deleteTarget}"? Users with this role will lose it.`}
+        title={t('delete.title')}
+        message={t('delete.message', { role: deleteTarget ?? '' })}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget)}
         onCancel={() => setDeleteTarget(null)}
       />

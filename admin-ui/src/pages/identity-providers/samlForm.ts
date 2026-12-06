@@ -3,36 +3,40 @@ import type {
   SamlMetadataFields,
   SamlSpEndpoints,
 } from '../../types';
+import type { TranslationKey } from '../../i18n';
 
-/** NameID formats the server accepts, with short labels. */
-export const NAMEID_FORMATS: ReadonlyArray<{ value: string; label: string }> = [
+/** NameID formats the server accepts, with the keys of their short labels. */
+export const NAMEID_FORMATS: ReadonlyArray<{
+  value: string;
+  labelKey: TranslationKey<'identity-providers'>;
+}> = [
   {
     value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
-    label: 'Persistent (recommended)',
+    labelKey: 'saml.nameIdFormats.persistent',
   },
   {
     value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress',
-    label: 'Email address',
+    labelKey: 'saml.nameIdFormats.emailAddress',
   },
   {
     value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified',
-    label: 'Unspecified',
+    labelKey: 'saml.nameIdFormats.unspecified',
   },
   {
     value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient',
-    label: 'Transient (needs a subject attribute)',
+    labelKey: 'saml.nameIdFormats.transient',
   },
   {
     value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:WindowsDomainQualifiedName',
-    label: 'Windows domain qualified name',
+    labelKey: 'saml.nameIdFormats.windowsDomain',
   },
   {
     value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:X509SubjectName',
-    label: 'X.509 subject name',
+    labelKey: 'saml.nameIdFormats.x509Subject',
   },
   {
     value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:kerberos',
-    label: 'Kerberos',
+    labelKey: 'saml.nameIdFormats.kerberos',
   },
 ];
 

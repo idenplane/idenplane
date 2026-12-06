@@ -11,6 +11,7 @@ import {
 import { getClients } from '../../api/clients';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { Switch } from '../ui';
+import { useT } from '../../i18n';
 
 type RoleCompositesPanelProps = {
   realmName: string;
@@ -37,6 +38,7 @@ export default function RoleCompositesPanel({
   canWrite,
   owner,
 }: RoleCompositesPanelProps) {
+  const { t } = useT('roles');
   const queryClient = useQueryClient();
   const [turnedOn, setTurnedOn] = useState(false);
   const [source, setSource] = useState('');
@@ -114,7 +116,7 @@ export default function RoleCompositesPanel({
   );
 
   if (isLoading)
-    return <p className="text-sm text-subtle">Loading associated roles...</p>;
+    return <p className="text-sm text-subtle">{t('composites.loading')}</p>;
 
   return (
     <div className="space-y-4">
@@ -122,11 +124,11 @@ export default function RoleCompositesPanel({
         checked={showPicker}
         onChange={setTurnedOn}
         disabled={!canWrite || composite}
-        label="Composite role"
+        label={t('composites.switch')}
         hint={
           composite
-            ? `Whoever holds ${roleName} also holds the roles below, and the roles they contain. Remove them all to make it a plain role.`
-            : `Make ${roleName} contain other roles: whoever holds it gets them too.`
+            ? t('composites.hintOn', { role: roleName })
+            : t('composites.hintOff', { role: roleName })
         }
       />
 
@@ -134,7 +136,7 @@ export default function RoleCompositesPanel({
         <>
           <div>
             <h3 className="mb-2 text-sm font-medium text-muted">
-              Associated roles
+              {t('associatedRoles')}
             </h3>
             {composite ? (
               <div className="flex flex-wrap gap-2">
@@ -147,7 +149,9 @@ export default function RoleCompositesPanel({
                     {canWrite && (
                       <button
                         type="button"
-                        aria-label={`Remove ${label(role)}`}
+                        aria-label={t('composites.remove', {
+                          role: label(role),
+                        })}
                         onClick={() => removeMutation.mutate(role)}
                         className="ms-1 text-accent hover:text-accent"
                       >
@@ -170,7 +174,7 @@ export default function RoleCompositesPanel({
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-subtle">No associated roles yet.</p>
+              <p className="text-sm text-subtle">{t('composites.none')}</p>
             )}
           </div>
 
@@ -181,7 +185,7 @@ export default function RoleCompositesPanel({
                   htmlFor={`composite-source-${roleName}`}
                   className="mb-1.5 block text-sm font-medium text-muted"
                 >
-                  Roles of
+                  {t('composites.rolesOf')}
                 </label>
                 <select
                   id={`composite-source-${roleName}`}
@@ -192,10 +196,10 @@ export default function RoleCompositesPanel({
                   }}
                   className={selectClass}
                 >
-                  <option value="">The realm</option>
+                  <option value="">{t('composites.theRealm')}</option>
                   {clients?.map((c) => (
                     <option key={c.id} value={c.clientId}>
-                      Client {c.clientId}
+                      {t('composites.clientOption', { clientId: c.clientId })}
                     </option>
                   ))}
                 </select>
@@ -205,7 +209,7 @@ export default function RoleCompositesPanel({
                   htmlFor={`composite-role-${roleName}`}
                   className="mb-1.5 block text-sm font-medium text-muted"
                 >
-                  Role to add
+                  {t('composites.roleToAdd')}
                 </label>
                 <select
                   id={`composite-role-${roleName}`}
@@ -213,7 +217,7 @@ export default function RoleCompositesPanel({
                   onChange={(e) => setSelected(e.target.value)}
                   className={selectClass}
                 >
-                  <option value="">Select a role...</option>
+                  <option value="">{t('composites.selectRole')}</option>
                   {options?.map((r) => (
                     <option key={r.id} value={r.name}>
                       {r.name}
@@ -227,7 +231,7 @@ export default function RoleCompositesPanel({
                 disabled={!selected || addMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                Add
+                {t('common:actions.add')}
               </button>
             </div>
           )}
@@ -236,7 +240,7 @@ export default function RoleCompositesPanel({
             <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
               {getErrorMessage(
                 addMutation.error ?? removeMutation.error,
-                'Failed to update the associated roles.',
+                t('composites.updateFailed'),
               )}
             </div>
           )}

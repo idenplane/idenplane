@@ -2,8 +2,11 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getSamlSps } from '../../api/samlServiceProviders';
 import { CanWrite } from '../../components/PermissionGate';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function SamlSpListPage() {
+  const { t } = useT('saml');
   const { name } = useParams<{ name: string }>();
 
   const { data: providers, isLoading, error } = useQuery({
@@ -15,38 +18,38 @@ export default function SamlSpListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">SAML Service Providers</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/saml-providers/create`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Add Service Provider
+            {t('list.add')}
           </Link>
         </CanWrite>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('list.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading service providers...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !providers || providers.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No SAML service providers configured.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Entity ID</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">ACS URL</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.entityId')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.enabled')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.acsUrl')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -61,7 +64,7 @@ export default function SamlSpListPage() {
                     </Link>
                   </td>
                   <td className="px-6 py-4 text-sm text-subtle">
-                    {sp.entityId}
+                    <Ltr>{sp.entityId}</Ltr>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <span
@@ -71,11 +74,11 @@ export default function SamlSpListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {sp.enabled ? 'Enabled' : 'Disabled'}
+                      {sp.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="px-6 py-4 text-sm text-subtle truncate max-w-xs">
-                    {sp.acsUrl}
+                    <Ltr>{sp.acsUrl}</Ltr>
                   </td>
                 </tr>
               ))}

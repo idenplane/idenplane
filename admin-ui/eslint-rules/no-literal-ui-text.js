@@ -6,15 +6,19 @@
  * - user-visible attributes: `placeholder`, `title`, `alt`, `aria-label`, …
  *   and the text props of our components (`label`, `hint`, `message`, …);
  * - messages handed to an error/notice setter (`setError('Failed')`,
- *   `setSuccessMessage('Saved')`) or to `getErrorMessage(err, 'Failed')`.
+ *   `setSuccessMessage('Saved')`) or to `getErrorMessage(err, 'Failed')`;
+ * - error messages (`new Error('No passkey was used')`), in `.ts` files too:
+ *   the pages show `err.message`. A developer-only error (a hook used outside
+ *   its provider) takes an eslint-disable comment saying so.
  *
  * Allowed: text without letters (`—`, `404`, `•`), protocol and product names
  * that never change (`OAuth`, `SAML`, …, see ALLOWED_WORDS), and anything
  * inside `<code>`, `<pre>`, `<kbd>`, `<samp>`, `<Ltr>` or an element with
  * `translate="no"` (code, commands, sample values).
  *
- * Directories still waiting for their translation are listed in
- * src/i18n/untranslated-areas.txt and skipped (see eslint.config.js).
+ * The check covers all of src/ except tests. A directory listed in
+ * src/i18n/untranslated-areas.txt (none since 0.30.0) is skipped while its
+ * translation is under way (see eslint.config.js).
  */
 
 const TEXT_ATTRIBUTES = new Set([
@@ -207,6 +211,11 @@ const rule = {
         if (!callee) return;
         if (MESSAGE_SETTER.test(callee)) literalStrings(node.arguments[0]).forEach(report);
         else if (callee === 'getErrorMessage') literalStrings(node.arguments[1]).forEach(report);
+      },
+      NewExpression(node) {
+        if (node.callee.type === 'Identifier' && node.callee.name.endsWith('Error')) {
+          literalStrings(node.arguments[0]).forEach(report);
+        }
       },
     };
   },

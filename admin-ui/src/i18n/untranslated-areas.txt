@@ -1,28 +1,20 @@
+# Directories the untranslated-text check (eslint-rules/no-literal-ui-text.js)
+# skips while their translation is under way: src/pages/<area> or
+# src/components/<area>, one per line, sorted. When an area is translated,
+# remove its line. Keep this file when it lists nothing: a large new area can
+# be listed here while its translation lands in several changes.
 src/components/SetupWizard
 src/components/email
-src/components/realms
-src/components/roles
 src/components/sms
-src/components/users
 src/components/webhooks
-src/pages/client-scopes
-src/pages/clients
 src/pages/custom-attributes
 src/pages/events
-src/pages/groups
-src/pages/identity-providers
 src/pages/migration
-src/pages/organizations
 src/pages/plugins
 src/pages/proxy-applications
-src/pages/realms
-src/pages/roles
-src/pages/saml
 src/pages/scim
-src/pages/sessions
 src/pages/setup-wizard
 src/pages/system
 src/pages/theme-builder
 src/pages/upgrade
-src/pages/users
 src/pages/webhooks

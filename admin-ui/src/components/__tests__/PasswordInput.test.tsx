@@ -11,6 +11,11 @@ describe('PasswordInput', () => {
     expect(input).toHaveAttribute('type', 'password');
   });
 
+  it('reads left to right, as secrets do, in every language', () => {
+    render(<PasswordInput placeholder="Enter password" />);
+    expect(screen.getByPlaceholderText('Enter password')).toHaveAttribute('dir', 'ltr');
+  });
+
   it('shows a toggle button with accessible label', () => {
     render(<PasswordInput />);
     const toggleBtn = screen.getByRole('button', { name: /show password/i });

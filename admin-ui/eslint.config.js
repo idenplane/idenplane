@@ -7,13 +7,14 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 import i18n from './eslint-rules/no-literal-ui-text.js'
 
-// Areas whose text is not translated yet: one directory per line, sorted.
-// Translating an area means removing its line (see README.md, "Languages").
+// Areas whose text is not translated yet: one directory per line, sorted;
+// lines starting with # are comments. Empty since 0.30.0, so the check
+// covers all of src/ (see README.md, "Languages").
 const untranslatedAreas = fs
   .readFileSync(new URL('./src/i18n/untranslated-areas.txt', import.meta.url), 'utf8')
   .split('\n')
   .map((line) => line.trim())
-  .filter(Boolean)
+  .filter((line) => line && !line.startsWith('#'))
 
 export default defineConfig([
   globalIgnores(['dist']),

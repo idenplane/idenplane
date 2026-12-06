@@ -4,6 +4,7 @@ import type { Realm } from '../../types';
 import { getSigningKeyRotation, updateRealm } from '../../api/realms';
 import { usePermissions } from '../../hooks/usePermissions';
 import { MutationStatusBanner } from '../ui/MutationStatusBanner';
+import { useT, useFormat } from '../../i18n';
 
 type Props = { realm: Realm };
 
@@ -15,10 +16,6 @@ function seedFromRealm(realm: Realm) {
   };
 }
 
-function when(iso: string | null): string {
-  return iso ? new Date(iso).toLocaleString() : '-';
-}
-
 const inputClass =
   'w-32 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
 
@@ -28,6 +25,10 @@ const inputClass =
  * schedule does next.
  */
 export default function SigningKeyRotationSettings({ realm }: Props) {
+  const { t } = useT('realms');
+  const format = useFormat();
+  const when = (iso: string | null): string =>
+    iso ? format.dateTime(iso) : '-';
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
   const scheduleKey = ['realm-signing-key-rotation', realm.name];
@@ -67,14 +68,10 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
       className="space-y-4 border-t border-line pt-6"
     >
       <div>
-        <h3 className="text-base font-semibold text-fg">Scheduled rotation</h3>
-        <p className="mt-1 text-sm text-subtle">
-          The realm gets a new signing key on a schedule. The next key is
-          published in the JWKS and SAML metadata before it signs anything, and
-          a replaced key stays published until every token it signed has
-          expired, then it is retired. Clients that pick the key by its kid, as
-          OpenID Connect requires, follow without any change.
-        </p>
+        <h3 className="text-base font-semibold text-fg">
+          {t('rotation.title')}
+        </h3>
+        <p className="mt-1 text-sm text-subtle">{t('rotation.description')}</p>
       </div>
 
       <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
@@ -83,7 +80,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             htmlFor="signingKeyRotationDays"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Rotate every (days)
+            {t('rotation.rotateEvery')}
           </label>
           <input
             id="signingKeyRotationDays"
@@ -100,7 +97,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             className={inputClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            0 turns scheduled rotation off. 90 for new realms.
+            {t('rotation.rotateEveryHint')}
           </p>
         </div>
         <div>
@@ -108,7 +105,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             htmlFor="signingKeyPrePublishHours"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Publish ahead (hours)
+            {t('rotation.publishAhead')}
           </label>
           <input
             id="signingKeyPrePublishHours"
@@ -125,7 +122,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             className={inputClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            How long clients see the next key before it signs. Default: 24.
+            {t('rotation.publishAheadHint')}
           </p>
         </div>
         <div>
@@ -133,7 +130,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             htmlFor="signingKeyRetainDays"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Keep replaced keys (days)
+            {t('rotation.retain')}
           </label>
           <input
             id="signingKeyRetainDays"
@@ -147,11 +144,11 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
             className={inputClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            0 = automatic
             {schedule
-              ? ` (${schedule.effectiveRetainDays} days for this realm)`
-              : ''}
-            . Never less than the longest token and session lifetime.
+              ? t('rotation.retainHintDays', {
+                  count: schedule.effectiveRetainDays,
+                })
+              : t('rotation.retainHint')}
           </p>
         </div>
       </div>
@@ -159,25 +156,25 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
       {schedule && (
         <dl className="grid grid-cols-1 gap-2 rounded-md bg-sunken p-4 text-sm sm:grid-cols-3">
           <div>
-            <dt className="text-subtle">Next key published</dt>
+            <dt className="text-subtle">{t('rotation.nextPublished')}</dt>
             <dd className="text-fg" data-testid="next-publish">
               {schedule.rotationDays > 0 || schedule.nextPublishAt
                 ? when(schedule.nextPublishAt)
-                : 'Rotation is off'}
+                : t('rotation.off')}
             </dd>
           </div>
           <div>
-            <dt className="text-subtle">Next key signs from</dt>
+            <dt className="text-subtle">{t('rotation.nextSigns')}</dt>
             <dd className="text-fg" data-testid="next-activation">
               {when(schedule.nextActivationAt)}
             </dd>
           </div>
           <div>
-            <dt className="text-subtle">Replaced keys kept</dt>
+            <dt className="text-subtle">{t('rotation.replacedKept')}</dt>
             <dd className="text-fg">
               {schedule.rotationDays > 0
-                ? `${schedule.effectiveRetainDays} days`
-                : 'Until retired by hand'}
+                ? t('rotation.days', { count: schedule.effectiveRetainDays })
+                : t('rotation.untilRetired')}
             </dd>
           </div>
         </dl>
@@ -185,10 +182,8 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
 
       <MutationStatusBanner
         mutation={save}
-        successMessage={
-          on ? 'Rotation schedule saved.' : 'Scheduled rotation turned off.'
-        }
-        errorFallback="The rotation settings could not be saved."
+        successMessage={on ? t('rotation.saved') : t('rotation.turnedOff')}
+        errorFallback={t('rotation.saveFailed')}
       />
 
       <div className="flex justify-end">
@@ -197,7 +192,7 @@ export default function SigningKeyRotationSettings({ realm }: Props) {
           disabled={!canManageServer || save.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {save.isPending ? 'Saving...' : 'Save rotation settings'}
+          {save.isPending ? t('saving') : t('rotation.save')}
         </button>
       </div>
     </form>

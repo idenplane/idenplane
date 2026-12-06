@@ -4,6 +4,8 @@ import { Link } from 'react-router';
 import type { Realm } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
+import { Ltr } from '../ui';
 
 type ClientRegistrationSettingsFormProps = {
   realm: Realm;
@@ -11,18 +13,18 @@ type ClientRegistrationSettingsFormProps = {
 
 /** The grant types the registration policy may allow (the server refuses others). */
 const REGISTRATION_GRANT_TYPES = [
-  { value: 'authorization_code', label: 'Authorization code' },
-  { value: 'refresh_token', label: 'Refresh token' },
-  { value: 'client_credentials', label: 'Client credentials' },
-  { value: 'urn:ietf:params:oauth:grant-type:device_code', label: 'Device code' },
+  { value: 'authorization_code', label: 'clientRegistration.grantTypes.authorizationCode' },
+  { value: 'refresh_token', label: 'clientRegistration.grantTypes.refreshToken' },
+  { value: 'client_credentials', label: 'clientRegistration.grantTypes.clientCredentials' },
+  { value: 'urn:ietf:params:oauth:grant-type:device_code', label: 'clientRegistration.grantTypes.deviceCode' },
 ] as const;
 
 /** The token endpoint auth methods the registration policy may allow. */
 const REGISTRATION_AUTH_METHODS = [
-  { value: 'private_key_jwt', label: 'private_key_jwt (signed JWT)' },
-  { value: 'client_secret_basic', label: 'client_secret_basic' },
-  { value: 'client_secret_post', label: 'client_secret_post' },
-  { value: 'none', label: 'none (public clients)' },
+  { value: 'private_key_jwt', note: 'clientRegistration.authMethods.signedJwt' },
+  { value: 'client_secret_basic', note: null },
+  { value: 'client_secret_post', note: null },
+  { value: 'none', note: 'clientRegistration.authMethods.publicClients' },
 ] as const;
 
 const DEFAULT_GRANT_TYPES = ['authorization_code', 'refresh_token'];
@@ -58,6 +60,7 @@ function registrationEndpoint(origin: string, realmName: string): string {
  * registration, and the policy every registered client is held to.
  */
 export default function ClientRegistrationSettingsForm({ realm }: ClientRegistrationSettingsFormProps) {
+  const { t, rich } = useT('realms');
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
@@ -97,11 +100,8 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
   return (
     <form onSubmit={handleSubmit} className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold text-fg">Dynamic Client Registration</h2>
-        <p className="mt-1 text-sm text-subtle">
-          Let applications register themselves (RFC 7591) and manage their registration (RFC 7592). Registered
-          clients are limited by the policy below, never get roles, and always ask users for consent.
-        </p>
+        <h2 className="text-lg font-semibold text-fg">{t('clientRegistration.title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('clientRegistration.description')}</p>
       </div>
 
       <div className="space-y-6">
@@ -114,20 +114,23 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
             className={checkboxClass}
           />
           <label htmlFor="clientRegistrationEnabled" className="text-sm font-medium text-muted">
-            Enable client registration
+            {t('clientRegistration.enable')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Registration needs an{' '}
-          <Link to={`/console/realms/${realm.name}/initial-access-tokens`} className="text-accent hover:underline">
-            initial access token
-          </Link>{' '}
-          unless open registration is on. Discovery publishes the endpoint as <code>registration_endpoint</code>.
+          {rich('clientRegistration.enableHint', {
+            link: (chunks) => (
+              <Link to={`/console/realms/${realm.name}/initial-access-tokens`} className="text-accent hover:underline">
+                {chunks}
+              </Link>
+            ),
+            field: <code>registration_endpoint</code>,
+          })}
         </p>
 
         {form.clientRegistrationEnabled && (
           <div>
-            <span className="mb-1.5 block text-sm font-medium text-muted">Registration endpoint</span>
+            <span className="mb-1.5 block text-sm font-medium text-muted">{t('clientRegistration.endpoint')}</span>
             <code
               data-testid="registration-endpoint"
               className="block break-all rounded-md bg-sunken px-3 py-2 text-xs text-muted"
@@ -146,22 +149,22 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
             className={checkboxClass}
           />
           <label htmlFor="clientRegistrationOpen" className="text-sm font-medium text-muted">
-            Allow open registration (no initial access token)
+            {t('clientRegistration.open')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Anyone can register a client within the policy. Keep the policy narrow if you turn this on.
+          {t('clientRegistration.openHint')}
         </p>
       </div>
 
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Registration Policy</h2>
-          <p className="mt-1 text-sm text-subtle">What a registered client may ask for.</p>
+          <h2 className="text-lg font-semibold text-fg">{t('clientRegistration.policy.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('clientRegistration.policy.description')}</p>
         </div>
 
         <fieldset>
-          <legend className="mb-1.5 block text-sm font-medium text-muted">Allowed grant types</legend>
+          <legend className="mb-1.5 block text-sm font-medium text-muted">{t('clientRegistration.policy.grantTypes')}</legend>
           <div className="space-y-2">
             {REGISTRATION_GRANT_TYPES.map((g) => (
               <div key={g.value} className="flex items-center gap-2">
@@ -178,7 +181,7 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
                   className={checkboxClass}
                 />
                 <label htmlFor={`dcr-grant-${g.value}`} className="text-sm text-muted">
-                  {g.label}
+                  {t(g.label)}
                 </label>
               </div>
             ))}
@@ -186,7 +189,7 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
         </fieldset>
 
         <fieldset>
-          <legend className="mb-1.5 block text-sm font-medium text-muted">Allowed token endpoint auth methods</legend>
+          <legend className="mb-1.5 block text-sm font-medium text-muted">{t('clientRegistration.policy.authMethods')}</legend>
           <div className="space-y-2">
             {REGISTRATION_AUTH_METHODS.map((m) => (
               <div key={m.value} className="flex items-center gap-2">
@@ -203,7 +206,8 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
                   className={checkboxClass}
                 />
                 <label htmlFor={`dcr-auth-${m.value}`} className="text-sm text-muted">
-                  {m.label}
+                  <Ltr>{m.value}</Ltr>
+                  {m.note && <> ({t(m.note)})</>}
                 </label>
               </div>
             ))}
@@ -212,54 +216,54 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
 
         <div>
           <label htmlFor="clientRegistrationRedirectHosts" className="mb-1.5 block text-sm font-medium text-muted">
-            Allowed redirect URI hosts
+            {t('clientRegistration.policy.redirectHosts')}
           </label>
           <textarea
             id="clientRegistrationRedirectHosts"
             rows={3}
             value={form.redirectHosts}
             onChange={(e) => setForm({ ...form, redirectHosts: e.target.value })}
-            placeholder={'app.example.com\n*.apps.example.com\nlocalhost'}
+            placeholder={t('clientRegistration.policy.redirectHostsPlaceholder')}
+            dir="ltr"
             className={textareaClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            One per line. <code>*.example.com</code> matches its subdomains. Redirect URIs must be https (http only on a
-            loopback host listed here). Empty: registered clients cannot register redirect URIs.
+            {rich('clientRegistration.policy.redirectHostsHint', { wildcard: <code>*.example.com</code> })}
           </p>
         </div>
 
         <div>
           <label htmlFor="clientRegistrationScopes" className="mb-1.5 block text-sm font-medium text-muted">
-            Allowed client scopes
+            {t('clientRegistration.policy.scopes')}
           </label>
           <textarea
             id="clientRegistrationScopes"
             rows={3}
             value={form.scopes}
             onChange={(e) => setForm({ ...form, scopes: e.target.value })}
-            placeholder="orders:read"
+            placeholder={t('clientRegistration.policy.scopesPlaceholder')}
+            dir="ltr"
             className={textareaClass}
           />
           <p className="mt-1 text-xs text-subtle">
-            One per line: the realm&apos;s client scopes a registered client may ask for, besides the built-in OpenID
-            Connect scopes. Empty: none.
+            {t('clientRegistration.policy.scopesHint')}
           </p>
         </div>
       </div>
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Client registration settings updated successfully.
+          {t('clientRegistration.saved')}
         </div>
       )}
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update client registration settings.
+          {t('clientRegistration.saveFailed')}
         </div>
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button
@@ -267,7 +271,7 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

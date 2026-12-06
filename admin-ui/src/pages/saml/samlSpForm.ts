@@ -1,12 +1,13 @@
 import type { CreateSamlSpPayload } from '../../api/samlServiceProviders';
 import type { SamlServiceProvider, SamlSpMetadataFields } from '../../types';
+import type { TranslationKey } from '../../i18n';
 
-/** NameID formats offered for a service provider, with short labels. */
-export const SP_NAMEID_FORMATS: ReadonlyArray<{ value: string; label: string }> = [
-  { value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', label: 'Email Address' },
-  { value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified', label: 'Unspecified' },
-  { value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent', label: 'Persistent' },
-  { value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient', label: 'Transient' },
+/** NameID formats offered for a service provider, with short labels (keys of the `saml` namespace). */
+export const SP_NAMEID_FORMATS: ReadonlyArray<{ value: string; label: TranslationKey<'saml'> }> = [
+  { value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress', label: 'nameIdFormats.emailAddress' },
+  { value: 'urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified', label: 'nameIdFormats.unspecified' },
+  { value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent', label: 'nameIdFormats.persistent' },
+  { value: 'urn:oasis:names:tc:SAML:2.0:nameid-format:transient', label: 'nameIdFormats.transient' },
 ];
 
 export const SIGNATURE_ALGORITHMS: ReadonlyArray<{

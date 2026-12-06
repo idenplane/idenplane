@@ -1,3 +1,4 @@
+import { useT } from '../../i18n';
 import type { SamlAttributesForm } from './samlAttributesForm';
 
 const inputClass =
@@ -14,6 +15,7 @@ export default function SamlSpAttributes({
   form: SamlAttributesForm;
   onChange: (form: SamlAttributesForm) => void;
 }) {
+  const { t } = useT('saml');
   const set = <K extends keyof SamlAttributesForm>(
     key: K,
     value: SamlAttributesForm[K],
@@ -30,12 +32,10 @@ export default function SamlSpAttributes({
   return (
     <div className="space-y-4 border-t border-line pt-4">
       <div>
-        <h2 className="text-lg font-semibold text-fg">Attributes</h2>
-        <p className="mt-1 text-xs text-subtle">
-          What the assertion carries besides the Name ID: the user&apos;s roles
-          and groups for the application to authorize with, and other
-          attributes.
-        </p>
+        <h2 className="text-lg font-semibold text-fg">
+          {t('attributes.title')}
+        </h2>
+        <p className="mt-1 text-xs text-subtle">{t('attributes.hint')}</p>
       </div>
 
       <label className="flex items-center gap-2">
@@ -46,7 +46,7 @@ export default function SamlSpAttributes({
           className={checkboxClass}
         />
         <span className="text-sm text-muted">
-          Send email, firstName, lastName, username and uid
+          {t('attributes.includeDefaults')}
         </span>
       </label>
 
@@ -58,17 +58,20 @@ export default function SamlSpAttributes({
             onChange={(e) => set('rolesEnabled', e.target.checked)}
             className={checkboxClass}
           />
-          <span className="text-sm text-muted">Send the user&apos;s roles</span>
+          <span className="text-sm text-muted">
+            {t('attributes.sendRoles')}
+          </span>
         </label>
         {form.rolesEnabled && (
           <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-2">
             <div>
               <label htmlFor="field-saml-roles-name" className={labelClass}>
-                Roles Attribute Name *
+                {t('attributes.rolesName')}
               </label>
               <input
                 id="field-saml-roles-name"
                 required
+                dir="ltr"
                 value={form.rolesName}
                 onChange={(e) => set('rolesName', e.target.value)}
                 className={inputClass}
@@ -76,13 +79,14 @@ export default function SamlSpAttributes({
             </div>
             <div>
               <label htmlFor="field-saml-roles-client" className={labelClass}>
-                Also the Roles of Client
+                {t('attributes.rolesClient')}
               </label>
               <input
                 id="field-saml-roles-client"
+                dir="ltr"
                 value={form.rolesClientId}
                 onChange={(e) => set('rolesClientId', e.target.value)}
-                placeholder="Empty: realm roles only"
+                placeholder={t('attributes.rolesClientPlaceholder')}
                 className={inputClass}
               />
             </div>
@@ -99,18 +103,19 @@ export default function SamlSpAttributes({
             className={checkboxClass}
           />
           <span className="text-sm text-muted">
-            Send the user&apos;s groups
+            {t('attributes.sendGroups')}
           </span>
         </label>
         {form.groupsEnabled && (
           <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-2">
             <div>
               <label htmlFor="field-saml-groups-name" className={labelClass}>
-                Groups Attribute Name *
+                {t('attributes.groupsName')}
               </label>
               <input
                 id="field-saml-groups-name"
                 required
+                dir="ltr"
                 value={form.groupsName}
                 onChange={(e) => set('groupsName', e.target.value)}
                 className={inputClass}
@@ -124,7 +129,7 @@ export default function SamlSpAttributes({
                 className={checkboxClass}
               />
               <span className="text-sm text-muted">
-                Full path (/parent/child)
+                {t('attributes.fullPath')}
               </span>
             </label>
           </div>
@@ -132,7 +137,9 @@ export default function SamlSpAttributes({
       </div>
 
       <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-fg">Other Attributes</h3>
+        <h3 className="text-sm font-semibold text-fg">
+          {t('attributes.other')}
+        </h3>
         {form.attributes.map((a, i) => (
           <div
             key={i}
@@ -143,10 +150,11 @@ export default function SamlSpAttributes({
                 htmlFor={`field-saml-attr-name-${i}`}
                 className={labelClass}
               >
-                Name
+                {t('attributes.name')}
               </label>
               <input
                 id={`field-saml-attr-name-${i}`}
+                dir="ltr"
                 value={a.name}
                 onChange={(e) => setAttribute(i, { name: e.target.value })}
                 className={inputClass}
@@ -157,7 +165,7 @@ export default function SamlSpAttributes({
                 htmlFor={`field-saml-attr-source-${i}`}
                 className={labelClass}
               >
-                Source
+                {t('attributes.source')}
               </label>
               <select
                 id={`field-saml-attr-source-${i}`}
@@ -169,8 +177,10 @@ export default function SamlSpAttributes({
                 }
                 className={inputClass}
               >
-                <option value="user-attribute">User attribute</option>
-                <option value="static">Fixed value</option>
+                <option value="user-attribute">
+                  {t('attributes.sourceUserAttribute')}
+                </option>
+                <option value="static">{t('attributes.sourceStatic')}</option>
               </select>
             </div>
             <div>
@@ -178,14 +188,17 @@ export default function SamlSpAttributes({
                 htmlFor={`field-saml-attr-value-${i}`}
                 className={labelClass}
               >
-                {a.source === 'static' ? 'Value' : 'User Attribute'}
+                {a.source === 'static'
+                  ? t('attributes.value')
+                  : t('attributes.userAttribute')}
               </label>
               <input
                 id={`field-saml-attr-value-${i}`}
+                dir={a.source === 'static' ? undefined : 'ltr'}
                 value={a.value}
                 onChange={(e) => setAttribute(i, { value: e.target.value })}
                 placeholder={
-                  a.source === 'static' ? '' : 'email, id or a custom attribute'
+                  a.source === 'static' ? '' : t('attributes.valuePlaceholder')
                 }
                 className={inputClass}
               />
@@ -198,10 +211,12 @@ export default function SamlSpAttributes({
                   form.attributes.filter((_, j) => j !== i),
                 )
               }
-              aria-label={`Remove attribute ${a.name || i + 1}`}
+              aria-label={t('attributes.removeLabel', {
+                name: a.name || String(i + 1),
+              })}
               className="rounded-md px-2 py-2 text-xs font-medium text-danger-fg hover:underline"
             >
-              Remove
+              {t('common:actions.remove')}
             </button>
           </div>
         ))}
@@ -215,7 +230,7 @@ export default function SamlSpAttributes({
           }
           className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
         >
-          Add Attribute
+          {t('attributes.add')}
         </button>
       </div>
     </div>

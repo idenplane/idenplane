@@ -3,13 +3,20 @@ import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createClient } from '../../api/clients';
 import { getErrorMessage } from '../../utils/getErrorMessage';
-import { CLIENT_TEMPLATES, type ClientTemplate } from '../../data/clientTemplates';
+import {
+  CLIENT_TEMPLATES,
+  TEMPLATE_CATEGORY_LABELS,
+  type ClientTemplate,
+} from '../../data/clientTemplates';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 const TEMPLATE_CATEGORIES = Array.from(new Set(CLIENT_TEMPLATES.map((t) => t.category)));
 
 export default function ClientCreatePage() {
   const { name } = useParams<{ name: string }>();
+  const { t, rich } = useT('clients');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -39,7 +46,7 @@ export default function ClientCreatePage() {
       ...prev,
       clientId: prev.clientId || template.id,
       name: template.name,
-      description: template.description,
+      description: t(template.descriptionKey),
       clientType: template.clientType,
       redirectUris: template.redirectUriPattern,
       grantTypes: template.grantTypes.join(', '),
@@ -89,13 +96,13 @@ export default function ClientCreatePage() {
     return (
       <div className="mx-auto max-w-2xl">
         <div className="rounded-lg border border-success-soft bg-success-soft p-6">
-          <h2 className="text-lg font-semibold text-success-fg">Client Created Successfully</h2>
+          <h2 className="text-lg font-semibold text-success-fg">{t('create.success.title')}</h2>
           <p className="mt-2 text-sm text-success-fg">
-            Save the client secret below. It will not be shown again.
+            {t('create.success.saveSecret')}
           </p>
           <div className="mt-4">
             <label className="mb-1.5 block text-sm font-medium text-success-fg">
-              Client Secret
+              {t('create.success.secret')}
             </label>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg">
@@ -105,7 +112,7 @@ export default function ClientCreatePage() {
                 onClick={() => navigator.clipboard.writeText(createdSecret)}
                 className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
               >
-                Copy
+                {t('common:actions.copy')}
               </button>
             </div>
           </div>
@@ -113,7 +120,7 @@ export default function ClientCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/clients`)}
             className="mt-6 rounded-md bg-success px-4 py-2 text-sm font-medium text-white hover:bg-green-800"
           >
-            Go to Clients
+            {t('create.success.goToClients')}
           </button>
         </div>
       </div>
@@ -123,15 +130,15 @@ export default function ClientCreatePage() {
   return (
     <div className="mx-auto max-w-2xl">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-fg">Create Client</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          Register a new client application in <span className="font-medium">{name}</span>
+          {rich('create.subtitle', { realm: <Ltr className="font-medium">{name}</Ltr> })}
         </p>
       </div>
 
       <div className="mb-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <label htmlFor="template" className="mb-1.5 block text-sm font-medium text-muted">
-          Start from a template
+          {t('create.template.label')}
         </label>
         <select
           id="template"
@@ -141,12 +148,12 @@ export default function ClientCreatePage() {
           }
           className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
         >
-          <option value="">— None (start from scratch) —</option>
+          <option value="">{t('create.template.none')}</option>
           {TEMPLATE_CATEGORIES.map((category) => (
-            <optgroup key={category} label={category}>
-              {CLIENT_TEMPLATES.filter((t) => t.category === category).map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
+            <optgroup key={category} label={t(TEMPLATE_CATEGORY_LABELS[category])}>
+              {CLIENT_TEMPLATES.filter((tpl) => tpl.category === category).map((tpl) => (
+                <option key={tpl.id} value={tpl.id}>
+                  {tpl.name}
                 </option>
               ))}
             </optgroup>
@@ -156,16 +163,22 @@ export default function ClientCreatePage() {
         {selectedTemplate && (
           <div className="mt-4 rounded-md border border-info-soft bg-info-soft p-4 text-sm">
             <p className="font-medium text-info-fg">
-              Redirect URI pattern: <code>{selectedTemplate.redirectUriPattern}</code>
+              {rich('create.template.pattern', {
+                pattern: <code>{selectedTemplate.redirectUriPattern}</code>,
+              })}
             </p>
             <p className="mt-1 text-info-fg">
-              Replace <code>{'{baseUrl}'}</code> with {selectedTemplate.name}&apos;s own URL, then update the
-              Redirect URIs field below before saving.
+              {rich('create.template.replaceBaseUrl', {
+                placeholder: <code>{'{baseUrl}'}</code>,
+                app: selectedTemplate.name,
+              })}
             </p>
-            <p className="mt-3 font-medium text-info-fg">Setup on the {selectedTemplate.name} side:</p>
+            <p className="mt-3 font-medium text-info-fg">
+              {t('create.template.setup', { app: selectedTemplate.name })}
+            </p>
             <ol className="mt-1 list-decimal space-y-1 ps-5 text-info-fg">
-              {selectedTemplate.setupInstructions.map((step, i) => (
-                <li key={i}>{step}</li>
+              {selectedTemplate.setupInstructionKeys.map((key) => (
+                <li key={key}>{t(key)}</li>
               ))}
             </ol>
           </div>
@@ -176,22 +189,23 @@ export default function ClientCreatePage() {
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="clientId" className="mb-1.5 block text-sm font-medium text-muted">
-              Client ID
+              {t('create.fields.clientId')}
             </label>
             <input
               id="clientId"
               name="clientId"
               type="text"
+              dir="ltr"
               required
               value={form.clientId}
               onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-              placeholder="e.g. my-app"
+              placeholder={t('create.fields.clientIdPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
           <div>
             <label htmlFor="clientName" className="mb-1.5 block text-sm font-medium text-muted">
-              Name
+              {t('create.fields.name')}
             </label>
             <input
               id="clientName"
@@ -199,7 +213,7 @@ export default function ClientCreatePage() {
               type="text"
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="My Application"
+              placeholder={t('create.fields.namePlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
@@ -207,7 +221,7 @@ export default function ClientCreatePage() {
 
         <div>
           <label htmlFor="description" className="mb-1.5 block text-sm font-medium text-muted">
-            Description
+            {t('create.fields.description')}
           </label>
           <textarea
             id="description"
@@ -221,7 +235,7 @@ export default function ClientCreatePage() {
 
         <div>
           <label htmlFor="clientType" className="mb-1.5 block text-sm font-medium text-muted">
-            Client Type
+            {t('create.fields.clientType')}
           </label>
           <select
             id="clientType"
@@ -232,17 +246,17 @@ export default function ClientCreatePage() {
             }
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           >
-            <option value="CONFIDENTIAL">Confidential</option>
-            <option value="PUBLIC">Public</option>
+            <option value="CONFIDENTIAL">{t('create.fields.confidential')}</option>
+            <option value="PUBLIC">{t('create.fields.public')}</option>
           </select>
           <p className="mt-1 text-xs text-subtle">
-            Confidential clients can securely store a client secret. Public clients (e.g. SPAs) cannot.
+            {t('create.fields.clientTypeHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="redirectUris" className="mb-1.5 block text-sm font-medium text-muted">
-            Redirect URIs (one per line)
+            {t('create.fields.redirectUris')}
           </label>
           <textarea
             id="redirectUris"
@@ -250,15 +264,17 @@ export default function ClientCreatePage() {
             value={form.redirectUris}
             onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
             rows={3}
-            placeholder={"https://app.example.com/callback\nhttp://localhost:3000/callback"}
+            dir="ltr"
+            placeholder={t('create.fields.redirectUrisPlaceholder')}
             aria-invalid={redirectProblems.length > 0}
             aria-describedby="redirectUris-help"
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p id="redirectUris-help" className="mt-1 text-xs text-subtle">
-            Each URI must match the one your app sends exactly. Wildcards such as{' '}
-            <code>/*</code> are not accepted. A loopback URI (<code>http://127.0.0.1/callback</code>)
-            matches on any port.
+            {rich('create.fields.redirectUrisHint', {
+              wildcard: <code>/*</code>,
+              loopback: <code>http://127.0.0.1/callback</code>,
+            })}
           </p>
           {redirectProblems.length > 0 && (
             <ul
@@ -267,7 +283,9 @@ export default function ClientCreatePage() {
               className="mt-2 space-y-1 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
             >
               {redirectProblems.map((p) => (
-                <li key={p}>{p}</li>
+                <li key={`${p.reason}:${p.uri}`}>
+                  {rich(`redirectUris.${p.reason}`, { uri: <Ltr>{p.uri}</Ltr> })}
+                </li>
               ))}
             </ul>
           )}
@@ -275,7 +293,7 @@ export default function ClientCreatePage() {
 
         <div>
           <label htmlFor="webOrigins" className="mb-1.5 block text-sm font-medium text-muted">
-            Web Origins (one per line)
+            {t('create.fields.webOrigins')}
           </label>
           <textarea
             id="webOrigins"
@@ -283,22 +301,25 @@ export default function ClientCreatePage() {
             value={form.webOrigins}
             onChange={(e) => setForm({ ...form, webOrigins: e.target.value })}
             rows={2}
-            placeholder={"https://app.example.com\nhttp://localhost:3000"}
+            dir="ltr"
+            placeholder={t('create.fields.webOriginsPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
 
         <div>
           <label htmlFor="grantTypes" className="mb-1.5 block text-sm font-medium text-muted">
-            Grant Types (comma-separated)
+            {t('create.fields.grantTypes')}
           </label>
           <input
             id="grantTypes"
             name="grantTypes"
             type="text"
+            dir="ltr"
             value={form.grantTypes}
             onChange={(e) => setForm({ ...form, grantTypes: e.target.value })}
-            placeholder="authorization_code, refresh_token, client_credentials"
+            placeholder={t('create.fields.grantTypesPlaceholder')}
+
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
@@ -313,7 +334,7 @@ export default function ClientCreatePage() {
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="requireConsent" className="text-sm font-medium text-muted">
-              Require Consent
+              {t('create.fields.requireConsent')}
             </label>
           </div>
           <div className="flex items-center gap-2">
@@ -325,14 +346,14 @@ export default function ClientCreatePage() {
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="enabled" className="text-sm font-medium text-muted">
-              Enabled
+              {t('create.fields.enabled')}
             </label>
           </div>
         </div>
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(mutation.error, 'Failed to create client.')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 
@@ -342,14 +363,15 @@ export default function ClientCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/clients`)}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={mutation.isPending || redirectProblems.length > 0}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create Client'}
+            {mutation.isPending ? t('create.creating') : t('create.submit')}
+
           </button>
         </div>
       </form>
