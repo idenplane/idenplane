@@ -1,4 +1,3 @@
-import { generateKeyPairSync } from 'node:crypto';
 import {
   calculateJwkThumbprint,
   exportJWK,
@@ -184,8 +183,13 @@ describe('verifyDpopProof (RFC 9449 §4.3)', () => {
     });
 
     it('refuses an RSA key under 2048 bits', async () => {
-      const small = generateKeyPairSync('rsa', { modulusLength: 1024 });
-      const jwk = small.publicKey.export({ format: 'jwk' });
+      // Only the modulus length is checked before the key is used, so a
+      // 1024-bit modulus of filler bytes stands in for a real weak key.
+      const jwk = {
+        kty: 'RSA',
+        e: 'AQAB',
+        n: Buffer.alloc(128, 0xff).toString('base64url'),
+      };
       const proof = unsigned(
         { alg: 'RS256', typ: 'dpop+jwt', jwk },
         { jti: 'j', htm: 'POST', htu: HTU, iat: iatNow },
