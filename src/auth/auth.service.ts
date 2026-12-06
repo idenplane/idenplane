@@ -943,6 +943,7 @@ export class AuthService {
     const signingKey = await this.getSigningKey(
       realm,
       client.accessTokenSignedResponseAlg,
+      client.clientId,
     );
     const grantedScope = this.scopesService.toString(
       await this.grantedScopes(realm, client_id, scope, false),
@@ -1018,6 +1019,7 @@ export class AuthService {
     const signingKey = await this.getSigningKey(
       realm,
       client.accessTokenSignedResponseAlg,
+      client.clientId,
     );
     const grantedScope = decision.scopes.join(' ');
     const accessToken = await this.jwkService.signJwt(
@@ -2228,6 +2230,7 @@ export class AuthService {
     const signingKey = await this.getSigningKey(
       realm,
       client?.accessTokenSignedResponseAlg,
+      clientId,
     );
 
     const effectiveScopes = await this.grantedScopes(
@@ -2237,6 +2240,15 @@ export class AuthService {
       offlineAccess,
     );
     const validatedScope = this.scopesService.toString(effectiveScopes);
+    // The ID token's key, resolved before anything is written: a missing key
+    // fails the request (server_error) rather than leave a session behind.
+    const idTokenSigningKey = this.scopesService.hasOpenidScope(effectiveScopes)
+      ? await this.getSigningKey(
+          realm,
+          client?.idTokenSignedResponseAlg,
+          clientId,
+        )
+      : null;
 
     // Resolve scope-filtered user claims
     const allowedClaims =
@@ -2457,7 +2469,7 @@ export class AuthService {
 
     // Build ID token if openid scope is present
     let idToken: string | undefined;
-    if (this.scopesService.hasOpenidScope(effectiveScopes)) {
+    if (idTokenSigningKey) {
       idToken = await this.buildIdToken({
         realm,
         user,
@@ -2468,10 +2480,7 @@ export class AuthService {
         nonce,
         authTime,
         // OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg.
-        signingKey: await this.getSigningKey(
-          realm,
-          client?.idTokenSignedResponseAlg,
-        ),
+        signingKey: idTokenSigningKey,
         acr,
         amr,
         code,
@@ -2578,8 +2587,12 @@ export class AuthService {
    * The key a token is signed with: the current key of the algorithm the
    * client chose for this kind of token, or of the realm's default.
    */
-  private async getSigningKey(realm: Realm, chosen?: string | null) {
-    const key = await this.lookups.tokenSigningKey(realm, chosen);
+  private async getSigningKey(
+    realm: Realm,
+    chosen?: string | null,
+    clientId?: string | null,
+  ) {
+    const key = await this.lookups.tokenSigningKey(realm, chosen, clientId);
     if (!key) {
       throw new Error('No active signing key found for realm');
     }

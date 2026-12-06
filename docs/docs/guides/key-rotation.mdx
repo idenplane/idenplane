@@ -109,6 +109,7 @@ How each algorithm's keys behave:
 - **Hashes.** `at_hash` and `c_hash` use the hash of the ID token's algorithm: SHA-256 for RS256 and ES256, SHA-512 for EdDSA (Ed25519).
 - **SAML.** SAML always signs with the RS256 key. The SAML metadata lists RS256 keys only.
 - **Retiring.** The current RS256 key can never be retired. The current ES256 or EdDSA key can be retired only when it is the algorithm's last key and neither the realm default nor any client chooses that algorithm; otherwise the request answers `409`.
+- **No fallback.** A token is only ever signed with the algorithm chosen for it. If that algorithm has no active key when a token is issued (a state the admin API prevents, for example after a key was deleted in the database), the request fails instead of signing with RS256: the token endpoint answers `500` with `server_error`, and the server logs the realm, client and algorithm. A client that registered ES256 or EdDSA, for example for FAPI 2.0, never gets an RS256 token. Back-channel logout tokens of such a client are not sent, and the log names the client.
 
 ### Which client libraries support EdDSA
 

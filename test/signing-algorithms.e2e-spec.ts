@@ -267,6 +267,57 @@ describe('ES256 and EdDSA signing (e2e)', () => {
     expect(JSON.stringify(res.body)).toMatch(/ed-client/);
   });
 
+  it('fails closed when a chosen algorithm loses its key: server_error, never RS256', async () => {
+    // A client with RS256 access tokens and ES256 ID tokens: the ID token's
+    // key is the one missing, and nothing may be written before that shows.
+    const created = await createClient('mixed-client', {
+      idTokenSignedResponseAlg: 'ES256',
+    }).expect(201);
+    secrets['mixed-client'] = created.body.clientSecret as string;
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { name: REALM },
+    });
+    const sessions = () =>
+      ctx.prisma.session.count({ where: { realmId: realm.id } });
+
+    // A broken state the admin API refuses to create: the ES256 key is
+    // deactivated in the database (the trigger evicts the cached key).
+    await ctx.prisma.realmSigningKey.updateMany({
+      where: { realmId: realm.id, algorithm: 'ES256' },
+      data: { active: false },
+    });
+    try {
+      for (const clientId of ['es-client', 'mixed-client']) {
+        await eventually(async () => {
+          const before = await sessions();
+          const res = await http()
+            .post(`${OIDC}/token`)
+            .type('form')
+            .send({
+              grant_type: 'password',
+              client_id: clientId,
+              client_secret: secrets[clientId],
+              username: 'testuser',
+              password: 'TestPassword123!',
+              scope: 'openid',
+            })
+            .expect(500);
+          expect(res.body.error).toBe('server_error');
+          expect(await sessions()).toBe(before);
+        });
+      }
+      // Clients of other algorithms are unaffected.
+      expect(
+        decodeProtectedHeader((await signIn('ed-client')).id_token).alg,
+      ).toBe('EdDSA');
+    } finally {
+      await ctx.prisma.realmSigningKey.updateMany({
+        where: { realmId: realm.id, algorithm: 'ES256' },
+        data: { active: true },
+      });
+    }
+  });
+
   describe('dynamic client registration', () => {
     beforeAll(async () => {
       await admin(

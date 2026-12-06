@@ -20,6 +20,7 @@ import {
   type MockPrismaService,
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
+import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 
 /** Drain the promise queue so fire-and-forget work completes. */
 const flushPromises = () =>
@@ -226,6 +227,39 @@ describe('BackchannelLogoutService', () => {
       expect(postBackchannelLogout).not.toHaveBeenCalled();
       expect(warn).toHaveBeenCalledWith(
         expect.stringContaining('No active signing key'),
+      );
+    });
+
+    it('never signs with another algorithm: a client whose algorithm has no key gets nothing', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        { ...client('ed-app', true), idTokenSignedResponseAlg: 'EdDSA' },
+        client('rsa-app', true),
+      ]);
+      const lookups = {
+        ...lookupsBackedBy(prisma as any),
+        tokenSigningKey: jest.fn(
+          async (_realm: unknown, alg?: string | null) => {
+            if (alg === 'EdDSA') throw new SigningKeyUnavailableError('EdDSA');
+            return mockSigningKey;
+          },
+        ),
+      };
+      service = new BackchannelLogoutService(
+        lookups as any,
+        prisma as any,
+        mockJwkService as any,
+      );
+
+      await service.dispatch(realm, [session('s-1', ['ed-app', 'rsa-app'])]);
+      await flushPromises();
+
+      expect(mockJwkService.signJwt).toHaveBeenCalledTimes(1);
+      expect(mockJwkService.signJwt.mock.calls[0][0]).toMatchObject({
+        aud: 'rsa-app',
+      });
+      expect(postBackchannelLogout).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('ed-app (EdDSA)'),
       );
     });
 

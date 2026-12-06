@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { createConcurrencyLimiter } from '../common/utils/concurrency-limiter.util.js';
 import { postBackchannelLogout } from '../common/security/safe-http-client.js';
+import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 import type { Realm } from '@prisma/client';
 
 /** The `events` member of a logout token (Back-Channel Logout 1.0 §2.4). */
@@ -238,21 +239,31 @@ export class BackchannelLogoutService {
     // A logout token is signed like the client's ID tokens (Back-Channel
     // Logout 1.0 §2.4: "the same keys are used to sign ... Logout Tokens as
     // are used for ID Tokens"; §2.6 validates it as an ID token).
+    // Never another algorithm than the client's: a client whose algorithm
+    // has no key gets no logout token (tokenSigningKey logs it).
     const keys = new Map<string, { privateKey: string; kid: string } | null>();
     for (const alg of new Set(targets.map((t) => t.alg ?? null))) {
-      keys.set(String(alg), await this.lookups.tokenSigningKey(realm, alg));
-    }
-    if ([...keys.values()].some((k) => k === null)) {
-      this.logger.warn(
-        `No active signing key in realm ${realm.name}: ${targets.length} back-channel logout token(s) not sent`,
+      keys.set(
+        String(alg),
+        await this.lookups.tokenSigningKey(realm, alg).catch((err: unknown) => {
+          if (err instanceof SigningKeyUnavailableError) return null;
+          throw err;
+        }),
       );
-      return;
     }
+    const unsigned = targets.filter((t) => !keys.get(String(t.alg ?? null)));
+    if (unsigned.length > 0) {
+      this.logger.warn(
+        `No active signing key in realm ${realm.name} for ${unsigned.map((t) => `${t.clientId} (${t.alg ?? 'realm default'})`).join(', ')}: ${unsigned.length} back-channel logout token(s) not sent`,
+      );
+    }
+    const signable = targets.filter((t) => keys.get(String(t.alg ?? null)));
+    if (signable.length === 0) return;
 
     const issuer = `${process.env['BASE_URL'] ?? 'http://localhost:3000'}/realms/${realm.name}`;
 
     await Promise.all(
-      targets.map((target) => {
+      signable.map((target) => {
         if (this.pending >= MAX_PENDING_DELIVERIES) {
           this.logger.warn(
             `Back-channel logout to ${target.clientId} in realm ${realm.name} dropped: ${MAX_PENDING_DELIVERIES} deliveries already pending`,

@@ -1,5 +1,7 @@
 import { CachedLookupsService } from './cached-lookups.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { Logger } from '@nestjs/common';
+import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 
 const makeCache = () => {
   const rows = new Map<string, unknown>();
@@ -131,11 +133,36 @@ describe('CachedLookupsService', () => {
       ).toBe('rsa-1');
     });
 
-    it('falls back to RS256 when the chosen algorithm has no key', async () => {
-      const realm = { id: 'r1', name: 'acme', defaultSigningAlg: 'RS256' };
-      expect((await lookups.tokenSigningKey(realm, 'EdDSA'))?.kid).toBe(
-        'rsa-1',
-      );
+    it('fails closed when the chosen algorithm has no key: never RS256 instead', async () => {
+      const error = jest
+        .spyOn(Logger.prototype, 'error')
+        .mockImplementation(() => {});
+      try {
+        const realm = { id: 'r1', name: 'acme', defaultSigningAlg: 'RS256' };
+        const refused = lookups.tokenSigningKey(realm, 'EdDSA', 'fapi-app');
+        await expect(refused).rejects.toBeInstanceOf(
+          SigningKeyUnavailableError,
+        );
+        const err = (await refused.catch(
+          (e: unknown) => e,
+        )) as SigningKeyUnavailableError;
+        expect(err.code).toBe('server_error');
+        expect(err.httpStatus).toBe(500);
+        expect(error).toHaveBeenCalledWith(
+          expect.stringMatching(/realm acme, client fapi-app, algorithm EdDSA/),
+        );
+        // The realm default too.
+        await expect(
+          lookups.tokenSigningKey({ id: 'r1', defaultSigningAlg: 'EdDSA' }),
+        ).rejects.toBeInstanceOf(SigningKeyUnavailableError);
+        expect(prisma.realmSigningKey.findFirst).not.toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: expect.objectContaining({ algorithm: 'RS256' }),
+          }),
+        );
+      } finally {
+        error.mockRestore();
+      }
     });
 
     it('lists the algorithms of the active keys, RS256 first', async () => {

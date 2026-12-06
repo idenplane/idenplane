@@ -862,6 +862,7 @@ export class NhiTokenService {
     const signingKey = await this.lookups.tokenSigningKey(
       realm,
       client?.accessTokenSignedResponseAlg,
+      req.clientId,
     );
     if (!signingKey) throw new Error('No active signing key found for realm');
 

@@ -12,6 +12,7 @@ import {
   type SigningAlgorithm,
 } from '../crypto/signing-algorithms.js';
 import type { UserGrants } from '../auth/user-grants.js';
+import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 import {
   PUBLISHED_KEYS,
   PUBLISHED_KEY_ORDER,
@@ -112,23 +113,27 @@ export class CachedLookupsService {
   /**
    * The key that signs a token: the current key of `chosen` (a client's
    * `idTokenSignedResponseAlg` or `accessTokenSignedResponseAlg`), else of
-   * the realm's `defaultSigningAlg`, else RS256. The admin API refuses an
-   * algorithm the realm has no key for, so the RS256 fallback only covers a
-   * realm whose keys were removed behind its back (a database edit); it is
-   * logged, since the client then gets a token in an algorithm it did not
-   * register. Null only for a realm without any key.
+   * the realm's `defaultSigningAlg`, else RS256.
+   *
+   * Fails closed: when that algorithm has no active key, it throws
+   * SigningKeyUnavailableError (`server_error`) and logs the realm, client
+   * and algorithm, rather than signing with another algorithm. The admin API
+   * refuses to remove the last key of an algorithm in use, so this only
+   * happens when keys were removed behind its back (a database edit). Null
+   * only for RS256 in a realm without any key, as before.
    */
   async tokenSigningKey(
     realm: { id: string; name?: string; defaultSigningAlg?: string | null },
     chosen?: string | null,
+    clientId?: string | null,
   ): Promise<RealmSigningKey | null> {
     const algorithm = tokenSigningAlgorithm(realm, chosen);
     const key = await this.activeSigningKey(realm.id, algorithm);
     if (key || algorithm === DEFAULT_SIGNING_ALGORITHM) return key;
-    this.logger.warn(
-      `Realm ${realm.name ?? realm.id} has no active ${algorithm} key; signing with RS256 instead. Add a ${algorithm} key (POST .../keys/rotate) or change the setting that selects it.`,
+    this.logger.error(
+      `Token not issued: realm ${realm.name ?? realm.id}, client ${clientId ?? '(none)'}, algorithm ${algorithm}: the realm has no active ${algorithm} signing key. Add one (POST /admin/realms/{realm}/keys/rotate) or change the setting that selects it.`,
     );
-    return this.activeSigningKey(realm.id, DEFAULT_SIGNING_ALGORITHM);
+    throw new SigningKeyUnavailableError(algorithm);
   }
 
   /**
