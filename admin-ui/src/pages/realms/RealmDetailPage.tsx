@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, deleteRealm } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import PageFallback from '../../components/PageFallback';
 import { SuperAdminOnly } from '../../components/PermissionGate';
 import MagicLinkSettingsForm from '../../components/magic-link/MagicLinkSettingsForm';
 import EmailProviderForm from '../../components/email/EmailProviderForm';
@@ -119,17 +120,21 @@ export default function RealmDetailPage() {
         </nav>
       </div>
 
-      {activeTab === 'general' && <GeneralSettingsForm realm={realm} />}
-      {activeTab === 'tokens' && <TokenSettingsForm realm={realm} />}
-      {activeTab === 'email' && <EmailProviderForm realm={realm} />}
-      {activeTab === 'sms' && <SmsProviderForm realm={realm} />}
-      {activeTab === 'security' && <SecuritySettingsForm realm={realm} />}
-      {activeTab === 'events' && <EventSettingsForm realm={realm} />}
-      {activeTab === 'theme' && <ThemeSettingsForm realm={realm} />}
-      {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
-      {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
-      {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
-      {activeTab === 'client-registration' && <ClientRegistrationSettingsForm realm={realm} />}
+      {/* The email, SMS and magic link tabs use their own namespaces, fetched the
+          first time the tab shows: only the tab waits, the page stays. */}
+      <Suspense fallback={<PageFallback />}>
+        {activeTab === 'general' && <GeneralSettingsForm realm={realm} />}
+        {activeTab === 'tokens' && <TokenSettingsForm realm={realm} />}
+        {activeTab === 'email' && <EmailProviderForm realm={realm} />}
+        {activeTab === 'sms' && <SmsProviderForm realm={realm} />}
+        {activeTab === 'security' && <SecuritySettingsForm realm={realm} />}
+        {activeTab === 'events' && <EventSettingsForm realm={realm} />}
+        {activeTab === 'theme' && <ThemeSettingsForm realm={realm} />}
+        {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
+        {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
+        {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
+        {activeTab === 'client-registration' && <ClientRegistrationSettingsForm realm={realm} />}
+      </Suspense>
 
       <ConfirmDialog
         isOpen={showDelete}
