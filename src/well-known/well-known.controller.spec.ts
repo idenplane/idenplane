@@ -40,6 +40,7 @@ describe('WellKnownController', () => {
       publicKeyToJwk: jest.fn(),
     };
     mockCacheService = createMockCacheService();
+    prisma.realmSigningKey.findMany.mockResolvedValue([]);
 
     controller = new WellKnownController(
       prisma as any,
@@ -54,6 +55,26 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
+    it('advertises the PAR endpoint and request_uri, never request objects', async () => {
+      const result = await controller.discovery(realm);
+
+      expect(result.pushed_authorization_request_endpoint).toBe(
+        'https://auth.example.com/realms/test-realm/protocol/openid-connect/ext/par/request',
+      );
+      expect(result.require_pushed_authorization_requests).toBe(false);
+      expect(result.request_uri_parameter_supported).toBe(true);
+      expect(result.request_parameter_supported).toBe(false);
+    });
+
+    it('says when the realm requires pushed authorization requests', async () => {
+      const result = await controller.discovery({
+        ...realm,
+        requirePushedAuthorizationRequests: true,
+      } as Realm);
+
+      expect(result.require_pushed_authorization_requests).toBe(true);
+    });
+
     it('should return an OIDC discovery document with correct issuer', async () => {
       const result = await controller.discovery(realm);
 
@@ -139,6 +160,25 @@ describe('WellKnownController', () => {
         'urn:idenplane:params:oauth:grant-type:api-key',
       );
       expect(result.id_token_signing_alg_values_supported).toEqual(['RS256']);
+    });
+
+    it("lists the algorithms of the realm's active keys, RS256 first", async () => {
+      prisma.realmSigningKey.findMany.mockResolvedValue([
+        { algorithm: 'EdDSA' },
+        { algorithm: 'RS256' },
+        { algorithm: 'ES256' },
+      ]);
+      const result = await controller.discovery(realm);
+      expect(result.id_token_signing_alg_values_supported).toEqual([
+        'RS256',
+        'ES256',
+        'EdDSA',
+      ]);
+      expect(prisma.realmSigningKey.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1', active: true },
+        select: { algorithm: true },
+        distinct: ['algorithm'],
+      });
     });
 
     it('advertises private_key_jwt at every client-authenticating endpoint', async () => {
@@ -274,6 +314,8 @@ describe('WellKnownController', () => {
           'https://mtls.example.com/realms/test-realm/protocol/openid-connect/userinfo',
         device_authorization_endpoint:
           'https://mtls.example.com/realms/test-realm/protocol/openid-connect/auth/device',
+        pushed_authorization_request_endpoint:
+          'https://mtls.example.com/realms/test-realm/protocol/openid-connect/ext/par/request',
       });
       expect(result.tls_client_certificate_bound_access_tokens).toBe(true);
     });
@@ -365,6 +407,23 @@ describe('WellKnownController', () => {
           { kty: 'RSA', kid: 'kid-2', n: 'n2', e: 'AQAB' },
         ],
       });
+    });
+
+    it("puts the realm default's current key first", async () => {
+      prisma.realmSigningKey.findMany.mockResolvedValue([
+        { publicKey: 'pk-ec', kid: 'ec', algorithm: 'ES256', active: true },
+        { publicKey: 'pk-rsa', kid: 'rsa', algorithm: 'RS256', active: true },
+      ]);
+      mockJwkService.publicKeyToJwk.mockImplementation(
+        async (_pem: string, kid: string) => ({ kid }),
+      );
+      expect(await controller.certs(realm)).toEqual({
+        keys: [{ kid: 'rsa' }, { kid: 'ec' }],
+      });
+      mockCacheService.getCachedJWKS.mockResolvedValue(null);
+      expect(
+        await controller.certs({ ...realm, defaultSigningAlg: 'ES256' }),
+      ).toEqual({ keys: [{ kid: 'ec' }, { kid: 'rsa' }] });
     });
 
     it('should return an empty keys array when no signing keys exist', async () => {

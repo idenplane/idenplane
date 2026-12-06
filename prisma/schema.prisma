@@ -286,6 +286,11 @@ model Realm {
   signingKeyRotationDays    Int @default(90) @map("signing_key_rotation_days")
   signingKeyPrePublishHours Int @default(24) @map("signing_key_pre_publish_hours")
   signingKeyRetainDays      Int @default(0) @map("signing_key_retain_days")
+  /// The JWS algorithm of the realm's tokens (RS256, ES256 or EdDSA) for
+  /// clients that do not choose their own: each token is signed with the
+  /// current key of that algorithm. RS256 for every realm, so nothing
+  /// changes for existing clients and libraries.
+  defaultSigningAlg String @default("RS256") @map("default_signing_alg")
 
   /// Dynamic client registration (RFC 7591) and client configuration
   /// (RFC 7592) at /realms/{realm}/clients-registrations/openid-connect
@@ -303,6 +308,15 @@ model Realm {
   clientRegistrationRedirectHosts String[] @default([]) @map("client_registration_redirect_hosts")
   clientRegistrationScopes        String[] @default([]) @map("client_registration_scopes")
   clientRegistrationAuthMethods   String[] @default(["private_key_jwt", "client_secret_basic"]) @map("client_registration_auth_methods")
+
+  /// RFC 9126 pushed authorization requests (src/oauth/par.service.ts). With
+  /// `requirePushedAuthorizationRequests` the authorization endpoint takes
+  /// only a request_uri from the PAR endpoint, for every client of the
+  /// realm (a client can also require it for itself). Off for every realm
+  /// until an admin turns it on. `parRequestUriLifespan` is how long a
+  /// request_uri is valid, in seconds (Keycloak's parRequestUriLifespan).
+  requirePushedAuthorizationRequests Boolean @default(false) @map("require_pushed_authorization_requests")
+  parRequestUriLifespan              Int     @default(60) @map("par_request_uri_lifespan")
 
   // Rate limiting
   rateLimitEnabled         Boolean @default(false) @map("rate_limit_enabled")
@@ -554,6 +568,13 @@ model Client {
   backchannelLogoutUri             String? @map("backchannel_logout_uri")
   backchannelLogoutSessionRequired Boolean @default(true) @map("backchannel_logout_session_required")
 
+  // Token signing algorithms (OIDC Dynamic Client Registration 1.0 §2
+  // id_token_signed_response_alg; RFC 9068 access tokens). Null: the
+  // realm's defaultSigningAlg. The ID token algorithm also signs the
+  // client's logout tokens (Back-Channel Logout 1.0 §2.4).
+  idTokenSignedResponseAlg     String? @map("id_token_signed_response_alg")
+  accessTokenSignedResponseAlg String? @map("access_token_signed_response_alg")
+
   // Step-up authentication
   requiredAcr         String? @map("required_acr")
   stepUpCacheDuration Int     @default(900) @map("step_up_cache_duration")
@@ -576,6 +597,10 @@ model Client {
   tlsClientAuthSanEmail                 String?                  @map("tls_client_auth_san_email")
   /// RFC 8705 §3 tls_client_certificate_bound_access_tokens (not used yet).
   tlsClientCertificateBoundAccessTokens Boolean                  @default(false) @map("tls_client_certificate_bound_access_tokens")
+  /// RFC 9126 §6 require_pushed_authorization_requests: the authorization
+  /// endpoint takes only a request_uri this client pushed to the PAR
+  /// endpoint. The realm's setting of the same name applies too.
+  requirePushedAuthorizationRequests    Boolean                  @default(false) @map("require_pushed_authorization_requests")
   /// RFC 9449 §5.2 dpop_bound_access_tokens: every token request must carry
   /// a DPoP proof, so the client only ever receives DPoP-bound tokens.
   requireDpopBoundTokens                Boolean                  @default(false) @map("dpop_bound_access_tokens")
@@ -932,6 +957,7 @@ model RealmSigningKey {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   @@unique([realmId, kid])
+  @@index([realmId, algorithm, active])
   @@map("realm_signing_keys")
 }
 

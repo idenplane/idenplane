@@ -196,6 +196,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
           twilioAuthToken: enc('twilio-token'),
         },
         captchaProvider: 'hcaptcha',
+        // A signing algorithm the import must make a key for.
+        defaultSigningAlg: 'ES256',
         defaultLocale: 'de',
         supportedLocales: ['en', 'de'],
         // A registration policy the import accepts (not the defaults).
@@ -344,6 +346,9 @@ describe('Realm export/import, format 2 (e2e)', () => {
       g['baseUrl'] = `https://app-${i}.example.com/`;
       // Token exchange audiences must be clients in the file.
       g['tokenExchangeAudiences'] = ['svc', 'signer-uri'];
+      // Signing algorithms Idenplane signs with.
+      g['idTokenSignedResponseAlg'] = 'EdDSA';
+      g['accessTokenSignedResponseAlg'] = 'ES256';
       const row = await p.client.create({
         data: {
           ...g,
@@ -764,13 +769,19 @@ describe('Realm export/import, format 2 (e2e)', () => {
       expect(copy.clients.find((c) => c.clientId === 'svc')!.clientSecret).toBe(
         clientSecretHash,
       );
-      expect(copy.signingKeys).toHaveLength(1);
-      expect(copy.signingKeys[0].kid).not.toBe('source-kid');
-      // The new key's private half is encrypted at rest too.
-      expect(copy.signingKeys[0].privateKey).not.toContain('PRIVATE KEY');
-      expect(crypto.decrypt(copy.signingKeys[0].privateKey)).toContain(
-        'PRIVATE KEY',
-      );
+      // A new key of RS256 and of each algorithm the realm and its clients
+      // chose (signing keys never leave an instance).
+      expect(copy.signingKeys.map((k) => k.algorithm).sort()).toEqual([
+        'ES256',
+        'EdDSA',
+        'RS256',
+      ]);
+      for (const key of copy.signingKeys) {
+        expect(key.kid).not.toBe('source-kid');
+        // The new key's private half is encrypted at rest too.
+        expect(key.privateKey).not.toContain('PRIVATE KEY');
+        expect(crypto.decrypt(key.privateKey)).toContain('PRIVATE KEY');
+      }
     });
 
     it('encrypts identity provider, LDAP, audit stream and SSO secrets at rest', async () => {

@@ -14,7 +14,7 @@ import java.time.Duration;
 import java.time.Instant;
 
 /**
- * Caches a realm's JWKS document and resolves RSA public keys by {@code kid}. On a cache miss
+ * Caches a realm's JWKS document and resolves its public keys by {@code kid}. On a cache miss
  * (key not found — possibly because it rotated since the last fetch) it refreshes once and
  * retries before giving up, rather than either trusting a stale cache forever or refetching on
  * every single validation.
@@ -51,24 +51,26 @@ public final class JwksCache {
     }
 
     /**
-     * Resolves the RSA public key for a {@code kid}.
+     * Resolves the published key for a {@code kid}: an RSA key (RS256), an EC P-256 key (ES256)
+     * or an Ed25519 key (EdDSA, RFC 8037), whichever the realm signs with. The caller checks that
+     * the key fits the token's algorithm.
      *
      * @throws TokenValidationException if no such key exists in the (possibly refreshed) JWKS —
      *                                   this is caller input, not an infrastructure failure
      * @throws IdenplaneClientException if the JWKS itself can't be fetched or parsed
      */
-    public synchronized RSAPublicKey getRsaPublicKey(String keyId) {
+    public synchronized JWK getKey(String keyId) {
         if (cachedSet == null || isStale(fetchedAt, ttl)) {
             refresh();
         }
-        RSAPublicKey key = resolve(keyId);
+        JWK key = cachedSet.getKeyByKeyId(keyId);
         if (key != null) {
             return key;
         }
         if (isStale(lastMissRefreshAt, minMissRefreshInterval)) {
             refresh();
             lastMissRefreshAt = clock.instant();
-            key = resolve(keyId);
+            key = cachedSet.getKeyByKeyId(keyId);
         }
         if (key == null) {
             throw new TokenValidationException("No signing key found for kid=" + keyId);
@@ -76,20 +78,27 @@ public final class JwksCache {
         return key;
     }
 
-    private boolean isStale(Instant since, Duration duration) {
-        return Duration.between(since, clock.instant()).compareTo(duration) >= 0;
-    }
-
-    private RSAPublicKey resolve(String keyId) {
-        JWK jwk = cachedSet.getKeyByKeyId(keyId);
+    /**
+     * Resolves the RSA public key for a {@code kid}.
+     *
+     * @throws TokenValidationException if no such key exists in the (possibly refreshed) JWKS, or
+     *                                   the key with that kid is not an RSA key
+     * @throws IdenplaneClientException if the JWKS itself can't be fetched or parsed
+     */
+    public synchronized RSAPublicKey getRsaPublicKey(String keyId) {
+        JWK jwk = getKey(keyId);
         if (!(jwk instanceof RSAKey)) {
-            return null;
+            throw new TokenValidationException("No RSA signing key found for kid=" + keyId);
         }
         try {
             return ((RSAKey) jwk).toRSAPublicKey();
         } catch (JOSEException e) {
             throw new IdenplaneClientException("Failed to build RSA public key for kid=" + keyId, e);
         }
+    }
+
+    private boolean isStale(Instant since, Duration duration) {
+        return Duration.between(since, clock.instant()).compareTo(duration) >= 0;
     }
 
     private void refresh() {

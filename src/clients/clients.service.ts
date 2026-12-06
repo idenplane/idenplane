@@ -18,6 +18,7 @@ import {
   clientAuthSettingsProblem,
   type ClientAuthSettings,
 } from './client-auth-settings.js';
+import { signingAlgorithmProblem } from '../realms/signing-algorithm-settings.js';
 
 const CLIENT_SELECT = {
   id: true,
@@ -35,6 +36,8 @@ const CLIENT_SELECT = {
   requireConsent: true,
   backchannelLogoutUri: true,
   backchannelLogoutSessionRequired: true,
+  idTokenSignedResponseAlg: true,
+  accessTokenSignedResponseAlg: true,
   serviceAccountUserId: true,
   requiredAcr: true,
   stepUpCacheDuration: true,
@@ -45,6 +48,7 @@ const CLIENT_SELECT = {
   tlsClientAuthSanIp: true,
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
+  requirePushedAuthorizationRequests: true,
   requireDpopBoundTokens: true,
   jwks: true,
   jwksUri: true,
@@ -213,6 +217,7 @@ export class ClientsService {
       secretHash = await this.crypto.hashSecret(rawSecret);
     }
 
+    await this.assertSigningAlgorithms(realm, dto);
     const grantTypes = dto.grantTypes ?? ['authorization_code'];
     const resourceIdentifier = await this.resourceIdentifierFor(
       realm,
@@ -258,6 +263,8 @@ export class ClientsService {
         requireConsent: dto.requireConsent ?? false,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        idTokenSignedResponseAlg: dto.idTokenSignedResponseAlg ?? null,
+        accessTokenSignedResponseAlg: dto.accessTokenSignedResponseAlg ?? null,
         resourceIdentifier,
         baseUrl: dto.baseUrl || null,
         policyEnforcementMode: dto.policyEnforcementMode,
@@ -267,6 +274,8 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
+        requirePushedAuthorizationRequests:
+          dto.requirePushedAuthorizationRequests,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
@@ -485,6 +494,7 @@ export class ClientsService {
       });
     }
 
+    await this.assertSigningAlgorithms(realm, dto);
     const resourceIdentifier = await this.resourceIdentifierFor(
       realm,
       dto.resourceIdentifier,
@@ -513,6 +523,9 @@ export class ClientsService {
         requireConsent: dto.requireConsent,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
+        // null: back to the realm's default; absent leaves it.
+        idTokenSignedResponseAlg: dto.idTokenSignedResponseAlg,
+        accessTokenSignedResponseAlg: dto.accessTokenSignedResponseAlg,
         resourceIdentifier,
         // '' or null removes it; absent leaves it.
         baseUrl: dto.baseUrl === undefined ? undefined : dto.baseUrl || null,
@@ -522,6 +535,8 @@ export class ClientsService {
         stepUpCacheDuration: dto.stepUpCacheDuration,
         tlsClientCertificateBoundAccessTokens:
           dto.tlsClientCertificateBoundAccessTokens,
+        requirePushedAuthorizationRequests:
+          dto.requirePushedAuthorizationRequests,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
@@ -536,6 +551,31 @@ export class ClientsService {
     this.corsOriginService.invalidateLocalCache();
 
     return updated;
+  }
+
+  /**
+   * Refuses a token signing algorithm the realm has no active key of: the
+   * client would otherwise get tokens in an algorithm it did not choose.
+   */
+  private async assertSigningAlgorithms(
+    realm: Realm,
+    dto: Pick<
+      UpdateClientDto,
+      'idTokenSignedResponseAlg' | 'accessTokenSignedResponseAlg'
+    >,
+  ): Promise<void> {
+    for (const field of [
+      'idTokenSignedResponseAlg',
+      'accessTokenSignedResponseAlg',
+    ] as const) {
+      const problem = await signingAlgorithmProblem(
+        this.prisma,
+        realm.id,
+        field,
+        dto[field],
+      );
+      if (problem) throw new BadRequestException(problem);
+    }
   }
 
   async remove(realm: Realm, clientIdOrUuid: string) {

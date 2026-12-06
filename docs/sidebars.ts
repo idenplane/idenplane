@@ -232,6 +232,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/pushed-authorization-requests',
+          label: 'Pushed Authorization Requests',
+        },
+        {
+          type: 'doc',
           id: 'guides/protecting-an-api',
           label: 'Protecting an API',
         },

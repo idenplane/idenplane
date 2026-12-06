@@ -161,12 +161,15 @@ export const EXPORT_MODELS = {
       signingKeyRotationDays: 'Int @default',
       signingKeyPrePublishHours: 'Int @default',
       signingKeyRetainDays: 'Int @default',
+      defaultSigningAlg: 'String @default',
       clientRegistrationEnabled: 'Boolean @default',
       clientRegistrationOpen: 'Boolean @default',
       clientRegistrationGrantTypes: 'String[] @default',
       clientRegistrationRedirectHosts: 'String[] @default',
       clientRegistrationScopes: 'String[] @default',
       clientRegistrationAuthMethods: 'String[] @default',
+      requirePushedAuthorizationRequests: 'Boolean @default',
+      parRequestUriLifespan: 'Int @default',
       rateLimitEnabled: 'Boolean @default',
       clientRateLimitPerMinute: 'Int @default',
       clientRateLimitPerHour: 'Int @default',
@@ -274,6 +277,8 @@ export const EXPORT_MODELS = {
       allowInsecureWildcardRedirectUris: 'Boolean @default',
       backchannelLogoutUri: 'String?',
       backchannelLogoutSessionRequired: 'Boolean @default',
+      idTokenSignedResponseAlg: 'String?',
+      accessTokenSignedResponseAlg: 'String?',
       requiredAcr: 'String?',
       stepUpCacheDuration: 'Int @default',
       tokenEndpointAuthMethod: 'TokenEndpointAuthMethod?',
@@ -283,6 +288,7 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanIp: 'String?',
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
+      requirePushedAuthorizationRequests: 'Boolean @default',
       requireDpopBoundTokens: 'Boolean @default',
       jwks: 'Json?',
       jwksUri: 'String?',
@@ -993,7 +999,7 @@ export const EXCLUDED_MODELS: Record<string, string> = {
 
   // Keys and credentials.
   RealmSigningKey:
-    'private signing keys (encrypted at rest) never leave the instance; the target realm gets a new key pair',
+    "private signing keys (encrypted at rest) never leave the instance; the target realm gets a new key pair of RS256 and of every other algorithm its settings choose (defaultSigningAlg, and each client's idTokenSignedResponseAlg and accessTokenSignedResponseAlg)",
   UserCredential:
     'TOTP/SMS/email-code factors (encrypted at rest); verified TOTP factors and email-code factors only in the encrypted credentials section (includeCredentials), SMS factors never',
   RecoveryCode: 'MFA recovery codes; ' + SECRET,

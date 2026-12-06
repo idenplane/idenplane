@@ -28,7 +28,11 @@ import {
   BrokerService,
   BrokeredUserNotCreatedException,
 } from '../src/broker/broker.service';
-import { BrokeredProfileNotSavedException } from '../src/broker/broker-mappers.service';
+import {
+  BrokeredEmailTakenException,
+  BrokeredProfileNotSavedException,
+} from '../src/broker/broker-mappers.service';
+import { serverText } from '../src/theme/server-messages';
 
 /**
  * LDAP user federation against a real OpenLDAP server (slapd): full and
@@ -1454,6 +1458,47 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
       firstName: 'Rosie',
       lastName: 'Diaz-Santiago',
     });
+  });
+
+  it('a later sign-in whose email another user has fails (409) before writing to LDAP', async () => {
+    const idp = await ctx.prisma.identityProvider.findFirstOrThrow({
+      where: { realmId: seeded.realm.id, alias: 'e2e-ldap-idp' },
+    });
+    expect(idp.syncUserProfile).toBe(true);
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    const kim = await user('kim');
+    const rosa = await user('rosa');
+    const entry = await entryOf('rosa');
+    expect(kim.email).toBeTruthy();
+
+    // The provider now sends kim's address for rosa, and a new last name.
+    const err = await app
+      .get(BrokerService)
+      .resolveFederatedUser(realm, {
+        idp,
+        external: {
+          sub: 'ext-rosa',
+          preferredUsername: 'rosa',
+          email: kim.email!,
+          givenName: 'Rosa',
+          familyName: 'Taken',
+          claims: { nickname: 'Rosie' },
+        },
+      })
+      .catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(BrokeredEmailTakenException);
+    expect((err as BrokeredEmailTakenException).getStatus()).toBe(409);
+    expect((err as Error).message).toBe(serverText('msgEmailChangeTaken'));
+
+    // Nothing was written: not to LDAP, not here.
+    expect(await entryOf('rosa')).toEqual(entry);
+    expect(await user('rosa')).toMatchObject({
+      email: rosa.email,
+      lastName: rosa.lastName,
+    });
+    expect((await user('kim')).email).toBe(kim.email);
   });
 
   it('a link by email that LDAP refuses to write the profile for is taken back', async () => {

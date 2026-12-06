@@ -46,7 +46,10 @@ public class IdenplaneAutoConfiguration {
     @Bean
     @ConditionalOnMissingBean(JwtDecoder.class)
     public JwtDecoder idenplaneJwtDecoder() {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(properties.getIssuerUri()).build();
+        // RS256 and ES256 keys are picked up from the JWKS; EdDSA (Ed25519) is added here.
+        NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(properties.getIssuerUri())
+                .jwtProcessorCustomizer(IdenplaneEdDsaSupport::install)
+                .build();
 
         OAuth2TokenValidator<Jwt> withIssuer = JwtValidators.createDefaultWithIssuer(properties.getIssuerUri());
         OAuth2TokenValidator<Jwt> withAudience = new IdenplaneAudienceValidator(properties.getClientId());

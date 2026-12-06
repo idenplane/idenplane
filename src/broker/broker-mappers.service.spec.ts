@@ -1,6 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
   BrokerMappersService,
+  BrokeredEmailTakenException,
   BrokeredProfileNotSavedException,
 } from './broker-mappers.service.js';
 import { LdapOperationError } from '../user-federation/ldap.client.js';
@@ -842,6 +843,47 @@ describe('BrokerMappersService', () => {
       expect(w.state.attributes.size).toBe(0);
       expect(w.state.userRoles.size).toBe(0);
       expect(w.state.grants).toHaveLength(0);
+    });
+
+    it('refuses an email another user of the realm has, before writing to the directory', async () => {
+      const w = linked();
+      // The first user lookup is the email's owner: another user.
+      w.prisma.user.findUnique.mockResolvedValueOnce({ id: 'user-2' } as never);
+      const err = await w
+        .signIn({ department: 'R&D', givenname: 'Amira' }, false, {
+          email: 'taken@example.test',
+        })
+        .catch((e: unknown) => e);
+      expect(w.prisma.user.findUnique).toHaveBeenCalledWith({
+        where: {
+          realmId_email: { realmId: 'realm-1', email: 'taken@example.test' },
+        },
+        select: { id: true },
+      });
+      // A BrokeredProfileNotSavedException: the sign-in fails as when the
+      // directory refuses, and the sign-in page shows its message.
+      expect(err).toBeInstanceOf(BrokeredEmailTakenException);
+      expect(err).toBeInstanceOf(BrokeredProfileNotSavedException);
+      expect((err as BrokeredEmailTakenException).getStatus()).toBe(409);
+      expect((err as Error).message).toBe(serverText('msgEmailChangeTaken'));
+      expect(w.ldapWrite.writeProfile).not.toHaveBeenCalled();
+      expect(w.prisma.user.update).not.toHaveBeenCalled();
+      expect(w.state.user).toMatchObject({
+        email: 'old@example.test',
+        firstName: 'Old',
+      });
+      expect(w.state.attributes.size).toBe(0);
+    });
+
+    it('accepts the email the user already has', async () => {
+      const w = linked();
+      await w.signIn({ givenname: 'Amira' }, false, {
+        email: 'old@example.test',
+      });
+      expect(w.ldapWrite.writeProfile).toHaveBeenCalledWith(expect.anything(), {
+        fields: { firstName: 'Amira' },
+        custom: {},
+      });
     });
 
     it('leaves the directory alone for READ_ONLY and local users', async () => {

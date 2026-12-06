@@ -49,9 +49,25 @@ export type SyncedProfile = Partial<Record<SyncedField, string>>;
  * directory refuses a brokered user's entry. The user sees `message`.
  */
 export class BrokeredProfileNotSavedException extends HttpException {
-  constructor() {
-    super(serverText('msgDirectoryUpdateFailed'), HttpStatus.BAD_GATEWAY);
+  constructor(
+    message: string = serverText('msgDirectoryUpdateFailed'),
+    status: HttpStatus = HttpStatus.BAD_GATEWAY,
+  ) {
+    super(message, status);
     this.name = 'BrokeredProfileNotSavedException';
+  }
+}
+
+/**
+ * A sign-in through an identity provider whose `syncUserProfile` email
+ * belongs to another user of the realm (email is unique per realm): the
+ * sign-in fails (409) before anything is written, to a WRITABLE LDAP
+ * provider or here. The user sees `message`.
+ */
+export class BrokeredEmailTakenException extends BrokeredProfileNotSavedException {
+  constructor() {
+    super(serverText('msgEmailChangeTaken'), HttpStatus.CONFLICT);
+    this.name = 'BrokeredEmailTakenException';
   }
 }
 
@@ -110,6 +126,8 @@ export class BrokerMappersService {
    * sign-in changes (and the provider's attribute mappers map) are written
    * to LDAP first, in one modify; when the directory refuses, nothing
    * changes and BrokeredProfileNotSavedException is thrown.
+   * An email another user of the realm has is refused first, before
+   * anything is written (BrokeredEmailTakenException).
    */
   async apply(
     idp: Pick<IdentityProvider, 'id' | 'alias' | 'realmId'>,
@@ -128,6 +146,7 @@ export class BrokerMappersService {
       where: { id: idp.realmId },
     });
     if (!realm) return;
+    await this.assertEmailFree(idp, userId, synced.email);
 
     const planned: Planned[] = [];
     for (const row of rows) {
@@ -185,6 +204,30 @@ export class BrokerMappersService {
     }
     for (const p of removals) {
       await this.takeBack(realm, p, userId, wanted);
+    }
+  }
+
+  /**
+   * The email `syncUserProfile` sets must not belong to another user of the
+   * realm: email is unique per realm, and UsersService refuses an admin's
+   * change the same way. Checked before the LDAP write, so a sign-in that
+   * would fail here never changes the directory.
+   */
+  private async assertEmailFree(
+    idp: Pick<IdentityProvider, 'alias' | 'realmId'>,
+    userId: string,
+    email: string | undefined,
+  ): Promise<void> {
+    if (!email) return;
+    const owner = await this.prisma.user.findUnique({
+      where: { realmId_email: { realmId: idp.realmId, email } },
+      select: { id: true },
+    });
+    if (owner && owner.id !== userId) {
+      this.logger.warn(
+        `Identity provider '${idp.alias}': the email it sends for user ${userId} belongs to another user of the realm, so the sign-in failed`,
+      );
+      throw new BrokeredEmailTakenException();
     }
   }
 

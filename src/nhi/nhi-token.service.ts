@@ -874,7 +874,16 @@ export class NhiTokenService {
         new OAuthTokenError('invalid_grant', 'The credential has expired'),
       );
     }
-    const signingKey = await this.lookups.activeSigningKey(realm.id);
+    // The algorithm the identity's OAuth client chose for access tokens, or
+    // the realm's default.
+    const client = req.clientId
+      ? await this.lookups.client(realm.id, req.clientId)
+      : null;
+    const signingKey = await this.lookups.tokenSigningKey(
+      realm,
+      client?.accessTokenSignedResponseAlg,
+      req.clientId,
+    );
     if (!signingKey) throw new Error('No active signing key found for realm');
 
     const subject = nhiSubject(credential.nhiIdentityId);

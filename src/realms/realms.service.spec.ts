@@ -44,7 +44,7 @@ function createMockThemeService() {
 describe('RealmsService', () => {
   let service: RealmsService;
   let prisma: MockPrismaService;
-  let jwkService: { generateRsaKeyPair: jest.Mock };
+  let jwkService: { generateRsaKeyPair: jest.Mock; generateKeyPair: jest.Mock };
   let cacheService: ReturnType<typeof createMockCacheService>;
   let themeService: ReturnType<typeof createMockThemeService>;
 
@@ -61,6 +61,7 @@ describe('RealmsService', () => {
 
   const mockKeyPair = {
     kid: 'kid-1',
+    algorithm: 'RS256' as const,
     publicKeyPem: '-----BEGIN PUBLIC KEY-----\nfake\n-----END PUBLIC KEY-----',
     privateKeyPem:
       '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----',
@@ -70,6 +71,7 @@ describe('RealmsService', () => {
     prisma = createMockPrismaService();
     jwkService = {
       generateRsaKeyPair: jest.fn(),
+      generateKeyPair: jest.fn(),
     };
     cacheService = createMockCacheService();
     themeService = createMockThemeService();
@@ -93,6 +95,28 @@ describe('RealmsService', () => {
   });
 
   describe('create', () => {
+    it('gives a realm created with ES256 as its default a key of it besides RS256', async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);
+      jwkService.generateKeyPair.mockResolvedValue({
+        ...mockKeyPair,
+        kid: 'kid-ec',
+        algorithm: 'ES256',
+      });
+      prisma.realm.create.mockResolvedValue(mockRealm);
+      await service.create({ name: 'ec-realm', defaultSigningAlg: 'ES256' });
+      expect(jwkService.generateKeyPair).toHaveBeenCalledWith('ES256');
+      const data = prisma.realm.create.mock.calls[0][0].data as {
+        defaultSigningAlg: string;
+        signingKeys: { create: { algorithm: string }[] };
+      };
+      expect(data.defaultSigningAlg).toBe('ES256');
+      expect(data.signingKeys.create.map((k) => k.algorithm)).toEqual([
+        'RS256',
+        'ES256',
+      ]);
+    });
+
     it('should create a realm with a signing key', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);
       jwkService.generateRsaKeyPair.mockResolvedValue(mockKeyPair);
@@ -119,22 +143,25 @@ describe('RealmsService', () => {
           signingKeyRetainDays: 0,
           // No CAPTCHA provider, so no CAPTCHA on sign-in.
           captchaOnLogin: false,
+          defaultSigningAlg: 'RS256',
           signingKeys: {
-            create: {
-              kid: 'kid-1',
-              algorithm: 'RS256',
-              publicKey: mockKeyPair.publicKeyPem,
-              // Encrypted at rest.
-              privateKey: expect.not.stringContaining('PRIVATE KEY'),
-            },
+            create: [
+              {
+                kid: 'kid-1',
+                algorithm: 'RS256',
+                publicKey: mockKeyPair.publicKeyPem,
+                // Encrypted at rest.
+                privateKey: expect.not.stringContaining('PRIVATE KEY'),
+              },
+            ],
           },
         },
       });
       const stored = (
         prisma.realm.create.mock.calls[0][0] as {
-          data: { signingKeys: { create: { privateKey: string } } };
+          data: { signingKeys: { create: { privateKey: string }[] } };
         }
-      ).data.signingKeys.create.privateKey;
+      ).data.signingKeys.create[0]!.privateKey;
       expect(new CryptoService().decrypt(stored)).toBe(
         mockKeyPair.privateKeyPem,
       );
@@ -665,6 +692,23 @@ describe('RealmsService', () => {
   });
 
   describe('update', () => {
+    it('refuses a defaultSigningAlg the realm has no active key of', async () => {
+      prisma.realm.findUnique.mockResolvedValue(mockRealm);
+      (prisma.realmSigningKey as any).count = jest.fn().mockResolvedValue(0);
+      await expect(
+        service.update('test-realm', { defaultSigningAlg: 'EdDSA' }),
+      ).rejects.toThrow(/no active EdDSA signing key/);
+      expect(prisma.realm.update).not.toHaveBeenCalled();
+      (prisma.realmSigningKey as any).count.mockResolvedValue(1);
+      prisma.realm.update.mockResolvedValue(mockRealm);
+      await service.update('test-realm', { defaultSigningAlg: 'EdDSA' });
+      expect(prisma.realm.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ defaultSigningAlg: 'EdDSA' }),
+        }),
+      );
+    });
+
     it('should update and return the realm', async () => {
       prisma.realm.findUnique.mockResolvedValue(mockRealm);
       const updatedRealm = { ...mockRealm, displayName: 'Updated Realm' };

@@ -23,6 +23,11 @@ final class LocalOidcServer implements AutoCloseable {
     }
 
     static LocalOidcServer start(SpringTestTokens tokens) throws IOException {
+        return start(tokens.jwksJson());
+    }
+
+    /** Serves this JWKS document (any key types). */
+    static LocalOidcServer start(String jwksJson) throws IOException {
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         String issuer = "http://127.0.0.1:" + server.getAddress().getPort();
 
@@ -32,7 +37,7 @@ final class LocalOidcServer implements AutoCloseable {
                 + "\"token_endpoint\":\"" + issuer + "/protocol/openid-connect/token\","
                 + "\"jwks_uri\":\"" + issuer + "/protocol/openid-connect/certs\""
                 + "}"));
-        server.createContext("/protocol/openid-connect/certs", exchange -> respond(exchange, tokens.jwksJson()));
+        server.createContext("/protocol/openid-connect/certs", exchange -> respond(exchange, jwksJson));
         server.start();
 
         return new LocalOidcServer(server, issuer);
