@@ -147,9 +147,10 @@ fi
 echo ""
 if [[ "${BREAKING_FOUND}" -eq "1" ]]; then
   echo "RESULT: Breaking API changes detected. Please:"
-  echo "  1. Bump the API version (add /api/v2/...) instead of modifying existing v1 endpoints."
-  echo "  2. Keep the v1 endpoint with a deprecation notice until the next major release."
-  echo "  3. Update the API changelog."
+  echo "  1. Follow the deprecation policy in docs/docs/project/versioning-and-support.md:"
+  echo "     the admin API (/admin/...) is not versioned before 1.0, so keep the old"
+  echo "     behaviour working for at least one more minor release where you can."
+  echo "  2. Announce the change in CHANGELOG.md, and under 'Before you upgrade'."
   exit 1
 else
   echo "RESULT: No breaking API changes detected."

@@ -90,6 +90,19 @@ describe('Admin CRUD API (e2e)', () => {
       expect(found.displayName).toBe('E2E Admin Realm');
     });
 
+    // /admin/... is the admin API until 1.0; nothing may tell clients it is
+    // going away (up to 0.29.0 every success carried Deprecation and Sunset).
+    it.each(['/admin/realms', '/admin/system/version'])(
+      'GET %s — should not announce a deprecation or sunset',
+      async (path) => {
+        const res = await withKey(adminRequest().get(path)).expect(200);
+
+        expect(res.headers).not.toHaveProperty('deprecation');
+        expect(res.headers).not.toHaveProperty('sunset');
+        expect(res.headers['link'] ?? '').not.toContain('successor-version');
+      },
+    );
+
     it('GET /admin/realms/:name — should return the realm by name', async () => {
       const res = await withKey(
         adminRequest().get(`/admin/realms/${REALM_NAME}`),

@@ -29,9 +29,9 @@ No feature release is planned right now; releases continue with fixes and depend
 
 An external audit of the server by an independent security firm. A good audit costs more than a single-maintainer project can pay, so this depends on funding. Grant programmes for open-source security are the most likely source. Until an audit has happened, Idenplane makes no claim to have been audited.
 
-### Versioned admin API (under consideration)
+### Versioned admin API (with 1.0, under consideration)
 
-Unversioned `/admin/...` responses carry `Deprecation` and `Sunset` headers, but no versioned route (`/api/v1/admin/...`) is served yet. Either the versioned admin API ships, or the headers are changed to match what is served. See [Versioning and Support](docs/docs/project/versioning-and-support.md#deprecation-and-sunset-headers-on-the-admin-api).
+`/admin/...` is the admin API and is not versioned before 1.0; its breaking changes follow the deprecation policy. A versioned admin API may come with 1.0. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10).
 
 ### Certificate revocation checks for mTLS (under consideration)
 
