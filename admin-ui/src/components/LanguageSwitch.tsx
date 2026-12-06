@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { LANGUAGES, isLanguageLoaded, setLanguage, useT, type Language } from '../i18n';
+import { LANGUAGES, setLanguage, useT, type Language } from '../i18n';
 import { Icons, cn } from './ui';
 
 /**
@@ -15,7 +15,7 @@ export default function LanguageSwitch({ className }: { className?: string }) {
 
   async function choose(next: Language) {
     setFailed(false);
-    if (!isLanguageLoaded(next)) setLoading(next);
+    setLoading(next);
     try {
       await setLanguage(next);
     } catch {

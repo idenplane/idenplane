@@ -1,6 +1,7 @@
-import { useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { use, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import {
   getLanguage,
+  loadNamespace,
   subscribe,
   translate,
   translateRich,
@@ -17,7 +18,9 @@ export {
   getLanguage,
   initI18n,
   isLanguageLoaded,
+  isNamespaceLoaded,
   loadLanguage,
+  loadNamespace,
   setLanguage,
   translate,
   translateRich,
@@ -46,9 +49,15 @@ export interface Translator<NS extends Namespace> {
  *     t('title');                       // "Dashboard"
  *     t('events.showing', { count });   // plural forms
  *     t('common:actions.cancel');       // shared words
+ *
+ * The first component of an area to render fetches its namespace and
+ * suspends meanwhile (the page's <Suspense> shows the loading state).
  */
 export function useT<NS extends Namespace>(ns: NS): Translator<NS> {
   const lang = useLanguage();
+  // Called on every render, as React expects of `use`; it returns at once once
+  // the namespace is loaded. (`common` is bundled: `common:` keys need nothing.)
+  use(loadNamespace(ns, lang));
   return useMemo(
     () => ({
       t: (key, vars) => translate(ns, key, vars, lang),

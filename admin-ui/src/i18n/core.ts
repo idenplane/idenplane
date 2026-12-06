@@ -1,9 +1,10 @@
 /**
  * The admin console's translation runtime: a small typed store, no library.
  *
- * - English (`locales/en/*.json`) is the source and is bundled.
- * - Other languages are fetched on demand, one chunk per language.
  * - One namespace (one JSON file per language) per area of the app.
+ * - English (`locales/en/*.json`) is the source. The shell's namespaces are
+ *   bundled; an area's namespace is fetched when its page first renders.
+ * - Other languages are fetched only when chosen, namespace by namespace.
  * - Keys are typed from the English files: a key that does not exist is a
  *   `tsc` error.
  * - `{{name}}` interpolates a value; `count` picks a plural form through
@@ -46,47 +47,142 @@ export const STORAGE_KEY = 'idenplane.console.language';
 
 // ── Resources ────────────────────────────────────────────────────────────────
 
-const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1, -'.json'.length);
+/**
+ * Namespaces bundled with the app: the shell, on screen before any page has
+ * loaded. Every other namespace is a small chunk of its own, fetched the first
+ * time a component calls `useT` with it (it suspends meanwhile, like the lazy
+ * page it belongs to), so a page's text is not in the initial bundle.
+ * Keep in sync with the two globs below (a test checks it).
+ */
+export const SHELL_NAMESPACES = ['common', 'dashboard', 'layout', 'login', 'ui'] as const satisfies readonly Namespace[];
 
-const englishFiles = import.meta.glob<Dictionary>('./locales/en/*.json', {
+const fileOf = (path: string) => {
+  const [lang, file] = path.split('/').slice(-2);
+  return { lang, ns: file.slice(0, -'.json'.length) };
+};
+
+const bundled = import.meta.glob<Dictionary>('./locales/en/{common,dashboard,layout,login,ui}.json', {
   eager: true,
   import: 'default',
 });
 
-/** Lazy loaders for every non-English file; vite.config.ts puts each language in one chunk. */
-const lazyFiles = import.meta.glob<Dictionary>(['./locales/*/*.json', '!./locales/en/*.json'], {
-  import: 'default',
-});
+const lazyFiles = import.meta.glob<Dictionary>(
+  ['./locales/*/*.json', '!./locales/en/{common,dashboard,layout,login,ui}.json'],
+  { import: 'default' },
+);
 
-const dictionaries: Partial<Record<Language, Record<string, Dictionary>>> = {
-  en: Object.fromEntries(Object.entries(englishFiles).map(([path, dict]) => [fileName(path), dict])),
-};
+/** language → namespace → strings, for what is in memory. */
+const dictionaries: Record<string, Record<string, Dictionary>> = { en: {} };
+for (const [path, dict] of Object.entries(bundled)) dictionaries.en[fileOf(path).ns] = dict;
 
-const pending = new Map<Language, Promise<void>>();
-
-/** Whether a language's strings are in memory (English always is). */
-export function isLanguageLoaded(lang: Language): boolean {
-  return dictionaries[lang] !== undefined;
+/** Whether a namespace is bundled rather than fetched. */
+export function isBundledNamespace(ns: string): boolean {
+  return Object.keys(bundled).some((path) => fileOf(path).ns === ns);
 }
 
-/** Fetches a language's strings (and assets such as its font) once. */
-export function loadLanguage(lang: Language): Promise<void> {
-  if (isLanguageLoaded(lang)) return Promise.resolve();
-  let load = pending.get(lang);
+/** Every namespace there is (from the English files). */
+export function allNamespaces(): string[] {
+  return [...Object.keys(bundled), ...Object.keys(lazyFiles)]
+    .map(fileOf)
+    .filter((f) => f.lang === SOURCE_LANGUAGE)
+    .map((f) => f.ns)
+    .sort();
+}
+
+const fileLoads = new Map<string, Promise<void>>();
+
+function loadFile(lang: string, ns: string): Promise<void> {
+  if (dictionaries[lang]?.[ns]) return Promise.resolve();
+  const key = `${lang}/${ns}`;
+  let load = fileLoads.get(key);
   if (!load) {
-    const prefix = `./locales/${lang}/`;
-    const files = Object.entries(lazyFiles).filter(([path]) => path.startsWith(prefix));
-    load = Promise.all([
-      Promise.all(files.map(async ([path, loader]) => [fileName(path), await loader()] as const)),
-      LANGUAGE_ASSETS[lang]?.(),
-    ])
-      .then(([entries]) => {
-        dictionaries[lang] = Object.fromEntries(entries);
+    const loader = lazyFiles[`./locales/${key}.json`];
+    load = (loader ? loader() : Promise.resolve({}))
+      .then((dict) => {
+        (dictionaries[lang] ??= {})[ns] = dict;
       })
-      .finally(() => pending.delete(lang));
-    pending.set(lang, load);
+      .finally(() => fileLoads.delete(key));
+    fileLoads.set(key, load);
   }
   return load;
+}
+
+/** Whether a namespace's strings are in memory, in English and in `lang`. */
+export function isNamespaceLoaded(ns: string, lang: Language = current): boolean {
+  return !!dictionaries[SOURCE_LANGUAGE][ns] && !!dictionaries[lang]?.[ns];
+}
+
+/**
+ * A promise that tells React's `use` its state, so `use` returns at once for
+ * a namespace already loaded instead of suspending for a tick.
+ */
+type TrackedPromise = Promise<void> & { status?: 'pending' | 'fulfilled' | 'rejected'; value?: void; reason?: unknown };
+
+const READY: TrackedPromise = Object.assign(Promise.resolve(), { status: 'fulfilled' as const, value: undefined });
+
+const namespaceLoads = new Map<string, TrackedPromise>();
+
+/**
+ * Fetches a namespace in English (the fallback) and in `lang`. Returns the same
+ * promise while it is pending, as React's `use` needs, and a settled one once
+ * the strings are in memory.
+ */
+export function loadNamespace(ns: string, lang: Language = current): Promise<void> {
+  const key = `${lang}|${ns}`;
+  let load = namespaceLoads.get(key);
+  if (load) return load;
+  if (isNamespaceLoaded(ns, lang)) return READY;
+  const tracked: TrackedPromise = Promise.all([loadFile(SOURCE_LANGUAGE, ns), loadFile(lang, ns)]).then(
+    () => undefined,
+  );
+  tracked.status = 'pending';
+  tracked.then(
+    () => {
+      tracked.status = 'fulfilled';
+      tracked.value = undefined;
+    },
+    (error: unknown) => {
+      tracked.status = 'rejected';
+      tracked.reason = error;
+      namespaceLoads.delete(key);
+    },
+  );
+  load = tracked;
+  namespaceLoads.set(key, load);
+  return load;
+}
+
+const assetLoads = new Map<Language, Promise<unknown>>();
+
+function loadAssets(lang: Language): Promise<unknown> {
+  let load = assetLoads.get(lang);
+  if (!load) {
+    load = LANGUAGE_ASSETS[lang]?.() ?? Promise.resolve();
+    assetLoads.set(lang, load);
+    load.catch(() => assetLoads.delete(lang));
+  }
+  return load;
+}
+
+/**
+ * Fetches what a language needs to show what is on screen: the shell, every
+ * namespace already used, and its assets (font).
+ */
+export function loadLanguage(lang: Language): Promise<void> {
+  const namespaces = new Set<string>([...SHELL_NAMESPACES, ...Object.keys(dictionaries[SOURCE_LANGUAGE])]);
+  return Promise.all([...[...namespaces].map((ns) => loadNamespace(ns, lang)), loadAssets(lang)]).then(
+    () => undefined,
+  );
+}
+
+/** Whether a language's shell strings are in memory (English's always are). */
+export function isLanguageLoaded(lang: Language): boolean {
+  return SHELL_NAMESPACES.every((ns) => !!dictionaries[lang]?.[ns]);
+}
+
+/** Test helper: every namespace in memory for `lang`, so nothing suspends. */
+export function loadAllNamespacesForTests(lang: Language = SOURCE_LANGUAGE): Promise<void> {
+  return Promise.all(allNamespaces().map((ns) => loadNamespace(ns, lang))).then(() => undefined);
 }
 
 // ── Active language ──────────────────────────────────────────────────────────

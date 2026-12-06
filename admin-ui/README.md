@@ -141,8 +141,8 @@ src/i18n/
 ├── index.ts                 # useT, useLanguage, setLanguage, … (import from here)
 ├── format.ts                # Intl helpers: useFormat(), formatDate(), …
 ├── resources.ts             # types every key from the English files
-├── locales/en/<area>.json   # English: bundled with the app
-├── locales/ar/<area>.json   # Arabic: one lazy chunk, fetched when chosen
+├── locales/en/<area>.json   # English, the source (shell namespaces bundled, the rest lazy)
+├── locales/ar/<area>.json   # Arabic: fetched when chosen, area by area
 ├── untranslated-areas.txt   # areas the lint check still skips
 └── GLOSSARY.md              # Arabic terms; read it before translating
 ```
@@ -160,6 +160,8 @@ The shell has its own namespaces:
 | `login`     | `LoginPage`                                                                                          |
 | `dashboard` | `DashboardPage`, `src/components/dashboard`                                                          |
 | `ui`        | `src/components/ui` (no text today)                                                                  |
+
+These five are bundled with the app. Every other namespace is a small chunk of its own, in English as in Arabic, fetched the first time a component calls `useT` with it; the component suspends meanwhile, which the page's `<Suspense>` (the lazy route's `PageFallback`) already covers. So a page's text does not grow the initial bundle.
 
 Add to `common` only a word that many areas really share. Text used by one area goes in that area's namespace, even if another area has the same English words.
 
@@ -188,7 +190,7 @@ export default function ClientList() {
 - **`t(key, vars)`** returns a string; `{{name}}` in the value is replaced by `vars.name`. Use it for attributes too: `placeholder={t('form.namePlaceholder')}`, `aria-label={t('actions.delete', { name })}`.
 - **Plurals.** Pass `count` and write the forms with suffixes: English needs `_one` and `_other`; Arabic needs all six, `_zero`, `_one`, `_two`, `_few`, `_many`, `_other` (from `Intl.PluralRules('ar')`: 0 / 1 / 2 / 3–10 / 11–99 / 100+). A form may spell the number out (`"عنصران"`) and leave out `{{count}}`. Example: `items_*` in `common.json`. Do not build plurals with `count === 1 ? … : …`.
 - **Text with markup** (a link or bold word inside a sentence) goes through `rich(key, values)`: the value marks the part with a tag, `"Click <b>Save</b> to apply."`, and `values` maps the tag to a render function, `{ b: (chunks) => <strong>{chunks}</strong> }`. `{{name}}` in `rich` may also be a React node. Tags do not nest. Never split a sentence into several keys.
-- **Outside components** (utilities, class components) use `translate('clients', 'key', vars)`; prefer `useT` in components, since it re-renders on a language switch.
+- **Outside components** (utilities, class components) use `translate('clients', 'key', vars)`; prefer `useT` in components, since it re-renders on a language switch and loads the namespace. `translate` does not load anything: call it only for a shell namespace, or from code that runs while a component of that area is on screen (an event handler, a mutation callback).
 - **Server messages** (`getErrorMessage(err)`, API validation errors, event types) are shown as the server sends them, in English. Only the fallback text is translated: `getErrorMessage(err, t('errors.saveFailed'))`.
 - **Dates and numbers** go through `useFormat()` (or the plain `formatDate`, `formatDateTime`, `formatTime`, `formatNumber`, `formatPercent`, `formatRelativeTime`, `formatDuration`, `weekdayNames`, `formatList`), never `toLocaleString()` or hand-written English ("5m ago"). Arabic uses Latin digits (`ar-u-nu-latn`).
 
@@ -219,13 +221,13 @@ npx eslint src/pages/clients
 
 ### Tests
 
-Tests render in English, as before, and query the English text. `src/i18n/__tests__` covers the runtime; to render a component in Arabic in a test, `await setLanguage('ar')` and call `resetI18nForTests()` (from `src/i18n/core`) in `afterEach`.
+Tests render in English, as before, and query the English text; `src/test/setupTests.ts` loads every English namespace first, so nothing suspends in a test. `src/i18n/__tests__` covers the runtime; to render a component in Arabic in a test, `await setLanguage('ar')` and call `resetI18nForTests()` (from `src/i18n/core`) in `afterEach`.
 
 ### Adding a language
 
 1. Copy `src/i18n/locales/en/` to `src/i18n/locales/<code>/` and translate the values.
 2. Add the language to `LANGUAGES` in `src/i18n/languages.ts`: its code, its own name, `dir` and the `Intl` locale. If its script needs a font Inter lacks, add a self-hosted fontsource package to `LANGUAGE_ASSETS` and to `--font-sans` in `index.css`.
-3. `npm test` checks the new files against English; `npm run build` puts them in their own lazy chunk.
+3. `npm test` checks the new files against English; `npm run build` makes each file its own lazy chunk.
 
 ---
 

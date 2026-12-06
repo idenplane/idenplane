@@ -1,5 +1,5 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { act, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen } from '@testing-library/react';
 import {
   formatDate,
   formatDateTime,
@@ -17,7 +17,11 @@ import {
 import { resetI18nForTests } from '../core';
 
 beforeAll(() => loadLanguage('ar'));
-afterEach(() => resetI18nForTests());
+// Unmount first, so going back to English does not update a mounted tree.
+afterEach(() => {
+  cleanup();
+  resetI18nForTests();
+});
 
 const date = new Date(Date.UTC(2026, 11, 31, 14, 5));
 const utc = { timeZone: 'UTC' } as const;
