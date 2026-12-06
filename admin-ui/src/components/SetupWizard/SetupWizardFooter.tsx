@@ -10,6 +10,7 @@
  */
 
 import { useWizard } from '../../context/WizardContext';
+import { useT } from '../../i18n';
 
 interface SetupWizardFooterProps {
   onNext?: () => void;
@@ -26,10 +27,10 @@ interface SetupWizardFooterProps {
 /**
  * Step configuration for which steps allow skipping
  */
-const STEP_SKIP_CONFIG: Record<number, { allowSkip: boolean; skipLabel?: string }> = {
+const STEP_SKIP_CONFIG: Record<number, { allowSkip: boolean; skipForNow?: boolean }> = {
   0: { allowSkip: false }, // Admin Account - required
   1: { allowSkip: false }, // Realm Settings - required
-  2: { allowSkip: true, skipLabel: 'Skip for now' }, // SMTP Configuration - optional
+  2: { allowSkip: true, skipForNow: true }, // SMTP Configuration - optional
   3: { allowSkip: false }, // First Client - required
   4: { allowSkip: false }, // SDK Integration - required
   5: { allowSkip: false }, // Test Authentication - required
@@ -39,19 +40,21 @@ export default function SetupWizardFooter({
   onNext,
   onBack,
   onSkip,
-  nextLabel = 'Next',
+  nextLabel,
   skipLabel,
   showSkip,
   nextDisabled = false,
   backDisabled = false,
   isLoading = false,
 }: SetupWizardFooterProps) {
+  const { t } = useT('setup-wizard');
   const { currentStep, isLastStep, canGoPrevious, wizardSkipped } = useWizard();
+  const next = nextLabel ?? t('common:actions.next');
 
   // Determine skip availability from step config if not explicitly provided
   const stepConfig = STEP_SKIP_CONFIG[currentStep] || { allowSkip: false };
   const shouldShowSkip = showSkip ?? stepConfig.allowSkip;
-  const defaultSkipLabel = stepConfig.skipLabel || 'Skip';
+  const defaultSkipLabel = stepConfig.skipForNow ? t('nav.skipForNow') : t('nav.skip');
 
   const handleBack = () => {
     if (onBack) {
@@ -78,7 +81,7 @@ export default function SetupWizardFooter({
     <footer
       className="flex items-center justify-between border-t border-gray-700 bg-gray-900 px-6 py-4"
       role="navigation"
-      aria-label="Wizard navigation"
+      aria-label={t('nav.footerLabel')}
     >
       {/* Back button */}
       <button
@@ -90,10 +93,10 @@ export default function SetupWizardFooter({
             ? 'border border-gray-600 bg-gray-800 text-gray-200 hover:bg-gray-700'
             : 'cursor-not-allowed border border-gray-700 bg-gray-800 text-gray-500'
         }`}
-        aria-label="Go to previous step"
+        aria-label={t('nav.previousStep')}
       >
         <svg
-          className="h-4 w-4"
+          className="h-4 w-4 rtl:-scale-x-100"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -106,7 +109,7 @@ export default function SetupWizardFooter({
             d="M15 19l-7-7 7-7"
           />
         </svg>
-        <span>Back</span>
+        <span>{t('common:actions.back')}</span>
       </button>
 
       {/* Center section with skip option */}
@@ -150,7 +153,7 @@ export default function SetupWizardFooter({
                 d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
               />
             </svg>
-            <span>Processing...</span>
+            <span>{t('nav.processing')}</span>
           </div>
         )}
       </div>
@@ -165,9 +168,9 @@ export default function SetupWizardFooter({
             ? 'cursor-not-allowed bg-indigo-800 text-indigo-400'
             : 'bg-indigo-600 text-white hover:bg-indigo-500'
         }`}
-        aria-label={isLastStep ? 'Complete setup' : nextLabel}
+        aria-label={isLastStep ? t('nav.completeSetup') : next}
       >
-        <span>{isLastStep ? 'Finish Setup' : nextLabel}</span>
+        <span>{isLastStep ? t('nav.finishSetup') : next}</span>
         {isLoading ? (
           <svg
             className="h-4 w-4 animate-spin"
@@ -191,7 +194,7 @@ export default function SetupWizardFooter({
           </svg>
         ) : (
           <svg
-            className="h-4 w-4"
+            className={isLastStep ? "h-4 w-4" : "h-4 w-4 rtl:-scale-x-100"}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"

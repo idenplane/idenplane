@@ -1,0 +1,5 @@
+# Directories the untranslated-text check (eslint-rules/no-literal-ui-text.js)
+# skips while their translation is under way: src/pages/<area> or
+# src/components/<area>, one per line, sorted. When an area is translated,
+# remove its line. Keep this file when it lists nothing: a large new area can
+# be listed here while its translation lands in several changes.

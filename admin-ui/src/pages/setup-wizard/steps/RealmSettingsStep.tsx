@@ -3,6 +3,7 @@ import { useMutation } from '@tanstack/react-query';
 import { saveRealmSettings, type RealmSettingsData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
+import { useT, type TranslationKey } from '../../../i18n';
 
 /**
  * Validates realm name according to Keycloak conventions:
@@ -11,23 +12,24 @@ import { getErrorMessage } from '../../../utils/getErrorMessage';
  * - Cannot end with a hyphen
  * - Minimum 2 characters
  */
-function validateRealmName(name: string): string | null {
+function validateRealmName(name: string): TranslationKey<'setup-wizard'> | null {
   if (!name) {
-    return 'Realm name is required.';
+    return 'realm.error.required';
   }
   if (name.length < 2) {
-    return 'Realm name must be at least 2 characters.';
+    return 'realm.error.tooShort';
   }
   if (!/^[a-z]/.test(name)) {
-    return 'Realm name must start with a lowercase letter.';
+    return 'realm.error.start';
   }
   if (!/^[a-z][a-z0-9-]*[a-z0-9]$/.test(name)) {
-    return 'Realm name can only contain lowercase letters, numbers, and hyphens. It must not end with a hyphen.';
+    return 'realm.error.chars';
   }
   return null;
 }
 
 export default function RealmSettingsStep() {
+  const { t } = useT('setup-wizard');
   const { setRealmSettings } = useWizard();
   const [form, setForm] = useState<RealmSettingsData>({
     name: '',
@@ -57,51 +59,52 @@ export default function RealmSettingsStep() {
 
       const nameError = validateRealmName(form.name);
       if (nameError) {
-        setLocalError(nameError);
+        setLocalError(t(nameError));
         return;
       }
 
       mutation.mutate(form);
     },
-    [form, mutation],
+    [form, mutation, t],
   );
 
   return (
     <div className="max-w-xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">Configure Master Realm</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('realm.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Set up your master realm, which manages all other realms and global settings.
+          {t('realm.subtitle')}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="realmName" className="mb-1.5 block text-sm font-medium text-muted">
-            Realm Name
+            {t('realm.name')}
           </label>
           <input
             id="realmName"
             name="name"
             type="text"
+            dir="ltr"
             required
             value={form.name}
             onChange={(e) => setForm({ ...form, name: e.target.value.toLowerCase() })}
-            placeholder="master"
+            placeholder={t('realm.namePlaceholder')}
             className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm focus:ring-1 focus:outline-none ${realmNameError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
           />
           {realmNameError ? (
-            <p className="mt-1 text-xs text-danger">{realmNameError}</p>
+            <p className="mt-1 text-xs text-danger">{t(realmNameError)}</p>
           ) : (
             <p className="mt-1 text-xs text-subtle">
-              Unique identifier: lowercase letters, numbers, and hyphens only. Must start with a letter.
+              {t('realm.nameHint')}
             </p>
           )}
         </div>
 
         <div>
           <label htmlFor="displayName" className="mb-1.5 block text-sm font-medium text-fg">
-            Display Name
+            {t('realm.displayName')}
           </label>
           <input
             id="displayName"
@@ -109,11 +112,11 @@ export default function RealmSettingsStep() {
             type="text"
             value={form.displayName}
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-            placeholder="Master Realm"
+            placeholder={t('realm.displayNamePlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            A human-readable name shown in the admin console. Optional.
+            {t('realm.displayNameHint')}
           </p>
         </div>
 
@@ -135,7 +138,7 @@ export default function RealmSettingsStep() {
             aria-atomic="true"
             className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
           >
-            {getErrorMessage(mutation.error, 'Failed to save realm settings.')}
+            {getErrorMessage(mutation.error, t('realm.saveFailed'))}
           </div>
         )}
 
@@ -151,10 +154,10 @@ export default function RealmSettingsStep() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                <span>Saving...</span>
+                <span>{t('form.saving')}</span>
               </>
             ) : (
-              <span>Save & Continue</span>
+              <span>{t('form.saveContinue')}</span>
             )}
           </button>
         </div>

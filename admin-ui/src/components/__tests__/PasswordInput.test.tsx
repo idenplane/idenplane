@@ -11,6 +11,11 @@ describe('PasswordInput', () => {
     expect(input).toHaveAttribute('type', 'password');
   });
 
+  it('reads left to right, as secrets do, in every language', () => {
+    render(<PasswordInput placeholder="Enter password" />);
+    expect(screen.getByPlaceholderText('Enter password')).toHaveAttribute('dir', 'ltr');
+  });
+
   it('shows a toggle button with accessible label', () => {
     render(<PasswordInput />);
     const toggleBtn = screen.getByRole('button', { name: /show password/i });
@@ -77,10 +82,10 @@ describe('PasswordInput', () => {
     expect(capturedValue).toBe('mypass');
   });
 
-  it('appends pr-10 to ensure space for the toggle icon', () => {
+  it('appends pe-10 to ensure space for the toggle icon', () => {
     render(<PasswordInput className="custom" placeholder="pwd" />);
     const input = screen.getByPlaceholderText('pwd');
-    expect(input.className).toContain('pr-10');
+    expect(input.className).toContain('pe-10');
   });
 
   it('the toggle button does not have tabIndex -1 so it is reachable during keyboard navigation', () => {

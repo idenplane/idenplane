@@ -3,6 +3,7 @@ import { Alert, Button } from '../ui';
 import PasswordInput from '../PasswordInput';
 import { exportRealm, exportRealmWithCredentials } from '../../api/realms';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useT } from '../../i18n';
 
 /** The server's minimum (see credentials-envelope.ts). */
 const MIN_PASSPHRASE_LENGTH = 12;
@@ -32,6 +33,7 @@ function download(name: string, data: unknown) {
  * file will ask for).
  */
 export default function RealmExportDialog({ realmName, open, onClose }: RealmExportDialogProps) {
+  const { t } = useT('realms');
   const [includeUsers, setIncludeUsers] = useState(true);
   const [includeSecrets, setIncludeSecrets] = useState(false);
   const [includeCredentials, setIncludeCredentials] = useState(false);
@@ -67,9 +69,9 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
   const passphraseProblem = !includeCredentials
     ? null
     : passphrase.length < MIN_PASSPHRASE_LENGTH
-      ? `The passphrase needs at least ${MIN_PASSPHRASE_LENGTH} characters.`
+      ? t('export.passphraseTooShort', { count: MIN_PASSPHRASE_LENGTH })
       : passphrase !== confirm
-        ? 'The passphrases do not match.'
+        ? t('export.passphraseMismatch')
         : null;
 
   const submit = async (e: React.FormEvent) => {
@@ -87,7 +89,7 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
       download(realmName, data);
       close();
     } catch (err: unknown) {
-      setError(getErrorMessage(err, 'Export failed.'));
+      setError(getErrorMessage(err, t('export.failed')));
     } finally {
       setBusy(false);
     }
@@ -104,7 +106,7 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
         className="relative z-10 w-full max-w-lg rounded-lg bg-surface p-6 shadow-lift"
       >
         <h3 id="realm-export-title" className="text-lg font-semibold text-fg">
-          Export realm
+          {t('export.title')}
         </h3>
         <div className="mt-4 space-y-3 text-sm text-fg">
           <label className="flex items-center gap-2">
@@ -115,7 +117,7 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
               disabled={includeCredentials}
               onChange={(e) => setIncludeUsers(e.target.checked)}
             />
-            Include users
+            {t('export.includeUsers')}
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -123,7 +125,7 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
               checked={includeSecrets}
               onChange={(e) => setIncludeSecrets(e.target.checked)}
             />
-            Include secrets (client secrets, SMTP and provider credentials)
+            {t('export.includeSecrets')}
           </label>
           <label className="flex items-center gap-2">
             <input
@@ -131,19 +133,16 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
               checked={includeCredentials}
               onChange={(e) => setIncludeCredentials(e.target.checked)}
             />
-            Include user credentials (password hashes and authenticator apps), encrypted
+            {t('export.includeCredentials')}
           </label>
           {includeCredentials && (
             <div className="space-y-3 rounded-md border border-line p-3">
               <Alert variant="warning">
-                Anyone with this file and the passphrase can try to guess the users&apos; passwords
-                offline and generate their one-time codes. Keep the file and the passphrase apart,
-                and delete the file once it is imported. The export is recorded in the admin event
-                trail.
+                {t('export.credentialsWarning')}
               </Alert>
               <div>
                 <label htmlFor="export-passphrase" className="mb-1 block text-sm font-medium text-fg">
-                  Passphrase
+                  {t('export.passphrase')}
                 </label>
                 <PasswordInput
                   id="export-passphrase"
@@ -153,13 +152,12 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
                   className={inputClass}
                 />
                 <p className="mt-1 text-xs text-subtle">
-                  At least {MIN_PASSPHRASE_LENGTH} characters. The import asks for it; it is not stored
-                  anywhere.
+                  {t('export.passphraseHint', { count: MIN_PASSPHRASE_LENGTH })}
                 </p>
               </div>
               <div>
                 <label htmlFor="export-passphrase-confirm" className="mb-1 block text-sm font-medium text-fg">
-                  Repeat passphrase
+                  {t('export.repeatPassphrase')}
                 </label>
                 <PasswordInput
                   id="export-passphrase-confirm"
@@ -179,10 +177,10 @@ export default function RealmExportDialog({ realmName, open, onClose }: RealmExp
         </div>
         <div className="mt-6 flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={close}>
-            Cancel
+            {t('common:actions.cancel')}
           </Button>
           <Button type="submit" disabled={busy}>
-            {busy ? 'Exporting…' : 'Export'}
+            {busy ? t('export.exporting') : t('export.submit')}
           </Button>
         </div>
       </form>

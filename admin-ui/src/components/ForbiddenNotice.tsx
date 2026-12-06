@@ -3,6 +3,7 @@ import { FORBIDDEN_EVENT, type ForbiddenDetail } from '../api/client';
 import { usePermissions } from '../hooks/usePermissions';
 import { roleLabel } from '../auth/permissions';
 import { Icons } from './ui';
+import { translate, useT } from '../i18n';
 
 const AUTO_HIDE_MS = 8000;
 
@@ -13,12 +14,14 @@ const AUTO_HIDE_MS = 8000;
  */
 export default function ForbiddenNotice() {
   const permissions = usePermissions();
+  const { t } = useT('layout');
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
     const onForbidden = (event: Event) => {
       const detail = (event as CustomEvent<ForbiddenDetail>).detail;
-      setMessage(detail?.message ?? 'Your admin role does not allow this action');
+      // The server's message is shown as sent (English); the heading above it is translated.
+      setMessage(detail?.message ?? translate('layout', 'forbidden.fallback'));
     };
     window.addEventListener(FORBIDDEN_EVENT, onForbidden);
     return () => window.removeEventListener(FORBIDDEN_EVENT, onForbidden);
@@ -35,20 +38,20 @@ export default function ForbiddenNotice() {
     <div
       role="alert"
       aria-live="assertive"
-      className="fixed bottom-4 right-4 z-50 flex max-w-sm items-start gap-2.5 rounded-lg border border-warning-soft bg-surface p-4 text-sm text-fg shadow-float"
+      className="fixed bottom-4 end-4 z-50 flex max-w-sm items-start gap-2.5 rounded-lg border border-warning-soft bg-surface p-4 text-sm text-fg shadow-float"
     >
       <Icons.Alert className="mt-0.5 h-4 w-4 shrink-0 text-warning-fg" />
       <div className="flex-1">
-        <p className="font-semibold">You don't have permission to do that</p>
+        <p className="font-semibold">{t('forbidden.title')}</p>
         <p className="mt-1 text-muted">{message}</p>
         {permissions.known && (
-          <p className="mt-1 text-xs text-subtle">Signed in as {roleLabel(permissions)}.</p>
+          <p className="mt-1 text-xs text-subtle">{t('forbidden.signedInAs', { role: roleLabel(permissions) })}</p>
         )}
       </div>
       <button
         type="button"
         onClick={() => setMessage(null)}
-        aria-label="Dismiss"
+        aria-label={t('common:actions.dismiss')}
         className="text-subtle hover:text-fg"
       >
         <Icons.X className="h-4 w-4" />

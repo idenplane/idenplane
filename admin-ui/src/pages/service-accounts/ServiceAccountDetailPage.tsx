@@ -16,6 +16,8 @@ import {
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT, type Translator } from '../../i18n';
 import ApiKeyForm from './ApiKeyForm';
 import {
   EMPTY_API_KEY_FORM,
@@ -26,16 +28,24 @@ import {
 } from './apiKeyFormValues';
 
 /** "60/min · 1000/day · IP: 10.0.0.0/8, ::1", or "-". */
-function restrictionsOf(key: ApiKey): string {
+function restrictionsOf(
+  key: ApiKey,
+  t: Translator<'service-accounts'>['t'],
+): string {
   const parts: string[] = [];
   if (key.rateLimitPerMinute != null)
-    parts.push(`${key.rateLimitPerMinute}/min`);
-  if (key.maxRequestsPerDay != null) parts.push(`${key.maxRequestsPerDay}/day`);
+    parts.push(t('keys.restrictions.perMinute', { n: key.rateLimitPerMinute }));
+  if (key.maxRequestsPerDay != null)
+    parts.push(t('keys.restrictions.perDay', { n: key.maxRequestsPerDay }));
   if (key.maxRequestsPerMonth != null)
-    parts.push(`${key.maxRequestsPerMonth}/month`);
+    parts.push(t('keys.restrictions.perMonth', { n: key.maxRequestsPerMonth }));
   if (key.requireIpRestriction) {
     parts.push(
-      `IP: ${key.allowedIpRanges.length ? key.allowedIpRanges.join(', ') : 'none allowed'}`,
+      t('keys.restrictions.ip', {
+        ranges: key.allowedIpRanges.length
+          ? key.allowedIpRanges.join(', ')
+          : t('keys.restrictions.noneAllowed'),
+      }),
     );
   }
   return parts.length ? parts.join(' · ') : '-';
@@ -48,7 +58,15 @@ function statusOf(key: ApiKey): 'Revoked' | 'Expired' | 'Active' {
   return 'Active';
 }
 
+const STATUS_KEY = {
+  Revoked: 'keys.status.revoked',
+  Expired: 'keys.status.expired',
+  Active: 'keys.status.active',
+} as const;
+
 export default function ServiceAccountDetailPage() {
+  const { t, rich } = useT('service-accounts');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name, accountId: id } = useParams<{
     name: string;
@@ -181,13 +199,13 @@ export default function ServiceAccountDetailPage() {
     setForm((f) => ({ ...f, [field]: value }));
 
   if (isLoading) {
-    return <div className="text-subtle">Loading service account...</div>;
+    return <div className="text-subtle">{t('detail.loading')}</div>;
   }
 
   if (!account) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Service account not found.
+        {t('detail.notFound')}
       </div>
     );
   }
@@ -206,7 +224,7 @@ export default function ServiceAccountDetailPage() {
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
-            Delete
+            {t('common:actions.delete')}
           </button>
         )}
       </div>
@@ -221,7 +239,7 @@ export default function ServiceAccountDetailPage() {
               htmlFor="field-sa-name"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Name *
+              {t('create.name')}
             </label>
             <input
               id="field-sa-name"
@@ -238,7 +256,7 @@ export default function ServiceAccountDetailPage() {
               htmlFor="field-sa-description"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Description
+              {t('create.description')}
             </label>
             <input
               id="field-sa-description"
@@ -261,29 +279,24 @@ export default function ServiceAccountDetailPage() {
               htmlFor="field-sa-enabled"
               className="text-sm font-medium text-muted"
             >
-              Enabled
+              {t('common:status.enabled')}
             </label>
           </div>
         </div>
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Service account updated successfully.
+            {t('detail.updated')}
           </div>
         )}
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(
-              updateMutation.error,
-              'Failed to update service account.',
-            )}
+            {getErrorMessage(updateMutation.error, t('detail.updateFailed'))}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">
-            Read-only: your admin role can't change this realm.
-          </p>
+          <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -291,7 +304,9 @@ export default function ServiceAccountDetailPage() {
             disabled={!canWrite || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending
+              ? t('detail.saving')
+              : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
@@ -299,12 +314,13 @@ export default function ServiceAccountDetailPage() {
       {newKey && (
         <div className="rounded-lg border border-warning-soft bg-warning-soft p-4 space-y-2">
           <p className="text-sm font-semibold text-warning-fg">
-            Copy your API key now — it will not be shown again.
+            {t('keys.copyNow')}
           </p>
           <div className="flex items-center gap-2">
             <input
               readOnly
-              aria-label="New API key"
+              aria-label={t('keys.newKeyLabel')}
+              dir="ltr"
               value={newKey.plainKey}
               className="flex-1 rounded-md border border-warning-soft bg-surface px-3 py-2 font-mono text-sm text-fg focus:outline-none"
             />
@@ -313,7 +329,7 @@ export default function ServiceAccountDetailPage() {
               onClick={handleCopy}
               className="rounded-md border border-warning-soft bg-surface px-3 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft"
             >
-              {copied ? 'Copied!' : 'Copy'}
+              {copied ? t('keys.copied') : t('common:actions.copy')}
             </button>
           </div>
           <button
@@ -321,47 +337,47 @@ export default function ServiceAccountDetailPage() {
             onClick={() => setNewKey(null)}
             className="text-xs text-warning-fg underline"
           >
-            Dismiss
+            {t('common:actions.dismiss')}
           </button>
         </div>
       )}
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-fg">API Keys</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('keys.title')}</h2>
           {!showKeyForm && canWrite && (
             <button
               type="button"
               onClick={openCreateForm}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
             >
-              Generate API Key
+              {t('keys.generate')}
             </button>
           )}
         </div>
         <p className="text-sm text-muted">
-          The service account exchanges a key for a short-lived access token at
-          this realm&apos;s token endpoint (
-          <code className="font-mono text-xs">
-            grant_type=urn:idenplane:params:oauth:grant-type:api-key
-          </code>
-          , the key in <code className="font-mono text-xs">api_key</code>), then
-          calls your APIs with that token. The token carries the key&apos;s
-          scopes. Rate limits and quotas count token requests.
+          {rich('keys.description', {
+            grantType: (
+              <code className="font-mono text-xs">
+                grant_type=urn:idenplane:params:oauth:grant-type:api-key
+              </code>
+            ),
+            param: <code className="font-mono text-xs">api_key</code>,
+          })}
         </p>
 
         {showKeyForm && (
           <ApiKeyForm
-            title="New API Key"
-            submitLabel="Generate"
-            pendingLabel="Generating..."
+            title={t('keys.newTitle')}
+            submitLabel={t('keys.submitGenerate')}
+            pendingLabel={t('keys.generating')}
             initial={EMPTY_API_KEY_FORM}
             isPending={createKeyMutation.isPending}
             error={
               createKeyMutation.isError
                 ? getErrorMessage(
                     createKeyMutation.error,
-                    'Failed to generate API key.',
+                    t('keys.generateFailed'),
                   )
                 : null
             }
@@ -374,17 +390,16 @@ export default function ServiceAccountDetailPage() {
         {editingKey && (
           <ApiKeyForm
             key={editingKey.id}
-            title={`Edit API Key ${editingKey.name ?? editingKey.keyPrefix ?? ''}`.trim()}
-            submitLabel="Save"
-            pendingLabel="Saving..."
+            title={t('keys.editTitle', {
+              name: editingKey.name ?? editingKey.keyPrefix ?? '',
+            }).trim()}
+            submitLabel={t('common:actions.save')}
+            pendingLabel={t('detail.saving')}
             initial={apiKeyFormFrom(editingKey)}
             isPending={editKeyMutation.isPending}
             error={
               editKeyMutation.isError
-                ? getErrorMessage(
-                    editKeyMutation.error,
-                    'Failed to update API key.',
-                  )
+                ? getErrorMessage(editKeyMutation.error, t('keys.updateFailed'))
                 : null
             }
             canWrite={canWrite}
@@ -400,26 +415,26 @@ export default function ServiceAccountDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Prefix
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.prefix')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Name
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.name')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Scopes
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.scopes')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Restrictions
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.restrictions')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Expires
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.expires')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Status
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.status')}
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                    Actions
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                    {t('keys.columns.actions')}
                   </th>
                 </tr>
               </thead>
@@ -429,21 +444,25 @@ export default function ServiceAccountDetailPage() {
                   return (
                     <tr key={key.id} className="hover:bg-hover">
                       <td className="whitespace-nowrap px-6 py-4 font-mono text-sm text-muted">
-                        {key.keyPrefix ?? '-'}
+                        <Ltr>{key.keyPrefix ?? '-'}</Ltr>
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
                         {key.name ?? '-'}
                       </td>
                       <td className="px-6 py-4 text-sm text-subtle">
-                        {key.scopes.length > 0 ? key.scopes.join(', ') : '-'}
+                        {key.scopes.length > 0 ? (
+                          <Ltr>{key.scopes.join(', ')}</Ltr>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                       <td className="px-6 py-4 text-sm text-subtle">
-                        {restrictionsOf(key)}
+                        {restrictionsOf(key, t)}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                         {key.expiresAt
-                          ? new Date(key.expiresAt).toLocaleDateString()
-                          : 'Never'}
+                          ? format.date(key.expiresAt)
+                          : t('keys.never')}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm">
                         <span
@@ -455,7 +474,7 @@ export default function ServiceAccountDetailPage() {
                                 : 'bg-sunken text-muted'
                           }`}
                         >
-                          {status}
+                          {t(STATUS_KEY[status])}
                         </span>
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -466,7 +485,7 @@ export default function ServiceAccountDetailPage() {
                               onClick={() => openEditForm(key)}
                               className="text-accent hover:text-accent-hover"
                             >
-                              Edit
+                              {t('common:actions.edit')}
                             </button>
                           )}
                           {!key.revoked && canWrite && (
@@ -476,7 +495,7 @@ export default function ServiceAccountDetailPage() {
                               disabled={revokeMutation.isPending}
                               className="text-danger hover:text-danger-fg disabled:opacity-50"
                             >
-                              Revoke
+                              {t('keys.revoke')}
                             </button>
                           )}
                           {!key.revoked && canWrite && (
@@ -486,7 +505,7 @@ export default function ServiceAccountDetailPage() {
                               disabled={rotateMutation.isPending}
                               className="text-accent hover:text-indigo-800 disabled:opacity-50"
                             >
-                              Rotate
+                              {t('keys.rotate')}
                             </button>
                           )}
                         </div>
@@ -501,15 +520,15 @@ export default function ServiceAccountDetailPage() {
 
         {apiKeys && apiKeys.length === 0 && (
           <div className="rounded-md border border-line bg-surface p-6 text-center text-sm text-subtle">
-            No API keys yet.
+            {t('keys.empty')}
           </div>
         )}
       </div>
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Service Account"
-        message={`Are you sure you want to delete service account "${account.name}"?`}
+        title={t('detail.deleteDialog.title')}
+        message={t('detail.deleteDialog.message', { name: account.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

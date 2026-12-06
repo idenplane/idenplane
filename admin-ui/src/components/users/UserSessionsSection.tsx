@@ -3,6 +3,8 @@ import { getUserSessions, revokeSession, revokeAllUserSessions } from '../../api
 import type { SessionInfo } from '../../api/sessions';
 import { getOfflineSessions, revokeOfflineSession } from '../../api/users';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../ui';
+import { useFormat, useT } from '../../i18n';
 
 type UserSessionsSectionProps = {
   realmName: string;
@@ -10,6 +12,8 @@ type UserSessionsSectionProps = {
 };
 
 export default function UserSessionsSection({ realmName, userId }: UserSessionsSectionProps) {
+  const { t } = useT('users');
+  const format = useFormat();
   const canWrite = useCanWriteRealm(realmName);
   const { data: userSessions, refetch: refetchSessions } = useQuery({
     queryKey: ['userSessions', realmName, userId],
@@ -41,14 +45,14 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
       {/* Sessions */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-fg">Active Sessions</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('sessions.title')}</h2>
           {canWrite && userSessions && userSessions.length > 0 && (
             <button
               onClick={() => revokeAllMutation.mutate()}
               disabled={revokeAllMutation.isPending}
               className="rounded-md border border-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
             >
-              Revoke All
+              {t('sessions.revokeAll')}
             </button>
           )}
         </div>
@@ -58,10 +62,10 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.type')}</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.ipAddress')}</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.started')}</th>
+                  <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -79,18 +83,18 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-                      {session.ipAddress || '-'}
+                      {session.ipAddress ? <Ltr>{session.ipAddress}</Ltr> : '-'}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-                      {new Date(session.createdAt).toLocaleString()}
+                      {format.dateTime(session.createdAt)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-end">
                       {canWrite && (
                         <button
                           onClick={() => revokeSessionMutation.mutate(session)}
                           className="text-sm text-danger hover:text-danger-fg"
                         >
-                          Revoke
+                          {t('sessions.revoke')}
                         </button>
                       )}
                     </td>
@@ -100,15 +104,15 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             </table>
           </div>
         ) : (
-          <p className="text-sm text-subtle">No active sessions.</p>
+          <p className="text-sm text-subtle">{t('sessions.none')}</p>
         )}
       </div>
 
       {/* Offline Sessions */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Offline Sessions</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('offline.title')}</h2>
         <p className="text-xs text-subtle">
-          Offline tokens persist beyond regular session logout. Revoke them individually here.
+          {t('offline.description')}
         </p>
 
         {offlineSessions && offlineSessions.length > 0 ? (
@@ -116,31 +120,31 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Session</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.session')}</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.expires')}</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.created')}</th>
+                  <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('sessions.columns.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {offlineSessions.map((session) => (
                   <tr key={session.id} className="hover:bg-hover">
                     <td className="whitespace-nowrap px-4 py-3 text-sm font-medium text-fg">
-                      {session.sessionId.slice(0, 8)}...
+                      <Ltr>{session.sessionId.slice(0, 8)}…</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-                      {new Date(session.expiresAt).toLocaleString()}
+                      {format.dateTime(session.expiresAt)}
                     </td>
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-                      {new Date(session.createdAt).toLocaleString()}
+                      {format.dateTime(session.createdAt)}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-end">
                       {canWrite && (
                         <button
                           onClick={() => revokeOfflineMutation.mutate(session.id)}
                           className="text-sm text-danger hover:text-danger-fg"
                         >
-                          Revoke
+                          {t('sessions.revoke')}
                         </button>
                       )}
                     </td>
@@ -150,7 +154,7 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             </table>
           </div>
         ) : (
-          <p className="text-sm text-subtle">No offline sessions.</p>
+          <p className="text-sm text-subtle">{t('offline.none')}</p>
         )}
       </div>
     </>

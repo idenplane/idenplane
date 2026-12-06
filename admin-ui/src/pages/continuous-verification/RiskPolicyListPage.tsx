@@ -5,6 +5,9 @@ import apiClient from '../../api/client';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT, useFormat } from '../../i18n';
+import { Ltr } from '../../components/ui';
+import { ActionBadge } from './RiskBadges';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -102,26 +105,11 @@ async function toggleRiskPolicy(
   return data;
 }
 
-// ─── Action Badge ─────────────────────────────────────────────────────────────
-
-function ActionBadge({ action }: { action: string }) {
-  const config: Record<string, { bg: string; text: string; label: string }> = {
-    NO_ACTION: { bg: 'bg-sunken', text: 'text-muted', label: 'No Action' },
-    STEP_UP: { bg: 'bg-warning-soft', text: 'text-warning-fg', label: 'Step-up' },
-    TERMINATE: { bg: 'bg-danger-soft', text: 'text-danger-fg', label: 'Terminate' },
-    NOTIFY: { bg: 'bg-info-soft', text: 'text-info-fg', label: 'Notify' },
-  };
-  const c = config[action] ?? { bg: 'bg-sunken', text: 'text-muted', label: action };
-  return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${c.bg} ${c.text}`}>
-      {c.label}
-    </span>
-  );
-}
-
 // ─── Main Component ──────────────────────────────────────────────────────────
 
 export default function RiskPolicyListPage() {
+  const { t, rich } = useT('continuous-verification');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name: realmName } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
@@ -168,7 +156,7 @@ export default function RiskPolicyListPage() {
       setFormError(null);
     },
     onError: (err) => {
-      setFormError(getErrorMessage(err, 'Failed to create policy.'));
+      setFormError(getErrorMessage(err, t('policies.createFailed')));
     },
   });
 
@@ -182,7 +170,7 @@ export default function RiskPolicyListPage() {
       setFormError(null);
     },
     onError: (err) => {
-      setFormError(getErrorMessage(err, 'Failed to update policy.'));
+      setFormError(getErrorMessage(err, t('policies.updateFailed')));
     },
   });
 
@@ -237,7 +225,7 @@ export default function RiskPolicyListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading risk policies...</div>
+        <div className="text-subtle">{t('policies.loading')}</div>
       </div>
     );
   }
@@ -245,7 +233,7 @@ export default function RiskPolicyListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Failed to load risk policies.
+        {t('policies.loadFailed')}
       </div>
     );
   }
@@ -254,10 +242,9 @@ export default function RiskPolicyListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Risk Policies</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('policies.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Configure continuous session verification policies for{' '}
-            <span className="font-medium">{realmName}</span>
+            {rich('policies.subtitle', { realm: <Ltr className="font-medium">{realmName}</Ltr> })}
           </p>
         </div>
         <div className="flex gap-3">
@@ -265,14 +252,14 @@ export default function RiskPolicyListPage() {
             to={`/console/realms/${realmName}/risk-dashboard`}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Dashboard
+            {t('policies.dashboard')}
           </Link>
           {canWrite && (
             <button
               onClick={() => setShowCreate(true)}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
             >
-              Create Policy
+              {t('policies.create')}
             </button>
           )}
         </div>
@@ -284,12 +271,12 @@ export default function RiskPolicyListPage() {
           onSubmit={handleCreateSubmit}
           className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
         >
-          <h2 className="text-lg font-semibold text-fg">New Risk Policy</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('policies.newTitle')}</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="policy-name" className="mb-1.5 block text-sm font-medium text-muted">
-                Policy Name <span className="text-danger">*</span>
+                {t('policies.form.name')} <span className="text-danger">*</span>
               </label>
               <input
                 id="policy-name"
@@ -297,13 +284,13 @@ export default function RiskPolicyListPage() {
                 required
                 value={newPolicy.name}
                 onChange={(e) => setNewPolicy({ ...newPolicy, name: e.target.value })}
-                placeholder="e.g. Unencrypted Device Block"
+                placeholder={t('policies.form.namePlaceholder')}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
               <label htmlFor="policy-action" className="mb-1.5 block text-sm font-medium text-muted">
-                Action
+                {t('policies.form.action')}
               </label>
               <select
                 id="policy-action"
@@ -311,10 +298,10 @@ export default function RiskPolicyListPage() {
                 onChange={(e) => setNewPolicy({ ...newPolicy, action: e.target.value as CreatePolicyDto['action'] })}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="NO_ACTION">No Action</option>
-                <option value="NOTIFY">Notify</option>
-                <option value="STEP_UP">Step-up</option>
-                <option value="TERMINATE">Terminate</option>
+                <option value="NO_ACTION">{t('action.noAction')}</option>
+                <option value="NOTIFY">{t('action.notify')}</option>
+                <option value="STEP_UP">{t('action.stepUp')}</option>
+                <option value="TERMINATE">{t('action.terminate')}</option>
               </select>
             </div>
           </div>
@@ -322,27 +309,28 @@ export default function RiskPolicyListPage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="policy-description" className="mb-1.5 block text-sm font-medium text-muted">
-                Description
+                {t('policies.form.description')}
               </label>
               <input
                 id="policy-description"
                 type="text"
                 value={newPolicy.description ?? ''}
                 onChange={(e) => setNewPolicy({ ...newPolicy, description: e.target.value })}
-                placeholder="Optional description"
+                placeholder={t('policies.form.descriptionPlaceholder')}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
               <label htmlFor="policy-client" className="mb-1.5 block text-sm font-medium text-muted">
-                Client ID (optional)
+                {t('policies.form.clientId')}
               </label>
               <input
                 id="policy-client"
                 type="text"
                 value={newPolicy.clientId ?? ''}
                 onChange={(e) => setNewPolicy({ ...newPolicy, clientId: e.target.value || undefined })}
-                placeholder="Leave empty for realm-wide"
+                placeholder={t('policies.form.clientIdPlaceholder')}
+                dir="ltr"
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
@@ -351,7 +339,7 @@ export default function RiskPolicyListPage() {
           <div className="grid grid-cols-3 gap-4">
             <div>
               <label htmlFor="policy-priority" className="mb-1.5 block text-sm font-medium text-muted">
-                Priority
+                {t('policies.form.priority')}
               </label>
               <input
                 id="policy-priority"
@@ -363,7 +351,7 @@ export default function RiskPolicyListPage() {
             </div>
             <div>
               <label htmlFor="policy-risk-contribution" className="mb-1.5 block text-sm font-medium text-muted">
-                Risk Score Contribution
+                {t('policies.form.riskContribution')}
               </label>
               <input
                 id="policy-risk-contribution"
@@ -378,7 +366,7 @@ export default function RiskPolicyListPage() {
             </div>
             <div>
               <label htmlFor="policy-cooldown" className="mb-1.5 block text-sm font-medium text-muted">
-                Cooldown (seconds)
+                {t('policies.form.cooldownSeconds')}
               </label>
               <input
                 id="policy-cooldown"
@@ -406,14 +394,14 @@ export default function RiskPolicyListPage() {
               }}
               className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={!canWrite || createMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {createMutation.isPending ? 'Creating...' : 'Create'}
+              {createMutation.isPending ? t('policies.creating') : t('common:actions.create')}
             </button>
           </div>
         </form>
@@ -424,29 +412,29 @@ export default function RiskPolicyListPage() {
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.name')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Action
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.action')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Priority
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.priority')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Risk Score
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('col.riskScore')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Cooldown
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.cooldown')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Enabled
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.enabled')}
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Updated
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('policies.col.updated')}
               </th>
-              <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
-                Actions
+              <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('col.actions')}
               </th>
             </tr>
           </thead>
@@ -464,13 +452,13 @@ export default function RiskPolicyListPage() {
                     <ActionBadge action={policy.action} />
                   </td>
                   <td className="whitespace-nowrap px-4 py-4 text-sm text-muted">
-                    {policy.priority}
+                    {format.number(policy.priority)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-4 text-sm text-muted">
-                    {policy.riskScoreContribution}
+                    {format.number(policy.riskScoreContribution)}
                   </td>
                   <td className="whitespace-nowrap px-4 py-4 text-sm text-muted">
-                    {policy.cooldownSeconds}s
+                    {t('policies.cooldownValue', { seconds: format.number(policy.cooldownSeconds) })}
                   </td>
                   <td className="whitespace-nowrap px-4 py-4">
                     <button
@@ -482,20 +470,20 @@ export default function RiskPolicyListPage() {
                           : 'bg-sunken text-subtle'
                       }`}
                     >
-                      {policy.enabled ? 'Enabled' : 'Disabled'}
+                      {policy.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </button>
                   </td>
                   <td className="whitespace-nowrap px-4 py-4 text-sm text-subtle">
-                    {new Date(policy.updatedAt).toLocaleDateString()}
+                    {format.date(policy.updatedAt)}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-4 text-right">
+                  <td className="whitespace-nowrap px-4 py-4 text-end">
                     <div className="flex justify-end gap-3">
                       {canWrite && (
                         <button
                           onClick={() => startEditing(policy)}
                           className="text-sm font-medium text-accent hover:text-accent"
                         >
-                          Edit
+                          {t('common:actions.edit')}
                         </button>
                       )}
                       {canWrite && (
@@ -503,7 +491,7 @@ export default function RiskPolicyListPage() {
                           onClick={() => setDeleteTarget(policy)}
                           className="text-sm font-medium text-danger hover:text-danger-fg"
                         >
-                          Delete
+                          {t('common:actions.delete')}
                         </button>
                       )}
                     </div>
@@ -513,7 +501,7 @@ export default function RiskPolicyListPage() {
             ) : (
               <tr>
                 <td colSpan={8} className="px-6 py-8 text-center text-sm text-subtle">
-                  No risk policies found in this realm.
+                  {t('policies.empty')}
                 </td>
               </tr>
             )}
@@ -525,12 +513,12 @@ export default function RiskPolicyListPage() {
       {editingId && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black bg-opacity-50">
           <div className="w-full max-w-lg rounded-lg bg-surface p-6 shadow-xl">
-            <h2 className="mb-4 text-lg font-semibold text-fg">Edit Risk Policy</h2>
+            <h2 className="mb-4 text-lg font-semibold text-fg">{t('policies.editTitle')}</h2>
             <form onSubmit={handleEditSubmit} className="space-y-4">
               <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label htmlFor="edit-name" className="mb-1.5 block text-sm font-medium text-muted">
-                    Policy Name <span className="text-danger">*</span>
+                    {t('policies.form.name')} <span className="text-danger">*</span>
                   </label>
                   <input
                     id="edit-name"
@@ -543,7 +531,7 @@ export default function RiskPolicyListPage() {
                 </div>
                 <div>
                   <label htmlFor="edit-action" className="mb-1.5 block text-sm font-medium text-muted">
-                    Action
+                    {t('policies.form.action')}
                   </label>
                   <select
                     id="edit-action"
@@ -551,17 +539,17 @@ export default function RiskPolicyListPage() {
                     onChange={(e) => setEditPolicy({ ...editPolicy, action: e.target.value as UpdatePolicyDto['action'] })}
                     className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   >
-                    <option value="NO_ACTION">No Action</option>
-                    <option value="NOTIFY">Notify</option>
-                    <option value="STEP_UP">Step-up</option>
-                    <option value="TERMINATE">Terminate</option>
+                    <option value="NO_ACTION">{t('action.noAction')}</option>
+                    <option value="NOTIFY">{t('action.notify')}</option>
+                    <option value="STEP_UP">{t('action.stepUp')}</option>
+                    <option value="TERMINATE">{t('action.terminate')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label htmlFor="edit-description" className="mb-1.5 block text-sm font-medium text-muted">
-                  Description
+                  {t('policies.form.description')}
                 </label>
                 <input
                   id="edit-description"
@@ -575,7 +563,7 @@ export default function RiskPolicyListPage() {
               <div className="grid grid-cols-3 gap-4">
                 <div>
                   <label htmlFor="edit-priority" className="mb-1.5 block text-sm font-medium text-muted">
-                    Priority
+                    {t('policies.form.priority')}
                   </label>
                   <input
                     id="edit-priority"
@@ -587,7 +575,7 @@ export default function RiskPolicyListPage() {
                 </div>
                 <div>
                   <label htmlFor="edit-risk" className="mb-1.5 block text-sm font-medium text-muted">
-                    Risk Score
+                    {t('col.riskScore')}
                   </label>
                   <input
                     id="edit-risk"
@@ -602,7 +590,7 @@ export default function RiskPolicyListPage() {
                 </div>
                 <div>
                   <label htmlFor="edit-cooldown" className="mb-1.5 block text-sm font-medium text-muted">
-                    Cooldown (s)
+                    {t('policies.form.cooldownShort')}
                   </label>
                   <input
                     id="edit-cooldown"
@@ -627,14 +615,14 @@ export default function RiskPolicyListPage() {
                   onClick={cancelEdit}
                   className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
                 >
-                  Cancel
+                  {t('common:actions.cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={!canWrite || updateMutation.isPending}
                   className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                 >
-                  {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+                  {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
                 </button>
               </div>
             </form>
@@ -644,10 +632,10 @@ export default function RiskPolicyListPage() {
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Delete Risk Policy"
+        title={t('policies.deleteTitle')}
         message={
           deleteTarget
-            ? `Are you sure you want to delete the policy "${deleteTarget.name}"? This action cannot be undone.`
+            ? t('policies.deleteMessage', { name: deleteTarget.name })
             : ''
         }
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}

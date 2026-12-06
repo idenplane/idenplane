@@ -191,6 +191,11 @@ jobs:
       - name: Install admin-ui dependencies
         run: npm ci
 
+      # Includes the check that UI text goes through translations
+      # (eslint-rules/no-literal-ui-text.js, src/i18n/untranslated-areas.txt).
+      - name: Lint admin-ui
+        run: npm run lint
+
       # `test` is `vitest run` and `test:coverage` is the same run with
       # --coverage, so running both executed every test twice for no extra
       # signal. Only the coverage variant is kept.
@@ -335,6 +340,9 @@ jobs:
       DEMO_MODE: 'true'
       ADMIN_USER: admin
       ADMIN_PASSWORD: e2e-test-admin-password
+      # Every Playwright test signs in; the default 5 admin sign-ins per
+      # minute per IP would throttle the later tests of the suite.
+      ADMIN_IP_RL_PER_MINUTE: '60'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

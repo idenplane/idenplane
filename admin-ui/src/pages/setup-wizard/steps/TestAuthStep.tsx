@@ -16,8 +16,11 @@ import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import PasswordInput from '../../../components/PasswordInput';
 import { testAdminSignIn } from './testAdminSignIn';
+import { useT } from '../../../i18n';
+import { Ltr } from '../../../components/ui';
 
 export default function TestAuthStep() {
+  const { t, rich } = useT('setup-wizard');
   const { adminAccount, realmSettings, complete: wizardComplete } = useWizard();
   const [username, setUsername] = useState(adminAccount?.username || '');
   const [password, setPassword] = useState('');
@@ -36,7 +39,7 @@ export default function TestAuthStep() {
       }, 1500);
     },
     onError: (error) => {
-      setLocalError(getErrorMessage(error, 'Failed to complete wizard.'));
+      setLocalError(getErrorMessage(error, t('test.completeFailed')));
     },
   });
 
@@ -47,12 +50,12 @@ export default function TestAuthStep() {
 
     // Validate credentials match what was created
     if (username !== adminAccount?.username) {
-      setLocalError('Username does not match the admin account created in Step 1.');
+      setLocalError(t('test.error.usernameMismatch'));
       return;
     }
 
     if (!password) {
-      setLocalError('Please enter your password to test authentication.');
+      setLocalError(t('test.error.passwordRequired'));
       return;
     }
 
@@ -60,9 +63,7 @@ export default function TestAuthStep() {
     try {
       const result = await testAdminSignIn(username, password);
       if (result.ok) {
-        setTestSuccess(result.mfa
-          ? 'Your password is correct. This account also has a second factor, which sign-in will ask for.'
-          : 'Authentication successful! Your admin account is working correctly.');
+        setTestSuccess(result.mfa ? t('test.successMfa') : t('test.success'));
       } else {
         setLocalError(result.message);
       }
@@ -78,10 +79,9 @@ export default function TestAuthStep() {
   return (
     <div className="max-w-xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">Test Authentication</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('test.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Test your authentication flow by signing in with your admin credentials.
-          This verifies that your realm is properly configured.
+          {t('test.subtitle')}
         </p>
       </div>
 
@@ -103,12 +103,12 @@ export default function TestAuthStep() {
               />
             </svg>
             <span className="text-sm font-medium text-success-fg">
-              Realm "{realmSettings.name}" is ready for authentication
+              {rich('test.realmReady', { name: <Ltr>{realmSettings.name}</Ltr> })}
             </span>
           </div>
           {realmSettings.displayName && (
             <p className="mt-1 text-xs text-success">
-              Display name: {realmSettings.displayName}
+              {t('test.displayName', { name: realmSettings.displayName })}
             </p>
           )}
         </div>
@@ -132,9 +132,9 @@ export default function TestAuthStep() {
               />
             </svg>
           </div>
-          <h3 className="text-lg font-medium text-fg">Demo Login</h3>
+          <h3 className="text-lg font-medium text-fg">{t('test.demoLogin')}</h3>
           <p className="mt-1 text-sm text-subtle">
-            Sign in with the admin account created in Step 1
+            {t('test.demoLoginHint')}
           </p>
         </div>
 
@@ -144,7 +144,7 @@ export default function TestAuthStep() {
               htmlFor="test-username"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Username
+              {t('form.username')}
             </label>
             <input
               id="test-username"
@@ -152,7 +152,7 @@ export default function TestAuthStep() {
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               required
-              placeholder="Enter your username"
+              placeholder={t('test.usernamePlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
@@ -162,14 +162,14 @@ export default function TestAuthStep() {
               htmlFor="test-password"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Password
+              {t('form.password')}
             </label>
             <PasswordInput
               id="test-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              placeholder="Enter your password"
+              placeholder={t('test.passwordPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
@@ -202,7 +202,7 @@ export default function TestAuthStep() {
               disabled={!username || !password || testing}
               className="flex-1 rounded-md bg-accent px-4 py-2.5 text-sm font-medium text-white hover:bg-accent-hover disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {testing ? 'Signing in…' : 'Test Sign In'}
+              {testing ? t('test.signingIn') : t('test.signIn')}
             </button>
           </div>
         </form>
@@ -216,16 +216,14 @@ export default function TestAuthStep() {
           aria-atomic="true"
           className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
         >
-          {getErrorMessage(completeMutation.error, 'Failed to complete wizard.')}
+          {getErrorMessage(completeMutation.error, t('test.completeFailed'))}
         </div>
       )}
 
       {/* Navigation Buttons */}
       <div className="mt-6 flex items-center justify-between">
         <p className="text-sm text-subtle">
-          {!testSuccess
-            ? 'Test your authentication credentials above, then finish the wizard.'
-            : 'Authentication verified! You can complete the wizard setup.'}
+          {!testSuccess ? t('test.pending') : t('test.verified')}
         </p>
       </div>
 
@@ -257,7 +255,7 @@ export default function TestAuthStep() {
                   d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
                 />
               </svg>
-              Completing...
+              {t('test.completing')}
             </>
           ) : (
             <>
@@ -274,7 +272,7 @@ export default function TestAuthStep() {
                   d="M5 13l4 4L19 7"
                 />
               </svg>
-              Finish Setup
+              {t('test.finish')}
             </>
           )}
         </button>

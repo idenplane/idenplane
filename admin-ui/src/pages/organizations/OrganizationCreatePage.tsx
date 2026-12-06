@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { Link, useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createOrganization } from '../../api/organizations';
+import { useT } from '../../i18n';
 
 export default function OrganizationCreatePage() {
+  const { t } = useT('organizations');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -47,33 +49,34 @@ export default function OrganizationCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Create Organization</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-fg">General</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.general')}</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">
-                Slug *
+                {t('form.slugRequired')}
               </label>
               <input
                 id="field-org-slug"
                 type="text"
+                dir="ltr"
                 required
                 pattern="^[a-z0-9-]+$"
-                title="Lowercase letters, numbers, hyphens"
+                title={t('form.slugHint')}
                 placeholder="my-org"
                 value={form.slug}
                 onChange={(e) => set('slug', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
-              <p className="mt-1 text-xs text-subtle">Lowercase letters, numbers, hyphens</p>
+              <p className="mt-1 text-xs text-subtle">{t('form.slugHint')}</p>
             </div>
             <div>
               <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">
-                Name *
+                {t('form.nameRequired')}
               </label>
               <input
                 id="field-org-name"
@@ -89,7 +92,7 @@ export default function OrganizationCreatePage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">
-                Display Name
+                {t('form.displayName')}
               </label>
               <input
                 id="field-org-displayName"
@@ -101,11 +104,12 @@ export default function OrganizationCreatePage() {
             </div>
             <div>
               <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">
-                Logo URL
+                {t('form.logoUrl')}
               </label>
               <input
                 id="field-org-logoUrl"
                 type="url"
+                dir="ltr"
                 value={form.logoUrl}
                 onChange={(e) => set('logoUrl', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -115,7 +119,7 @@ export default function OrganizationCreatePage() {
 
           <div>
             <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">
-              Description
+              {t('form.description')}
             </label>
             <textarea
               id="field-org-description"
@@ -129,7 +133,7 @@ export default function OrganizationCreatePage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">
-                Primary Color
+                {t('form.primaryColor')}
               </label>
               <input
                 id="field-org-primaryColor"
@@ -148,7 +152,7 @@ export default function OrganizationCreatePage() {
                   onChange={(e) => set('requireMfa', e.target.checked)}
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
-                <span className="text-sm font-medium text-muted">Require MFA</span>
+                <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
               </label>
               <label className="flex items-center gap-2">
                 <input
@@ -158,7 +162,7 @@ export default function OrganizationCreatePage() {
                   onChange={(e) => set('enabled', e.target.checked)}
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
-                <span className="text-sm font-medium text-muted">Enabled</span>
+                <span className="text-sm font-medium text-muted">{t('common:status.enabled')}</span>
               </label>
             </div>
           </div>
@@ -166,7 +170,7 @@ export default function OrganizationCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create organization.'}
+            {(mutation.error as Error)?.message || t('create.failed')}
           </div>
         )}
 
@@ -175,14 +179,14 @@ export default function OrganizationCreatePage() {
             to={`/console/realms/${name}/organizations`}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </Link>
           <button
             type="submit"
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create'}
+            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
           </button>
         </div>
       </form>

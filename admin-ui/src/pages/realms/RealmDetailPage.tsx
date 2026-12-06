@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, deleteRealm } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import PageFallback from '../../components/PageFallback';
 import { SuperAdminOnly } from '../../components/PermissionGate';
 import MagicLinkSettingsForm from '../../components/magic-link/MagicLinkSettingsForm';
 import EmailProviderForm from '../../components/email/EmailProviderForm';
@@ -16,8 +17,11 @@ import LocaleSettingsForm from '../../components/realms/LocaleSettingsForm';
 import SigningKeysPanel from '../../components/realms/SigningKeysPanel';
 import ClientRegistrationSettingsForm from '../../components/realms/ClientRegistrationSettingsForm';
 import RealmExportDialog from '../../components/realms/RealmExportDialog';
+import { useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 export default function RealmDetailPage() {
+  const { t, rich } = useT('realms');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -42,7 +46,7 @@ export default function RealmDetailPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading realm...</div>
+        <div className="text-subtle">{t('detail.loading')}</div>
       </div>
     );
   }
@@ -50,23 +54,23 @@ export default function RealmDetailPage() {
   if (!realm) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Realm not found.
+        {t('detail.notFound')}
       </div>
     );
   }
 
   const tabs = [
-    { key: 'general' as const, label: 'General' },
-    { key: 'tokens' as const, label: 'Tokens' },
-    { key: 'email' as const, label: 'Email' },
-    { key: 'sms' as const, label: 'SMS' },
-    { key: 'security' as const, label: 'Security' },
-    { key: 'events' as const, label: 'Events' },
-    { key: 'theme' as const, label: 'Theme' },
-    { key: 'magic-link' as const, label: 'Magic Link' },
-    { key: 'locale' as const, label: 'Locale' },
-    { key: 'keys' as const, label: 'Signing keys' },
-    { key: 'client-registration' as const, label: 'Client registration' },
+    { key: 'general' as const, label: t('detail.tabs.general') },
+    { key: 'tokens' as const, label: t('detail.tabs.tokens') },
+    { key: 'email' as const, label: t('detail.tabs.email') },
+    { key: 'sms' as const, label: t('detail.tabs.sms') },
+    { key: 'security' as const, label: t('detail.tabs.security') },
+    { key: 'events' as const, label: t('detail.tabs.events') },
+    { key: 'theme' as const, label: t('detail.tabs.theme') },
+    { key: 'magic-link' as const, label: t('detail.tabs.magicLink') },
+    { key: 'locale' as const, label: t('detail.tabs.locale') },
+    { key: 'keys' as const, label: t('detail.tabs.keys') },
+    { key: 'client-registration' as const, label: t('detail.tabs.clientRegistration') },
   ];
 
   return (
@@ -76,7 +80,7 @@ export default function RealmDetailPage() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{realm.name}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {realm.displayName || 'Realm settings and overview'}
+            {realm.displayName || t('detail.subtitle')}
           </p>
         </div>
         <SuperAdminOnly>
@@ -85,13 +89,13 @@ export default function RealmDetailPage() {
               onClick={() => setShowExport(true)}
               className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Export Realm
+              {t('detail.export')}
             </button>
             <button
               onClick={() => setShowDelete(true)}
               className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
             >
-              Delete Realm
+              {t('detail.delete')}
             </button>
           </div>
         </SuperAdminOnly>
@@ -116,22 +120,26 @@ export default function RealmDetailPage() {
         </nav>
       </div>
 
-      {activeTab === 'general' && <GeneralSettingsForm realm={realm} />}
-      {activeTab === 'tokens' && <TokenSettingsForm realm={realm} />}
-      {activeTab === 'email' && <EmailProviderForm realm={realm} />}
-      {activeTab === 'sms' && <SmsProviderForm realm={realm} />}
-      {activeTab === 'security' && <SecuritySettingsForm realm={realm} />}
-      {activeTab === 'events' && <EventSettingsForm realm={realm} />}
-      {activeTab === 'theme' && <ThemeSettingsForm realm={realm} />}
-      {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
-      {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
-      {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
-      {activeTab === 'client-registration' && <ClientRegistrationSettingsForm realm={realm} />}
+      {/* The email, SMS and magic link tabs use their own namespaces, fetched the
+          first time the tab shows: only the tab waits, the page stays. */}
+      <Suspense fallback={<PageFallback />}>
+        {activeTab === 'general' && <GeneralSettingsForm realm={realm} />}
+        {activeTab === 'tokens' && <TokenSettingsForm realm={realm} />}
+        {activeTab === 'email' && <EmailProviderForm realm={realm} />}
+        {activeTab === 'sms' && <SmsProviderForm realm={realm} />}
+        {activeTab === 'security' && <SecuritySettingsForm realm={realm} />}
+        {activeTab === 'events' && <EventSettingsForm realm={realm} />}
+        {activeTab === 'theme' && <ThemeSettingsForm realm={realm} />}
+        {activeTab === 'magic-link' && <MagicLinkSettingsForm realm={realm} />}
+        {activeTab === 'locale' && <LocaleSettingsForm realm={realm} />}
+        {activeTab === 'keys' && <SigningKeysPanel realm={realm} />}
+        {activeTab === 'client-registration' && <ClientRegistrationSettingsForm realm={realm} />}
+      </Suspense>
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Realm"
-        message={`Are you sure you want to delete the realm "${realm.name}"? This action is irreversible and will delete all associated users, clients, and roles.`}
+        title={t('detail.deleteTitle')}
+        message={rich('detail.deleteMessage', { name: <Ltr>{realm.name}</Ltr> })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

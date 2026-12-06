@@ -1,17 +1,18 @@
 import type { FlowStepCondition, ConditionOperator } from '../../api/authFlows';
+import { useT, type TranslationKey } from '../../i18n';
 
 interface FlowConditionEditorProps {
   condition: FlowStepCondition | null | undefined;
   onChange: (condition: FlowStepCondition | null) => void;
 }
 
-const OPERATORS: { value: ConditionOperator; label: string; hasValue: boolean }[] = [
-  { value: 'eq', label: 'equals', hasValue: true },
-  { value: 'neq', label: 'not equals', hasValue: true },
-  { value: 'in', label: 'in (comma-separated)', hasValue: true },
-  { value: 'not_in', label: 'not in (comma-separated)', hasValue: true },
-  { value: 'exists', label: 'exists', hasValue: false },
-  { value: 'not_exists', label: 'does not exist', hasValue: false },
+const OPERATORS: { value: ConditionOperator; labelKey: TranslationKey<'flow-editor'>; hasValue: boolean }[] = [
+  { value: 'eq', labelKey: 'condition.op.eq', hasValue: true },
+  { value: 'neq', labelKey: 'condition.op.neq', hasValue: true },
+  { value: 'in', labelKey: 'condition.op.in', hasValue: true },
+  { value: 'not_in', labelKey: 'condition.op.notIn', hasValue: true },
+  { value: 'exists', labelKey: 'condition.op.exists', hasValue: false },
+  { value: 'not_exists', labelKey: 'condition.op.notExists', hasValue: false },
 ];
 
 // Must match CONDITION_FIELDS in src/auth-flow/flow-validator.ts: the server
@@ -32,6 +33,7 @@ export default function FlowConditionEditor({
   condition,
   onChange,
 }: FlowConditionEditorProps) {
+  const { t } = useT('flow-editor');
   const enabled = condition != null;
   const op = OPERATORS.find((o) => o.value === condition?.operator) ?? OPERATORS[0];
 
@@ -77,26 +79,27 @@ export default function FlowConditionEditor({
           onChange={handleToggle}
           className="rounded border-line-strong text-accent focus:ring-accent"
         />
-        <span className="text-sm font-medium text-muted">Enable condition</span>
+        <span className="text-sm font-medium text-muted">{t('condition.enable')}</span>
       </label>
 
       {enabled && condition && (
-        <div className="ml-6 space-y-3 rounded-lg border border-warning-soft bg-warning-soft p-3">
+        <div className="ms-6 space-y-3 rounded-lg border border-warning-soft bg-warning-soft p-3">
           <p className="text-xs text-warning-fg">
-            This step is skipped when the condition does NOT match.
+            {t('condition.skipNote')}
           </p>
 
           {/* Field */}
           <div>
             <label htmlFor="condition-field" className="block text-xs font-medium text-muted mb-1">
-              Context field
+              {t('condition.field')}
             </label>
             <input
               id="condition-field"
               list="field-suggestions"
               value={condition.field}
               onChange={(e) => handleField(e.target.value)}
-              placeholder="e.g. user.groups"
+              placeholder={t('condition.fieldPlaceholder')}
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
             <datalist id="field-suggestions">
@@ -109,7 +112,7 @@ export default function FlowConditionEditor({
           {/* Operator */}
           <div>
             <label htmlFor="condition-operator" className="block text-xs font-medium text-muted mb-1">
-              Operator
+              {t('condition.operator')}
             </label>
             <select
               id="condition-operator"
@@ -119,7 +122,7 @@ export default function FlowConditionEditor({
             >
               {OPERATORS.map((o) => (
                 <option key={o.value} value={o.value}>
-                  {o.label}
+                  {t(o.labelKey)}
                 </option>
               ))}
             </select>
@@ -129,16 +132,17 @@ export default function FlowConditionEditor({
           {op.hasValue && (
             <div>
               <label htmlFor="condition-value" className="block text-xs font-medium text-muted mb-1">
-                Value
+                {t('condition.value')}
                 {(condition.operator === 'in' || condition.operator === 'not_in') && (
-                  <span className="ml-1 text-subtle">(comma-separated)</span>
+                  <span className="ms-1 text-subtle">{t('condition.commaSeparated')}</span>
                 )}
               </label>
               <input
                 id="condition-value"
                 value={valueDisplay}
                 onChange={(e) => handleValue(e.target.value)}
-                placeholder="Enter value..."
+                placeholder={t('condition.valuePlaceholder')}
+                dir="ltr"
                 className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               />
             </div>

@@ -17,6 +17,7 @@ import { useAuth } from '../hooks/useAuth';
 import { getErrorMessage } from '../utils/getErrorMessage';
 import { getPasskey, passkeysSupported } from '../utils/webauthn';
 import { Alert, Button, Icons, Input } from './ui';
+import { useT } from '../i18n';
 
 export const MFA_PAGE = '/console/mfa';
 
@@ -41,6 +42,7 @@ export default function StepUpPrompt() {
     pathRef.current = location.pathname;
   }, [location.pathname]);
   const { keepToken } = useAuth();
+  const { t } = useT('layout');
   const queryClient = useQueryClient();
 
   const [reason, setReason] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export default function StepUpPrompt() {
     try {
       verified(await stepUpWithCode(method, code));
     } catch (err) {
-      setError(getErrorMessage(err, 'The code was not accepted'));
+      setError(getErrorMessage(err, t('stepUp.codeRejected')));
     } finally {
       setBusy(false);
     }
@@ -112,7 +114,7 @@ export default function StepUpPrompt() {
       const options = await stepUpPasskeyOptions();
       verified(await stepUpWithPasskey(await getPasskey(options)));
     } catch (err) {
-      setError(getErrorMessage(err, 'The passkey was not accepted'));
+      setError(getErrorMessage(err, t('stepUp.passkeyRejected')));
     } finally {
       setBusy(false);
     }
@@ -132,24 +134,25 @@ export default function StepUpPrompt() {
         <div className="flex items-center gap-2">
           <Icons.ShieldCheck className="h-5 w-5 text-accent" />
           <h3 id="step-up-title" className="text-lg font-semibold text-fg">
-            Verify it&apos;s you
+            {t('stepUp.title')}
           </h3>
         </div>
         <p className="mt-2 text-sm text-muted">
           {reason === 'admin_mfa_step_up_required'
-            ? 'This session was signed in with a password only. Verify your second factor to continue.'
-            : 'This action needs your second factor verified in the last 15 minutes.'}
+            ? t('stepUp.passwordOnly')
+            : t('stepUp.recentCheck')}
         </p>
 
         <form onSubmit={submit} className="mt-4 flex flex-col gap-3">
           <Input
             autoFocus
-            label={method === 'totp' ? 'Authenticator code' : 'Recovery code'}
+            label={method === 'totp' ? t('stepUp.authenticatorCode') : t('stepUp.recoveryCode')}
             value={code}
             onChange={(e) => setCode(e.target.value)}
             autoComplete="one-time-code"
             inputMode={method === 'totp' ? 'numeric' : 'text'}
             placeholder={method === 'totp' ? '123456' : 'xxxxxx-xxxxxx-xxxxxx-xxxxxx'}
+            dir="ltr"
             required
           />
           {status?.totp && status.recoveryCodes.remaining > 0 && (
@@ -158,21 +161,21 @@ export default function StepUpPrompt() {
               className="self-start text-sm font-medium text-accent hover:text-accent-hover"
               onClick={() => setMethod(method === 'totp' ? 'recovery' : 'totp')}
             >
-              {method === 'totp' ? 'Use a recovery code instead' : 'Use the authenticator app'}
+              {method === 'totp' ? t('stepUp.useRecoveryCode') : t('stepUp.useAuthenticator')}
             </button>
           )}
           {error && <Alert>{error}</Alert>}
           <div className="mt-2 flex flex-wrap justify-end gap-2">
             <Button type="button" variant="secondary" onClick={() => close(false)} disabled={busy}>
-              Cancel
+              {t('common:actions.cancel')}
             </Button>
             {canUsePasskey && (
               <Button type="button" variant="secondary" onClick={() => void verifyWithPasskey()} disabled={busy}>
-                Use a passkey
+                {t('stepUp.usePasskey')}
               </Button>
             )}
             <Button type="submit" disabled={busy || !code.trim()}>
-              {busy ? 'Verifying…' : 'Verify'}
+              {busy ? t('stepUp.verifying') : t('common:actions.verify')}
             </Button>
           </div>
         </form>

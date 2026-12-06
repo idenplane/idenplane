@@ -2,6 +2,7 @@ import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { createClientScope } from '../../api/clientScopes';
+import { useT } from '../../i18n';
 
 interface FormData {
   name: string;
@@ -10,6 +11,7 @@ interface FormData {
 }
 
 export default function ClientScopeCreatePage() {
+  const { t } = useT('client-scopes');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -34,7 +36,7 @@ export default function ClientScopeCreatePage() {
       navigate(`/console/realms/${name}/client-scopes`);
     },
     onError: (err: Error) => {
-      setError(err.message || 'Failed to create client scope');
+      setError(err.message || t('create.failed'));
     },
   });
 
@@ -53,7 +55,7 @@ export default function ClientScopeCreatePage() {
     e.preventDefault();
 
     if (!formData.name.trim()) {
-      setError('Name is required');
+      setError(t('create.nameRequired'));
       return;
     }
 
@@ -64,9 +66,9 @@ export default function ClientScopeCreatePage() {
     <div className="min-h-screen bg-sunken py-12 px-4 sm:px-6 lg:px-8">
       <div className="mx-auto max-w-md w-full">
         <div className="mb-8">
-          <h1 className="text-3xl font-bold text-fg">Create Client Scope</h1>
+          <h1 className="text-3xl font-bold text-fg">{t('create.title')}</h1>
           <p className="mt-2 text-sm text-muted">
-            Add a new client scope to your realm
+            {t('create.subtitle')}
           </p>
         </div>
 
@@ -79,7 +81,7 @@ export default function ClientScopeCreatePage() {
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
             <label htmlFor="name" className="block text-sm font-medium text-muted">
-              Name <span className="text-danger">*</span>
+              {t('create.name')} <span className="text-danger">*</span>
             </label>
             <input
               id="name"
@@ -87,7 +89,8 @@ export default function ClientScopeCreatePage() {
               type="text"
               value={formData.name}
               onChange={handleInputChange}
-              placeholder="Enter scope name"
+              dir="ltr"
+              placeholder={t('create.namePlaceholder')}
               required
               className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2 text-fg placeholder-gray-400 focus:border-accent focus:ring-accent sm:text-sm"
             />
@@ -95,14 +98,14 @@ export default function ClientScopeCreatePage() {
 
           <div>
             <label htmlFor="description" className="block text-sm font-medium text-muted">
-              Description
+              {t('create.description')}
             </label>
             <textarea
               id="description"
               name="description"
               value={formData.description}
               onChange={handleInputChange}
-              placeholder="Enter scope description (optional)"
+              placeholder={t('create.descriptionPlaceholder')}
               rows={3}
               className="mt-1 block w-full rounded-md border border-line-strong px-3 py-2 text-fg placeholder-gray-400 focus:border-accent focus:ring-accent sm:text-sm"
             />
@@ -110,7 +113,7 @@ export default function ClientScopeCreatePage() {
 
           <div>
             <label htmlFor="protocol" className="block text-sm font-medium text-muted">
-              Protocol
+              {t('create.protocol')}
             </label>
             <select
               id="protocol"
@@ -129,14 +132,14 @@ export default function ClientScopeCreatePage() {
               onClick={() => navigate(`/console/realms/${name}/client-scopes`)}
               className="flex-1 rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={mutation.isPending}
               className="flex-1 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {mutation.isPending ? 'Creating...' : 'Create Scope'}
+              {mutation.isPending ? t('create.creating') : t('create.submit')}
             </button>
           </div>
         </form>

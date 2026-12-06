@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import type { FlowStep } from '../../api/authFlows';
 import { STEP_TYPE_META } from './stepTypeMeta';
+import { useT } from '../../i18n';
 
 // ─── Component ───────────────────────────────────────────────
 
@@ -31,7 +32,9 @@ export default memo(function FlowStepNode({
   canMoveUp = true,
   canMoveDown = true,
 }: FlowStepNodeProps) {
+  const { t } = useT('flow-editor');
   const meta = STEP_TYPE_META[step.type];
+  const label = t(meta.labelKey);
 
   return (
     <div
@@ -43,27 +46,27 @@ export default memo(function FlowStepNode({
     >
       {/* Header row */}
       <div className="flex items-center gap-3">
-        <span className="text-2xl" role="img" aria-label={meta.label}>
+        <span className="text-2xl" role="img" aria-label={label}>
           {meta.icon}
         </span>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-fg truncate">
-              {meta.label}
+              {label}
             </span>
             {step.required && (
               <span className="inline-flex shrink-0 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">
-                Required
+                {t('node.required')}
               </span>
             )}
           </div>
           <div className="text-xs text-subtle mt-0.5">
-            Step {step.order}
+            {t('node.step', { order: step.order })}
             {step.condition && (
-              <span className="ml-2 text-warning">• Conditional</span>
+              <span className="ms-2 text-warning">{t('node.conditional')}</span>
             )}
             {step.fallbackStepId && (
-              <span className="ml-2 text-danger">• Has fallback</span>
+              <span className="ms-2 text-danger">{t('node.hasFallback')}</span>
             )}
           </div>
         </div>
@@ -72,7 +75,7 @@ export default memo(function FlowStepNode({
         {!isPreview && (
           <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
             <button
-              aria-label="Move step up"
+              aria-label={t('node.moveUp')}
               disabled={!canMoveUp}
               onClick={onMoveUp}
               className="rounded p-1 text-subtle hover:bg-surface/60 hover:text-fg disabled:opacity-30"
@@ -82,7 +85,7 @@ export default memo(function FlowStepNode({
               </svg>
             </button>
             <button
-              aria-label="Move step down"
+              aria-label={t('node.moveDown')}
               disabled={!canMoveDown}
               onClick={onMoveDown}
               className="rounded p-1 text-subtle hover:bg-surface/60 hover:text-fg disabled:opacity-30"
@@ -92,7 +95,7 @@ export default memo(function FlowStepNode({
               </svg>
             </button>
             <button
-              aria-label="Delete step"
+              aria-label={t('node.delete')}
               onClick={onDelete}
               className="rounded p-1 text-subtle hover:bg-danger-soft hover:text-danger"
             >
@@ -105,7 +108,7 @@ export default memo(function FlowStepNode({
       </div>
 
       {/* Step ID chip */}
-      <div className="mt-2 self-start rounded bg-surface/70 px-1.5 py-0.5 text-xs font-mono text-subtle">
+      <div className="mt-2 self-start rounded bg-surface/70 px-1.5 py-0.5 text-xs font-mono text-subtle" dir="ltr">
         {step.id}
       </div>
     </div>

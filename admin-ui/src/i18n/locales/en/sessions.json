@@ -1,0 +1,18 @@
+{
+  "title": "Sessions",
+  "activeCount_one": "{{count}} active session",
+  "activeCount_other": "{{count}} active sessions",
+  "loadFailed": "Failed to load data: {{message}}",
+  "loading": "Loading sessions...",
+  "empty": "No active sessions.",
+  "tableLabel": "Active sessions",
+  "columns.user": "User",
+  "columns.type": "Type",
+  "columns.ipAddress": "IP Address",
+  "columns.userAgent": "User Agent",
+  "columns.started": "Started",
+  "columns.expires": "Expires",
+  "columns.actions": "Actions",
+  "revoke": "Revoke",
+  "revokeLabel": "Revoke session for {{user}}"
+}

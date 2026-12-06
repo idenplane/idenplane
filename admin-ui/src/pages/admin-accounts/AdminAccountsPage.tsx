@@ -11,9 +11,10 @@ import {
   resetAdminMfa,
   setAdminMfaPolicy,
 } from '../../api/adminMfa';
-import { Alert, Badge, Button, Card, Switch } from '../../components/ui';
+import { Alert, Badge, Button, Card, Ltr, Switch } from '../../components/ui';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, type Translator } from '../../i18n';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { withStepUp } from '../../utils/stepUp';
 
@@ -28,6 +29,7 @@ function RealmEditor({
   realmNames: string[];
   onDone: () => void;
 }) {
+  const { t, rich } = useT('admin-accounts');
   const queryClient = useQueryClient();
   const [selected, setSelected] = useState<Set<string>>(new Set(account.realms));
   const save = useMutation({
@@ -49,10 +51,10 @@ function RealmEditor({
     <div className="mt-3 rounded-lg border border-line bg-sunken p-3">
       <fieldset>
         <legend className="mb-2 text-xs font-medium text-muted">
-          Realms {account.username} manages
+          {rich('realmEditor.legend', { username: <Ltr>{account.username}</Ltr> })}
         </legend>
         {realmNames.length === 0 && (
-          <p className="text-sm text-subtle">There are no realms besides master.</p>
+          <p className="text-sm text-subtle">{t('realmEditor.noRealms')}</p>
         )}
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
           {realmNames.map((name) => (
@@ -62,20 +64,20 @@ function RealmEditor({
                 checked={selected.has(name)}
                 onChange={() => toggle(name)}
               />
-              {name}
+              <Ltr>{name}</Ltr>
             </label>
           ))}
         </div>
       </fieldset>
       {save.isError && (
-        <Alert className="mt-3">{getErrorMessage(save.error, 'Could not save the realms')}</Alert>
+        <Alert className="mt-3">{getErrorMessage(save.error, t('realmEditor.saveFailed'))}</Alert>
       )}
       <div className="mt-3 flex gap-2">
         <Button size="sm" onClick={() => save.mutate()} disabled={save.isPending}>
-          {save.isPending ? 'Saving…' : 'Save realms'}
+          {save.isPending ? t('common:status.saving') : t('realmEditor.save')}
         </Button>
         <Button size="sm" variant="secondary" onClick={onDone} disabled={save.isPending}>
-          Cancel
+          {t('common:actions.cancel')}
         </Button>
       </div>
     </div>
@@ -83,15 +85,16 @@ function RealmEditor({
 }
 
 /** What an admin has as a console second factor, in a few words. */
-function mfaSummary(mfa: AdminAccount['mfa']): string {
+function mfaSummary(mfa: AdminAccount['mfa'], t: Translator<'admin-accounts'>['t']): string {
   const parts: string[] = [];
-  if (mfa.totp) parts.push('authenticator app');
-  if (mfa.passkeys > 0) parts.push(mfa.passkeys === 1 ? '1 passkey' : `${mfa.passkeys} passkeys`);
+  if (mfa.totp) parts.push(t('mfa.authenticatorApp'));
+  if (mfa.passkeys > 0) parts.push(t('mfa.passkeys', { count: mfa.passkeys }));
   return parts.join(' · ');
 }
 
 /** The server-wide "every admin needs a second factor" switch. */
 function MfaRequirement({ withoutFactor }: { withoutFactor: number }) {
+  const { t } = useT('admin-accounts');
   const queryClient = useQueryClient();
   const policy = useQuery({ queryKey: ['admin-mfa-policy'], queryFn: getAdminMfaPolicy });
   const change = useMutation({
@@ -106,22 +109,16 @@ function MfaRequirement({ withoutFactor }: { withoutFactor: number }) {
         checked={policy.data?.required ?? false}
         onChange={(required) => change.mutate(required)}
         disabled={!policy.data || fixed || change.isPending}
-        label="Require a second factor for every admin"
-        hint={
-          fixed
-            ? 'Set by ADMIN_MFA_REQUIRED on the server; it cannot be changed here.'
-            : 'Admins without one can sign in, but only to set one up.'
-        }
+        label={t('mfaPolicy.label')}
+        hint={fixed ? t('mfaPolicy.fixedHint') : t('mfaPolicy.hint')}
       />
       {policy.data?.required && withoutFactor > 0 && (
         <Alert variant="warning" className="mt-3">
-          {withoutFactor === 1
-            ? '1 admin has no second factor yet and can only set one up.'
-            : `${withoutFactor} admins have no second factor yet and can only set one up.`}
+          {t('mfaPolicy.withoutFactor', { count: withoutFactor })}
         </Alert>
       )}
       {change.isError && (
-        <Alert className="mt-3">{getErrorMessage(change.error, 'Could not change the setting')}</Alert>
+        <Alert className="mt-3">{getErrorMessage(change.error, t('mfaPolicy.changeFailed'))}</Alert>
       )}
     </Card>
   );
@@ -133,6 +130,7 @@ function MfaRequirement({ withoutFactor }: { withoutFactor: number }) {
  * with no realm manages none.
  */
 export default function AdminAccountsPage() {
+  const { t, rich } = useT('admin-accounts');
   const [editing, setEditing] = useState<string | null>(null);
   const [resetting, setResetting] = useState<AdminAccount | null>(null);
   const me = usePermissions();
@@ -155,30 +153,27 @@ export default function AdminAccountsPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-fg">Admin Accounts</h1>
+        <h1 className="text-xl font-semibold text-fg">{t('title')}</h1>
         <p className="mt-1 text-sm text-muted">
-          Admins of the master realm and what they may do. <strong>super-admin</strong>: everything.{' '}
-          <strong>realm-admin</strong>: reads and changes the realms assigned below, nothing else.{' '}
-          <strong>view-only</strong>: reads every realm, changes nothing. Roles are assigned on the
-          master realm&apos;s users.
+          {rich('subtitle', { b: (chunks) => <strong>{chunks}</strong> })}
         </p>
       </div>
 
       {accounts.isError && (
-        <Alert>{getErrorMessage(accounts.error, 'Could not load the admin accounts')}</Alert>
+        <Alert>{getErrorMessage(accounts.error, t('loadFailed'))}</Alert>
       )}
-      {accounts.isLoading && <p className="text-sm text-subtle">Loading…</p>}
+      {accounts.isLoading && <p className="text-sm text-subtle">{t('common:status.loading')}</p>}
 
       <MfaRequirement
         withoutFactor={accounts.data?.filter((a) => a.enabled && !a.mfa.enrolled).length ?? 0}
       />
       {reset.isError && (
-        <Alert>{getErrorMessage(reset.error, 'Could not reset the second factors')}</Alert>
+        <Alert>{getErrorMessage(reset.error, t('reset.failed'))}</Alert>
       )}
 
       {accounts.data?.some((a) => a.roles.includes('realm-admin') && a.realms.length === 0) && (
-        <Alert variant="warning" title="Realm-admins without realms">
-          These realm-admins manage no realm until you assign one.
+        <Alert variant="warning" title={t('noRealms.title')}>
+          {t('noRealms.body')}
         </Alert>
       )}
 
@@ -190,33 +185,37 @@ export default function AdminAccountsPage() {
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-medium text-fg">{account.username}</span>
-                    {!account.enabled && <Badge variant="danger" size="sm">disabled</Badge>}
+                    <Ltr className="font-medium text-fg">{account.username}</Ltr>
+                    {!account.enabled && <Badge variant="danger" size="sm">{t('account.disabled')}</Badge>}
                     {account.roles.map((role) => (
                       <Badge key={role} variant={role === 'super-admin' ? 'accent' : 'neutral'} size="sm">
                         {role}
                       </Badge>
                     ))}
                   </div>
-                  {account.email && <p className="mt-0.5 text-xs text-subtle">{account.email}</p>}
+                  {account.email && (
+                    <p className="mt-0.5 text-xs text-subtle">
+                      <Ltr>{account.email}</Ltr>
+                    </p>
+                  )}
                   <p className="mt-1.5 flex flex-wrap items-center gap-2 text-sm text-muted">
-                    Second factor:{' '}
+                    {t('account.secondFactor')}{' '}
                     {account.mfa.enrolled ? (
-                      <Badge variant="success" size="sm">{mfaSummary(account.mfa)}</Badge>
+                      <Badge variant="success" size="sm">{mfaSummary(account.mfa, t)}</Badge>
                     ) : (
-                      <Badge variant="warning" size="sm">not set up</Badge>
+                      <Badge variant="warning" size="sm">{t('account.notSetUp')}</Badge>
                     )}
                     {account.mfa.oldFormatRecoveryCodes && (
-                      <span className="text-xs text-warning-fg">old-format recovery codes</span>
+                      <span className="text-xs text-warning-fg">{t('account.oldRecoveryCodes')}</span>
                     )}
                   </p>
                   {isRealmAdmin && (
                     <p className="mt-1.5 text-sm text-muted">
-                      Realms:{' '}
+                      {t('account.realms')}{' '}
                       {account.realms.length > 0 ? (
-                        <span className="font-mono text-[12.5px] text-fg">{account.realms.join(', ')}</span>
+                        <Ltr className="font-mono text-[12.5px] text-fg">{account.realms.join(', ')}</Ltr>
                       ) : (
-                        <span className="text-warning-fg">none</span>
+                        <span className="text-warning-fg">{t('account.noRealms')}</span>
                       )}
                     </p>
                   )}
@@ -224,12 +223,12 @@ export default function AdminAccountsPage() {
                 <div className="flex flex-wrap gap-2">
                   {isRealmAdmin && editing !== account.id && (
                     <Button size="sm" variant="secondary" onClick={() => setEditing(account.id)}>
-                      Edit realms
+                      {t('account.editRealms')}
                     </Button>
                   )}
                   {account.mfa.enrolled && account.username !== me.username && (
                     <Button size="sm" variant="danger" onClick={() => setResetting(account)}>
-                      Reset MFA
+                      {t('reset.button')}
                     </Button>
                   )}
                 </div>
@@ -245,15 +244,15 @@ export default function AdminAccountsPage() {
           );
         })}
         {accounts.data?.length === 0 && (
-          <p className="text-sm text-subtle">No admin accounts found.</p>
+          <p className="text-sm text-subtle">{t('empty')}</p>
         )}
       </div>
 
       <ConfirmDialog
         isOpen={resetting !== null}
-        title={`Reset ${resetting?.username ?? ''}'s second factors?`}
-        message="This removes their authenticator app, passkeys and recovery codes. They sign in with their password next and set up a new factor. Do this only after confirming who is asking. It is recorded as an admin event."
-        confirmText="Reset MFA"
+        title={t('reset.title', { username: resetting?.username ?? '' })}
+        message={t('reset.message')}
+        confirmText={t('reset.button')}
         confirmDisabled={reset.isPending}
         onConfirm={() => resetting && reset.mutate(resetting)}
         onCancel={() => setResetting(null)}

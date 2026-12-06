@@ -78,6 +78,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 export function useAuthContext(): AuthContextValue {
   const ctx = useContext(AuthContext);
   if (!ctx) {
+    // eslint-disable-next-line idenplane-i18n/no-literal-ui-text -- a developer error, never shown to an admin
     throw new Error('useAuthContext must be used inside <AuthProvider>');
   }
   return ctx;

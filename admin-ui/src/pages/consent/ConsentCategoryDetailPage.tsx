@@ -11,6 +11,10 @@ import {
 import type { ConsentCategory } from '../../types';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
+
+const SCOPES_EXAMPLE = 'profile email';
 
 const isCreateMode = (categoryId: string | undefined) =>
   !categoryId || categoryId === 'new';
@@ -46,6 +50,8 @@ const parseScopes = (raw: string): string[] =>
     .filter(Boolean);
 
 export default function ConsentCategoryDetailPage() {
+  const { t, rich } = useT('consent');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name, categoryId } = useParams<{ name: string; categoryId?: string }>();
   const navigate = useNavigate();
@@ -107,12 +113,12 @@ export default function ConsentCategoryDetailPage() {
     mutationFn: () => createConsentCategory(name!, toCreatePayload(form)),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['consentCategories', name] });
-      setSuccessMessage('Consent category created successfully');
+      setSuccessMessage(t('detail.created'));
       setErrorMessage('');
       setTimeout(() => navigate(`/console/realms/${name}/consent-categories`), 1500);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to create consent category');
+      setErrorMessage(error.message || t('detail.createFailed'));
       setSuccessMessage('');
     },
   });
@@ -122,12 +128,12 @@ export default function ConsentCategoryDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['consentCategory', name, categoryId] });
       queryClient.invalidateQueries({ queryKey: ['consentCategories', name] });
-      setSuccessMessage('Consent category updated successfully');
+      setSuccessMessage(t('detail.updated'));
       setErrorMessage('');
       setTimeout(() => setSuccessMessage(''), 3000);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to update consent category');
+      setErrorMessage(error.message || t('detail.updateFailed'));
       setSuccessMessage('');
     },
   });
@@ -139,7 +145,7 @@ export default function ConsentCategoryDetailPage() {
       navigate(`/console/realms/${name}/consent-categories`);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to delete consent category');
+      setErrorMessage(error.message || t('detail.deleteFailed'));
       setSuccessMessage('');
       setShowDeleteDialog(false);
     },
@@ -157,7 +163,7 @@ export default function ConsentCategoryDetailPage() {
   if (isEdit && isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading...</div>
+        <div className="text-subtle">{t('detail.loading')}</div>
       </div>
     );
   }
@@ -165,14 +171,14 @@ export default function ConsentCategoryDetailPage() {
   if (isEdit && !category) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Consent category not found</div>
+        <div className="text-subtle">{t('detail.notFound')}</div>
       </div>
     );
   }
 
   const pageTitle = isEdit
-    ? category?.displayName ?? 'Edit Category'
-    : 'Create Consent Category';
+    ? category?.displayName ?? t('detail.editTitle')
+    : t('list.create');
 
   return (
     <div className="space-y-6">
@@ -182,7 +188,7 @@ export default function ConsentCategoryDetailPage() {
           <h1 className="text-2xl font-bold text-fg">{pageTitle}</h1>
           {isEdit && category?.required && (
             <span className="rounded-full bg-warning-soft px-3 py-1 text-xs font-medium text-warning-fg">
-              Required
+              {t('detail.required')}
             </span>
           )}
         </div>
@@ -191,7 +197,7 @@ export default function ConsentCategoryDetailPage() {
             onClick={() => setShowDeleteDialog(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
-            Delete
+            {t('common:actions.delete')}
           </button>
         )}
       </div>
@@ -210,11 +216,11 @@ export default function ConsentCategoryDetailPage() {
 
       {/* Settings Form */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="key" className="block text-sm font-medium text-muted">
-              Key
+              {t('detail.key')}
             </label>
             <input
               type="text"
@@ -224,17 +230,16 @@ export default function ConsentCategoryDetailPage() {
               required
               disabled={isEdit}
               placeholder="marketing_emails"
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none disabled:bg-sunken disabled:text-subtle"
             />
             <p className="mt-1 text-xs text-subtle">
-              {isEdit
-                ? 'The key is immutable once created.'
-                : 'Stable, unique identifier within this realm.'}
+              {isEdit ? t('detail.keyImmutable') : t('detail.keyHint')}
             </p>
           </div>
           <div>
             <label htmlFor="displayName" className="block text-sm font-medium text-muted">
-              Display Name
+              {t('detail.displayName')}
             </label>
             <input
               type="text"
@@ -247,7 +252,7 @@ export default function ConsentCategoryDetailPage() {
           </div>
           <div>
             <label htmlFor="description" className="block text-sm font-medium text-muted">
-              Description
+              {t('detail.description')}
             </label>
             <textarea
               id="description"
@@ -259,7 +264,7 @@ export default function ConsentCategoryDetailPage() {
           </div>
           <div>
             <label htmlFor="order" className="block text-sm font-medium text-muted">
-              Display Order
+              {t('detail.order')}
             </label>
             <input
               type="number"
@@ -274,20 +279,21 @@ export default function ConsentCategoryDetailPage() {
           </div>
           <div>
             <label htmlFor="scopes" className="block text-sm font-medium text-muted">
-              Governed Scopes
+              {t('detail.scopes')}
             </label>
             <input
               type="text"
               id="scopes"
               value={form.scopes}
               onChange={(e) => setForm({ ...form, scopes: e.target.value })}
-              placeholder="profile email"
+              placeholder={SCOPES_EXAMPLE}
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <p className="mt-1 text-xs text-subtle">
-              Space-separated OIDC scopes this category governs (used to attribute
-              consent grants for statistics). Leave empty to govern the scope whose
-              name matches the key (<code className="font-mono">{form.key || 'key'}</code>).
+              {rich('detail.scopesHint', {
+                key: <code className="font-mono">{form.key || 'key'}</code>,
+              })}
             </p>
           </div>
           <div className="flex flex-col gap-3">
@@ -298,7 +304,7 @@ export default function ConsentCategoryDetailPage() {
                 onChange={(e) => setForm({ ...form, required: e.target.checked })}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm font-medium text-muted">Required</span>
+              <span className="text-sm font-medium text-muted">{t('detail.required')}</span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -310,7 +316,7 @@ export default function ConsentCategoryDetailPage() {
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
               <span className="text-sm font-medium text-muted">
-                Configurable by user
+                {t('detail.configurableByUser')}
               </span>
             </label>
             <label className="flex items-center gap-2">
@@ -323,12 +329,12 @@ export default function ConsentCategoryDetailPage() {
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
               <span className="text-sm font-medium text-muted">
-                Show in account portal
+                {t('detail.showInAccountPortal')}
               </span>
             </label>
           </div>
           {!canWrite && (
-            <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+            <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
           )}
           <div>
             <button
@@ -338,11 +344,11 @@ export default function ConsentCategoryDetailPage() {
             >
               {isEdit
                 ? updateMutation.isPending
-                  ? 'Saving...'
-                  : 'Save'
+                  ? t('detail.saving')
+                  : t('common:actions.save')
                 : createMutation.isPending
-                  ? 'Creating...'
-                  : 'Create'}
+                  ? t('detail.creating')
+                  : t('common:actions.create')}
             </button>
           </div>
         </form>
@@ -351,16 +357,16 @@ export default function ConsentCategoryDetailPage() {
       {/* Usage statistics (edit mode) */}
       {isEdit && stats && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-fg">Usage</h2>
+          <h2 className="mb-4 text-lg font-semibold text-fg">{t('detail.usage.title')}</h2>
           <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-            <CategoryStat label="Total Grants" value={stats.totalGrants} />
-            <CategoryStat label="Total Revokes" value={stats.totalRevokes} />
-            <CategoryStat label="Grants (24h)" value={stats.grants24h} />
-            <CategoryStat label="Grants (7d)" value={stats.grants7d} />
-            <CategoryStat label="Grants (30d)" value={stats.grants30d} />
-            <CategoryStat label="Active Users (24h)" value={stats.activeUsers24h} />
-            <CategoryStat label="Active Users (7d)" value={stats.activeUsers7d} />
-            <CategoryStat label="Active Users (30d)" value={stats.activeUsers30d} />
+            <CategoryStat label={t('detail.usage.totalGrants')} value={format.number(stats.totalGrants)} />
+            <CategoryStat label={t('detail.usage.totalRevokes')} value={format.number(stats.totalRevokes)} />
+            <CategoryStat label={t('detail.usage.grants24h')} value={format.number(stats.grants24h)} />
+            <CategoryStat label={t('detail.usage.grants7d')} value={format.number(stats.grants7d)} />
+            <CategoryStat label={t('detail.usage.grants30d')} value={format.number(stats.grants30d)} />
+            <CategoryStat label={t('detail.usage.activeUsers24h')} value={format.number(stats.activeUsers24h)} />
+            <CategoryStat label={t('detail.usage.activeUsers7d')} value={format.number(stats.activeUsers7d)} />
+            <CategoryStat label={t('detail.usage.activeUsers30d')} value={format.number(stats.activeUsers30d)} />
           </dl>
         </div>
       )}
@@ -368,14 +374,16 @@ export default function ConsentCategoryDetailPage() {
       {/* Metadata (only in edit mode) */}
       {isEdit && category && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-lg font-semibold text-fg">Information</h2>
+          <h2 className="mb-4 text-lg font-semibold text-fg">{t('detail.info.title')}</h2>
           <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
-            <dt className="text-subtle">ID</dt>
-            <dd className="font-mono text-fg">{category.id}</dd>
-            <dt className="text-subtle">Created</dt>
-            <dd className="text-fg">{new Date(category.createdAt).toLocaleString()}</dd>
-            <dt className="text-subtle">Last Updated</dt>
-            <dd className="text-fg">{new Date(category.updatedAt).toLocaleString()}</dd>
+            <dt className="text-subtle">{t('detail.info.id')}</dt>
+            <dd className="font-mono text-fg">
+              <Ltr>{category.id}</Ltr>
+            </dd>
+            <dt className="text-subtle">{t('detail.info.created')}</dt>
+            <dd className="text-fg">{format.dateTime(category.createdAt)}</dd>
+            <dt className="text-subtle">{t('detail.info.updated')}</dt>
+            <dd className="text-fg">{format.dateTime(category.updatedAt)}</dd>
           </dl>
         </div>
       )}
@@ -383,8 +391,8 @@ export default function ConsentCategoryDetailPage() {
       {/* Delete Confirmation Dialog */}
       <ConfirmDialog
         isOpen={showDeleteDialog}
-        title="Delete Consent Category"
-        message={`Are you sure you want to delete the consent category "${category?.displayName}"? This action cannot be undone.`}
+        title={t('detail.deleteDialog.title')}
+        message={t('detail.deleteDialog.message', { name: category?.displayName ?? '' })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDeleteDialog(false)}
       />
@@ -392,12 +400,12 @@ export default function ConsentCategoryDetailPage() {
   );
 }
 
-function CategoryStat({ label, value }: { label: string; value: number }) {
+function CategoryStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-md bg-sunken p-3">
       <dt className="text-xs font-medium text-subtle">{label}</dt>
       <dd className="mt-1 text-xl font-bold text-fg">
-        {value.toLocaleString()}
+        {value}
       </dd>
     </div>
   );

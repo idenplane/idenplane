@@ -11,6 +11,7 @@ import { getClientScopes } from '../../api/clientScopes';
 import { getRealmSessions } from '../../api/sessions';
 import { getIdentityProviders } from '../../api/identityProviders';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, useFormat } from '../../i18n';
 
 type GeneralSettingsFormProps = {
   realm: Realm;
@@ -25,6 +26,8 @@ function seedFromRealm(realm: Realm) {
 }
 
 export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps) {
+  const { t } = useT('realms');
+  const format = useFormat();
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
   const name = realm.name;
@@ -93,13 +96,13 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
   }
 
   const quickLinks = [
-    { to: `/console/realms/${name}/users`, label: 'Users', count: users?.total },
-    { to: `/console/realms/${name}/clients`, label: 'Clients', count: clients?.length },
-    { to: `/console/realms/${name}/roles`, label: 'Roles', count: roles?.length },
-    { to: `/console/realms/${name}/groups`, label: 'Groups', count: groups?.length },
-    { to: `/console/realms/${name}/client-scopes`, label: 'Client Scopes', count: clientScopes?.length },
-    { to: `/console/realms/${name}/sessions`, label: 'Sessions', count: sessions?.length },
-    { to: `/console/realms/${name}/identity-providers`, label: 'Identity Providers', count: identityProviders?.length },
+    { to: `/console/realms/${name}/users`, label: t('general.links.users'), count: users?.total },
+    { to: `/console/realms/${name}/clients`, label: t('general.links.clients'), count: clients?.length },
+    { to: `/console/realms/${name}/roles`, label: t('general.links.roles'), count: roles?.length },
+    { to: `/console/realms/${name}/groups`, label: t('general.links.groups'), count: groups?.length },
+    { to: `/console/realms/${name}/client-scopes`, label: t('general.links.clientScopes'), count: clientScopes?.length },
+    { to: `/console/realms/${name}/sessions`, label: t('general.links.sessions'), count: sessions?.length },
+    { to: `/console/realms/${name}/identity-providers`, label: t('general.links.identityProviders'), count: identityProviders?.length },
   ];
 
   return (
@@ -115,10 +118,10 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
             <div>
               <p className="text-sm font-medium text-subtle">{link.label}</p>
               <p className="text-2xl font-bold text-fg">
-                {link.count !== undefined ? link.count : '-'}
+                {link.count !== undefined ? format.number(link.count) : '-'}
               </p>
             </div>
-            <svg className="h-5 w-5 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5 text-subtle rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
           </Link>
@@ -127,22 +130,23 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
 
       {/* General settings form */}
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">General Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('general.title')}</h2>
 
         <div>
-          <label htmlFor="realm-name" className="mb-1.5 block text-sm font-medium text-muted">Name</label>
+          <label htmlFor="realm-name" className="mb-1.5 block text-sm font-medium text-muted">{t('general.name')}</label>
           <input
             id="realm-name"
             type="text"
             value={realm.name}
             disabled
+            dir="ltr"
             className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
           />
-          <p className="mt-1 text-xs text-subtle">Realm name cannot be changed</p>
+          <p className="mt-1 text-xs text-subtle">{t('general.nameHint')}</p>
         </div>
 
         <div>
-          <label htmlFor="realm-display-name" className="mb-1.5 block text-sm font-medium text-muted">Display Name</label>
+          <label htmlFor="realm-display-name" className="mb-1.5 block text-sm font-medium text-muted">{t('general.displayName')}</label>
           <input
             id="realm-display-name"
             type="text"
@@ -161,7 +165,7 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="enabled" className="text-sm font-medium text-muted">
-            Enabled
+            {t('common:status.enabled')}
           </label>
         </div>
 
@@ -175,25 +179,25 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="registrationAllowed" className="text-sm font-medium text-muted">
-              User Registration
+              {t('general.registration')}
             </label>
           </div>
-          <p className="mt-1 ml-6 text-xs text-subtle">When disabled, users cannot self-register. Only admins can create accounts.</p>
+          <p className="mt-1 ms-6 text-xs text-subtle">{t('general.registrationHint')}</p>
         </div>
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Realm updated successfully.
+            {t('general.saved')}
           </div>
         )}
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to update realm.
+            {t('general.saveFailed')}
           </div>
         )}
 
         {!canManageServer && (
-          <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+          <p className="text-xs text-subtle">{t('readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -201,7 +205,7 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
             disabled={!canManageServer || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>

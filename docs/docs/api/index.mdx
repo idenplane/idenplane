@@ -20,7 +20,7 @@ Your host:  https://auth.example.com
 
 ## API Versions
 
-The admin API is not versioned yet. It is served under `/admin/...`; nothing is served under `/api/v1`. See [Versioning and Support](../project/versioning-and-support.md).
+The admin API is `/admin/...`, and it is not versioned before 1.0: nothing is served under `/api/v1`, and its responses carry no `Deprecation` or `Sunset` header. Breaking changes to it follow the [deprecation policy](../project/versioning-and-support.md#deprecation), with at least one minor release of notice in the CHANGELOG.
 
 ## Swagger/OpenAPI
 

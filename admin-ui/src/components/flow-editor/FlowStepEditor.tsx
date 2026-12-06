@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { FlowStep, StepType } from '../../api/authFlows';
 import { STEP_TYPE_META } from './stepTypeMeta';
 import FlowConditionEditor from './FlowConditionEditor';
+import { useT } from '../../i18n';
 
 interface FlowStepEditorProps {
   step: FlowStep;
@@ -28,6 +29,7 @@ export default function FlowStepEditor({
   onChange,
   onClose,
 }: FlowStepEditorProps) {
+  const { t } = useT('flow-editor');
   const [activeTab, setActiveTab] = useState<
     'general' | 'condition' | 'config'
   >('general');
@@ -47,15 +49,15 @@ export default function FlowStepEditor({
           <span
             className="text-lg"
             role="img"
-            aria-label={STEP_TYPE_META[step.type].label}
+            aria-label={t(STEP_TYPE_META[step.type].labelKey)}
           >
             {STEP_TYPE_META[step.type].icon}
           </span>
-          <h3 className="text-sm font-semibold text-fg">Edit Step</h3>
+          <h3 className="text-sm font-semibold text-fg">{t('editor.title')}</h3>
         </div>
         <button
           onClick={onClose}
-          aria-label="Close step editor"
+          aria-label={t('editor.close')}
           className="rounded p-1 text-subtle hover:bg-hover hover:text-muted"
         >
           <svg
@@ -86,7 +88,7 @@ export default function FlowStepEditor({
                 : 'text-subtle hover:text-fg'
             }`}
           >
-            {tab}
+            {t(`editor.tab.${tab}`)}
           </button>
         ))}
       </div>
@@ -101,12 +103,13 @@ export default function FlowStepEditor({
                 htmlFor="step-id"
                 className="block text-xs font-medium text-muted mb-1"
               >
-                Step ID
+                {t('editor.stepId')}
               </label>
               <input
                 id="step-id"
                 readOnly
                 value={step.id}
+                dir="ltr"
                 className="w-full rounded-md border border-line bg-sunken px-3 py-1.5 text-sm text-subtle font-mono"
               />
             </div>
@@ -117,7 +120,7 @@ export default function FlowStepEditor({
                 htmlFor="step-type"
                 className="block text-xs font-medium text-muted mb-1"
               >
-                Type
+                {t('editor.type')}
               </label>
               <select
                 id="step-type"
@@ -125,9 +128,10 @@ export default function FlowStepEditor({
                 onChange={(e) => update({ type: e.target.value as StepType })}
                 className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               >
-                {ALL_STEP_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {STEP_TYPE_META[t].icon} {STEP_TYPE_META[t].label}
+                {ALL_STEP_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {STEP_TYPE_META[type].icon}{' '}
+                    {t(STEP_TYPE_META[type].labelKey)}
                   </option>
                 ))}
               </select>
@@ -141,7 +145,9 @@ export default function FlowStepEditor({
                 onChange={(e) => update({ required: e.target.checked })}
                 className="rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm font-medium text-muted">Required</span>
+              <span className="text-sm font-medium text-muted">
+                {t('node.required')}
+              </span>
             </label>
 
             {/* Fallback step */}
@@ -150,7 +156,7 @@ export default function FlowStepEditor({
                 htmlFor="step-fallback"
                 className="block text-xs font-medium text-muted mb-1"
               >
-                Fallback step on failure
+                {t('editor.fallback')}
               </label>
               <select
                 id="step-fallback"
@@ -160,10 +166,14 @@ export default function FlowStepEditor({
                 }
                 className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
               >
-                <option value="">— None —</option>
+                <option value="">{t('editor.noFallback')}</option>
                 {fallbackCandidates.map((s) => (
                   <option key={s.id} value={s.id}>
-                    {STEP_TYPE_META[s.type].label} (Step {s.order}, {s.id})
+                    {t('editor.fallbackOption', {
+                      label: t(STEP_TYPE_META[s.type].labelKey),
+                      order: s.order,
+                      id: s.id,
+                    })}
                   </option>
                 ))}
               </select>
@@ -199,6 +209,7 @@ interface StepConfigEditorProps {
 }
 
 function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
+  const { t } = useT('flow-editor');
   function set(key: string, value: unknown) {
     onChange({ ...config, [key]: value });
   }
@@ -207,15 +218,15 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
     case 'totp':
       return (
         <div className="space-y-3">
-          <ConfigField label="TOTP Issuer">
+          <ConfigField label={t('config.totpIssuer')}>
             <input
               value={String(config.issuer ?? '')}
               onChange={(e) => set('issuer', e.target.value)}
-              placeholder="e.g. MyApp"
+              placeholder={t('config.totpIssuerPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
-          <ConfigField label="Digits">
+          <ConfigField label={t('config.digits')}>
             <select
               value={String(config.digits ?? '6')}
               onChange={(e) => set('digits', Number(e.target.value))}
@@ -225,7 +236,7 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               <option value="8">8</option>
             </select>
           </ConfigField>
-          <ConfigField label="Algorithm">
+          <ConfigField label={t('config.algorithm')}>
             <select
               value={String(config.algorithm ?? 'SHA1')}
               onChange={(e) => set('algorithm', e.target.value)}
@@ -244,15 +255,15 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
     case 'webauthn':
       return (
         <div className="space-y-3">
-          <ConfigField label="RP Name (Relying Party)">
+          <ConfigField label={t('config.rpName')}>
             <input
               value={String(config.rpName ?? '')}
               onChange={(e) => set('rpName', e.target.value)}
-              placeholder="e.g. My Application"
+              placeholder={t('config.rpNamePlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
-          <ConfigField label="User Verification">
+          <ConfigField label={t('config.userVerification')}>
             <select
               value={String(config.userVerification ?? 'preferred')}
               onChange={(e) => set('userVerification', e.target.value)}
@@ -271,28 +282,28 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
     case 'social':
       return (
         <div className="space-y-3">
-          <ConfigField label="Provider Alias (required)">
+          <ConfigField label={t('config.providerAlias')}>
             <input
               value={String(config.providerAlias ?? '')}
               onChange={(e) => set('providerAlias', e.target.value)}
-              placeholder="e.g. google"
+              placeholder={t('config.providerAliasPlaceholder')}
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
-          <p className="text-xs text-subtle">
-            The alias of an enabled identity provider of this realm.
-          </p>
+          <p className="text-xs text-subtle">{t('config.providerAliasHelp')}</p>
         </div>
       );
 
     case 'ldap':
       return (
         <div className="space-y-3">
-          <ConfigField label="Federation Provider ID">
+          <ConfigField label={t('config.federationProviderId')}>
             <input
               value={String(config.federationProviderId ?? '')}
               onChange={(e) => set('federationProviderId', e.target.value)}
-              placeholder="UUID of the user-federation entry"
+              placeholder={t('config.federationProviderIdPlaceholder')}
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm font-mono focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
@@ -302,7 +313,7 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
     case 'email_otp':
       return (
         <div className="space-y-3">
-          <ConfigField label="OTP Length">
+          <ConfigField label={t('config.otpLength')}>
             <select
               value={String(config.otpLength ?? '6')}
               onChange={(e) => set('otpLength', Number(e.target.value))}
@@ -315,7 +326,7 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               ))}
             </select>
           </ConfigField>
-          <ConfigField label="OTP Expiry (seconds, 60–600)">
+          <ConfigField label={t('config.otpExpiry')}>
             <input
               type="number"
               min={60}
@@ -331,7 +342,7 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
     case 'magic_link':
       return (
         <div className="space-y-3">
-          <ConfigField label="Link Expiry (seconds, 60–600)">
+          <ConfigField label={t('config.linkExpiry')}>
             <input
               type="number"
               min={60}
@@ -341,36 +352,28 @@ function StepConfigEditor({ type, config, onChange }: StepConfigEditorProps) {
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
-          <p className="text-xs text-subtle">
-            The link works only in the browser that asked for it.
-          </p>
+          <p className="text-xs text-subtle">{t('config.linkHelp')}</p>
         </div>
       );
 
     case 'plugin':
       return (
         <div className="space-y-3">
-          <ConfigField label="Plugin (required)">
+          <ConfigField label={t('config.plugin')}>
             <input
               value={String(config.plugin ?? '')}
               onChange={(e) => set('plugin', e.target.value)}
-              placeholder="e.g. hardware-token"
+              placeholder={t('config.pluginPlaceholder')}
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-1.5 text-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
             />
           </ConfigField>
-          <p className="text-xs text-subtle">
-            The name of an enabled auth-provider plugin (see Plugins). The
-            plugin checks what the user enters on this step&apos;s page.
-          </p>
+          <p className="text-xs text-subtle">{t('config.pluginHelp')}</p>
         </div>
       );
 
     default:
-      return (
-        <p className="text-sm text-subtle">
-          No additional configuration for this step type.
-        </p>
-      );
+      return <p className="text-sm text-subtle">{t('config.none')}</p>;
   }
 }
 

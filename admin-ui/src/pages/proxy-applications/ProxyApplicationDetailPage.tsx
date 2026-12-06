@@ -10,9 +10,12 @@ import {
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import AccessRulesCard from './AccessRulesCard';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function ProxyApplicationDetailPage() {
   const canWrite = useCanWriteRealm();
+  const { t, rich } = useT('proxy-applications');
   const { name, slug } = useParams<{ name: string; slug: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -39,16 +42,14 @@ export default function ProxyApplicationDetailPage() {
     mutationFn: (enabled: boolean) =>
       updateProxyApplication(name!, slug!, { enabled }),
     onSuccess: invalidate,
-    onError: (e) => setError(getErrorMessage(e, 'Failed to update.')),
+    onError: (e) => setError(getErrorMessage(e, t('detail.updateFailed'))),
   });
 
   const revoke = useMutation({
     mutationFn: () => revokeProxyApplicationSessions(name!, slug!),
     onSuccess: ({ revoked }) =>
-      setMessage(
-        `Revoked ${revoked} session${revoked === 1 ? '' : 's'}. Users will be sent back through login on their next request.`,
-      ),
-    onError: (e) => setError(getErrorMessage(e, 'Failed to revoke sessions.')),
+      setMessage(t('detail.revoked', { count: revoked })),
+    onError: (e) => setError(getErrorMessage(e, t('detail.revokeFailed'))),
   });
 
   const remove = useMutation({
@@ -57,13 +58,13 @@ export default function ProxyApplicationDetailPage() {
       invalidate();
       navigate(`/console/realms/${name}/proxy-applications`);
     },
-    onError: (e) => setError(getErrorMessage(e, 'Failed to delete.')),
+    onError: (e) => setError(getErrorMessage(e, t('detail.deleteFailed'))),
   });
 
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading...</div>
+        <div className="text-subtle">{t('detail.loading')}</div>
       </div>
     );
   }
@@ -71,7 +72,7 @@ export default function ProxyApplicationDetailPage() {
   if (!data) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Proxy application not found.
+        {t('detail.notFound')}
       </div>
     );
   }
@@ -88,7 +89,7 @@ export default function ProxyApplicationDetailPage() {
         <div>
           <h1 className="text-2xl font-bold text-fg">{application.name}</h1>
           <p className="mt-1 font-mono text-sm text-subtle">
-            {application.slug}
+            <Ltr>{application.slug}</Ltr>
           </p>
         </div>
         <span
@@ -98,7 +99,7 @@ export default function ProxyApplicationDetailPage() {
               : 'bg-danger-soft text-danger-fg'
           }`}
         >
-          {application.enabled ? 'Enabled' : 'Disabled'}
+          {application.enabled ? t('common:status.enabled') : t('common:status.disabled')}
         </span>
       </div>
 
@@ -131,11 +132,11 @@ export default function ProxyApplicationDetailPage() {
           role="alert"
           className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg"
         >
-          <p className="font-medium">Callback URL is not registered</p>
+          <p className="font-medium">{t('detail.callbackNotRegistered')}</p>
           <p className="mt-1">
-            Add this to the redirect URIs of client{' '}
-            <code className="font-mono">{application.clientId}</code>, or logins
-            will fail at the final redirect:
+            {rich('detail.callbackNotRegisteredHint', {
+              client: <code className="font-mono">{application.clientId}</code>,
+            })}
           </p>
           <code className="mt-2 block break-all font-mono text-xs">
             {callbackUrl}
@@ -145,46 +146,51 @@ export default function ProxyApplicationDetailPage() {
 
       <div className={card}>
         <h2 className="mb-4 text-lg font-semibold text-fg">
-          Proxy configuration
+          {t('detail.config')}
         </h2>
         <dl className="space-y-4">
           <div>
-            <dt className={dt}>Forward-auth endpoint</dt>
-            <dd className={`${dd} break-all font-mono text-xs`}>{verifyUrl}</dd>
+            <dt className={dt}>{t('detail.forwardAuth')}</dt>
+            <dd className={`${dd} break-all font-mono text-xs`}>
+              <Ltr>{verifyUrl}</Ltr>
+            </dd>
             <p className="mt-1 text-xs text-subtle">
-              Point your proxy's forward-auth / <code>auth_request</code> at
-              this path.
+              {rich('detail.forwardAuthHint', { directive: <code>auth_request</code> })}
             </p>
           </div>
           <div>
-            <dt className={dt}>Callback URL</dt>
+            <dt className={dt}>{t('detail.callbackUrl')}</dt>
             <dd className={`${dd} break-all font-mono text-xs`}>
-              {callbackUrl}{' '}
+              <Ltr>{callbackUrl}</Ltr>{' '}
               {callbackRegistered && (
-                <span className="ml-1 inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
-                  Registered
+                <span className="ms-1 inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
+                  {t('list.registered')}
                 </span>
               )}
             </dd>
           </div>
           <div>
-            <dt className={dt}>OAuth client</dt>
-            <dd className={dd}>{application.clientId}</dd>
-          </div>
-          <div>
-            <dt className={dt}>Cookie domain</dt>
-            <dd className={dd}>{application.cookieDomain}</dd>
-          </div>
-          <div>
-            <dt className={dt}>Session lifetime</dt>
+            <dt className={dt}>{t('detail.oauthClient')}</dt>
             <dd className={dd}>
-              {Math.round(application.cookieTtl / 3600)} hours
+              <Ltr>{application.clientId}</Ltr>
             </dd>
           </div>
           <div>
-            <dt className={dt}>Allowed redirect URIs</dt>
+            <dt className={dt}>{t('detail.cookieDomain')}</dt>
             <dd className={dd}>
-              <ul className="space-y-1 font-mono text-xs">
+              <Ltr>{application.cookieDomain}</Ltr>
+            </dd>
+          </div>
+          <div>
+            <dt className={dt}>{t('detail.sessionLifetime')}</dt>
+            <dd className={dd}>
+              {t('detail.hours', { count: Math.round(application.cookieTtl / 3600) })}
+            </dd>
+          </div>
+          <div>
+            <dt className={dt}>{t('detail.redirectUris')}</dt>
+            <dd className={dd}>
+              <ul dir="ltr" className="space-y-1 text-start font-mono text-xs">
                 {application.allowedRedirectUris.map((uri) => (
                   <li key={uri} className="break-all">
                     {uri}
@@ -204,66 +210,70 @@ export default function ProxyApplicationDetailPage() {
         canWrite={canWrite}
         onSaved={() => {
           setError(null);
-          setMessage('Access rules saved. They apply from the next request.');
+          setMessage(t('detail.accessSaved'));
           invalidate();
         }}
         onError={(e) =>
-          setError(getErrorMessage(e, 'Failed to save the access rules.'))
+          setError(getErrorMessage(e, t('detail.accessSaveFailed')))
         }
       />
 
       <div className={card}>
         <h2 className="mb-1 text-lg font-semibold text-fg">
-          Identity headers
+          {t('detail.headers')}
         </h2>
-        <p className="mb-4 text-sm text-subtle">
-          Set on every successful check. Configure your proxy to copy these from
-          the auth response to the upstream request — and to strip any the
-          client sent itself.
-        </p>
-        <dl className="space-y-3 font-mono text-xs">
+        <p className="mb-4 text-sm text-subtle">{t('detail.headersHint')}</p>
+        <dl className="space-y-3 text-xs">
           <div>
-            <dt className={dt}>User</dt>
-            <dd className={dd}>{application.userHeader}</dd>
+            <dt className={dt}>{t('detail.header.user')}</dt>
+            <dd className={`${dd} font-mono`}>
+              <Ltr>{application.userHeader}</Ltr>
+            </dd>
           </div>
           <div>
-            <dt className={dt}>Email</dt>
-            <dd className={dd}>{application.emailHeader}</dd>
+            <dt className={dt}>{t('detail.header.email')}</dt>
+            <dd className={`${dd} font-mono`}>
+              <Ltr>{application.emailHeader}</Ltr>
+            </dd>
           </div>
           <div>
-            <dt className={dt}>Display name</dt>
-            <dd className={dd}>{application.nameHeader}</dd>
+            <dt className={dt}>{t('detail.header.name')}</dt>
+            <dd className={`${dd} font-mono`}>
+              <Ltr>{application.nameHeader}</Ltr>
+            </dd>
           </div>
           <div>
-            <dt className={dt}>Groups</dt>
-            <dd className={dd}>{application.groupsHeader}</dd>
+            <dt className={dt}>{t('detail.header.groups')}</dt>
+            <dd className={`${dd} font-mono`}>
+              <Ltr>{application.groupsHeader}</Ltr>
+            </dd>
           </div>
         </dl>
       </div>
 
       <div className={card}>
-        <h2 className="mb-4 text-lg font-semibold text-fg">Actions</h2>
+        <h2 className="mb-4 text-lg font-semibold text-fg">{t('detail.actions')}</h2>
         <div className="flex flex-wrap gap-3">
           <button
             onClick={() => toggleEnabled.mutate(!application.enabled)}
             disabled={!canWrite || toggleEnabled.isPending}
             className="rounded-md border border-line px-4 py-2 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
           >
-            {application.enabled ? 'Disable' : 'Enable'}
+            {application.enabled ? t('detail.disable') : t('detail.enable')}
           </button>
           <button
             onClick={() => revoke.mutate()}
             disabled={!canWrite || revoke.isPending}
             className="rounded-md border border-line px-4 py-2 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
           >
-            {revoke.isPending ? 'Revoking...' : 'Revoke all sessions'}
+            {revoke.isPending ? t('detail.revoking') : t('detail.revokeAll')}
           </button>
           {canWrite && (
             <button
               onClick={() => {
                 if (
                   window.confirm(
-                    `Delete "${application.name}"? Its live sessions are deleted with it, and your proxy will start getting 404s from ${verifyUrl}.`,
+                    t('detail.deleteConfirm', { name: application.name, url: verifyUrl }),
                   )
                 ) {
                   remove.mutate();
@@ -272,7 +282,7 @@ export default function ProxyApplicationDetailPage() {
               disabled={remove.isPending}
               className="rounded-md bg-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:opacity-80 disabled:opacity-50"
             >
-              Delete
+              {t('common:actions.delete')}
             </button>
           )}
         </div>

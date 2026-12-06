@@ -2,10 +2,8 @@ import { useParams, Link } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRealmSessions, revokeSession } from '../../api/sessions';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-
-function formatDate(date: string) {
-  return new Date(date).toLocaleString();
-}
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 function parseUserAgent(ua: string | null): string {
   if (!ua) return '-';
@@ -18,6 +16,8 @@ export default function SessionListPage() {
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
+  const { t } = useT('sessions');
+  const format = useFormat();
 
   const { data: sessions, isLoading, error } = useQuery({
     queryKey: ['sessions', name],
@@ -37,36 +37,36 @@ export default function SessionListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Sessions</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
         <span className="text-sm text-subtle">
-          {sessions?.length ?? 0} active session{sessions?.length !== 1 ? 's' : ''}
+          {t('activeCount', { count: sessions?.length ?? 0 })}
         </span>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading sessions...</div>
+        <div className="text-subtle">{t('loading')}</div>
       ) : !sessions || sessions.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No active sessions.
+          {t('empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-          <table className="min-w-full divide-y divide-line" aria-label="Active sessions">
+          <table className="min-w-full divide-y divide-line" aria-label={t('tableLabel')}>
             <thead className="bg-sunken">
               <tr>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">User</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">User Agent</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.user')}</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.type')}</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.ipAddress')}</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.userAgent')}</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.started')}</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.expires')}</th>
+                <th scope="col" className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -77,7 +77,7 @@ export default function SessionListPage() {
                       to={`/console/realms/${name}/users/${session.userId}`}
                       className="font-medium text-accent hover:text-accent"
                     >
-                      {session.username}
+                      <Ltr>{session.username}</Ltr>
                     </Link>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -92,18 +92,18 @@ export default function SessionListPage() {
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {session.ipAddress || '-'}
+                    {session.ipAddress ? <Ltr>{session.ipAddress}</Ltr> : '-'}
                   </td>
                   <td className="px-6 py-4 text-sm text-subtle" title={session.userAgent || undefined}>
-                    {parseUserAgent(session.userAgent)}
+                    <Ltr>{parseUserAgent(session.userAgent)}</Ltr>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {formatDate(session.createdAt)}
+                    {format.dateTime(session.createdAt)}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {formatDate(session.expiresAt)}
+                    {format.dateTime(session.expiresAt)}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right">
+                  <td className="whitespace-nowrap px-6 py-4 text-end">
                     {canWrite && (
                       <button
                         onClick={() =>
@@ -113,10 +113,10 @@ export default function SessionListPage() {
                           })
                         }
                         disabled={revokeMutation.isPending}
-                        aria-label={`Revoke session for ${session.username}`}
+                        aria-label={t('revokeLabel', { user: session.username })}
                         className="text-sm text-danger hover:text-danger-fg disabled:opacity-50"
                       >
-                        Revoke
+                        {t('revoke')}
                       </button>
                     )}
                   </td>

@@ -11,6 +11,7 @@ import {
   type ProviderOption,
 } from '../ui';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, type Translator } from '../../i18n';
 
 type SmsProviderFormProps = {
   realm: Realm;
@@ -110,39 +111,46 @@ function GlobeIcon({ className }: { className?: string }) {
 
 // ── Provider options ───────────────────────────────────────────────────────
 
-const PROVIDERS: ProviderOption<SmsProviderType>[] = [
+// Sample values shown as placeholders; they are not translated.
+const SAMPLE_TWILIO_SID = 'ACxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+const SAMPLE_VONAGE_KEY = 'a1b2c3d4';
+const SAMPLE_WEBHOOK_HEADERS = '{"Authorization": "Bearer your-token"}';
+
+function providerOptions(t: Translator<'sms'>['t']): ProviderOption<SmsProviderType>[] {
+  return [
   {
     value: 'none',
-    label: 'Disabled',
-    description: 'SMS delivery is turned off for this realm.',
+    label: t('provider.none'),
+    description: t('provider.noneDescription'),
     icon: <Icons.Ban className="h-5 w-5" />,
   },
   {
     value: 'twilio',
     label: 'Twilio',
-    description: 'Industry-leading SMS & voice platform.',
-    badge: 'Popular',
+    description: t('provider.twilioDescription'),
+    badge: t('provider.popular'),
     icon: <PhoneIcon className="h-5 w-5" />,
   },
   {
     value: 'vonage',
     label: 'Vonage',
-    description: 'Reliable SMS API (formerly Nexmo).',
+    description: t('provider.vonageDescription'),
     icon: <Icons.Zap className="h-5 w-5" />,
   },
   {
     value: 'aws-sns',
     label: 'AWS SNS',
-    description: 'Amazon Simple Notification Service.',
+    description: t('provider.awsSnsDescription'),
     icon: <CloudIcon className="h-5 w-5" />,
   },
   {
     value: 'webhook',
     label: 'Webhook',
-    description: 'POST to any custom HTTP endpoint.',
+    description: t('provider.webhookDescription'),
     icon: <GlobeIcon className="h-5 w-5" />,
   },
-];
+  ];
+}
 
 // ── Field helpers ──────────────────────────────────────────────────────────
 
@@ -176,23 +184,26 @@ function TwilioFields({
   form: SmsFormState;
   setForm: React.Dispatch<React.SetStateAction<SmsFormState>>;
 }) {
+  const { t } = useT('sms');
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Account SID" hint="Starts with AC — found in Twilio Console.">
+        <Field label={t('twilio.accountSid')} hint={t('twilio.accountSidHint')}>
           <input
             type="text"
             value={form.twilioAccountSid}
             onChange={(e) => setForm((f) => ({ ...f, twilioAccountSid: e.target.value }))}
-            placeholder="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            placeholder={SAMPLE_TWILIO_SID}
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="Auth Token" hint="Found next to Account SID in Twilio Console.">
+        <Field label={t('twilio.authToken')} hint={t('twilio.authTokenHint')}>
           <PasswordInput
             value={form.twilioAuthToken}
             onChange={(e) => setForm((f) => ({ ...f, twilioAuthToken: e.target.value }))}
             placeholder="••••••••••••••••"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
@@ -208,23 +219,26 @@ function VonageFields({
   form: SmsFormState;
   setForm: React.Dispatch<React.SetStateAction<SmsFormState>>;
 }) {
+  const { t } = useT('sms');
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="API Key" hint="Found in Vonage Dashboard › Getting started.">
+        <Field label={t('vonage.apiKey')} hint={t('vonage.apiKeyHint')}>
           <input
             type="text"
             value={form.vonageApiKey}
             onChange={(e) => setForm((f) => ({ ...f, vonageApiKey: e.target.value }))}
-            placeholder="a1b2c3d4"
+            placeholder={SAMPLE_VONAGE_KEY}
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="API Secret" hint="Found in Vonage Dashboard next to your API Key.">
+        <Field label={t('vonage.apiSecret')} hint={t('vonage.apiSecretHint')}>
           <PasswordInput
             value={form.vonageApiSecret}
             onChange={(e) => setForm((f) => ({ ...f, vonageApiSecret: e.target.value }))}
             placeholder="••••••••••••••••"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
@@ -240,33 +254,37 @@ function AwsSnsFields({
   form: SmsFormState;
   setForm: React.Dispatch<React.SetStateAction<SmsFormState>>;
 }) {
+  const { t } = useT('sms');
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Access Key ID" hint="IAM user with sns:Publish permission.">
+        <Field label={t('aws.accessKeyId')} hint={t('aws.accessKeyIdHint')}>
           <input
             type="text"
             value={form.awsAccessKeyId}
             onChange={(e) => setForm((f) => ({ ...f, awsAccessKeyId: e.target.value }))}
             placeholder="AKIAIOSFODNN7EXAMPLE"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="Secret Access Key">
+        <Field label={t('aws.secretAccessKey')}>
           <PasswordInput
             value={form.awsSecretAccessKey}
             onChange={(e) => setForm((f) => ({ ...f, awsSecretAccessKey: e.target.value }))}
             placeholder="••••••••••••••••"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
       </div>
-      <Field label="AWS Region" hint="e.g. us-east-1, eu-west-1 — must support SNS SMS in your account.">
+      <Field label={t('aws.region')} hint={t('aws.regionHint')}>
         <input
           type="text"
           value={form.awsRegion}
           onChange={(e) => setForm((f) => ({ ...f, awsRegion: e.target.value }))}
           placeholder="us-east-1"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
@@ -281,35 +299,38 @@ function WebhookFields({
   form: SmsFormState;
   setForm: React.Dispatch<React.SetStateAction<SmsFormState>>;
 }) {
+  const { t } = useT('sms');
   return (
     <div className="space-y-4">
       <Field
-        label="Webhook URL"
-        hint="Receives a POST with { to, message, timestamp }."
+        label={t('webhook.url')}
+        hint={t('webhook.urlHint')}
       >
         <input
           type="url"
           value={form.webhookUrl}
           onChange={(e) => setForm((f) => ({ ...f, webhookUrl: e.target.value }))}
           placeholder="https://api.example.com/sms/send"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
       <Field
-        label="Custom Headers (JSON)"
-        hint='Optional request headers, e.g. {"Authorization": "Bearer token"}. Must be valid JSON. Saved headers are hidden; leave •••••• to keep them.'
+        label={t('webhook.headers')}
+        hint={t('webhook.headersHint', { example: '{"Authorization": "Bearer token"}' })}
       >
         <textarea
           value={form.webhookHeaders}
           onChange={(e) => setForm((f) => ({ ...f, webhookHeaders: e.target.value }))}
-          placeholder='{"Authorization": "Bearer your-token"}'
+          placeholder={SAMPLE_WEBHOOK_HEADERS}
+          dir="ltr"
           rows={2}
           className={`${inputClass} font-mono`}
         />
       </Field>
       <Field
-        label="Timeout (ms)"
-        hint="Max wait for webhook response (1000–60000 ms). Default: 30000."
+        label={t('webhook.timeout')}
+        hint={t('webhook.timeoutHint')}
       >
         <input
           type="number"
@@ -348,6 +369,7 @@ function ProviderFields({
 // ── Main component ─────────────────────────────────────────────────────────
 
 export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
+  const { t } = useT('sms');
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
   const [form, setForm] = useState<SmsFormState>(() => seedFromRealm(realm));
@@ -381,7 +403,8 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
     updateMutation.mutate();
   }
 
-  const activeProvider = PROVIDERS.find((p) => p.value === form.smsProvider);
+  const providers = providerOptions(t);
+  const activeProvider = providers.find((p) => p.value === form.smsProvider);
   const hasProvider = form.smsProvider !== 'none';
 
   return (
@@ -390,26 +413,17 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-fg">
-              SMS Multi-Factor Authentication
-            </h2>
-            <p className="mt-1 text-sm text-subtle">
-              Users can add a phone number in their account settings and receive a
-              one-time code by text message as a second factor when they sign in.
-              Turning this off stops new phones from being added; users who already
-              added one keep signing in with it.
-            </p>
+            <h2 className="text-lg font-semibold text-fg">{t('mfa.title')}</h2>
+            <p className="mt-1 text-sm text-subtle">{t('mfa.description')}</p>
             {!hasProvider && (
-              <p className="mt-2 text-sm text-warning-fg">
-                Choose an SMS provider below before turning this on.
-              </p>
+              <p className="mt-2 text-sm text-warning-fg">{t('mfa.needsProvider')}</p>
             )}
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={form.smsMfaEnabled}
-            aria-label="Enable SMS multi-factor authentication"
+            aria-label={t('mfa.toggle')}
             // Codes need a provider to be delivered; it can always be turned off.
             disabled={!hasProvider && !form.smsMfaEnabled}
             onClick={() =>
@@ -423,7 +437,7 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
             <span
               className={[
                 'inline-block h-5 w-5 transform rounded-full bg-surface shadow ring-0 transition-transform',
-                form.smsMfaEnabled ? 'translate-x-5' : 'translate-x-0',
+                form.smsMfaEnabled ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0',
               ].join(' ')}
             />
           </button>
@@ -433,14 +447,12 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       {/* Provider selector */}
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="mb-4">
-          <h3 className="text-base font-semibold text-fg">SMS Provider</h3>
-          <p className="mt-1 text-sm text-subtle">
-            Choose the service that delivers SMS messages for this realm.
-          </p>
+          <h3 className="text-base font-semibold text-fg">{t('provider.title')}</h3>
+          <p className="mt-1 text-sm text-subtle">{t('provider.subtitle')}</p>
         </div>
 
         <ProviderSelectorGrid
-          options={PROVIDERS}
+          options={providers}
           value={form.smsProvider}
           onChange={(v) =>
             setForm((f) => ({
@@ -459,17 +471,18 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
             {/* Sender number (shared across all providers) */}
             <div className="rounded-lg border border-line bg-sunken p-5">
               <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-subtle">
-                Sender
+                {t('sender.title')}
               </p>
               <Field
-                label="From Phone Number"
-                hint="The number shown to recipients. Must be registered and verified with your provider."
+                label={t('sender.from')}
+                hint={t('sender.fromHint')}
               >
                 <input
                   type="text"
                   value={form.smsFrom}
                   onChange={(e) => setForm((f) => ({ ...f, smsFrom: e.target.value }))}
                   placeholder="+12345678900"
+                  dir="ltr"
                   className={inputClass}
                 />
               </Field>
@@ -478,7 +491,7 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
             {/* Provider credentials */}
             <div className="rounded-lg border border-line bg-sunken p-5">
               <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-subtle">
-                {activeProvider?.label} Configuration
+                {t('provider.configuration', { provider: activeProvider?.label ?? '' })}
               </p>
               <ProviderFields form={form} setForm={setForm} />
             </div>
@@ -489,23 +502,21 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       {/* OTP Settings */}
       {hasProvider && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h3 className="text-base font-semibold text-fg">OTP Settings</h3>
-          <p className="mt-1 text-xs text-subtle">
-            Configure the one-time password format and expiration window.
-          </p>
+          <h3 className="text-base font-semibold text-fg">{t('otp.title')}</h3>
+          <p className="mt-1 text-xs text-subtle">{t('otp.subtitle')}</p>
           <div className="mt-4 grid grid-cols-2 gap-4">
-            <Field label="OTP Length" hint="Digits in the code sent to users. Default: 6.">
+            <Field label={t('otp.length')} hint={t('otp.lengthHint')}>
               <select
                 value={form.otpLength}
                 onChange={(e) => setForm((f) => ({ ...f, otpLength: Number(e.target.value) }))}
                 className={inputClass}
               >
                 {[4, 5, 6, 7, 8].map((n) => (
-                  <option key={n} value={n}>{n} digits</option>
+                  <option key={n} value={n}>{t('otp.digits', { count: n })}</option>
                 ))}
               </select>
             </Field>
-            <Field label="OTP Expiry" hint="Time before the code expires (30–600 s). Default: 5 min.">
+            <Field label={t('otp.expiry')} hint={t('otp.expiryHint')}>
               <div className="flex items-center gap-2">
                 <input
                   type="number"
@@ -527,14 +538,12 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       {/* Rate Limiting */}
       {hasProvider && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h3 className="text-base font-semibold text-fg">Rate Limiting</h3>
-          <p className="mt-1 text-xs text-subtle">
-            Prevent abuse by capping how many SMS OTP requests a user can make.
-          </p>
+          <h3 className="text-base font-semibold text-fg">{t('rateLimit.title')}</h3>
+          <p className="mt-1 text-xs text-subtle">{t('rateLimit.subtitle')}</p>
           <div className="mt-4 grid grid-cols-2 gap-4">
             <Field
-              label="Max Requests per User"
-              hint="OTP requests allowed per user within the rate window. Default: 3."
+              label={t('rateLimit.maxRequests')}
+              hint={t('rateLimit.maxRequestsHint')}
             >
               <input
                 type="number"
@@ -546,8 +555,8 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
               />
             </Field>
             <Field
-              label="Rate Limit Window"
-              hint="Time window for the request limit (60–3600 s). Default: 15 min."
+              label={t('rateLimit.window')}
+              hint={t('rateLimit.windowHint')}
             >
               <div className="flex items-center gap-2">
                 <input
@@ -570,12 +579,12 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
       {/* Status banner */}
       <MutationStatusBanner
         mutation={updateMutation}
-        successMessage="SMS settings saved successfully."
-        errorFallback="Failed to save SMS settings."
+        successMessage={t('saved')}
+        errorFallback={t('saveFailed')}
       />
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end">
         <button
@@ -583,7 +592,7 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving…' : 'Save Changes'}
+          {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

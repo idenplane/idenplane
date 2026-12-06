@@ -1,5 +1,6 @@
 import { useState, useRef, type DragEvent, type ChangeEvent } from 'react';
 import type { ThemeAssets } from '../../types/theme';
+import { useT } from '../../i18n';
 
 interface ImageUploaderProps {
   assets: ThemeAssets;
@@ -13,15 +14,34 @@ interface ImageUploaderProps {
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp'];
 
+/**
+ * Whether a URL may be shown as the preview image: an image data URL (a file
+ * just chosen), a web URL or a path on this server. Anything else
+ * (`javascript:`, other data URLs) is never put in `src` (CodeQL
+ * js/xss-through-dom).
+ */
+function isPreviewableImageUrl(url: string | null | undefined): url is string {
+  if (typeof url !== 'string') return false;
+  return (
+    url.startsWith('data:image/') ||
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    (url.startsWith('/') && !url.startsWith('//'))
+  );
+}
+
 export default function ImageUploader({
   assets,
   onAssetsChange,
   uploadType = 'logo',
   currentUrl,
-  label = 'Upload Image',
-  description = 'Drag and drop an image or click to browse',
+  label: labelProp,
+  description: descriptionProp,
   maxSizeMB = 5,
 }: ImageUploaderProps) {
+  const { t } = useT('theme-builder');
+  const label = labelProp ?? t('uploader.label');
+  const description = descriptionProp ?? t('uploader.description');
   const [isDragging, setIsDragging] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,11 +67,13 @@ export default function ImageUploader({
 
   const validateFile = (file: File): string | null => {
     if (!ACCEPTED_IMAGE_TYPES.includes(file.type)) {
-      return `Invalid file type. Accepted: ${ACCEPTED_IMAGE_TYPES.map(t => t.split('/')[1].toUpperCase()).join(', ')}`;
+      return t('uploader.invalidType', {
+        types: ACCEPTED_IMAGE_TYPES.map((type) => type.split('/')[1].toUpperCase()).join(', '),
+      });
     }
     const maxSizeBytes = maxSizeMB * 1024 * 1024;
     if (file.size > maxSizeBytes) {
-      return `File too large. Maximum size: ${maxSizeMB}MB`;
+      return t('uploader.tooLarge', { size: maxSizeMB });
     }
     return null;
   };
@@ -66,9 +88,9 @@ export default function ImageUploader({
     setError(null);
     setIsUploading(true);
 
-    // Create a local preview URL for immediate feedback
-    const localPreviewUrl = URL.createObjectURL(file);
-    setPreviewUrl(localPreviewUrl);
+    // The preview is the checked image data URL read below. (An object URL of
+    // the file is not used: the spinner hides the preview until the read ends,
+    // and it took the file's bytes to <img src> unchecked.)
 
     // Simulate upload and update assets
     // In production, this would call the uploadThemeAsset API
@@ -183,19 +205,19 @@ export default function ImageUploader({
         {isUploading ? (
           <div className="flex flex-col items-center gap-2">
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-accent-soft border-t-indigo-600" />
-            <p className="text-sm text-subtle">Uploading...</p>
+            <p className="text-sm text-subtle">{t('uploader.uploading')}</p>
           </div>
-        ) : previewUrl ? (
+        ) : isPreviewableImageUrl(previewUrl) ? (
           <div className="flex flex-col items-center gap-4">
             <div className="relative">
               <img
                 src={previewUrl}
-                alt="Preview"
+                alt={t('uploader.previewAlt')}
                 className="max-h-32 max-w-full rounded-lg object-contain"
                 data-testid={`image-uploader-preview-${uploadType}`}
               />
             </div>
-            <p className="text-xs text-subtle">Click or drop to replace</p>
+            <p className="text-xs text-subtle">{t('uploader.replace')}</p>
           </div>
         ) : (
           <div className="flex flex-col items-center gap-2">
@@ -215,7 +237,7 @@ export default function ImageUploader({
             <div className="text-center">
               <p className="text-sm font-medium text-muted">{description}</p>
               <p className="text-xs text-subtle mt-1">
-                PNG, JPG, GIF, SVG, WebP (max {maxSizeMB}MB)
+                {t('uploader.formats', { size: maxSizeMB })}
               </p>
             </div>
           </div>
@@ -240,7 +262,7 @@ export default function ImageUploader({
           className="text-sm text-danger hover:text-danger-fg"
           data-testid={`image-uploader-remove-${uploadType}`}
         >
-          Remove image
+          {t('uploader.remove')}
         </button>
       )}
     </div>

@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 import { Alert } from './ui';
 import { usePermissions } from '../hooks/usePermissions';
 import { roleLabel } from '../auth/permissions';
+import { useT } from '../i18n';
 
 /**
  * Renders its children only when the signed-in admin may change the realm
@@ -37,16 +38,20 @@ export function SuperAdminOnly({
 
 function NotAllowedPanel({ title, children }: { title: string; children: ReactNode }) {
   const permissions = usePermissions();
+  const { t, rich } = useT('layout');
   return (
     <div className="mx-auto max-w-xl py-10">
       <Alert variant="warning" title={title}>
         <p>{children}</p>
         <p className="mt-2 text-xs">
-          Signed in as <strong>{permissions.username ?? roleLabel(permissions)}</strong> ({roleLabel(permissions)}).
+          {rich('permission.signedInAs', {
+            name: <strong>{permissions.username ?? roleLabel(permissions)}</strong>,
+            role: roleLabel(permissions),
+          })}
         </p>
         <p className="mt-3">
           <Link to="/console" className="font-medium underline">
-            Back to the dashboard
+            {t('permission.backToDashboard')}
           </Link>
         </p>
       </Alert>
@@ -57,10 +62,11 @@ function NotAllowedPanel({ title, children }: { title: string; children: ReactNo
 /** Route guard: the page is for super-admins only. */
 export function RequireSuperAdmin({ children }: { children: ReactNode }) {
   const permissions = usePermissions();
+  const { t } = useT('layout');
   if (permissions.known && !permissions.canManageServer) {
     return (
-      <NotAllowedPanel title="Super-admin only">
-        This page manages the whole server. It needs the super-admin role.
+      <NotAllowedPanel title={t('permission.superAdminTitle')}>
+        {t('permission.superAdminMessage')}
       </NotAllowedPanel>
     );
   }
@@ -71,10 +77,11 @@ export function RequireSuperAdmin({ children }: { children: ReactNode }) {
 export function RequireRealmWrite({ children }: { children: ReactNode }) {
   const { name } = useParams<{ name: string }>();
   const permissions = usePermissions();
+  const { t, rich } = useT('layout');
   if (permissions.known && !permissions.canWriteRealm(name)) {
     return (
-      <NotAllowedPanel title="Read-only access">
-        Your admin role can't make changes in the realm <strong>{name}</strong>.
+      <NotAllowedPanel title={t('permission.readOnlyTitle')}>
+        {rich('permission.readOnlyMessage', { realm: <strong>{name}</strong> })}
       </NotAllowedPanel>
     );
   }

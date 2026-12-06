@@ -4,10 +4,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createWebhook } from '../../api/webhooks';
 import PasswordInput from '../../components/PasswordInput';
 import WebhookEventTypePicker from '../../components/webhooks/WebhookEventTypePicker';
+import { useT } from '../../i18n';
 
 export default function WebhookCreatePage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t } = useT('webhooks');
   const queryClient = useQueryClient();
 
   const [form, setForm] = useState({
@@ -43,12 +45,12 @@ export default function WebhookCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Add Webhook</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="space-y-4">
           <div>
-            <label htmlFor="field-wh-url" className="mb-1.5 block text-sm font-medium text-muted">URL *</label>
+            <label htmlFor="field-wh-url" className="mb-1.5 block text-sm font-medium text-muted">{t('form.urlRequired')}</label>
             <input
               id="field-wh-url"
               type="url"
@@ -56,25 +58,26 @@ export default function WebhookCreatePage() {
               value={form.url}
               onChange={(e) => set('url', e.target.value)}
               placeholder="https://example.com/webhook"
+              dir="ltr"
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="field-wh-secret" className="mb-1.5 block text-sm font-medium text-muted">Secret *</label>
+            <label htmlFor="field-wh-secret" className="mb-1.5 block text-sm font-medium text-muted">{t('form.secretRequired')}</label>
             <PasswordInput
               id="field-wh-secret"
               required
               minLength={8}
               value={form.secret}
               onChange={(e) => set('secret', e.target.value)}
-              placeholder="Min. 8 characters"
+              placeholder={t('form.secretPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
 
           <div>
-            <label htmlFor="field-wh-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+            <label htmlFor="field-wh-description" className="mb-1.5 block text-sm font-medium text-muted">{t('form.description')}</label>
             <input
               id="field-wh-description"
               type="text"
@@ -92,12 +95,12 @@ export default function WebhookCreatePage() {
               onChange={(e) => set('enabled', e.target.checked)}
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
-            <label htmlFor="field-wh-enabled" className="text-sm font-medium text-muted">Enabled</label>
+            <label htmlFor="field-wh-enabled" className="text-sm font-medium text-muted">{t('common:status.enabled')}</label>
           </div>
         </div>
 
         <div className="space-y-3 border-t border-line pt-4">
-          <h2 className="text-lg font-semibold text-fg">Event Types *</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.eventTypesRequired')}</h2>
           <WebhookEventTypePicker
             realmName={name!}
             value={form.eventTypes}
@@ -107,7 +110,7 @@ export default function WebhookCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create webhook.'}
+            {(mutation.error as Error)?.message || t('create.failed')}
           </div>
         )}
 
@@ -117,14 +120,14 @@ export default function WebhookCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/webhooks`)}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={mutation.isPending || form.eventTypes.length === 0}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create'}
+            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
           </button>
         </div>
       </form>

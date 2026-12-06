@@ -5,6 +5,7 @@ import type {
   ThemeAssets,
   ThemeSettings,
 } from '../../types/theme';
+import { useT } from '../../i18n';
 
 interface LivePreviewProps {
   styles: ThemeStyles;
@@ -562,6 +563,7 @@ export default function LivePreview({
   viewportSize = 'desktop',
   onViewportChange,
 }: LivePreviewProps) {
+  const { t } = useT('theme-builder');
   const iframeRef = useRef<HTMLIFrameElement>(null);
 
   // Generate preview HTML with memoization - updates within ~50ms for real-time feel
@@ -597,7 +599,7 @@ export default function LivePreview({
     <div className="flex h-full flex-col bg-sunken">
       {/* Viewport controls */}
       <div className="flex items-center justify-between border-b border-line bg-surface px-4 py-2">
-        <span className="text-sm font-medium text-muted">Preview</span>
+        <span className="text-sm font-medium text-muted">{t('preview.title')}</span>
         <div className="flex items-center gap-1">
           <button
             onClick={() => onViewportChange?.('desktop')}
@@ -606,7 +608,7 @@ export default function LivePreview({
                 ? 'bg-accent-soft text-accent'
                 : 'text-subtle hover:bg-hover'
             }`}
-            title="Desktop view"
+            title={t('preview.desktop')}
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M9 17.25v1.007a3 3 0 01-.879 2.122L7.5 21h9l-.621-.621A3 3 0 0115 18.257V17.25m6-12V15a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 15V5.25m18 0A2.25 2.25 0 0018.75 3H5.25A2.25 2.25 0 003 5.25m18 0V12a2.25 2.25 0 01-2.25 2.25H5.25A2.25 2.25 0 013 12V5.25" />
@@ -619,7 +621,7 @@ export default function LivePreview({
                 ? 'bg-accent-soft text-accent'
                 : 'text-subtle hover:bg-hover'
             }`}
-            title="Tablet view"
+            title={t('preview.tablet')}
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 19.5h3m-6.75 2.25h10.5a2.25 2.25 0 002.25-2.25v-15a2.25 2.25 0 00-2.25-2.25H6.75A2.25 2.25 0 004.5 4.5v15a2.25 2.25 0 002.25 2.25z" />
@@ -632,7 +634,7 @@ export default function LivePreview({
                 ? 'bg-accent-soft text-accent'
                 : 'text-subtle hover:bg-hover'
             }`}
-            title="Mobile view"
+            title={t('preview.mobile')}
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 0h3" />
@@ -653,7 +655,7 @@ export default function LivePreview({
           >
             <iframe
               ref={iframeRef}
-              title="Theme Preview"
+              title={t('preview.frameTitle')}
               className="block min-h-[500px] w-full border-0"
               sandbox="allow-scripts"
               srcDoc={previewHtml}

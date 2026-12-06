@@ -3,10 +3,14 @@ import { useParams, useNavigate } from 'react-router';
 import { getClients } from '../../api/clients';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 export default function ClientListPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('clients');
+  const format = useFormat();
 
   const { data: clients, isLoading, error } = useQuery({
     queryKey: ['clients', name],
@@ -17,7 +21,7 @@ export default function ClientListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading clients...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -25,7 +29,7 @@ export default function ClientListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load clients.')}
+        {getErrorMessage(error, t('list.loadFailed'))}
       </div>
     );
   }
@@ -34,9 +38,9 @@ export default function ClientListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Clients</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Manage clients in <span className="font-medium">{name}</span>
+            {rich('list.subtitle', { realm: <Ltr className="font-medium">{name}</Ltr> })}
           </p>
         </div>
         <CanWrite>
@@ -44,29 +48,29 @@ export default function ClientListPage() {
             onClick={() => navigate(`/console/realms/${name}/clients/new`)}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Client
+            {t('list.create')}
           </button>
         </CanWrite>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line" aria-label="Clients">
+        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
           <thead className="bg-sunken">
             <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Client ID
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.clientId')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.name')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Type
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.type')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Enabled
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.enabled')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.created')}
               </th>
             </tr>
           </thead>
@@ -84,14 +88,14 @@ export default function ClientListPage() {
                   }}
                   tabIndex={0}
                   role="button"
-                  aria-label={`View client ${client.name || client.clientId}`}
+                  aria-label={t('list.viewClient', { name: client.name || client.clientId })}
                   className="cursor-pointer hover:bg-hover focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent"
                 >
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
                     {client.clientId}
                     {client.dynamicallyRegistered && (
-                      <span className="ml-2 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
-                        Registered
+                      <span className="ms-2 inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
+                        {t('list.registered')}
                       </span>
                     )}
                   </td>
@@ -106,7 +110,11 @@ export default function ClientListPage() {
                           : 'bg-info-soft text-info-fg'
                       }`}
                     >
-                      {client.clientType}
+                      {client.clientType === 'CONFIDENTIAL'
+                        ? t('clientType.confidential')
+                        : client.clientType === 'PUBLIC'
+                          ? t('clientType.public')
+                          : client.clientType}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -117,18 +125,19 @@ export default function ClientListPage() {
                           : 'bg-sunken text-muted'
                       }`}
                     >
-                      {client.enabled ? 'Yes' : 'No'}
+                      {client.enabled ? t('common:status.yes') : t('common:status.no')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(client.createdAt).toLocaleDateString()}
+                    {format.date(client.createdAt)}
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
                 <td colSpan={5} className="px-6 py-8 text-center text-sm text-subtle">
-                  No clients found in this realm.
+                  {t('list.empty')}
+
                 </td>
               </tr>
             )}

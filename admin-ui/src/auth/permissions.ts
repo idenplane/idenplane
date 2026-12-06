@@ -4,6 +4,7 @@
  * hide or disable what would be refused: the server decides every request.
  */
 import type { AdminMe, AdminRole } from '../api/adminAccess';
+import { translate } from '../i18n/core';
 
 export const MASTER_REALM = 'master';
 
@@ -63,12 +64,13 @@ export function permissionsFrom(me: AdminMe): AdminPermissions {
 
 /** A short label for the signed-in admin's strongest role. */
 export function roleLabel(p: AdminPermissions): string {
-  if (p.isApiKey) return 'API key';
+  // Role names are identifiers and stay in Latin script in every language.
+  if (p.isApiKey) return translate('layout', 'role.apiKey');
   if (p.roles.includes('super-admin')) return 'super-admin';
   if (p.roles.includes('realm-admin') && p.roles.includes('view-only')) {
     return 'realm-admin + view-only';
   }
   if (p.roles.includes('realm-admin')) return 'realm-admin';
   if (p.roles.includes('view-only')) return 'view-only';
-  return 'no admin role';
+  return translate('layout', 'role.none');
 }

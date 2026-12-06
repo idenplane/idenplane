@@ -11,8 +11,17 @@ import type { CustomAttribute, AttributeType } from '../../api/customAttributes'
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
 
 const ATTRIBUTE_TYPES: AttributeType[] = ['text', 'number', 'boolean', 'select', 'multi-select'];
+
+const TYPE_LABELS = {
+  text: 'types.text',
+  number: 'types.number',
+  boolean: 'types.boolean',
+  select: 'types.select',
+  'multi-select': 'types.multiSelect',
+} as const satisfies Record<AttributeType, string>;
 
 const NEEDS_OPTIONS: AttributeType[] = ['select', 'multi-select'];
 const NEEDS_LENGTH: AttributeType[] = ['text'];
@@ -109,6 +118,7 @@ function AttributeForm({
   isPending: boolean;
   error: unknown;
 }) {
+  const { t } = useT('custom-attributes');
   const set = (patch: Partial<FormState>) => onChange({ ...form, ...patch });
 
   return (
@@ -117,13 +127,13 @@ function AttributeForm({
       className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
       <h2 className="text-lg font-semibold text-fg">
-        {editingName ? 'Edit Attribute' : 'New Attribute'}
+        {editingName ? t('form.editTitle') : t('form.newTitle')}
       </h2>
 
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label htmlFor="attr-name" className="mb-1.5 block text-sm font-medium text-muted">
-            Name
+            {t('form.name')}
           </label>
           <input
             id="attr-name"
@@ -132,14 +142,15 @@ function AttributeForm({
             readOnly={editingName}
             value={form.name}
             onChange={(e) => set({ name: e.target.value })}
-            placeholder="e.g. department"
+            placeholder={t('form.namePlaceholder')}
+            dir="ltr"
             className={`w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none ${editingName ? 'bg-sunken text-subtle' : ''}`}
           />
         </div>
 
         <div>
           <label htmlFor="attr-display-name" className="mb-1.5 block text-sm font-medium text-muted">
-            Display Name
+            {t('form.displayName')}
           </label>
           <input
             id="attr-display-name"
@@ -147,7 +158,7 @@ function AttributeForm({
             required
             value={form.displayName}
             onChange={(e) => set({ displayName: e.target.value })}
-            placeholder="e.g. Department"
+            placeholder={t('form.displayNamePlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
@@ -155,7 +166,7 @@ function AttributeForm({
 
       <div>
         <label htmlFor="attr-type" className="mb-1.5 block text-sm font-medium text-muted">
-          Type
+          {t('form.type')}
         </label>
         <select
           id="attr-type"
@@ -163,9 +174,9 @@ function AttributeForm({
           onChange={(e) => set({ type: e.target.value as AttributeType })}
           className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
         >
-          {ATTRIBUTE_TYPES.map((t) => (
-            <option key={t} value={t}>
-              {t}
+          {ATTRIBUTE_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {t(TYPE_LABELS[type])}
             </option>
           ))}
         </select>
@@ -174,14 +185,14 @@ function AttributeForm({
       {NEEDS_OPTIONS.includes(form.type) && (
         <div>
           <label htmlFor="attr-options" className="mb-1.5 block text-sm font-medium text-muted">
-            Options (comma-separated)
+            {t('form.options')}
           </label>
           <textarea
             id="attr-options"
             rows={2}
             value={form.options}
             onChange={(e) => set({ options: e.target.value })}
-            placeholder="e.g. Engineering, Marketing, Sales"
+            placeholder={t('form.optionsPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
@@ -191,7 +202,7 @@ function AttributeForm({
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="attr-min-length" className="mb-1.5 block text-sm font-medium text-muted">
-              Min Length
+              {t('form.minLength')}
             </label>
             <input
               id="attr-min-length"
@@ -204,7 +215,7 @@ function AttributeForm({
           </div>
           <div>
             <label htmlFor="attr-max-length" className="mb-1.5 block text-sm font-medium text-muted">
-              Max Length
+              {t('form.maxLength')}
             </label>
             <input
               id="attr-max-length"
@@ -222,7 +233,7 @@ function AttributeForm({
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="attr-min" className="mb-1.5 block text-sm font-medium text-muted">
-              Min
+              {t('form.min')}
             </label>
             <input
               id="attr-min"
@@ -234,7 +245,7 @@ function AttributeForm({
           </div>
           <div>
             <label htmlFor="attr-max" className="mb-1.5 block text-sm font-medium text-muted">
-              Max
+              {t('form.max')}
             </label>
             <input
               id="attr-max"
@@ -255,7 +266,7 @@ function AttributeForm({
             onChange={(e) => set({ required: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
           />
-          Required
+          {t('form.required')}
         </label>
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
           <input
@@ -264,7 +275,7 @@ function AttributeForm({
             onChange={(e) => set({ showOnRegistration: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
           />
-          Show on Registration
+          {t('form.showOnRegistration')}
         </label>
         <label className="flex cursor-pointer items-center gap-2 text-sm text-muted">
           <input
@@ -273,13 +284,13 @@ function AttributeForm({
             onChange={(e) => set({ showOnProfile: e.target.checked })}
             className="rounded border-line-strong text-accent focus:ring-accent"
           />
-          Show on Profile
+          {t('form.showOnProfile')}
         </label>
       </div>
 
       {error != null && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(error, 'Failed to save attribute.')}
+          {getErrorMessage(error, t('form.saveFailed'))}
         </div>
       )}
 
@@ -289,14 +300,14 @@ function AttributeForm({
           onClick={onCancel}
           className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
         >
-          Cancel
+          {t('common:actions.cancel')}
         </button>
         <button
           type="submit"
           disabled={isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {isPending ? 'Saving...' : 'Save'}
+          {isPending ? t('common:status.saving') : t('common:actions.save')}
         </button>
       </div>
     </form>
@@ -304,6 +315,7 @@ function AttributeForm({
 }
 
 export default function CustomAttributesPage() {
+  const { t } = useT('custom-attributes');
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
@@ -358,13 +370,13 @@ export default function CustomAttributesPage() {
   }
 
   if (isLoading) {
-    return <div className="text-subtle">Loading custom attributes...</div>;
+    return <div className="text-subtle">{t('loading')}</div>;
   }
 
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load custom attributes.')}
+        {getErrorMessage(error, t('loadFailed'))}
       </div>
     );
   }
@@ -372,7 +384,7 @@ export default function CustomAttributesPage() {
   return (
     <div>
       <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Custom Attributes</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
         {canWrite && (
           <button
             onClick={() => {
@@ -382,7 +394,7 @@ export default function CustomAttributesPage() {
             }}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Add Attribute
+            {t('add')}
           </button>
         )}
       </div>
@@ -413,20 +425,20 @@ export default function CustomAttributesPage() {
 
       {!attributes || attributes.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No custom attributes defined for this realm.
+          {t('empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Required</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Registration</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Profile</th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.displayName')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.type')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.required')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.registration')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('table.profile')}</th>
+                <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -440,37 +452,37 @@ export default function CustomAttributesPage() {
                   <td className="px-6 py-4 text-sm text-muted">{attr.displayName}</td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
-                      {attr.type}
+                      {t(TYPE_LABELS[attr.type])}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     {attr.required ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">Yes</span>
+                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
                     ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">No</span>
+                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     {attr.showOnRegistration ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">Yes</span>
+                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
                     ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">No</span>
+                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     {attr.showOnProfile ? (
-                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">Yes</span>
+                      <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">{t('common:status.yes')}</span>
                     ) : (
-                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">No</span>
+                      <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">{t('common:status.no')}</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right">
+                  <td className="whitespace-nowrap px-6 py-4 text-end">
                     {canWrite && (
                       <button
                         onClick={() => startEdit(attr)}
-                        className="mr-4 text-sm font-medium text-accent hover:text-accent"
+                        className="me-4 text-sm font-medium text-accent hover:text-accent"
                       >
-                        Edit
+                        {t('common:actions.edit')}
                       </button>
                     )}
                     {canWrite && (
@@ -478,7 +490,7 @@ export default function CustomAttributesPage() {
                         onClick={() => setDeleteTarget(attr)}
                         className="text-sm font-medium text-danger hover:text-danger-fg"
                       >
-                        Delete
+                        {t('common:actions.delete')}
                       </button>
                     )}
                   </td>
@@ -491,14 +503,14 @@ export default function CustomAttributesPage() {
 
       {deleteMutation.isError && (
         <div className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(deleteMutation.error, 'Failed to delete attribute.')}
+          {getErrorMessage(deleteMutation.error, t('deleteFailed'))}
         </div>
       )}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Delete Custom Attribute"
-        message={`Are you sure you want to delete "${deleteTarget?.displayName}"? This will remove the attribute definition from the realm.`}
+        title={t('delete.title')}
+        message={t('delete.message', { name: deleteTarget?.displayName ?? '' })}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}
       />

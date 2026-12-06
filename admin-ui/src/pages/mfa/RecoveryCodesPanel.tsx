@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Alert, Button, Icons } from '../../components/ui';
+import { useT } from '../../i18n';
 
 /**
  * New recovery codes, shown once. The admin copies or downloads them and
@@ -12,8 +13,9 @@ export default function RecoveryCodesPanel({
   codes: string[];
   onDone: () => void;
 }) {
+  const { t } = useT('mfa');
   const [copied, setCopied] = useState(false);
-  const text = `Idenplane admin console recovery codes\nEach code works once.\n\n${codes.join('\n')}\n`;
+  const text = `${t('codes.fileTitle')}\n${t('codes.fileNote')}\n\n${codes.join('\n')}\n`;
 
   async function copy() {
     try {
@@ -39,12 +41,10 @@ export default function RecoveryCodesPanel({
       className="rounded-xl border border-warning/40 bg-warning-soft p-5"
     >
       <h2 id="recovery-codes-title" className="text-base font-semibold text-fg">
-        Save your recovery codes
+        {t('codes.title')}
       </h2>
       <p className="mt-1 text-sm text-muted">
-        If you lose your authenticator and passkeys, a recovery code signs you in instead. Each
-        code works once. They are shown only now: store them somewhere safe, such as a password
-        manager.
+        {t('codes.intro')}
       </p>
       <ol
         className="mt-4 grid grid-cols-1 gap-2 font-mono text-[13px] text-fg sm:grid-cols-2"
@@ -58,18 +58,18 @@ export default function RecoveryCodesPanel({
       </ol>
       {copied && (
         <Alert variant="success" className="mt-3">
-          Copied to the clipboard.
+          {t('codes.copied')}
         </Alert>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" icon={Icons.Copy} onClick={() => void copy()}>
-          Copy
+          {t('common:actions.copy')}
         </Button>
         <Button size="sm" variant="secondary" icon={Icons.Download} onClick={download}>
-          Download
+          {t('codes.download')}
         </Button>
         <Button size="sm" onClick={onDone}>
-          I have saved them
+          {t('codes.saved')}
         </Button>
       </div>
     </section>

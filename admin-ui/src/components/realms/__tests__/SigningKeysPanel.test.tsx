@@ -6,6 +6,7 @@ import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
 import { makeRealm } from '../../../test/mocks/data';
 import SigningKeysPanel from '../SigningKeysPanel';
+import { formatDateTime } from '../../../i18n';
 
 const current = { kid: 'kid-new', algorithm: 'RS256', createdAt: '2026-11-28T10:00:00.000Z', current: true };
 const previous = { kid: 'kid-old', algorithm: 'RS256', createdAt: '2026-11-01T10:00:00.000Z', current: false };
@@ -42,9 +43,9 @@ describe('SigningKeysPanel', () => {
       ),
     );
     render(<SigningKeysPanel realm={makeRealm({ name: 'acme' })} />);
-    expect(await screen.findByText(`Next, signs from ${new Date(next.activatesAt).toLocaleString()}`)).toBeInTheDocument();
+    expect(await screen.findByText(`Next, signs from ${formatDateTime(next.activatesAt)}`)).toBeInTheDocument();
     expect(
-      screen.getByText(`Previous, accepted until ${new Date('2026-12-29T10:00:00.000Z').toLocaleString()}`),
+      screen.getByText(`Previous, accepted until ${formatDateTime('2026-12-29T10:00:00.000Z')}`),
     ).toBeInTheDocument();
     // The rotation schedule is on the same tab.
     expect(screen.getByRole('button', { name: 'Save rotation settings' })).toBeInTheDocument();
