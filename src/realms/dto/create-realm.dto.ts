@@ -28,6 +28,10 @@ import { SmsProviderType } from '../../sms/dto/sms-config.dto.js';
 import { RealmSmsProviderConfigDto } from './sms-config.dto.js';
 import { CAPTCHA_PROVIDERS } from '../../captcha/captcha-config.js';
 import {
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../../crypto/signing-algorithms.js';
+import {
   PAR_DEFAULT_LIFESPAN,
   PAR_MAX_LIFESPAN,
   PAR_MIN_LIFESPAN,
@@ -945,6 +949,16 @@ export class CreateRealmDto {
   @Min(0)
   @Max(MAX_RETAIN_DAYS)
   signingKeyRetainDays?: number;
+
+  @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    default: 'RS256',
+    description:
+      "The JWS algorithm of the realm's tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  defaultSigningAlg?: SigningAlgorithm;
 
   // Dynamic client registration (client-registration/)
   @ApiPropertyOptional({

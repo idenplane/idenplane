@@ -32,6 +32,10 @@ import {
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
 import { isClientBaseUrl } from '../client-base-url.js';
 import {
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../../crypto/signing-algorithms.js';
+import {
   POLICY_ENFORCEMENT_MODES,
   type PolicyEnforcementModeValue,
 } from '../../authorization/policy-enforcement.js';
@@ -206,6 +210,26 @@ export class CreateClientDto {
   @NotNullIfPresent()
   @IsBoolean()
   backchannelLogoutSessionRequired?: boolean;
+
+  @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    nullable: true,
+    description:
+      "The JWS algorithm of the client's ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  idTokenSignedResponseAlg?: SigningAlgorithm | null;
+
+  @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    nullable: true,
+    description:
+      "The JWS algorithm of the client's access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  accessTokenSignedResponseAlg?: SigningAlgorithm | null;
 
   @ApiPropertyOptional({
     description:

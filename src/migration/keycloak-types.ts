@@ -186,6 +186,8 @@ export interface KeycloakRealmExport {
   enabled?: boolean;
   registrationAllowed?: boolean;
   accessTokenLifespan?: number;
+  /** The algorithm of the realm's tokens, e.g. RS256, ES256, EdDSA, PS256. */
+  defaultSignatureAlgorithm?: string;
   ssoSessionMaxLifespan?: number;
   ssoSessionIdleTimeout?: number;
   /** Whether the login page offers "remember me". */

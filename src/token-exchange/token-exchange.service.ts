@@ -271,7 +271,13 @@ export class TokenExchangeService {
       ...cnf,
     };
 
-    const key = await this.lookups.activeSigningKey(realm.id);
+    // The algorithm the requesting client chose for its access tokens, or
+    // the realm's default.
+    const key = await this.lookups.tokenSigningKey(
+      realm,
+      client.accessTokenSignedResponseAlg,
+      client.clientId,
+    );
     if (!key) throw new Error('No active signing key found for realm');
     const accessToken = await this.jwkService.signJwt(
       payload,

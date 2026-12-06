@@ -1,6 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { JwkService } from '../crypto/jwk.service.js';
+import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import {
+  keycloakClientSigningAlgorithms,
+  keycloakSigningAlgorithms,
+} from './keycloak-signing-algorithms.js';
 import type {
   KeycloakRealmExport,
   KeycloakIdentityProviderMapper,
@@ -185,6 +191,9 @@ export class KeycloakImporterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    // Optional so the importer also works where JwkService is not provided
+    // (unit tests); it has no dependencies of its own.
+    @Optional() private readonly jwk: JwkService = new JwkService(),
   ) {}
 
   async importRealm(
@@ -382,9 +391,27 @@ export class KeycloakImporterService {
       for (const message of secondFactors.warnings) {
         report.warnings.push({ entity: 'realm', message });
       }
+      // Keycloak's keys stay with Keycloak: the realm gets new ones, of
+      // RS256 and of every algorithm the realm and its clients sign with.
+      const signing = keycloakSigningAlgorithms(data);
+      for (const message of signing.warnings) {
+        report.warnings.push({ entity: 'realm', message });
+      }
+      const keyPairs = [];
+      for (const algorithm of signing.algorithms) {
+        keyPairs.push(await this.jwk.generateKeyPair(algorithm));
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
+          ...(signing.defaultSigningAlg
+            ? { defaultSigningAlg: signing.defaultSigningAlg }
+            : {}),
+          signingKeys: {
+            create: keyPairs.map((keyPair) =>
+              signingKeySecrets.createData(this.crypto, keyPair),
+            ),
+          },
           ...registration.settings,
           // WebAuthn and email codes as second factors, from the browser
           // flow; off where Keycloak has no equivalent, as in a realm that
@@ -845,6 +872,21 @@ export class KeycloakImporterService {
     tx?: PrismaTx,
   ): Promise<void> {
     const db = tx ?? this.prisma;
+    // The algorithms the realm has keys of: a client keeps its algorithm
+    // only then (a realm that existed before the import may lack one).
+    let realmAlgorithms: Set<string> | undefined;
+    const signsWith = async (alg: string): Promise<boolean> => {
+      if (dryRun) return true;
+      realmAlgorithms ??= new Set(
+        (
+          await db.realmSigningKey.findMany({
+            where: { realmId, active: true },
+            select: { algorithm: true },
+          })
+        ).map((k) => k.algorithm),
+      );
+      return realmAlgorithms.has(alg);
+    };
     for (const client of data.clients ?? []) {
       if (this.isKeycloakBuiltinClient(client.clientId)) continue;
       if (client.protocol === 'saml') {
@@ -879,6 +921,26 @@ export class KeycloakImporterService {
         const exchange = keycloakTokenExchange(client);
         if (exchange.warning) {
           report.warnings.push({ entity: 'client', message: exchange.warning });
+        }
+        const signing = keycloakClientSigningAlgorithms(client);
+        for (const message of signing.warnings) {
+          report.warnings.push({ entity: 'client', message });
+        }
+        const algorithms: Record<string, string> = {};
+        for (const field of [
+          'idTokenSignedResponseAlg',
+          'accessTokenSignedResponseAlg',
+        ] as const) {
+          const alg = signing[field];
+          if (!alg) continue;
+          if (await signsWith(alg)) {
+            algorithms[field] = alg;
+          } else {
+            report.warnings.push({
+              entity: 'client',
+              message: `Client '${client.clientId}' signs with ${alg}, but the realm has no ${alg} key: the realm's default is used. Add a ${alg} key and set ${field} on the client.`,
+            });
+          }
         }
         if (!dryRun) {
           const grantTypes = [
@@ -917,6 +979,7 @@ export class KeycloakImporterService {
                 client.attributes?.['require.pushed.authorization.requests'] ===
                 'true',
               baseUrl: keycloakHomeUrl(client),
+              ...algorithms,
               ...(auth.tokenEndpointAuthMethod
                 ? {
                     tokenEndpointAuthMethod: auth.tokenEndpointAuthMethod,

@@ -15,7 +15,7 @@ import {
 describe('RealmImportService', () => {
   let service: RealmImportService;
   let prisma: MockPrismaService;
-  let jwkService: { generateRsaKeyPair: jest.Mock };
+  let jwkService: { generateRsaKeyPair: jest.Mock; generateKeyPair: jest.Mock };
   let cache: {
     invalidateRealmCache: jest.Mock;
     invalidateCorsOrigins: jest.Mock;
@@ -103,7 +103,10 @@ describe('RealmImportService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    jwkService = { generateRsaKeyPair: jest.fn().mockResolvedValue(keyPair) };
+    jwkService = {
+      generateRsaKeyPair: jest.fn().mockResolvedValue(keyPair),
+      generateKeyPair: jest.fn().mockResolvedValue(keyPair),
+    };
     cache = {
       invalidateRealmCache: jest.fn().mockResolvedValue(undefined),
       invalidateCorsOrigins: jest.fn().mockResolvedValue(undefined),

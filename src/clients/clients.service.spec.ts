@@ -124,6 +124,37 @@ describe('ClientsService', () => {
   });
 
   describe('create', () => {
+    it('takes a token signing algorithm the realm has a key of, and refuses one it has not', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue(mockClient);
+      (prisma.realmSigningKey as any).count = jest
+        .fn()
+        .mockImplementation(async ({ where }: any) =>
+          where.algorithm === 'ES256' ? 1 : 0,
+        );
+      await expect(
+        service.create(mockRealm, {
+          clientId: 'ed',
+          idTokenSignedResponseAlg: 'EdDSA',
+        }),
+      ).rejects.toThrow(/no active EdDSA signing key/);
+      expect(prisma.client.create).not.toHaveBeenCalled();
+
+      await service.create(mockRealm, {
+        clientId: 'ec',
+        idTokenSignedResponseAlg: 'ES256',
+        accessTokenSignedResponseAlg: 'RS256',
+      });
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            idTokenSignedResponseAlg: 'ES256',
+            accessTokenSignedResponseAlg: 'RS256',
+          }),
+        }),
+      );
+    });
+
     it('refuses a wildcard redirect URI unless the client opts in', async () => {
       prisma.client.findUnique.mockResolvedValue(null);
       prisma.client.create.mockResolvedValue(mockClient);

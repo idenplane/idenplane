@@ -22,6 +22,8 @@ import {
   type ValidatedRegistration,
 } from './client-registration-policy.js';
 import { InitialAccessTokensService } from './initial-access-tokens.service.js';
+import { signingAlgorithmProblem } from '../realms/signing-algorithm-settings.js';
+import { tokenSigningAlgorithm } from '../crypto/signing-algorithms.js';
 
 /** Who an admin event of a registration names as its actor. */
 const REGISTRATION_ACTOR = 'client-registration';
@@ -61,6 +63,7 @@ const INFO_SELECT = {
   postLogoutRedirectUris: true,
   grantTypes: true,
   tokenEndpointAuthMethod: true,
+  idTokenSignedResponseAlg: true,
   jwks: true,
   jwksUri: true,
   requirePushedAuthorizationRequests: true,
@@ -141,6 +144,7 @@ export class ClientRegistrationService {
         // A registered client is not vetted by an admin: its users decide.
         requireConsent: true,
         tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
+        idTokenSignedResponseAlg: registration.idTokenSignedResponseAlg,
         jwks: registration.jwks,
         jwksUri: registration.jwksUri,
         requirePushedAuthorizationRequests:
@@ -265,6 +269,7 @@ export class ClientRegistrationService {
         postLogoutRedirectUris: registration.postLogoutRedirectUris,
         grantTypes: registration.grantTypes,
         tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
+        idTokenSignedResponseAlg: registration.idTokenSignedResponseAlg,
         jwks: registration.jwks,
         jwksUri: registration.jwksUri,
         requirePushedAuthorizationRequests:
@@ -436,6 +441,15 @@ export class ClientRegistrationService {
       new Set(realmScopes.map((s) => s.name)),
     );
     if (registration.jwksUri) await this.checkJwksUri(registration.jwksUri);
+    const algProblem = await signingAlgorithmProblem(
+      this.prisma,
+      realm.id,
+      'id_token_signed_response_alg',
+      registration.idTokenSignedResponseAlg,
+    );
+    if (algProblem) {
+      throw new RegistrationError('invalid_client_metadata', algProblem);
+    }
     return registration;
   }
 
@@ -533,6 +547,12 @@ export class ClientRegistrationService {
       token_endpoint_auth_method:
         client.tokenEndpointAuthMethod ??
         (client.clientType === 'PUBLIC' ? 'none' : 'client_secret_basic'),
+      // A client registered before 0.29.0 has none stored: the realm's
+      // default signs its ID tokens.
+      id_token_signed_response_alg: tokenSigningAlgorithm(
+        realm,
+        client.idTokenSignedResponseAlg,
+      ),
       ...(client.jwks ? { jwks: client.jwks } : {}),
       ...(client.jwksUri ? { jwks_uri: client.jwksUri } : {}),
       require_pushed_authorization_requests:

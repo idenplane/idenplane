@@ -23,7 +23,19 @@ import { Alert } from '../../components/ui';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 import TokenExchangePanel from './TokenExchangePanel';
-import type { PolicyEnforcementMode } from '../../types';
+import {
+  SIGNING_ALGORITHMS,
+  type PolicyEnforcementMode,
+  type SigningAlgorithm,
+} from '../../types';
+
+/** The server's explanation of a refused update, if it gave one. */
+function serverMessage(err: unknown): string | null {
+  const m = (err as { response?: { data?: { message?: string | string[] } } })
+    ?.response?.data?.message;
+  if (!m) return null;
+  return Array.isArray(m) ? m.join(', ') : m;
+}
 
 export default function ClientDetailPage() {
   const canWrite = useCanWriteRealm();
@@ -79,6 +91,8 @@ export default function ClientDetailPage() {
     enabled: true,
     backchannelLogoutUri: '',
     backchannelLogoutSessionRequired: true,
+    idTokenSignedResponseAlg: '' as SigningAlgorithm | '',
+    accessTokenSignedResponseAlg: '' as SigningAlgorithm | '',
     allowInsecureWildcardRedirectUris: false,
     resourceIdentifier: '',
     baseUrl: '',
@@ -103,6 +117,8 @@ export default function ClientDetailPage() {
       backchannelLogoutUri: client.backchannelLogoutUri || '',
       backchannelLogoutSessionRequired:
         client.backchannelLogoutSessionRequired ?? true,
+      idTokenSignedResponseAlg: client.idTokenSignedResponseAlg ?? '',
+      accessTokenSignedResponseAlg: client.accessTokenSignedResponseAlg ?? '',
       allowInsecureWildcardRedirectUris:
         client.allowInsecureWildcardRedirectUris ?? false,
       resourceIdentifier: client.resourceIdentifier || '',
@@ -145,6 +161,14 @@ export default function ClientDetailPage() {
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
+        // Sent only when changed (the server refuses an algorithm the realm
+        // has no key for); empty means the realm default (null).
+        ...((client?.idTokenSignedResponseAlg ?? '') !== form.idTokenSignedResponseAlg
+          ? { idTokenSignedResponseAlg: form.idTokenSignedResponseAlg || null }
+          : {}),
+        ...((client?.accessTokenSignedResponseAlg ?? '') !== form.accessTokenSignedResponseAlg
+          ? { accessTokenSignedResponseAlg: form.accessTokenSignedResponseAlg || null }
+          : {}),
         // Empty clears it: the client is then no longer a resource server.
         resourceIdentifier: form.resourceIdentifier.trim() || null,
         baseUrl: form.baseUrl.trim() || null,
@@ -595,6 +619,53 @@ export default function ClientDetailPage() {
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
+            Token Signing
+          </h3>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {(
+              [
+                ['idTokenSignedResponseAlg', 'ID token signing algorithm'],
+                ['accessTokenSignedResponseAlg', 'Access token signing algorithm'],
+              ] as const
+            ).map(([field, label]) => (
+              <div key={field}>
+                <label
+                  htmlFor={`field-client-${field}`}
+                  className="mb-1.5 block text-sm font-medium text-muted"
+                >
+                  {label}
+                </label>
+                <select
+                  id={`field-client-${field}`}
+                  value={form[field]}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      [field]: e.target.value as SigningAlgorithm | '',
+                    })
+                  }
+                  className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+                >
+                  <option value="">Realm default</option>
+                  {SIGNING_ALGORITHMS.map((alg) => (
+                    <option key={alg} value={alg}>
+                      {alg}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            The ID token algorithm also signs this client&apos;s logout tokens
+            (id_token_signed_response_alg in dynamic registration). The realm
+            needs an active key of the algorithm (Signing keys tab). RS256 works
+            with every client library; EdDSA is not supported by some.
+          </p>
+        </div>
+
+        <div className="border-t border-line pt-4">
+          <h3 className="mb-3 text-sm font-semibold text-fg">
             Backchannel Logout
           </h3>
           <div>
@@ -649,6 +720,9 @@ export default function ClientDetailPage() {
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
             Failed to update client.
+            {serverMessage(updateMutation.error)
+              ? ` ${serverMessage(updateMutation.error)}`
+              : ''}
           </div>
         )}
 

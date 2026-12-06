@@ -49,7 +49,8 @@ const (
 const maxJWKSBody = 1 << 20
 
 // DefaultAlgorithms are the JWS algorithms a Verifier accepts unless
-// WithAlgorithms narrows them. Idenplane signs with RS256. Only asymmetric
+// WithAlgorithms narrows them. Idenplane signs with RS256 by default, and with
+// ES256 or EdDSA (Ed25519) where a realm or client chooses them. Only asymmetric
 // algorithms are supported: "none" and the HMAC family (HS256, ...) are never
 // accepted, whatever the token header says, because a verifier that accepts
 // them can be handed a token "signed" with the public key.

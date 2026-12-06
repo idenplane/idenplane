@@ -109,7 +109,8 @@ export class ImpersonationService {
       },
     });
 
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    // No client: the realm's default algorithm.
+    const signingKey = await this.getSigningKey(realm);
 
     // Build access token payload with impersonation claims (RFC 8693 act claim)
     const accessTokenPayload: JWTPayload = {
@@ -254,8 +255,8 @@ export class ImpersonationService {
 
   // ─── Private helpers ────────────────────────────────────
 
-  private async getActiveSigningKey(realmId: string) {
-    const key = await this.lookups.activeSigningKey(realmId);
+  private async getSigningKey(realm: Realm) {
+    const key = await this.lookups.tokenSigningKey(realm);
     if (!key) {
       throw new Error('No active signing key found for realm');
     }

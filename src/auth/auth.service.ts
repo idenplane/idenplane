@@ -940,7 +940,11 @@ export class AuthService {
 
     // Fallback: basic client_credentials token without user context. The
     // scope is validated like any other grant's, never copied as sent.
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client.accessTokenSignedResponseAlg,
+      client.clientId,
+    );
     const grantedScope = this.scopesService.toString(
       await this.grantedScopes(realm, client_id, scope, false),
     );
@@ -1012,7 +1016,11 @@ export class AuthService {
       body,
       ip,
     );
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client.accessTokenSignedResponseAlg,
+      client.clientId,
+    );
     const grantedScope = decision.scopes.join(' ');
     const accessToken = await this.jwkService.signJwt(
       {
@@ -1184,7 +1192,8 @@ export class AuthService {
     }
 
     const subject = serviceAccountSubject(apiKey.serviceAccountId);
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    // No client: the realm's default algorithm.
+    const signingKey = await this.getSigningKey(realm);
     const accessToken = await this.jwkService.signJwt(
       {
         iss: this.getIssuer(realm),
@@ -2198,8 +2207,10 @@ export class AuthService {
     // issues tokens for a user (refresh included, so a policy change takes
     // effect at the next refresh). A service account's session-less token
     // is not for a user and is not checked.
+    // The client's row (cached): its authorization policy and the
+    // algorithms it chose for its tokens.
+    const client = await this.lookups.client(realm.id, clientId);
     if (session !== null && this.clientAccess) {
-      const client = await this.lookups.client(realm.id, clientId);
       const access = client
         ? await this.clientAccess.check(realm, client, user.id, 'token')
         : null;
@@ -2216,7 +2227,11 @@ export class AuthService {
     const resources = options.resources ?? [];
     const sessionId =
       typeof session === 'string' ? session : (session?.id ?? null);
-    const signingKey = await this.getActiveSigningKey(realm.id);
+    const signingKey = await this.getSigningKey(
+      realm,
+      client?.accessTokenSignedResponseAlg,
+      clientId,
+    );
 
     const effectiveScopes = await this.grantedScopes(
       realm,
@@ -2225,6 +2240,15 @@ export class AuthService {
       offlineAccess,
     );
     const validatedScope = this.scopesService.toString(effectiveScopes);
+    // The ID token's key, resolved before anything is written: a missing key
+    // fails the request (server_error) rather than leave a session behind.
+    const idTokenSigningKey = this.scopesService.hasOpenidScope(effectiveScopes)
+      ? await this.getSigningKey(
+          realm,
+          client?.idTokenSignedResponseAlg,
+          clientId,
+        )
+      : null;
 
     // Resolve scope-filtered user claims
     const allowedClaims =
@@ -2445,7 +2469,7 @@ export class AuthService {
 
     // Build ID token if openid scope is present
     let idToken: string | undefined;
-    if (this.scopesService.hasOpenidScope(effectiveScopes)) {
+    if (idTokenSigningKey) {
       idToken = await this.buildIdToken({
         realm,
         user,
@@ -2455,7 +2479,8 @@ export class AuthService {
         accessToken,
         nonce,
         authTime,
-        signingKey,
+        // OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg.
+        signingKey: idTokenSigningKey,
         acr,
         amr,
         code,
@@ -2492,7 +2517,7 @@ export class AuthService {
     accessToken: string;
     nonce?: string;
     authTime?: Date;
-    signingKey: { privateKey: string; kid: string };
+    signingKey: { privateKey: string; kid: string; algorithm: string };
     acr?: string;
     amr?: string[];
     code?: string;
@@ -2524,14 +2549,23 @@ export class AuthService {
       azp: params.clientId,
       typ: 'ID',
       sid: params.sessionId,
-      at_hash: this.jwkService.computeAtHash(params.accessToken),
+      // Hashed with the hash of the ID token's own algorithm (§3.3.2.11).
+      at_hash: this.jwkService.computeAtHash(
+        params.accessToken,
+        params.signingKey.algorithm,
+      ),
       auth_time: params.authTime
         ? Math.floor(params.authTime.getTime() / 1000)
         : Math.floor(Date.now() / 1000),
       acr: resolvedAcr,
       ...(params.amr && params.amr.length > 0 ? { amr: params.amr } : {}),
       ...(params.code
-        ? { c_hash: this.jwkService.computeChash(params.code) }
+        ? {
+            c_hash: this.jwkService.computeChash(
+              params.code,
+              params.signingKey.algorithm,
+            ),
+          }
         : {}),
     };
 
@@ -2549,8 +2583,16 @@ export class AuthService {
     );
   }
 
-  private async getActiveSigningKey(realmId: string) {
-    const key = await this.lookups.activeSigningKey(realmId);
+  /**
+   * The key a token is signed with: the current key of the algorithm the
+   * client chose for this kind of token, or of the realm's default.
+   */
+  private async getSigningKey(
+    realm: Realm,
+    chosen?: string | null,
+    clientId?: string | null,
+  ) {
+    const key = await this.lookups.tokenSigningKey(realm, chosen, clientId);
     if (!key) {
       throw new Error('No active signing key found for realm');
     }

@@ -15,6 +15,11 @@ import {
   isValidClientScopeName,
   splitScopes,
 } from '../scopes/scope-names.js';
+import {
+  isSigningAlgorithm,
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../crypto/signing-algorithms.js';
 
 /**
  * The grant types a realm's policy may let registered clients use. Never
@@ -106,6 +111,8 @@ export interface ValidatedRegistration {
   grantTypes: string[];
   responseTypes: string[];
   tokenEndpointAuthMethod: RegistrationAuthMethod;
+  /** id_token_signed_response_alg; RS256 when left out (OIDC DCR 1.0 §2). */
+  idTokenSignedResponseAlg: SigningAlgorithm;
   jwks: Record<string, unknown> | null;
   jwksUri: string | null;
   /** The realm client scopes (not built-in) the client is given. */
@@ -295,6 +302,9 @@ function redirectList(
  *   which needs one of them.
  * - `scope`: the built-in OpenID Connect scopes, and the realm client scopes
  *   the policy lists; `realmScopes` are the names that exist in the realm.
+ * - `id_token_signed_response_alg` (OpenID Connect Dynamic Client
+ *   Registration 1.0 §2; default RS256): an algorithm Idenplane signs with.
+ *   Whether the realm has a key of it is the service's check.
  */
 export function validateRegistration(
   body: unknown,
@@ -380,6 +390,16 @@ export function validateRegistration(
   if (keyProblem) throw metadataError(keyProblem);
   if (typeof jwksUriValue === 'string' && !jwksUriValue.startsWith('https:')) {
     throw metadataError('jwks_uri must be an https URL');
+  }
+
+  // ID token signing algorithm. "none" is never accepted: Idenplane's ID
+  // tokens are always signed (§2 allows none only without the code flow's
+  // other protections, and only if the OP supports it).
+  const idTokenAlg = b['id_token_signed_response_alg'] ?? 'RS256';
+  if (!isSigningAlgorithm(idTokenAlg)) {
+    throw metadataError(
+      `id_token_signed_response_alg ${JSON.stringify(idTokenAlg)} is not supported; supported: ${SIGNING_ALGORITHMS.join(', ')}`,
+    );
   }
 
   // Redirect URIs.
@@ -468,6 +488,7 @@ export function validateRegistration(
     grantTypes,
     responseTypes,
     tokenEndpointAuthMethod: method as RegistrationAuthMethod,
+    idTokenSignedResponseAlg: idTokenAlg,
     jwks: jwksValue as Record<string, unknown> | null,
     jwksUri: jwksUriValue as string | null,
     clientScopes,
