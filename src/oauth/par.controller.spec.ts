@@ -106,12 +106,12 @@ describe('PushedAuthorizationController', () => {
     );
   });
 
-  it('answers invalid_client as JSON, with WWW-Authenticate', async () => {
+  it('answers invalid_client as JSON, with WWW-Authenticate for Basic', async () => {
     authenticator.authenticate.mockRejectedValue(
       new ClientAuthError('invalid_secret'),
     );
 
-    await push(body);
+    await push(body, { authorization: 'Basic eDp5' });
 
     expect(res.status).toHaveBeenCalledWith(401);
     expect(res.json).toHaveBeenCalledWith(
@@ -122,6 +122,23 @@ describe('PushedAuthorizationController', () => {
       'Basic realm="acme", error="invalid_client"',
     );
     expect(par.push).not.toHaveBeenCalled();
+  });
+
+  it('answers invalid_client without a Basic challenge to credentials in the body', async () => {
+    authenticator.authenticate.mockRejectedValue(
+      new ClientAuthError('invalid_secret'),
+    );
+
+    await push(body);
+
+    expect(res.status).toHaveBeenCalledWith(401);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ error: 'invalid_client' }),
+    );
+    expect(res.set).not.toHaveBeenCalledWith(
+      'WWW-Authenticate',
+      expect.anything(),
+    );
   });
 
   it.each([

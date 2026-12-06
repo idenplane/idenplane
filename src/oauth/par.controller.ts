@@ -92,8 +92,10 @@ export class PushedAuthorizationController {
       return await this.pushRequest(realm, body ?? {}, req);
     } catch (err) {
       if (err instanceof OAuthTokenError) {
-        if (err.code === 'invalid_client') {
-          // RFC 6749 §5.2, as at the token endpoint.
+        if (err.code === 'invalid_client' && usedBasicAuth(req)) {
+          // RFC 6749 §5.2: the challenge answers a client that sent its
+          // credentials in the Authorization header; a client that sent them
+          // in the body (or a signed assertion) gets no Basic challenge.
           res.set(
             'WWW-Authenticate',
             `Basic realm="${realm.name}", error="invalid_client"`,
@@ -179,4 +181,10 @@ export class PushedAuthorizationController {
 
     return this.par.push(realm, auth.clientId, params);
   }
+}
+
+/** Whether the request carries HTTP Basic credentials. */
+function usedBasicAuth(req: Request): boolean {
+  const header = req.headers?.authorization;
+  return typeof header === 'string' && /^basic\s/i.test(header);
 }

@@ -332,7 +332,23 @@ describe('Pushed authorization requests (e2e)', () => {
     expect(wrongSecret.status).toBe(401);
     expect(wrongSecret.headers['content-type']).toContain('application/json');
     expect(wrongSecret.body.error).toBe('invalid_client');
-    expect(wrongSecret.headers['www-authenticate']).toContain(
+    // Credentials in the body get no Basic challenge; the header gets one.
+    expect(wrongSecret.headers['www-authenticate']).toBeUndefined();
+    const {
+      client_id: basicId,
+      client_secret: basicSecret,
+      ...rest
+    } = confidential({
+      client_secret: 'nope',
+    });
+    const wrongBasic = await request(app.getHttpServer())
+      .post(parUrl)
+      .auth(basicId, basicSecret)
+      .type('form')
+      .send(rest);
+    expect(wrongBasic.status).toBe(401);
+    expect(wrongBasic.body.error).toBe('invalid_client');
+    expect(wrongBasic.headers['www-authenticate']).toContain(
       'error="invalid_client"',
     );
 
