@@ -2,7 +2,16 @@ import { describe, it, expect } from 'vitest';
 import { screen } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router';
 import { render } from '@testing-library/react';
+import { readFileSync } from 'fs';
+import path from 'path';
+import { fileURLToPath } from 'url';
 import Breadcrumbs from '../Breadcrumbs';
+
+// Every route of the console shell, read from App.tsx.
+const appSrc = readFileSync(path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../App.tsx'), 'utf-8');
+const SHELL_ROUTES = [...appSrc.matchAll(/path="(\/console\/[^"]+)"/g)]
+  .map((m) => m[1])
+  .filter((p) => !/^\/console\/(login|setup|register)\b/.test(p));
 
 function renderAt(path: string, routePattern = path) {
   return render(
@@ -84,5 +93,15 @@ describe('Breadcrumbs', () => {
     renderAt('/console/realms');
     const homeLink = screen.getByRole('link', { name: 'Home' });
     expect(homeLink).toHaveAttribute('href', '/console');
+  });
+
+  it.each(SHELL_ROUTES)('labels every fixed part of %s', (routePattern) => {
+    const url = routePattern.replace(/:\w+/g, 'x');
+    const { unmount } = renderAt(url, routePattern);
+    // A part without a label would show as its raw URL segment (`proxy-applications`).
+    for (const segment of url.split('/').filter((s) => s && s !== 'console' && s !== 'x')) {
+      expect(screen.queryByText(segment, { exact: true }), segment).not.toBeInTheDocument();
+    }
+    unmount();
   });
 });
