@@ -21,6 +21,10 @@ import { SUPPORTED_SCOPES } from '../scopes/scopes.constants.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
 import { realmAcceptedLocales } from '../theme/i18n.service.js';
 import {
+  DEFAULT_SIGNING_ALGORITHM,
+  sortedAlgorithms,
+} from '../crypto/signing-algorithms.js';
+import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
@@ -123,7 +127,10 @@ export class WellKnownController {
       // The same list a client's grantTypes is validated against.
       grant_types_supported: [...SUPPORTED_GRANT_TYPES],
       subject_types_supported: ['public'],
-      id_token_signing_alg_values_supported: ['RS256'],
+      // The algorithms the realm signs with: those of its active keys, RS256
+      // first (OIDC Discovery 1.0 §3: RS256 MUST be included).
+      id_token_signing_alg_values_supported:
+        await this.signingAlgorithms(realm),
       // Only names the admin API accepts today: a name stored before the
       // rule existed is never echoed in this public document.
       scopes_supported: scopesSupported.filter(isValidClientScopeName),
@@ -178,6 +185,17 @@ export class WellKnownController {
     };
   }
 
+  /** The algorithms of the realm's active keys, RS256 first. */
+  private async signingAlgorithms(realm: Realm): Promise<string[]> {
+    const keys = await this.prisma.realmSigningKey.findMany({
+      where: { realmId: realm.id, active: true },
+      select: { algorithm: true },
+      distinct: ['algorithm'],
+    });
+    const algorithms = sortedAlgorithms(keys.map((k) => k.algorithm));
+    return algorithms.length > 0 ? algorithms : [DEFAULT_SIGNING_ALGORITHM];
+  }
+
   @Get('protocol/openid-connect/certs')
   @ApiOperation({ summary: 'JSON Web Key Set (JWKS)' })
   @ApiResponse({ status: 200, description: 'JSON Web Key Set' })
@@ -197,8 +215,19 @@ export class WellKnownController {
       orderBy: PUBLISHED_KEY_ORDER,
     });
 
+    // The realm default's current key leads, so a client that takes the
+    // first key (against RFC 7517 §5) still gets the one that signs its
+    // tokens; the order is otherwise kept (stable sort).
+    const preferred = realm.defaultSigningAlg ?? DEFAULT_SIGNING_ALGORITHM;
+    const ordered = [...keys].sort(
+      (a, b) =>
+        Number(b.active && b.algorithm === preferred) -
+        Number(a.active && a.algorithm === preferred),
+    );
     const jwks = await Promise.all(
-      keys.map((key) => this.jwkService.publicKeyToJwk(key.publicKey, key.kid)),
+      ordered.map((key) =>
+        this.jwkService.publicKeyToJwk(key.publicKey, key.kid),
+      ),
     );
 
     const result = { keys: jwks };

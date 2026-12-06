@@ -71,7 +71,7 @@ describe('NhiTokenService', () => {
   };
   let crypto: { verifySecret: jest.Mock };
   let jwk: { signJwt: jest.Mock };
-  let lookups: { client: jest.Mock; activeSigningKey: jest.Mock };
+  let lookups: { client: jest.Mock; tokenSigningKey: jest.Mock };
   let events: { recordLoginEvent: jest.Mock };
   let audit: { recordAudit: jest.Mock };
   let replay: { claimForNhiIdentity: jest.Mock };
@@ -114,7 +114,7 @@ describe('NhiTokenService', () => {
     jwk = { signJwt: jest.fn().mockResolvedValue('signed.jwt') };
     lookups = {
       client: jest.fn().mockResolvedValue(null),
-      activeSigningKey: jest
+      tokenSigningKey: jest
         .fn()
         .mockResolvedValue({ privateKey: 'pk', kid: 'kid-1' }),
     };

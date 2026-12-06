@@ -174,6 +174,63 @@ describe('KeycloakImporterService', () => {
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
     });
 
+    it('gives the realm new signing keys and carries ES256 and EdDSA settings over', async () => {
+      prisma.realmSigningKey = {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            { algorithm: 'RS256' },
+            { algorithm: 'ES256' },
+            { algorithm: 'EdDSA' },
+          ]),
+      };
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          defaultSignatureAlgorithm: 'ES256',
+          clients: [
+            {
+              clientId: 'my-app',
+              publicClient: true,
+              redirectUris: ['http://localhost:3000/callback'],
+              standardFlowEnabled: true,
+              attributes: {
+                'id.token.signed.response.alg': 'EdDSA',
+                'access.token.signed.response.alg': 'PS256',
+              },
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+      const realmData = prisma.realm.create.mock.calls[0][0].data;
+      expect(realmData.defaultSigningAlg).toBe('ES256');
+      expect(
+        realmData.signingKeys.create.map(
+          (k: { algorithm: string }) => k.algorithm,
+        ),
+      ).toEqual(['RS256', 'ES256', 'EdDSA']);
+      // Encrypted at rest, like every signing key.
+      for (const key of realmData.signingKeys.create) {
+        expect(key.privateKey).toMatch(/^sealed:/);
+      }
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'my-app',
+            idTokenSignedResponseAlg: 'EdDSA',
+          }),
+        }),
+      );
+      expect(
+        prisma.client.create.mock.calls[0][0].data.accessTokenSignedResponseAlg,
+      ).toBeUndefined();
+      expect(report.warnings).toContainEqual({
+        entity: 'client',
+        message: expect.stringMatching(/PS256/),
+      });
+    });
+
     it('should create realm with mapped settings', async () => {
       const report = await service.importRealm(mockKeycloakExport, {
         dryRun: false,

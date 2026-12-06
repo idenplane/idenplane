@@ -11,6 +11,7 @@ interface Row {
   id: string;
   realmId: string;
   kid: string;
+  algorithm: string;
   publicKey: string;
   privateKey: string;
   active: boolean;
@@ -36,8 +37,14 @@ function fakePrisma(clock: { now: Date }) {
   let ids = 0;
   const published = (r: Row) => r.active || r.activatesAt !== null;
   const realmSigningKey = {
-    findMany: jest.fn(async ({ where }: { where: { realmId: string } }) =>
-      rows.filter((r) => r.realmId === where.realmId && published(r)),
+    findMany: jest.fn(
+      async ({ where }: { where: { realmId: string; algorithm?: string } }) =>
+        rows.filter(
+          (r) =>
+            r.realmId === where.realmId &&
+            published(r) &&
+            (where.algorithm === undefined || r.algorithm === where.algorithm),
+        ),
     ),
     updateMany: jest.fn(
       async ({
@@ -173,6 +180,41 @@ describe('SigningKeyRotationScheduler', () => {
         }),
       }),
     );
+  });
+
+  it("runs each algorithm's keys as a schedule of their own", async () => {
+    await db.prisma.realmSigningKey.create({
+      data: {
+        realmId: 'r1',
+        ...signingKeySecrets.createData(
+          crypto,
+          await jwk.generateKeyPair('ES256'),
+        ),
+        active: true,
+        activatesAt: null,
+      },
+    });
+    clock.now = at(89 * D);
+    await scheduler.runAll(at(89 * D));
+    const pending = db.rows.filter((r) => !r.active);
+    expect(pending.map((r) => r.algorithm).sort()).toEqual(['ES256', 'RS256']);
+    expect(events.recordAdminEvent).toHaveBeenCalledWith(
+      expect.objectContaining({
+        representation: expect.objectContaining({
+          action: 'published',
+          algorithm: 'ES256',
+        }),
+      }),
+    );
+    // Each activates its own algorithm's next key.
+    clock.now = at(90 * D);
+    const es = await scheduler.runRealm(REALM, at(90 * D), 'ES256');
+    expect(es.activated).toBe(
+      pending.find((r) => r.algorithm === 'ES256')!.kid,
+    );
+    expect(
+      db.rows.find((r) => r.algorithm === 'RS256' && !r.active),
+    ).toBeTruthy();
   });
 
   it('runs on the leader only', async () => {

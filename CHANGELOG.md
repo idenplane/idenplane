@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **Tokens can be signed with ES256 and EdDSA.** Realms signed every token with RS256 only. A realm can now also hold EC P-256 (`ES256`) and Ed25519 (`EdDSA`, RFC 8037) signing keys. Add one with `POST /admin/realms/{realm}/keys/rotate` and `{"algorithm": "ES256"}` (or `"EdDSA"`), or with **Rotate or add key** on the realm's **Signing keys** tab. Each algorithm has its own current key, previous keys and scheduled rotation; keys are encrypted at rest like the RSA keys. Which algorithm signs a token:
+  - the realm setting `defaultSigningAlg` (default `RS256`) applies to access tokens, ID tokens, logout tokens and admin console tokens;
+  - a client can override it with `idTokenSignedResponseAlg` and `accessTokenSignedResponseAlg` (admin API, admin console). A dynamically registered client sets `id_token_signed_response_alg`, which defaults to `RS256` as OpenID Connect Dynamic Client Registration says;
+  - an algorithm the realm has no active key of is refused with `400`, and the last key of an algorithm still in use cannot be retired (`409`).
+
+  The JWKS publishes each key with `kty`, `crv`, `alg`, `use` and `kid`, and discovery's `id_token_signing_alg_values_supported` lists the realm's algorithms. Introspection, userinfo, refresh, logout's `id_token_hint`, token exchange and the admin console's own login accept every algorithm, each key only with its own algorithm. `at_hash` and `c_hash` use SHA-512 for EdDSA, as OpenID conformance expects. SAML keeps signing with RS256. The Java SDK (core and the Spring starter) now verifies ES256 and EdDSA tokens; the JS, Python and Go SDKs already did. Some client libraries cannot verify EdDSA (Spring Security without the Idenplane starter, Nimbus without Tink, many API gateways): see [Which client libraries support EdDSA](docs/docs/guides/key-rotation.mdx#which-client-libraries-support-eddsa).
+- **The Keycloak importer maps signing algorithms.** The realm's `defaultSignatureAlgorithm` and the clients' `id.token.signed.response.alg` and `access.token.signed.response.alg` carry over when they are RS256, ES256 or EdDSA; other algorithms (PS256, ES384, …) are reported in `warnings` and the default is used. A realm the importer creates now gets signing keys: RS256 and every algorithm it carries over. Before, it was created without a key and could not issue tokens until one was added.
+
+### Before you upgrade
+
+- **A database migration adds the signing algorithm settings.** `realms.default_signing_alg` (`RS256` for every realm), and `clients.id_token_signed_response_alg` and `clients.access_token_signed_response_alg` (empty: the realm's default). Nothing changes until you add an ES256 or EdDSA key and choose it. Realm exports carry the new settings. Signing keys still never leave the instance: importing a realm creates a new key of RS256 and of every algorithm its settings choose.
+
 ## [0.28.0] - 2026-12-05
 
 Finishes the 0.27.0 second-factor and LDAP work. A user who must enrol a second factor can enrol a security key, the midnight theme's account page manages passkeys, the Keycloak importer maps WebAuthn second factors, and the token API's password grant accepts email codes. Profile values an identity provider sets at sign-in are written to writable LDAP providers; when the directory refuses, the sign-in fails and leaves nothing behind. The Android SDK tests no longer download anything at test time. No database migration: read _Before you upgrade_.

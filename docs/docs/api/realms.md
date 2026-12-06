@@ -610,9 +610,10 @@ POST /admin/realms/:realmName/keys/rotate
 
 | Field | Type | Description |
 |---|---|---|
-| `retirePrevious` | boolean | Optional, default `false`. Also retire every other key of the realm at once. |
+| `retirePrevious` | boolean | Optional, default `false`. Also retire every other key of the same algorithm at once. |
+| `algorithm` | string | Optional, default `RS256`. `RS256`, `ES256` (EC P-256) or `EdDSA` (Ed25519). Each algorithm has its own current key; the first call for an algorithm adds its first key. |
 
-A new key is generated and becomes the current key. Every process picks it up with its next request.
+A new key is generated and becomes the current key of its algorithm. Every process picks it up with its next request.
 
 ```bash
 curl -X POST "http://localhost:3000/admin/realms/partner-portal/keys/rotate" \
@@ -773,6 +774,7 @@ HTTP 200 means the provider accepted the message. When it was not sent the respo
   "signingKeyRotationDays": "integer (days, 0 = scheduled rotation off)",
   "signingKeyPrePublishHours": "integer (hours)",
   "signingKeyRetainDays": "integer (days, 0 = automatic)",
+  "defaultSigningAlg": "RS256 | ES256 | EdDSA (default RS256)",
   "clientRegistrationEnabled": "boolean",
   "clientRegistrationOpen": "boolean",
   "clientRegistrationGrantTypes": "string[]",

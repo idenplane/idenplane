@@ -109,6 +109,8 @@ export interface Realm {
   signingKeyPrePublishHours?: number;
   /** A replaced key stays published this many days (0 = automatic). */
   signingKeyRetainDays?: number;
+  /** The algorithm tokens are signed with unless a client chooses another. Default RS256. */
+  defaultSigningAlg?: SigningAlgorithm;
   /** Dynamic client registration (RFC 7591/7592); off by default. */
   clientRegistrationEnabled?: boolean;
   /** Registration without an initial access token. */
@@ -200,6 +202,10 @@ export type TokenEndpointAuthMethod =
 
 export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
 
+/** The algorithms a realm can sign tokens with: RSA, EC P-256 and Ed25519 (RFC 8037). */
+export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'] as const;
+export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
+
 export interface Client {
   id: string;
   realmId: string;
@@ -221,6 +227,10 @@ export interface Client {
   requireConsent: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
+  /** The algorithm of this client's ID tokens (and logout tokens); null = the realm default. */
+  idTokenSignedResponseAlg?: SigningAlgorithm | null;
+  /** The algorithm of this client's access tokens; null = the realm default. */
+  accessTokenSignedResponseAlg?: SigningAlgorithm | null;
   /**
    * Set on a resource server (an API): its RFC 8707 resource identifier. A
    * token requested with `resource` set to it has it as its `aud`.

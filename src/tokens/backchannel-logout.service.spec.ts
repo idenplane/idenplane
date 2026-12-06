@@ -129,6 +129,7 @@ describe('BackchannelLogoutService', () => {
           clientId: true,
           backchannelLogoutUri: true,
           backchannelLogoutSessionRequired: true,
+          idTokenSignedResponseAlg: true,
         },
       });
       expect(postBackchannelLogout).not.toHaveBeenCalled();

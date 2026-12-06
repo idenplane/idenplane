@@ -286,6 +286,11 @@ model Realm {
   signingKeyRotationDays    Int @default(90) @map("signing_key_rotation_days")
   signingKeyPrePublishHours Int @default(24) @map("signing_key_pre_publish_hours")
   signingKeyRetainDays      Int @default(0) @map("signing_key_retain_days")
+  /// The JWS algorithm of the realm's tokens (RS256, ES256 or EdDSA) for
+  /// clients that do not choose their own: each token is signed with the
+  /// current key of that algorithm. RS256 for every realm, so nothing
+  /// changes for existing clients and libraries.
+  defaultSigningAlg String @default("RS256") @map("default_signing_alg")
 
   /// Dynamic client registration (RFC 7591) and client configuration
   /// (RFC 7592) at /realms/{realm}/clients-registrations/openid-connect
@@ -549,6 +554,13 @@ model Client {
   // Backchannel logout
   backchannelLogoutUri             String? @map("backchannel_logout_uri")
   backchannelLogoutSessionRequired Boolean @default(true) @map("backchannel_logout_session_required")
+
+  // Token signing algorithms (OIDC Dynamic Client Registration 1.0 §2
+  // id_token_signed_response_alg; RFC 9068 access tokens). Null: the
+  // realm's defaultSigningAlg. The ID token algorithm also signs the
+  // client's logout tokens (Back-Channel Logout 1.0 §2.4).
+  idTokenSignedResponseAlg     String? @map("id_token_signed_response_alg")
+  accessTokenSignedResponseAlg String? @map("access_token_signed_response_alg")
 
   // Step-up authentication
   requiredAcr         String? @map("required_acr")
@@ -901,6 +913,7 @@ model RealmSigningKey {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   @@unique([realmId, kid])
+  @@index([realmId, algorithm, active])
   @@map("realm_signing_keys")
 }
 

@@ -1,10 +1,16 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { Client, Prisma, RealmSigningKey } from '@prisma/client';
 import { decodeProtectedHeader } from 'jose';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from './cache.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import {
+  DEFAULT_SIGNING_ALGORITHM,
+  sortedAlgorithms,
+  tokenSigningAlgorithm,
+  type SigningAlgorithm,
+} from '../crypto/signing-algorithms.js';
 import type { UserGrants } from '../auth/user-grants.js';
 import {
   PUBLISHED_KEYS,
@@ -36,6 +42,8 @@ export interface VerificationKey {
   algorithm: string;
   publicKey: string;
   createdAt: Date;
+  /** Signs or signed; false for a key the schedule published ahead of time. */
+  active?: boolean;
 }
 
 /**
@@ -49,6 +57,8 @@ export interface VerificationKey {
  */
 @Injectable()
 export class CachedLookupsService {
+  private readonly logger = new Logger(CachedLookupsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly cache: CacheService,
@@ -73,11 +83,21 @@ export class CachedLookupsService {
    * Verifying a token takes `verificationKey`, which also accepts the keys a
    * rotation left published.
    */
-  async activeSigningKey(realmId: string): Promise<RealmSigningKey | null> {
-    const cached = this.cache.getLocalSigningKey<RealmSigningKey>(realmId);
+  async activeSigningKey(
+    realmId: string,
+    /**
+     * Each algorithm has its own keys and its own current key. RS256 by
+     * default: SAML and the server's own internal JWTs sign with it.
+     */
+    algorithm: SigningAlgorithm = DEFAULT_SIGNING_ALGORITHM,
+  ): Promise<RealmSigningKey | null> {
+    const cached = this.cache.getLocalSigningKey<RealmSigningKey>(
+      realmId,
+      algorithm,
+    );
     if (cached) return cached;
     const stored = await this.prisma.realmSigningKey.findFirst({
-      where: { realmId, active: true },
+      where: { realmId, active: true, algorithm },
       orderBy: { createdAt: 'desc' },
     });
     if (!stored) return null;
@@ -85,8 +105,42 @@ export class CachedLookupsService {
       ...stored,
       privateKey: signingKeySecrets.privateKeyPem(this.crypto, stored),
     };
-    this.cache.setLocalSigningKey(realmId, key);
+    this.cache.setLocalSigningKey(realmId, key, algorithm);
     return key;
+  }
+
+  /**
+   * The key that signs a token: the current key of `chosen` (a client's
+   * `idTokenSignedResponseAlg` or `accessTokenSignedResponseAlg`), else of
+   * the realm's `defaultSigningAlg`, else RS256. The admin API refuses an
+   * algorithm the realm has no key for, so the RS256 fallback only covers a
+   * realm whose keys were removed behind its back (a database edit); it is
+   * logged, since the client then gets a token in an algorithm it did not
+   * register. Null only for a realm without any key.
+   */
+  async tokenSigningKey(
+    realm: { id: string; name?: string; defaultSigningAlg?: string | null },
+    chosen?: string | null,
+  ): Promise<RealmSigningKey | null> {
+    const algorithm = tokenSigningAlgorithm(realm, chosen);
+    const key = await this.activeSigningKey(realm.id, algorithm);
+    if (key || algorithm === DEFAULT_SIGNING_ALGORITHM) return key;
+    this.logger.warn(
+      `Realm ${realm.name ?? realm.id} has no active ${algorithm} key; signing with RS256 instead. Add a ${algorithm} key (POST .../keys/rotate) or change the setting that selects it.`,
+    );
+    return this.activeSigningKey(realm.id, DEFAULT_SIGNING_ALGORITHM);
+  }
+
+  /**
+   * The algorithms the realm signs with: those of its active keys, in
+   * SIGNING_ALGORITHMS order (RS256 first). For discovery and for the
+   * settings that choose one.
+   */
+  async signingAlgorithms(realmId: string): Promise<SigningAlgorithm[]> {
+    const keys = await this.verificationKeys(realmId);
+    return sortedAlgorithms(
+      keys.filter((k) => k.active !== false).map((k) => k.algorithm),
+    );
   }
 
   /**
@@ -104,7 +158,13 @@ export class CachedLookupsService {
     const keys = await this.prisma.realmSigningKey.findMany({
       where: { realmId, ...PUBLISHED_KEYS },
       orderBy: PUBLISHED_KEY_ORDER,
-      select: { kid: true, algorithm: true, publicKey: true, createdAt: true },
+      select: {
+        kid: true,
+        algorithm: true,
+        publicKey: true,
+        createdAt: true,
+        active: true,
+      },
     });
     this.cache.setLocalVerificationKeys(realmId, keys);
     return keys;

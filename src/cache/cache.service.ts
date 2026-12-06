@@ -2,6 +2,10 @@ import { Injectable, Logger } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { CacheBusService, type CacheEvent } from './cache-bus.service.js';
+import {
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../crypto/signing-algorithms.js';
 
 const GRANTS_PREFIX = 'local:grants:';
 const SCOPES_PREFIX = 'local:scope-mappers:';
@@ -17,7 +21,11 @@ const KEY = {
   // realm's private signing key.
   clientRow: (realmId: string, clientId: string) =>
     `local:client:${realmId}:${clientId}`,
-  signingKey: (realmId: string) => `local:signing-key:${realmId}`,
+  // One per algorithm: a realm signs with its newest active key of each.
+  signingKey: (realmId: string, alg: SigningAlgorithm = 'RS256') =>
+    alg === 'RS256'
+      ? `local:signing-key:${realmId}`
+      : `local:signing-key:${realmId}:${alg}`,
   // Public halves only; in-process like the signing key it belongs with.
   verificationKeys: (realmId: string) => `local:verification-keys:${realmId}`,
   user: (userId: string) => `local:user:${userId}`,
@@ -205,13 +213,23 @@ export class CacheService {
     this.l1Set(KEY.clientRow(realmId, clientId), row, 60);
   }
 
-  /** A realm's active signing key, private key included; in-process only. */
-  getLocalSigningKey<T>(realmId: string): T | null {
-    return this.l1Get<T>(KEY.signingKey(realmId), 'signing_key');
+  /**
+   * A realm's active signing key of an algorithm, private key included;
+   * in-process only.
+   */
+  getLocalSigningKey<T>(
+    realmId: string,
+    alg: SigningAlgorithm = 'RS256',
+  ): T | null {
+    return this.l1Get<T>(KEY.signingKey(realmId, alg), 'signing_key');
   }
 
-  setLocalSigningKey(realmId: string, key: object): void {
-    this.l1Set(KEY.signingKey(realmId), key, 600);
+  setLocalSigningKey(
+    realmId: string,
+    key: object,
+    alg: SigningAlgorithm = 'RS256',
+  ): void {
+    this.l1Set(KEY.signingKey(realmId, alg), key, 600);
   }
 
   /** The public keys a realm's tokens may be verified with; in-process only. */
@@ -302,7 +320,7 @@ export class CacheService {
         await this.drop([
           KEY.realm(event.id),
           KEY.jwks(event.id),
-          KEY.signingKey(event.id),
+          ...SIGNING_ALGORITHMS.map((alg) => KEY.signingKey(event.id, alg)),
           KEY.verificationKeys(event.id),
           ...event.names.map((n) => KEY.realmByName(n)),
         ]);
@@ -318,7 +336,9 @@ export class CacheService {
       case 'keys':
         await this.drop([
           KEY.jwks(event.realmId),
-          KEY.signingKey(event.realmId),
+          ...SIGNING_ALGORITHMS.map((alg) =>
+            KEY.signingKey(event.realmId, alg),
+          ),
           KEY.verificationKeys(event.realmId),
         ]);
         break;

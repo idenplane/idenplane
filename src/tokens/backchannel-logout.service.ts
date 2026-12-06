@@ -68,6 +68,8 @@ interface LogoutTarget {
   uri: string;
   sub: string;
   sid?: string;
+  /** The client's ID token algorithm (null: the realm's default). */
+  alg?: string | null;
 }
 
 /**
@@ -198,7 +200,7 @@ export class BackchannelLogoutService {
    * or has failed. Never rejects for a delivery failure.
    */
   async dispatch(
-    realm: Pick<Realm, 'id' | 'name'>,
+    realm: Pick<Realm, 'id' | 'name'> & { defaultSigningAlg?: string },
     sessions: readonly EndedSession[],
     options: NotifyOptions = {},
   ): Promise<void> {
@@ -221,6 +223,7 @@ export class BackchannelLogoutService {
         clientId: true,
         backchannelLogoutUri: true,
         backchannelLogoutSessionRequired: true,
+        idTokenSignedResponseAlg: true,
       },
     });
     if (clients.length === 0) return;
@@ -232,8 +235,14 @@ export class BackchannelLogoutService {
     );
     if (targets.length === 0) return;
 
-    const signingKey = await this.lookups.activeSigningKey(realm.id);
-    if (!signingKey) {
+    // A logout token is signed like the client's ID tokens (Back-Channel
+    // Logout 1.0 §2.4: "the same keys are used to sign ... Logout Tokens as
+    // are used for ID Tokens"; §2.6 validates it as an ID token).
+    const keys = new Map<string, { privateKey: string; kid: string } | null>();
+    for (const alg of new Set(targets.map((t) => t.alg ?? null))) {
+      keys.set(String(alg), await this.lookups.tokenSigningKey(realm, alg));
+    }
+    if ([...keys.values()].some((k) => k === null)) {
       this.logger.warn(
         `No active signing key in realm ${realm.name}: ${targets.length} back-channel logout token(s) not sent`,
       );
@@ -252,7 +261,12 @@ export class BackchannelLogoutService {
         }
         this.pending++;
         return this.limit(() =>
-          this.deliver(realm, issuer, signingKey, target),
+          this.deliver(
+            realm,
+            issuer,
+            keys.get(String(target.alg ?? null))!,
+            target,
+          ),
         ).finally(() => {
           this.pending--;
         });
@@ -316,6 +330,7 @@ function logoutTargets(
     clientId: string;
     backchannelLogoutUri: string | null;
     backchannelLogoutSessionRequired: boolean;
+    idTokenSignedResponseAlg?: string | null;
   }[],
   sessions: readonly ResolvedSession[],
   allSessionsOfUser: boolean,
@@ -334,11 +349,17 @@ function logoutTargets(
           uri,
           sub: s.userId,
           sid: s.id,
+          alg: client.idTokenSignedResponseAlg,
         });
       }
     } else {
       for (const sub of new Set(used.map((s) => s.userId))) {
-        targets.push({ clientId: client.clientId, uri, sub });
+        targets.push({
+          clientId: client.clientId,
+          uri,
+          sub,
+          alg: client.idTokenSignedResponseAlg,
+        });
       }
     }
   }

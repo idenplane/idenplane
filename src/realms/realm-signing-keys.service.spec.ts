@@ -113,11 +113,31 @@ function fakePrisma() {
       ),
     },
     realmSigningKey,
+    // The clients that choose an algorithm, for retiring an algorithm's key.
+    client: {
+      findMany: jest.fn(
+        async ({ where }: { where: { OR: Record<string, string>[] } }) =>
+          clients
+            .filter((c) =>
+              where.OR.some((w) =>
+                Object.entries(w).every(
+                  ([k, v]) => (c as Record<string, unknown>)[k] === v,
+                ),
+              ),
+            )
+            .map((c) => ({ clientId: c.clientId })),
+      ),
+    },
     $transaction: jest.fn(async (fn: (tx: unknown) => Promise<unknown>) =>
       fn({ realmSigningKey }),
     ),
   };
-  return { prisma, rows };
+  const clients: Array<{
+    clientId: string;
+    idTokenSignedResponseAlg?: string;
+    accessTokenSignedResponseAlg?: string;
+  }> = [];
+  return { prisma, rows, clients };
 }
 
 describe('RealmSigningKeysService', () => {
@@ -255,6 +275,67 @@ describe('RealmSigningKeysService', () => {
     await expect(service.schedule('nope')).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  describe('ES256 and EdDSA keys', () => {
+    it('rotating an algorithm the realm has no key of adds its first, current for that algorithm', async () => {
+      const rsa = db.rows[0]!.kid;
+      const ec = await service.rotate('acme', { algorithm: 'ES256' });
+      const ed = await service.rotate('acme', { algorithm: 'EdDSA' });
+      const keys = await service.list('acme');
+      expect(keys.map((k) => [k.kid, k.algorithm, k.status]).sort()).toEqual(
+        [
+          [rsa, 'RS256', 'current'],
+          [ec.current, 'ES256', 'current'],
+          [ed.current, 'EdDSA', 'current'],
+        ].sort(),
+      );
+      const stored = db.rows.find((r) => r.kid === ed.current)!;
+      expect(stored.algorithm).toBe('EdDSA');
+      expect(stored.privateKey).not.toContain('PRIVATE KEY');
+    });
+
+    it("rotating one algorithm leaves the others' keys alone, retirePrevious included", async () => {
+      const rsa = db.rows[0]!.kid;
+      const ec1 = await service.rotate('acme', { algorithm: 'ES256' });
+      const ec2 = await service.rotate('acme', { algorithm: 'ES256' });
+      let keys = await service.list('acme');
+      expect(keys.find((k) => k.kid === ec1.current)!.status).toBe('previous');
+      expect(keys.find((k) => k.kid === rsa)!.status).toBe('current');
+      const ec3 = await service.rotate('acme', {
+        algorithm: 'ES256',
+        retirePrevious: true,
+      });
+      expect(ec3.retired.sort()).toEqual([ec1.current, ec2.current].sort());
+      keys = await service.list('acme');
+      expect(keys.map((k) => k.kid).sort()).toEqual([rsa, ec3.current].sort());
+    });
+
+    it('never retires the current RS256 key', async () => {
+      await service.rotate('acme', { algorithm: 'ES256' });
+      await expect(
+        service.retire('acme', db.rows[0]!.kid),
+      ).rejects.toBeInstanceOf(ConflictException);
+    });
+
+    it("retires an algorithm's last key only when nothing signs with it", async () => {
+      const ec = await service.rotate('acme', { algorithm: 'ES256' });
+      db.clients.push({ clientId: 'app', idTokenSignedResponseAlg: 'ES256' });
+      await expect(service.retire('acme', ec.current)).rejects.toThrow(
+        /client app/,
+      );
+      db.clients.length = 0;
+      const done = await service.retire('acme', ec.current);
+      expect(done.keys.map((k) => k.algorithm)).toEqual(['RS256']);
+    });
+
+    it("refuses to retire an algorithm's current key while older keys of it remain", async () => {
+      await service.rotate('acme', { algorithm: 'EdDSA' });
+      const ed2 = await service.rotate('acme', { algorithm: 'EdDSA' });
+      await expect(service.retire('acme', ed2.current)).rejects.toThrow(
+        /other keys/,
+      );
+    });
   });
 
   it('a realm that does not exist is 404', async () => {

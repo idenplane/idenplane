@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
@@ -112,5 +112,43 @@ describe('TokenSettingsForm', () => {
       ssoSessionMaxLifespanRememberMe: 1209600,
       ssoSessionIdleTimeoutRememberMe: 0,
     });
+  });
+
+  it('shows the realm default signing algorithm and sends it only when changed', async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        return HttpResponse.json(makeRealm(body));
+      }),
+    );
+    const user = userEvent.setup();
+    render(<TokenSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
+    const select = screen.getByLabelText('Token Signing Algorithm');
+    expect(select).toHaveValue('RS256');
+    expect(screen.getByText(/EdDSA is not supported by some client libraries/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await screen.findByText('Token settings updated successfully.');
+    expect(bodies[0]).not.toHaveProperty('defaultSigningAlg');
+
+    await user.selectOptions(select, 'EdDSA');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(bodies[1]).toEqual(expect.objectContaining({ defaultSigningAlg: 'EdDSA' }));
+  });
+
+  it('shows why the server refused the algorithm', async () => {
+    server.use(
+      http.put('/admin/realms/:name', () =>
+        HttpResponse.json({ message: 'The realm has no active ES256 key' }, { status: 400 }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TokenSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
+    await user.selectOptions(screen.getByLabelText('Token Signing Algorithm'), 'ES256');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    expect(await screen.findByText(/The realm has no active ES256 key/)).toBeInTheDocument();
   });
 });

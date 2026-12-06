@@ -29,6 +29,7 @@ import {
   type CaptchaRealmFields,
 } from '../captcha/captcha-config.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import { signingAlgorithmProblem } from './signing-algorithm-settings.js';
 
 @Injectable()
 export class RealmsService {
@@ -110,7 +111,13 @@ export class RealmsService {
     };
     assertRotationSettings(signingKeyRotation);
 
-    const keyPair = await this.jwkService.generateRsaKeyPair();
+    // Every realm has an RS256 key (SAML, and the default); one of the
+    // default algorithm too when that is another.
+    const defaultSigningAlg = dto.defaultSigningAlg ?? 'RS256';
+    const keyPairs = [await this.jwkService.generateRsaKeyPair()];
+    if (defaultSigningAlg !== 'RS256') {
+      keyPairs.push(await this.jwkService.generateKeyPair(defaultSigningAlg));
+    }
 
     const realm = await this.prisma.realm.create({
       data: {
@@ -168,6 +175,7 @@ export class RealmsService {
         eventsExpiration: dto.eventsExpiration,
         adminEventsEnabled: dto.adminEventsEnabled ?? SECURE.adminEventsEnabled,
         ...signingKeyRotation,
+        defaultSigningAlg,
         // Dynamic client registration: off (the column default) until an
         // admin turns it on.
         clientRegistrationEnabled: dto.clientRegistrationEnabled,
@@ -260,7 +268,9 @@ export class RealmsService {
         mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
         mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,
         signingKeys: {
-          create: signingKeySecrets.createData(this.crypto, keyPair),
+          create: keyPairs.map((keyPair) =>
+            signingKeySecrets.createData(this.crypto, keyPair),
+          ),
         },
       },
     });
@@ -369,6 +379,16 @@ export class RealmsService {
         signingKeyRetainDays:
           dto.signingKeyRetainDays ?? existing.signingKeyRetainDays,
       });
+    }
+
+    if (dto.defaultSigningAlg !== undefined) {
+      const problem = await signingAlgorithmProblem(
+        this.prisma,
+        existing.id,
+        'defaultSigningAlg',
+        dto.defaultSigningAlg,
+      );
+      if (problem) throw new BadRequestException(problem);
     }
 
     // Validate theme names against available themes
@@ -518,6 +538,7 @@ export class RealmsService {
       signingKeyRotationDays: dto.signingKeyRotationDays,
       signingKeyPrePublishHours: dto.signingKeyPrePublishHours,
       signingKeyRetainDays: dto.signingKeyRetainDays,
+      defaultSigningAlg: dto.defaultSigningAlg,
       // Dynamic client registration and its policy
       clientRegistrationEnabled: dto.clientRegistrationEnabled,
       clientRegistrationOpen: dto.clientRegistrationOpen,

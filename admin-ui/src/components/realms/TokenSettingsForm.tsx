@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Realm } from '../../types';
+import { SIGNING_ALGORITHMS, type Realm, type SigningAlgorithm } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { formatDuration } from '../../utils/formatDuration';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -17,7 +17,14 @@ function seedFromRealm(realm: Realm) {
     ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout ?? 0,
     ssoSessionMaxLifespanRememberMe: realm.ssoSessionMaxLifespanRememberMe ?? 2592000,
     ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
+    defaultSigningAlg: realm.defaultSigningAlg ?? ('RS256' as SigningAlgorithm),
   };
+}
+
+function errorMessage(err: unknown): string | null {
+  const m = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  if (!m) return null;
+  return Array.isArray(m) ? m.join(', ') : m;
 }
 
 export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
@@ -43,6 +50,11 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
         ssoSessionIdleTimeout: form.ssoSessionIdleTimeout,
         ssoSessionMaxLifespanRememberMe: form.ssoSessionMaxLifespanRememberMe,
         ssoSessionIdleTimeoutRememberMe: form.ssoSessionIdleTimeoutRememberMe,
+        // Sent only when changed: the server refuses an algorithm the realm
+        // has no key for, which must not block saving the lifespans.
+        ...(form.defaultSigningAlg !== (realm.defaultSigningAlg ?? 'RS256')
+          ? { defaultSigningAlg: form.defaultSigningAlg }
+          : {}),
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -223,6 +235,29 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
             session idle timeout above; otherwise at least 60 seconds.
           </p>
         </div>
+
+        <div>
+          <label htmlFor="default-signing-alg" className="mb-1.5 block text-sm font-medium text-muted">
+            Token Signing Algorithm
+          </label>
+          <select
+            id="default-signing-alg"
+            value={form.defaultSigningAlg}
+            onChange={(e) => setForm({ ...form, defaultSigningAlg: e.target.value as SigningAlgorithm })}
+            className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+          >
+            {SIGNING_ALGORITHMS.map((alg) => (
+              <option key={alg} value={alg}>
+                {alg}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-subtle">
+            Signs access tokens, ID tokens and logout tokens unless a client chooses another algorithm. RS256 (the
+            default) is supported by every client library. ES256 (EC P-256) and EdDSA (Ed25519) need a key of that
+            algorithm first (Signing keys tab); EdDSA is not supported by some client libraries.
+          </p>
+        </div>
       </div>
 
       {updateMutation.isSuccess && (
@@ -233,6 +268,7 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
           Failed to update token settings.
+          {errorMessage(updateMutation.error) ? ` ${errorMessage(updateMutation.error)}` : ''}
         </div>
       )}
 

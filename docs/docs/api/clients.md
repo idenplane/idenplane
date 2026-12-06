@@ -349,6 +349,8 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "requireConsent": "boolean",
   "backchannelLogoutUri": "string | null",
   "backchannelLogoutSessionRequired": "boolean",
+  "idTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | null",
+  "accessTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | null",
   "resourceIdentifier": "string (absolute URI) | null",
   "baseUrl": "string (http(s) URL) | null",
   "policyEnforcementMode": "string (DISABLED|PERMISSIVE|ENFORCING)",
