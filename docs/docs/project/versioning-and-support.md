@@ -66,25 +66,11 @@ Deprecated today, with no removal release set:
 - the implicit flow setting on clients;
 - `isDefault` on authentication flows, which is informational only (see [Custom Auth Flows](/guides/auth-flows)).
 
-### `Deprecation` and `Sunset` headers on the admin API
+### The admin API is not versioned before 1.0
 
-`DeprecationInterceptor` (`src/versioning/deprecation.interceptor.ts`) adds two headers to successful responses for an unversioned admin path, meaning any path under `/admin` that does not start with `/api/v`. Requests refused by authentication or authorization, and requests that end in an error, don't get them:
+`/admin/...` is the admin API, and it stays the admin API until 1.0. It has no version in its path, and nothing is served under `/api/v1`. A breaking change to it follows the policy above, like any other feature: it is announced in the CHANGELOG, the old behaviour keeps working for at least one more minor release, and the release that changes it says so under **Before you upgrade**. A versioned admin API may come with 1.0.
 
-```http
-Deprecation: Tue, 01 Jan 2027 00:00:00 GMT
-Sunset: Sat, 01 Jan 2028 00:00:00 GMT
-```
-
-The `Sunset` header follows RFC 8594. The `Deprecation` value is an HTTP date.
-
-**No admin route is served under `/api/v1`.** URI versioning is turned on in `main.ts`, but no controller declares a version. Up to 0.9.1 a third header, `Link: </api/v1/admin/...>; rel="successor-version"`, pointed at that path and got a `404`; 0.10.0 stops sending it until a versioned admin API ships. The unversioned `/admin/...` paths are the admin API. Keep using them, and don't move scripts to `/api/v1`.
-
-The unversioned admin paths will not be removed before both of these are true:
-
-- a versioned admin API has shipped in a release;
-- the date in the `Sunset` header has passed.
-
-If the versioned API is not ready in time, the `Sunset` date will move later, and the CHANGELOG will say so.
+Up to 0.29.0, successful `/admin/...` responses carried `Deprecation` and `Sunset` headers (a 2027 deprecation date and a 2028 sunset) although no versioned admin API existed to move to. 0.30.0 stopped sending them: the admin API is not deprecated.
 
 ## Compatibility matrix
 

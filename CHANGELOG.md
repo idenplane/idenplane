@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **The admin API no longer sends `Deprecation` and `Sunset` headers.** Every successful `/admin/...` response said `Deprecation: Tue, 01 Jan 2027 00:00:00 GMT` and `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`, telling clients to leave an API that has no successor: nothing is served under `/api/v1`. `/admin/...` is the admin API, and it is not versioned before 1.0. Its breaking changes follow the deprecation policy like any other feature: announced in the CHANGELOG, at least one minor release of notice, and listed under _Before you upgrade_. A versioned admin API may come with 1.0. URI versioning stays turned on but no route declares a version, so no route and nothing in `openapi.yaml` changes. The password grant's `Deprecation: true` at the token endpoint stays: that deprecation is real. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10).
+
+### Before you upgrade
+
+- **`/admin/...` responses no longer carry `Deprecation` or `Sunset`.** Nothing to change in scripts or clients. A monitor or client that alerted on, or planned around, those headers stops seeing them; the 2028 sunset no longer applies.
+
 ## [0.29.0] - 2026-12-06
 
 Adds the protocol features larger deployments ask for. Tokens can be signed with ES256 and EdDSA as well as RS256, per realm and per client. Clients can push their authorization requests first (PAR, RFC 9126), and realms or clients can require it. Tokens can be bound to a client's key with DPoP (RFC 9449), also through PAR. The Keycloak importer now requires MFA where Keycloak's browser flow does, and maps the new settings. Three database migrations run at startup: read _Before you upgrade_.
