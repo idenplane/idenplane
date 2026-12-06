@@ -9,13 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.29.0] - 2026-12-06
 
-- **Three database migrations run at startup, in this order.** They add columns with defaults and one table; existing realms and clients keep their behaviour until an admin turns the new settings on.
-  - `20270325090000_signing_algorithms` (ES256 and EdDSA signing): `realms.default_signing_alg` (`RS256` for every realm), and `clients.id_token_signed_response_alg` and `clients.access_token_signed_response_alg` (empty: the realm's default). Nothing changes until you add an ES256 or EdDSA key and choose it. Realm exports carry the new settings. Signing keys still never leave the instance: importing a realm creates a new key of RS256 and of every algorithm its settings choose.
-  - `20270325100000_pushed_authorization_requests` (pushed authorization requests): `require_pushed_authorization_requests` (false) and `par_request_uri_lifespan` (60) on `realms`, and `require_pushed_authorization_requests` (false) on `clients`. Nothing is required of any realm or client until an admin turns it on.
-  - `20270325110000_dpop` (DPoP): `dpop_nonce_required` on realms and `dpop_bound_access_tokens` on clients (both `false`), nullable `cnf_jkt` and `dpop_jkt` columns on refresh tokens and authorization codes, and the `dpop_proof_jtis` replay table. Nothing changes for clients that send no DPoP proof, except that access-token introspection now also returns `token_type`.
-- **Discovery now says `request_uri_parameter_supported: true`.** The authorization endpoint answered a `request_uri` with `request_uri_not_supported`; it now takes the `request_uri`s of the PAR endpoint and shows an error page for any other.
+Adds the protocol features larger deployments ask for. Tokens can be signed with ES256 and EdDSA as well as RS256, per realm and per client. Clients can push their authorization requests first (PAR, RFC 9126), and realms or clients can require it. Tokens can be bound to a client's key with DPoP (RFC 9449), also through PAR. The Keycloak importer now requires MFA where Keycloak's browser flow does, and maps the new settings. Three database migrations run at startup: read _Before you upgrade_.
 
 ### Added
 
@@ -39,6 +35,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Security
 
 - **minimatch 11.0.10 (GHSA-3924-r96c-gp9w, low).** Two copies of `minimatch` 11.0.9 in the lockfiles, under `@eslint/config-array` and `@nestjs/cli` (and under `@eslint/config-array` in the Next.js quickstart), are now 11.0.10. `@nestjs/cli` pins 11.0.9, so an `overrides` entry lifts it. Build and lint tools only: the server's runtime dependencies do not change.
+
+### Before you upgrade
+
+- **Three database migrations run at startup, in this order.** They add columns with defaults and one table; existing realms and clients keep their behaviour until an admin turns the new settings on.
+  - `20270325090000_signing_algorithms` (ES256 and EdDSA signing): `realms.default_signing_alg` (`RS256` for every realm), and `clients.id_token_signed_response_alg` and `clients.access_token_signed_response_alg` (empty: the realm's default). Nothing changes until you add an ES256 or EdDSA key and choose it. Realm exports carry the new settings. Signing keys still never leave the instance: importing a realm creates a new key of RS256 and of every algorithm its settings choose.
+  - `20270325100000_pushed_authorization_requests` (pushed authorization requests): `require_pushed_authorization_requests` (false) and `par_request_uri_lifespan` (60) on `realms`, and `require_pushed_authorization_requests` (false) on `clients`. Nothing is required of any realm or client until an admin turns it on.
+  - `20270325110000_dpop` (DPoP): `dpop_nonce_required` on realms and `dpop_bound_access_tokens` on clients (both `false`), nullable `cnf_jkt` and `dpop_jkt` columns on refresh tokens and authorization codes, and the `dpop_proof_jtis` replay table. Nothing changes for clients that send no DPoP proof, except that access-token introspection now also returns `token_type`.
+- **Discovery now says `request_uri_parameter_supported: true`.** The authorization endpoint answered a `request_uri` with `request_uri_not_supported`; it now takes the `request_uri`s of the PAR endpoint and shows an error page for any other.
 
 ## [0.28.0] - 2026-12-05
 
@@ -1775,7 +1779,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.28.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.29.0...HEAD
+[0.29.0]: https://github.com/idenplane/idenplane/releases/tag/v0.29.0
 [0.28.0]: https://github.com/idenplane/idenplane/releases/tag/v0.28.0
 [0.27.0]: https://github.com/idenplane/idenplane/releases/tag/v0.27.0
 [0.26.0]: https://github.com/idenplane/idenplane/releases/tag/v0.26.0
