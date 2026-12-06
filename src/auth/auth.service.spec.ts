@@ -1400,6 +1400,7 @@ describe('AuthService', () => {
         realm,
         body,
         '203.0.113.7',
+        undefined,
       );
       expect(serviceAccounts.authorizeApiKey).not.toHaveBeenCalled();
     });
@@ -1430,6 +1431,7 @@ describe('AuthService', () => {
         realm,
         body,
         '203.0.113.7',
+        undefined,
       );
     });
 
@@ -1456,6 +1458,7 @@ describe('AuthService', () => {
         expect.objectContaining(body),
         '203.0.113.7',
         'Basic eDp5',
+        undefined,
       );
     });
 

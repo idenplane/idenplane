@@ -73,6 +73,7 @@ Exported password hashes depend on Keycloak's password hashing algorithm. See [P
 | `ssoSessionIdleTimeout` | `ssoSessionIdleTimeout` (since 0.12.0; a value under 60 is raised to 60, and an absent or `0` value leaves it off) |
 | `rememberMe`, `ssoSessionMaxLifespanRememberMe` | `ssoSessionMaxLifespanRememberMe` (since 0.17.0). With `rememberMe` off it is `0`: remember-me off. With it on, Keycloak's `0` (a remembered session lasts as long as a normal one) becomes the realm's `ssoSessionMaxLifespan`. Without either field, Idenplane's default of 30 days applies. |
 | `ssoSessionIdleTimeoutRememberMe` | `ssoSessionIdleTimeoutRememberMe` (since 0.17.0; `0` means `ssoSessionIdleTimeout` applies in both, and a value under 60 is raised to 60) |
+| `parRequestUriLifespan` (a realm attribute) | `parRequestUriLifespan` (since 0.29.0; held to 10 to 600 seconds) |
 
 Keycloak exports always carry `ssoSessionIdleTimeout` (30 minutes by default), so an imported realm signs users out after the same idle time as in Keycloak.
 
@@ -80,14 +81,15 @@ Keycloak's `rememberMe` is off by default, so most imported realms get remember-
 
 ### Second factors
 
-Since 0.28.0 the importer reads the realm's browser flow (the flow `browserFlow` names, `browser` by default, with the sub-flows it runs; disabled steps are left out) and its required actions:
+Since 0.28.0 (`mfaRequired` since 0.29.0) the importer reads the realm's browser flow (the flow `browserFlow` names, `browser` by default, with the sub-flows it runs; disabled steps are left out) and its required actions:
 
 | Keycloak | Idenplane |
 |----------|-----------|
 | A `webauthn-authenticator` step (WebAuthn as the step after the password), or the `webauthn-register` required action as a default action | Passkeys on and counted as a second factor: `webAuthnEnabled` and `webAuthnMfaEnabled` true. `webAuthnUserVerificationRequired` is true when `webAuthnPolicyUserVerificationRequirement` is `required` |
 | Only a `webauthn-authenticator-passwordless` step (passkey sign-in) | `webAuthnEnabled` true, `webAuthnMfaEnabled` false (passkeys are a sign-in of their own, as in Keycloak), with the passwordless policy's user verification |
 | No WebAuthn step | `webAuthnMfaEnabled` false, as for a realm that existed before 0.27.0. `webAuthnEnabled` keeps its default (off) |
-| `auth-otp-form` | Nothing to map: the authenticator app is always available, and users keep their OTP credentials (see [Authenticator Apps](#authenticator-apps-otp)) |
+| `auth-otp-form` that every password sign-in must pass: REQUIRED in the flow, or in a sub-flow that is REQUIRED (Keycloak then skips its condition) or CONDITIONAL without conditions | MFA required: `mfaRequired` true. Users keep their OTP credentials (see [Authenticator Apps](#authenticator-apps-otp)); users without a second factor enrol one at their next sign-in. A REQUIRED `webauthn-authenticator`, or ALTERNATIVE steps that are all second factors, count the same way |
+| `auth-otp-form` in a CONDITIONAL sub-flow with conditions, such as stock Keycloak's "Browser - Conditional OTP" (`conditional-user-configured`: only users who have set up OTP) | `mfaRequired` stays false, with a warning: as in Keycloak, users who have set up a second factor are asked for it. The authenticator app is always available. Turn `mfaRequired` on after the import to require it from everyone |
 | An email-code step of an extension (stock Keycloak has none) | `emailMfaEnabled` stays false, with a warning: turn email codes on after the import if you want them |
 
 `warnings` also names a WebAuthn relying party ID that is not carried over (the realm uses its own host), and says when security keys became a second factor. Passkeys and security keys themselves are not imported: users register them again, in the account console or, where MFA is required, on the enrolment page.
@@ -325,6 +327,8 @@ Users that came from an LDAP provider (`federationLink`) stay linked to the impo
 | `implicitFlowEnabled` | Implicit flow |
 | `directAccessGrantsEnabled` | Direct access grants |
 | `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
+| `attributes."require.pushed.authorization.requests"` | `requirePushedAuthorizationRequests` (since 0.29.0; see [pushed authorization requests](/guides/pushed-authorization-requests)) |
+| `attributes["dpop.bound.access.tokens"]` | `requireDpopBoundTokens` ([DPoP](../guides/dpop.mdx)): `"true"` turns it on |
 
 ### Wildcard redirect URIs
 

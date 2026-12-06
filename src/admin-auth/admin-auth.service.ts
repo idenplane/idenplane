@@ -402,7 +402,7 @@ export class AdminAuthService implements OnModuleDestroy {
     if (!masterRealm) {
       throw new UnauthorizedException('Admin system not initialized');
     }
-    const signingKey = await this.lookups.activeSigningKey(masterRealm.id);
+    const signingKey = await this.lookups.tokenSigningKey(masterRealm);
     if (!signingKey) {
       throw new Error('No signing key found for master realm');
     }
@@ -491,7 +491,7 @@ export class AdminAuthService implements OnModuleDestroy {
       throw new UnauthorizedException('Admin system not initialized');
     }
 
-    const signingKey = await this.lookups.activeSigningKey(masterRealm.id);
+    const signingKey = await this.lookups.tokenSigningKey(masterRealm);
 
     if (!signingKey) {
       throw new Error('No signing key found for master realm');

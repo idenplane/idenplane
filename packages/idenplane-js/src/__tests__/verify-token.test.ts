@@ -31,21 +31,37 @@ const config = { issuerUrl: ISSUER_URL, realm: REALM, audience: CLIENT_ID };
 
 let realmKey: CryptoKey;
 let otherKey: CryptoKey;
+let ecKey: CryptoKey;
+let edKey: CryptoKey;
 
 beforeAll(async () => {
   const realm = await jose.generateKeyPair('RS256', { extractable: true });
   const other = await jose.generateKeyPair('RS256', { extractable: true });
   realmKey = realm.privateKey;
   otherKey = other.privateKey;
+  // A realm can also sign with EC P-256 (ES256) and Ed25519 (EdDSA, RFC 8037) keys.
+  const ec = await jose.generateKeyPair('ES256', { extractable: true });
+  const ed = await jose.generateKeyPair('EdDSA', { crv: 'Ed25519', extractable: true });
+  ecKey = ec.privateKey;
+  edKey = ed.privateKey;
   const jwk = { ...(await jose.exportJWK(realm.publicKey)), kid: 'realm-key', alg: 'RS256' };
+  const ecJwk = { ...(await jose.exportJWK(ec.publicKey)), kid: 'ec-key', alg: 'ES256' };
+  const edJwk = { ...(await jose.exportJWK(ed.publicKey)), kid: 'ed-key', alg: 'EdDSA' };
   vi.mocked(jose.createRemoteJWKSet).mockReturnValue(
-    jose.createLocalJWKSet({ keys: [jwk] }) as unknown as ReturnType<typeof jose.createRemoteJWKSet>,
+    jose.createLocalJWKSet({ keys: [jwk, ecJwk, edJwk] }) as unknown as ReturnType<
+      typeof jose.createRemoteJWKSet
+    >,
   );
 });
 
 async function sign(
   claims: Record<string, unknown>,
-  { key = realmKey, kid = 'realm-key', exp = '5m' as string | null } = {},
+  {
+    key = realmKey,
+    kid = 'realm-key',
+    alg = 'RS256',
+    exp = '5m' as string | null,
+  }: { key?: CryptoKey; kid?: string; alg?: string; exp?: string | null } = {},
 ): Promise<string> {
   const jwt = new jose.SignJWT({
     iss: ISSUER,
@@ -55,7 +71,7 @@ async function sign(
     typ: 'Bearer',
     ...claims,
   })
-    .setProtectedHeader({ alg: 'RS256', kid, typ: 'JWT' })
+    .setProtectedHeader({ alg, kid, typ: 'JWT' })
     .setIssuedAt();
   if (exp) jwt.setExpirationTime(exp);
   return jwt.sign(key);
@@ -66,6 +82,31 @@ describe('verifyToken (real signatures)', () => {
     const payload = await verifyToken(await sign({}), config);
     expect(payload.sub).toBe('user-1');
     expect(payload['typ']).toBe('Bearer');
+  });
+
+  it.each([
+    ['ES256', 'ec-key'],
+    ['EdDSA', 'ed-key'],
+  ])('accepts an access token signed with %s', async (alg, kid) => {
+    const key = alg === 'ES256' ? ecKey : edKey;
+    const payload = await verifyToken(await sign({}, { key, kid, alg }), config);
+    expect(payload.sub).toBe('user-1');
+  });
+
+  it('refuses a token whose alg does not fit the key its kid names', async () => {
+    // Signed with the EC key but naming the realm's RSA key.
+    const token = await sign({}, { key: ecKey, kid: 'realm-key', alg: 'ES256' });
+    await expect(verifyToken(token, config)).rejects.toMatchObject({
+      code: 'ERR_JWKS_NO_MATCHING_KEY',
+    });
+  });
+
+  it('refuses an ES256 token signed by a key the realm does not publish', async () => {
+    const stranger = await jose.generateKeyPair('ES256');
+    const token = await sign({}, { key: stranger.privateKey, kid: 'ec-key', alg: 'ES256' });
+    await expect(verifyToken(token, config)).rejects.toMatchObject({
+      code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
+    });
   });
 
   it('accepts a token whose aud array contains an accepted audience', async () => {

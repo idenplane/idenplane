@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import type { Realm } from '../../types';
+import { SIGNING_ALGORITHMS, type Realm, type SigningAlgorithm } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { formatDuration } from '../../utils/formatDuration';
 import { usePermissions } from '../../hooks/usePermissions';
@@ -17,7 +17,17 @@ function seedFromRealm(realm: Realm) {
     ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout ?? 0,
     ssoSessionMaxLifespanRememberMe: realm.ssoSessionMaxLifespanRememberMe ?? 2592000,
     ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
+    defaultSigningAlg: realm.defaultSigningAlg ?? ('RS256' as SigningAlgorithm),
+    requirePushedAuthorizationRequests: realm.requirePushedAuthorizationRequests ?? false,
+    parRequestUriLifespan: realm.parRequestUriLifespan ?? 60,
+    dpopNonceRequired: realm.dpopNonceRequired ?? false,
   };
+}
+
+function errorMessage(err: unknown): string | null {
+  const m = (err as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message;
+  if (!m) return null;
+  return Array.isArray(m) ? m.join(', ') : m;
 }
 
 export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
@@ -43,6 +53,14 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
         ssoSessionIdleTimeout: form.ssoSessionIdleTimeout,
         ssoSessionMaxLifespanRememberMe: form.ssoSessionMaxLifespanRememberMe,
         ssoSessionIdleTimeoutRememberMe: form.ssoSessionIdleTimeoutRememberMe,
+        // Sent only when changed: the server refuses an algorithm the realm
+        // has no key for, which must not block saving the lifespans.
+        ...(form.defaultSigningAlg !== (realm.defaultSigningAlg ?? 'RS256')
+          ? { defaultSigningAlg: form.defaultSigningAlg }
+          : {}),
+        requirePushedAuthorizationRequests: form.requirePushedAuthorizationRequests,
+        parRequestUriLifespan: form.parRequestUriLifespan,
+        dpopNonceRequired: form.dpopNonceRequired,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -223,6 +241,95 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
             session idle timeout above; otherwise at least 60 seconds.
           </p>
         </div>
+
+        <div>
+          <label htmlFor="default-signing-alg" className="mb-1.5 block text-sm font-medium text-muted">
+            Token Signing Algorithm
+          </label>
+          <select
+            id="default-signing-alg"
+            value={form.defaultSigningAlg}
+            onChange={(e) => setForm({ ...form, defaultSigningAlg: e.target.value as SigningAlgorithm })}
+            className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+          >
+            {SIGNING_ALGORITHMS.map((alg) => (
+              <option key={alg} value={alg}>
+                {alg}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-subtle">
+            Signs access tokens, ID tokens and logout tokens unless a client chooses another algorithm. RS256 (the
+            default) is supported by every client library. ES256 (EC P-256) and EdDSA (Ed25519) need a key of that
+            algorithm first (Signing keys tab); EdDSA is not supported by some client libraries.
+          </p>
+        </div>
+
+        <div>
+          <div className="flex items-center gap-2">
+            <input
+              id="dpop-nonce-required"
+              type="checkbox"
+              checked={form.dpopNonceRequired}
+              onChange={(e) => setForm({ ...form, dpopNonceRequired: e.target.checked })}
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label htmlFor="dpop-nonce-required" className="text-sm font-medium text-muted">
+              Require a DPoP nonce
+            </label>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            The token endpoint answers a DPoP proof without a fresh server nonce with use_dpop_nonce and a DPoP-Nonce
+            header (RFC 9449 §8). This limits how long a pre-generated proof can be used. Off by default.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-4 border-t border-line pt-6">
+        <h3 className="text-base font-semibold text-fg">Pushed Authorization Requests</h3>
+        <p className="text-sm text-subtle">
+          With pushed authorization requests (RFC 9126), a client sends its authorization request to the server
+          first, authenticated, and sends the browser only a short-lived reference to it.
+        </p>
+        <div className="flex items-start gap-2">
+          <input
+            id="require-pushed-authorization-requests"
+            type="checkbox"
+            checked={form.requirePushedAuthorizationRequests}
+            onChange={(e) => setForm({ ...form, requirePushedAuthorizationRequests: e.target.checked })}
+            className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+          <div>
+            <label htmlFor="require-pushed-authorization-requests" className="text-sm font-medium text-muted">
+              Require pushed authorization requests
+            </label>
+            <p className="mt-1 text-xs text-subtle">
+              Every client of the realm must push its authorization requests; a plain authorization request is
+              refused. A client can also require it for itself. Off by default.
+            </p>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="par-request-uri-lifespan" className="mb-1.5 block text-sm font-medium text-muted">
+            Request URI Lifespan
+          </label>
+          <div className="flex items-center gap-3">
+            <input
+              id="par-request-uri-lifespan"
+              type="number"
+              min={10}
+              max={600}
+              value={form.parRequestUriLifespan}
+              onChange={(e) => setForm({ ...form, parRequestUriLifespan: Number(e.target.value) })}
+              className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <span className="text-sm text-subtle">seconds</span>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            How long a pushed request can be used at the authorization endpoint, once. Default: 60 seconds, at most
+            600.
+          </p>
+        </div>
       </div>
 
       {updateMutation.isSuccess && (
@@ -233,6 +340,7 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
           Failed to update token settings.
+          {errorMessage(updateMutation.error) ? ` ${errorMessage(updateMutation.error)}` : ''}
         </div>
       )}
 

@@ -97,6 +97,7 @@ Creates a new OAuth client application.
 | `jwks`                              | object   | No       | `private_key_jwt`: the client's public keys as a JWK Set                                                                                                                                                                                                                                                                                                                                                       |
 | `jwksUri`                           | string   | No       | `private_key_jwt`: the https URL where the client publishes its JWK Set                                                                                                                                                                                                                                                                                                                                        |
 | `tokenExchangeAudiences`            | string[] | No       | Token exchange: the `clientId`s of the realm's clients this client may exchange a user's access token for a token to (default none, at most 50). Each must be a client of the realm. See [Token exchange](../guides/token-exchange.mdx)                                                                                                                                                                        |
+| `requireDpopBoundTokens`            | boolean  | No       | Every token request must carry a DPoP proof (RFC 9449 §5.2), so every access token is DPoP-bound (default `false`). See [DPoP](../guides/dpop.mdx)                                                                                                                                                                                                                                                             |
 
 The mTLS settings (`tlsClientAuth*`, `tlsClientCertificateBoundAccessTokens`) are described in [mTLS client authentication](../guides/mtls-client-auth.mdx), and `jwks` / `jwksUri` in [private_key_jwt client authentication](../guides/private-key-jwt.mdx). Token lifetimes are realm settings, not client settings. Any other field is rejected with `400`.
 
@@ -349,6 +350,8 @@ curl -X GET "http://localhost:3000/admin/realms/master/clients/client-uuid-123/s
   "requireConsent": "boolean",
   "backchannelLogoutUri": "string | null",
   "backchannelLogoutSessionRequired": "boolean",
+  "idTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | null",
+  "accessTokenSignedResponseAlg": "RS256 | ES256 | EdDSA | null",
   "resourceIdentifier": "string (absolute URI) | null",
   "baseUrl": "string (http(s) URL) | null",
   "policyEnforcementMode": "string (DISABLED|PERMISSIVE|ENFORCING)",

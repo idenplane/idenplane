@@ -1,3 +1,5 @@
+import { createHash } from 'crypto';
+import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
 import { JwkService } from './jwk.service.js';
 
 describe('JwkService', () => {
@@ -195,6 +197,102 @@ describe('JwkService', () => {
       expect(jwk.use).toBe('sig');
       expect(jwk.n).toBeDefined();
       expect(jwk.e).toBeDefined();
+    });
+  });
+
+  describe('ES256 and EdDSA keys', () => {
+    it.each([
+      ['ES256', 'EC', 'P-256'],
+      ['EdDSA', 'OKP', 'Ed25519'],
+      ['RS256', 'RSA', undefined],
+    ] as const)(
+      'generates, signs and publishes a %s key (kty %s, crv %s)',
+      async (alg, kty, crv) => {
+        const keyPair = await service.generateKeyPair(alg);
+        expect(keyPair.algorithm).toBe(alg);
+        const token = await service.signJwt(
+          { sub: 'user-1' },
+          keyPair.privateKeyPem,
+          keyPair.kid,
+          300,
+        );
+        expect(decodeProtectedHeader(token)).toEqual({
+          alg,
+          kid: keyPair.kid,
+          typ: 'JWT',
+        });
+        expect((await service.verifyJwt(token, keyPair.publicKeyPem)).sub).toBe(
+          'user-1',
+        );
+
+        const jwk = await service.publicKeyToJwk(
+          keyPair.publicKeyPem,
+          keyPair.kid,
+        );
+        expect(jwk).toMatchObject({ kty, alg, use: 'sig', kid: keyPair.kid });
+        expect(jwk.crv).toBe(crv);
+        expect(jwk.d).toBeUndefined();
+        // What a relying party does: verify against the JWKS with jose.
+        const { payload } = await jwtVerify(
+          token,
+          createLocalJWKSet({ keys: [jwk] }),
+        );
+        expect(payload.sub).toBe('user-1');
+      },
+    );
+
+    it("verifies only with the key's own algorithm", async () => {
+      const ec = await service.generateKeyPair('ES256');
+      const ed = await service.generateKeyPair('EdDSA');
+      const fromEc = await service.signJwt({}, ec.privateKeyPem, ec.kid, 60);
+      const fromEd = await service.signJwt({}, ed.privateKeyPem, ed.kid, 60);
+      await expect(
+        service.verifyJwt(fromEc, ed.publicKeyPem),
+      ).rejects.toThrow();
+      await expect(
+        service.verifyJwt(fromEd, ec.publicKeyPem),
+      ).rejects.toThrow();
+      // A token whose header claims another algorithm than its key's.
+      const [, body, sig] = fromEc.split('.');
+      const relabelled = [
+        Buffer.from(JSON.stringify({ alg: 'EdDSA', kid: ec.kid })).toString(
+          'base64url',
+        ),
+        body,
+        sig,
+      ].join('.');
+      await expect(
+        service.verifyJwt(relabelled, ec.publicKeyPem),
+      ).rejects.toThrow();
+    });
+  });
+
+  describe('at_hash and c_hash by algorithm (OIDC Core 3.3.2.11)', () => {
+    const leftHalf = (hash: string, value: string) => {
+      const digest = createHash(hash).update(value).digest();
+      return digest.subarray(0, digest.length / 2).toString('base64url');
+    };
+
+    it('uses SHA-256 for RS256 and ES256', () => {
+      expect(service.computeAtHash('token-abc', 'ES256')).toBe(
+        leftHalf('sha256', 'token-abc'),
+      );
+      expect(service.computeAtHash('token-abc')).toBe(
+        leftHalf('sha256', 'token-abc'),
+      );
+      expect(service.computeChash('code-1', 'RS256')).toBe(
+        leftHalf('sha256', 'code-1'),
+      );
+    });
+
+    it('uses SHA-512 for EdDSA (Ed25519)', () => {
+      const atHash = service.computeAtHash('token-abc', 'EdDSA');
+      expect(atHash).toBe(leftHalf('sha512', 'token-abc'));
+      // 32 bytes, base64url: 43 characters.
+      expect(atHash).toHaveLength(43);
+      expect(service.computeChash('code-1', 'EdDSA')).toBe(
+        leftHalf('sha512', 'code-1'),
+      );
     });
   });
 });

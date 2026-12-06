@@ -176,6 +176,8 @@ export interface BrokerState {
   nonce?: string;
   codeChallenge?: string;
   codeChallengeMethod?: string;
+  /** RFC 9449 §10: the DPoP key the code is to be bound to. */
+  dpopJkt?: string;
   /** What the request asked of `acr` (with ENFORCE_ACR_ON_FRESH_LOGIN). */
   acrValues?: string;
   claims?: string;
@@ -272,6 +274,7 @@ export class BrokerService {
       nonce?: string;
       code_challenge?: string;
       code_challenge_method?: string;
+      dpop_jkt?: string;
       acr_values?: string;
       claims?: string;
       /** The address the user typed or was hinted (home-realm discovery). */
@@ -330,6 +333,7 @@ export class BrokerService {
       nonce: params.nonce,
       codeChallenge: params.code_challenge,
       codeChallengeMethod: params.code_challenge_method,
+      ...(params.dpop_jkt ? { dpopJkt: params.dpop_jkt } : {}),
       acrValues: params.acr_values,
       claims: params.claims,
     };
@@ -953,6 +957,7 @@ export class BrokerService {
     if (brokerState.codeChallengeMethod) {
       oauthParams['code_challenge_method'] = brokerState.codeChallengeMethod;
     }
+    if (brokerState.dpopJkt) oauthParams['dpop_jkt'] = brokerState.dpopJkt;
     if (brokerState.acrValues)
       oauthParams['acr_values'] = brokerState.acrValues;
     if (brokerState.claims) oauthParams['claims'] = brokerState.claims;

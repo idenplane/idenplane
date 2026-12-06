@@ -80,7 +80,7 @@ describe('TokenExchangeService', () => {
         resourceAccess: { 'orders-api': { roles: ['read'] } },
       }),
       sessionExists: jest.fn().mockResolvedValue(true),
-      activeSigningKey: jest.fn().mockResolvedValue({
+      tokenSigningKey: jest.fn().mockResolvedValue({
         kid: key.kid,
         privateKey: key.privateKeyPem,
       }),

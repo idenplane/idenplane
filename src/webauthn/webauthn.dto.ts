@@ -67,6 +67,11 @@ export class VerifyAuthenticationDto {
   @IsString()
   resource?: string;
 
+  // RFC 9449 §10: the DPoP key the authorization code is bound to.
+  @IsOptional()
+  @IsString()
+  dpop_jkt?: string;
+
   // With ENFORCE_ACR_ON_FRESH_LOGIN: what the request asks of `acr`.
   @IsOptional()
   @IsString()

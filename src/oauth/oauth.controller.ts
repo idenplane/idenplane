@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -41,6 +42,21 @@ import {
   essentialAcrFromClaimsParam,
 } from '../authn-core/flow-assurance.js';
 import { serverText } from '../theme/server-messages.js';
+import {
+  PushedAuthorizationService,
+  requiresPushedAuthorizationRequests,
+} from './par.service.js';
+
+/**
+ * Why the `prompt` of an authorization request is invalid, or `undefined`.
+ * `none` cannot be combined with other values (OIDC Core §3.1.2.1).
+ */
+export function promptProblem(prompt: string | undefined): string | undefined {
+  const prompts = (prompt ?? '').split(/\s+/).filter(Boolean);
+  return prompts.includes('none') && prompts.length !== 1
+    ? 'prompt=none cannot be combined with other prompt values'
+    : undefined;
+}
 
 /**
  * Whether a sign-in at `authenticatedAt` is older than the request's
@@ -61,7 +77,9 @@ export function sessionTooOld(
  * `resource` (RFC 8707 §2) is the exception: its values are kept, joined by
  * spaces, as the hosted forms carry them (a URI has no spaces).
  */
-function stringParams(body: Record<string, unknown>): Record<string, string> {
+export function stringParams(
+  body: Record<string, unknown>,
+): Record<string, string> {
   const params: Record<string, string> = {};
   for (const [key, value] of Object.entries(body ?? {})) {
     if (typeof value === 'string') params[key] = value;
@@ -89,6 +107,7 @@ export class OAuthController {
     private readonly themeRender: ThemeRenderService,
     private readonly flowRuntime: FlowRuntimeService,
     @Optional() private readonly i18n?: I18nService,
+    @Optional() private readonly par?: PushedAuthorizationService,
   ) {}
 
   @Get('auth')
@@ -110,25 +129,29 @@ export class OAuthController {
   ) {
     // A repeated `resource` (RFC 8707 §2): its values, space-separated.
     const resource = (query as Record<string, unknown>)['resource'];
-    const params = Array.isArray(resource)
+    const sent = Array.isArray(resource)
       ? { ...query, resource: resource.map(String).join(' ') }
       : query;
-    // OIDC ui_locales: the application's choice of language is kept in the
-    // locale cookie, so the login page this redirects to (and every form
-    // post after it) is in that language.
-    if (this.i18n && typeof params['ui_locales'] === 'string') {
-      this.i18n.rememberLocale(
-        req,
-        res,
-        realm,
-        this.i18n.resolveLocale(
-          { query: { ui_locales: params['ui_locales'] } } as unknown as Request,
-          realm,
-        ),
-      );
-    }
     try {
-      await this.authorizeInternal(realm, params, req, res);
+      const pushed = await this.pushedRequest(realm, sent);
+      const params = pushed ?? sent;
+      // OIDC ui_locales: the application's choice of language is kept in the
+      // locale cookie, so the login page this redirects to (and every form
+      // post after it) is in that language.
+      if (this.i18n && typeof params['ui_locales'] === 'string') {
+        this.i18n.rememberLocale(
+          req,
+          res,
+          realm,
+          this.i18n.resolveLocale(
+            {
+              query: { ui_locales: params['ui_locales'] },
+            } as unknown as Request,
+            realm,
+          ),
+        );
+      }
+      await this.authorizeInternal(realm, params, req, res, pushed !== null);
     } catch (err) {
       // The authorize endpoint is reached by the end-user's browser, so a
       // validation failure (bad client_id / redirect_uri / response_type / PKCE)
@@ -172,17 +195,66 @@ export class OAuthController {
     return this.authorize(realm, stringParams(body), req, res);
   }
 
+  /**
+   * RFC 9126 §4: a `request_uri` the PAR endpoint issued stands for the
+   * parameters its client pushed; returns them, or `null` when the request
+   * has no `request_uri`. Only request_uris of the PAR endpoint are
+   * accepted; one pointing anywhere else is never fetched.
+   *
+   * The request_uri must come with the `client_id` that pushed it, and is
+   * used up here. Every other parameter sent next to it is ignored, as
+   * RFC 9126 §4 allows: what the client pushed (and authenticated) is what
+   * the request is, whatever the browser adds.
+   *
+   * An unknown, expired, used or other client's request_uri is refused with
+   * an error page: there is no redirect_uri to trust yet.
+   */
+  private async pushedRequest(
+    realm: Realm,
+    query: Record<string, string>,
+  ): Promise<Record<string, string> | null> {
+    const requestUri = query['request_uri'];
+    if (requestUri === undefined) return null;
+    const clientId = query['client_id'];
+    const pushed =
+      typeof requestUri === 'string' && typeof clientId === 'string'
+        ? await this.par?.consume(realm, clientId, requestUri)
+        : null;
+    if (!pushed) {
+      throw new BadRequestException(serverText('msgSignInRequestExpired'));
+    }
+    return pushed;
+  }
+
   private async authorizeInternal(
     realm: Realm,
     query: Record<string, string>,
     req: Request,
     res: Response,
+    fromPushedRequest = false,
   ) {
     // Validate OAuth params (client_id, redirect_uri, etc.) early
     const client = await this.oauthService.validateAuthRequest(
       realm,
       query as unknown as AuthorizeParams,
     );
+
+    // RFC 9126 §5/§6: where the realm or the client requires PAR, only a
+    // pushed request is served, or one of the sign-in it started coming
+    // back here (after step-up, say) with exactly its parameters.
+    if (
+      !fromPushedRequest &&
+      requiresPushedAuthorizationRequests(realm, client) &&
+      !(await this.par?.hasGrant(realm, query))
+    ) {
+      return this.redirectWithError(
+        res,
+        query['redirect_uri'],
+        'invalid_request',
+        'Pushed authorization requests are required for this client',
+        query['state'],
+      );
+    }
 
     // Request objects are not supported (discovery says so); OIDC Core §6
     // requires saying that rather than ignoring the parameter.
@@ -192,15 +264,6 @@ export class OAuthController {
         query['redirect_uri'],
         'request_not_supported',
         'Request objects are not supported',
-        query['state'],
-      );
-    }
-    if (query['request_uri'] !== undefined) {
-      return this.redirectWithError(
-        res,
-        query['redirect_uri'],
-        'request_uri_not_supported',
-        'request_uri is not supported',
         query['state'],
       );
     }
@@ -221,12 +284,13 @@ export class OAuthController {
 
     const prompts = (query['prompt'] ?? '').split(/\s+/).filter(Boolean);
     const silent = prompts.includes('none');
-    if (silent && prompts.length !== 1) {
+    const badPrompt = promptProblem(query['prompt']);
+    if (badPrompt) {
       return this.redirectWithError(
         res,
         query['redirect_uri'],
         'invalid_request',
-        'prompt=none cannot be combined with other prompt values',
+        badPrompt,
         query['state'],
       );
     }

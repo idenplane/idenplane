@@ -173,6 +173,8 @@ export const SERVER_MESSAGES = {
     'This application requires a stronger sign-in method',
   msgRequestNotProcessed:
     'The sign-in request could not be processed. Please try again.',
+  msgSignInRequestExpired:
+    'This sign-in request has expired or was already used. Please start again from the application.',
   msgAccountTemporarilyLocked: 'Account is temporarily locked',
   msgTooManyIncorrectCodesLater:
     'Too many incorrect codes. Please try again later.',

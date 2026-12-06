@@ -3,6 +3,7 @@ import { Prisma, type ClientType } from '@prisma/client';
 import { seedDefaultScopesIn } from '../../scopes/scope-seed.service.js';
 import { NEW_REALM_SECURITY_DEFAULTS as SECURE } from '../realm-security-defaults.js';
 import { wildcardRedirectUris } from '../../common/redirect-uri.utils.js';
+import { PAR_DEFAULT_LIFESPAN } from '../../oauth/par.service.js';
 import {
   type IdpProviderType,
   supportedIdpProviderType,
@@ -57,6 +58,7 @@ export interface ImportedV1Client {
   grantTypes?: string[];
   backchannelLogoutUri?: string;
   backchannelLogoutSessionRequired?: boolean;
+  requirePushedAuthorizationRequests?: boolean;
 }
 
 function wildcardOptIn(c: ImportedV1Client, logger: Logger): boolean {
@@ -209,6 +211,10 @@ export async function importV1(
         (realmData['webAuthnMfaEnabled'] as boolean) ??
         SECURE.webAuthnMfaEnabled,
       emailMfaEnabled: (realmData['emailMfaEnabled'] as boolean) ?? false,
+      requirePushedAuthorizationRequests:
+        (realmData['requirePushedAuthorizationRequests'] as boolean) ?? false,
+      parRequestUriLifespan:
+        (realmData['parRequestUriLifespan'] as number) ?? PAR_DEFAULT_LIFESPAN,
       eventsEnabled:
         (realmData['eventsEnabled'] as boolean) ?? SECURE.eventsEnabled,
       eventsExpiration: (realmData['eventsExpiration'] as number) ?? 604800,
@@ -311,6 +317,8 @@ export async function importV1(
         backchannelLogoutUri: c.backchannelLogoutUri ?? null,
         backchannelLogoutSessionRequired:
           c.backchannelLogoutSessionRequired ?? true,
+        requirePushedAuthorizationRequests:
+          c.requirePushedAuthorizationRequests ?? false,
       },
     });
     clientIdMap.set(c.clientId, client.id);

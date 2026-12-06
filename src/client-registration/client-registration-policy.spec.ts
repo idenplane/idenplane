@@ -125,10 +125,35 @@ describe('dynamic client registration policy', () => {
         grantTypes: ['authorization_code'],
         responseTypes: ['code'],
         tokenEndpointAuthMethod: 'client_secret_basic',
+        // OIDC Dynamic Client Registration 1.0 §2: RS256 when left out.
+        idTokenSignedResponseAlg: 'RS256',
         jwks: null,
         jwksUri: null,
         clientScopes: [],
       });
+    });
+
+    it('takes id_token_signed_response_alg RS256, ES256 or EdDSA, nothing else', () => {
+      for (const alg of ['RS256', 'ES256', 'EdDSA']) {
+        expect(
+          validateRegistration(
+            {
+              redirect_uris: ['https://app.example.com/cb'],
+              id_token_signed_response_alg: alg,
+            },
+            policy,
+            realmScopes,
+          ).idTokenSignedResponseAlg,
+        ).toBe(alg);
+      }
+      for (const alg of ['none', 'HS256', 'PS256', 'ES384', 7]) {
+        const err = refusal({
+          redirect_uris: ['https://app.example.com/cb'],
+          id_token_signed_response_alg: alg,
+        });
+        expect(err.code).toBe('invalid_client_metadata');
+        expect(err.description).toMatch(/id_token_signed_response_alg/);
+      }
     });
 
     it('keeps the metadata it only stores, and the realm scopes it gives', () => {
@@ -168,6 +193,34 @@ describe('dynamic client registration policy', () => {
         scope: 'openid email orders:read',
         response_types: ['code'],
       });
+    });
+
+    it('takes require_pushed_authorization_requests (RFC 9126 §6), off by default', () => {
+      const base = {
+        redirect_uris: ['https://app.example.com/cb'],
+        token_endpoint_auth_method: 'client_secret_basic',
+      };
+      const policyWithHost = {
+        ...policy,
+        clientRegistrationRedirectHosts: ['app.example.com'],
+      };
+      expect(
+        validateRegistration(base, policyWithHost, realmScopes)
+          .requirePushedAuthorizationRequests,
+      ).toBe(false);
+      expect(
+        validateRegistration(
+          { ...base, require_pushed_authorization_requests: true },
+          policyWithHost,
+          realmScopes,
+        ).requirePushedAuthorizationRequests,
+      ).toBe(true);
+      expect(
+        refusal(
+          { ...base, require_pushed_authorization_requests: 'yes' },
+          policyWithHost,
+        ).code,
+      ).toBe('invalid_client_metadata');
     });
 
     it('refuses a body that is not an object', () => {

@@ -286,6 +286,11 @@ model Realm {
   signingKeyRotationDays    Int @default(90) @map("signing_key_rotation_days")
   signingKeyPrePublishHours Int @default(24) @map("signing_key_pre_publish_hours")
   signingKeyRetainDays      Int @default(0) @map("signing_key_retain_days")
+  /// The JWS algorithm of the realm's tokens (RS256, ES256 or EdDSA) for
+  /// clients that do not choose their own: each token is signed with the
+  /// current key of that algorithm. RS256 for every realm, so nothing
+  /// changes for existing clients and libraries.
+  defaultSigningAlg String @default("RS256") @map("default_signing_alg")
 
   /// Dynamic client registration (RFC 7591) and client configuration
   /// (RFC 7592) at /realms/{realm}/clients-registrations/openid-connect
@@ -303,6 +308,15 @@ model Realm {
   clientRegistrationRedirectHosts String[] @default([]) @map("client_registration_redirect_hosts")
   clientRegistrationScopes        String[] @default([]) @map("client_registration_scopes")
   clientRegistrationAuthMethods   String[] @default(["private_key_jwt", "client_secret_basic"]) @map("client_registration_auth_methods")
+
+  /// RFC 9126 pushed authorization requests (src/oauth/par.service.ts). With
+  /// `requirePushedAuthorizationRequests` the authorization endpoint takes
+  /// only a request_uri from the PAR endpoint, for every client of the
+  /// realm (a client can also require it for itself). Off for every realm
+  /// until an admin turns it on. `parRequestUriLifespan` is how long a
+  /// request_uri is valid, in seconds (Keycloak's parRequestUriLifespan).
+  requirePushedAuthorizationRequests Boolean @default(false) @map("require_pushed_authorization_requests")
+  parRequestUriLifespan              Int     @default(60) @map("par_request_uri_lifespan")
 
   // Rate limiting
   rateLimitEnabled         Boolean @default(false) @map("rate_limit_enabled")
@@ -362,6 +376,10 @@ model Realm {
   mtlsClientAuthEnabled  Boolean @default(false) @map("mtls_client_auth_enabled")
   /// Also trust the anchors in MTLS_GLOBAL_TRUST_ANCHORS_FILE.
   mtlsTrustGlobalAnchors Boolean @default(false) @map("mtls_trust_global_anchors")
+
+  /// RFC 9449 §8: DPoP proofs at the token endpoint must carry a nonce the
+  /// server issued (`use_dpop_nonce` with a `DPoP-Nonce` header otherwise).
+  dpopNonceRequired Boolean @default(false) @map("dpop_nonce_required")
 
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
@@ -550,6 +568,13 @@ model Client {
   backchannelLogoutUri             String? @map("backchannel_logout_uri")
   backchannelLogoutSessionRequired Boolean @default(true) @map("backchannel_logout_session_required")
 
+  // Token signing algorithms (OIDC Dynamic Client Registration 1.0 §2
+  // id_token_signed_response_alg; RFC 9068 access tokens). Null: the
+  // realm's defaultSigningAlg. The ID token algorithm also signs the
+  // client's logout tokens (Back-Channel Logout 1.0 §2.4).
+  idTokenSignedResponseAlg     String? @map("id_token_signed_response_alg")
+  accessTokenSignedResponseAlg String? @map("access_token_signed_response_alg")
+
   // Step-up authentication
   requiredAcr         String? @map("required_acr")
   stepUpCacheDuration Int     @default(900) @map("step_up_cache_duration")
@@ -572,6 +597,13 @@ model Client {
   tlsClientAuthSanEmail                 String?                  @map("tls_client_auth_san_email")
   /// RFC 8705 §3 tls_client_certificate_bound_access_tokens (not used yet).
   tlsClientCertificateBoundAccessTokens Boolean                  @default(false) @map("tls_client_certificate_bound_access_tokens")
+  /// RFC 9126 §6 require_pushed_authorization_requests: the authorization
+  /// endpoint takes only a request_uri this client pushed to the PAR
+  /// endpoint. The realm's setting of the same name applies too.
+  requirePushedAuthorizationRequests    Boolean                  @default(false) @map("require_pushed_authorization_requests")
+  /// RFC 9449 §5.2 dpop_bound_access_tokens: every token request must carry
+  /// a DPoP proof, so the client only ever receives DPoP-bound tokens.
+  requireDpopBoundTokens                Boolean                  @default(false) @map("dpop_bound_access_tokens")
   /// private_key_jwt (RFC 7523 §2.2): the client's public keys, as an inline
   /// JWK Set or the URL the client publishes them at. Exactly one is set for
   /// that method, neither for any other.
@@ -657,6 +689,23 @@ model ClientAssertionJti {
   @@unique([clientId, jti])
   @@index([expiresAt])
   @@map("client_assertion_jtis")
+}
+
+/// The `jti` of a DPoP proof (RFC 9449 §11.1) accepted while Redis was not
+/// available, kept until the proof's acceptance window ends. The unique
+/// (jkt, jti) index is the replay check: the insert is the claim, so the
+/// same proof is accepted once on any process.
+model DpopProofJti {
+  id        String   @id @default(uuid())
+  /// The JWK SHA-256 thumbprint of the key that signed the proof.
+  jkt       String
+  jti       String
+  expiresAt DateTime @map("expires_at")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@unique([jkt, jti])
+  @@index([expiresAt])
+  @@map("dpop_proof_jtis")
 }
 
 /// A certificate registered for self_signed_tls_client_auth (RFC 8705 §2.2).
@@ -825,6 +874,10 @@ model RefreshToken {
   /// Null for unbound tokens and for confidential clients, whose refreshed
   /// access tokens are bound to whatever certificate authenticates the refresh.
   cnfX5tS256 String? @map("cnf_x5t_s256")
+  /// RFC 9449 §5: the JWK SHA-256 thumbprint of the DPoP key a public client
+  /// proved when this token was issued. A refresh must prove the same key.
+  /// Null for unbound tokens and for confidential clients.
+  cnfJkt     String? @map("cnf_jkt")
   /// The RFC 8707 resources its access tokens are issued for (their `aud`).
   /// Empty: the client itself, as before 0.19.0.
   resource   String[] @default([])
@@ -869,6 +922,9 @@ model AuthorizationCode {
   /// the same code ends it, revoking the tokens issued the first time
   /// (RFC 6749 §4.1.2).
   sessionId           String?   @map("session_id")
+  /// RFC 9449 §10: the `dpop_jkt` of the authorization request. The code is
+  /// then redeemed only with a DPoP proof of that key.
+  dpopJkt             String?   @map("dpop_jkt")
 
   createdAt DateTime @default(now()) @map("created_at")
   expiresAt DateTime @map("expires_at")
@@ -901,6 +957,7 @@ model RealmSigningKey {
   realm Realm @relation(fields: [realmId], references: [id], onDelete: Cascade)
 
   @@unique([realmId, kid])
+  @@index([realmId, algorithm, active])
   @@map("realm_signing_keys")
 }
 

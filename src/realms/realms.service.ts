@@ -29,6 +29,7 @@ import {
   type CaptchaRealmFields,
 } from '../captcha/captcha-config.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import { signingAlgorithmProblem } from './signing-algorithm-settings.js';
 
 @Injectable()
 export class RealmsService {
@@ -110,7 +111,13 @@ export class RealmsService {
     };
     assertRotationSettings(signingKeyRotation);
 
-    const keyPair = await this.jwkService.generateRsaKeyPair();
+    // Every realm has an RS256 key (SAML, and the default); one of the
+    // default algorithm too when that is another.
+    const defaultSigningAlg = dto.defaultSigningAlg ?? 'RS256';
+    const keyPairs = [await this.jwkService.generateRsaKeyPair()];
+    if (defaultSigningAlg !== 'RS256') {
+      keyPairs.push(await this.jwkService.generateKeyPair(defaultSigningAlg));
+    }
 
     const realm = await this.prisma.realm.create({
       data: {
@@ -168,6 +175,7 @@ export class RealmsService {
         eventsExpiration: dto.eventsExpiration,
         adminEventsEnabled: dto.adminEventsEnabled ?? SECURE.adminEventsEnabled,
         ...signingKeyRotation,
+        defaultSigningAlg,
         // Dynamic client registration: off (the column default) until an
         // admin turns it on.
         clientRegistrationEnabled: dto.clientRegistrationEnabled,
@@ -176,6 +184,11 @@ export class RealmsService {
         clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
         clientRegistrationScopes: dto.clientRegistrationScopes,
         clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
+        // Pushed authorization requests: not required (the column default)
+        // until an admin requires them.
+        requirePushedAuthorizationRequests:
+          dto.requirePushedAuthorizationRequests,
+        parRequestUriLifespan: dto.parRequestUriLifespan,
         // Rate limiting
         rateLimitEnabled: dto.rateLimitEnabled,
         clientRateLimitPerMinute: dto.clientRateLimitPerMinute,
@@ -259,8 +272,12 @@ export class RealmsService {
         // RFC 8705 certificate client authentication
         mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
         mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,
+        // RFC 9449 §8 DPoP server nonces
+        dpopNonceRequired: dto.dpopNonceRequired,
         signingKeys: {
-          create: signingKeySecrets.createData(this.crypto, keyPair),
+          create: keyPairs.map((keyPair) =>
+            signingKeySecrets.createData(this.crypto, keyPair),
+          ),
         },
       },
     });
@@ -369,6 +386,16 @@ export class RealmsService {
         signingKeyRetainDays:
           dto.signingKeyRetainDays ?? existing.signingKeyRetainDays,
       });
+    }
+
+    if (dto.defaultSigningAlg !== undefined) {
+      const problem = await signingAlgorithmProblem(
+        this.prisma,
+        existing.id,
+        'defaultSigningAlg',
+        dto.defaultSigningAlg,
+      );
+      if (problem) throw new BadRequestException(problem);
     }
 
     // Validate theme names against available themes
@@ -518,6 +545,7 @@ export class RealmsService {
       signingKeyRotationDays: dto.signingKeyRotationDays,
       signingKeyPrePublishHours: dto.signingKeyPrePublishHours,
       signingKeyRetainDays: dto.signingKeyRetainDays,
+      defaultSigningAlg: dto.defaultSigningAlg,
       // Dynamic client registration and its policy
       clientRegistrationEnabled: dto.clientRegistrationEnabled,
       clientRegistrationOpen: dto.clientRegistrationOpen,
@@ -525,11 +553,17 @@ export class RealmsService {
       clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
       clientRegistrationScopes: dto.clientRegistrationScopes,
       clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
+      // Pushed authorization requests (RFC 9126)
+      requirePushedAuthorizationRequests:
+        dto.requirePushedAuthorizationRequests,
+      parRequestUriLifespan: dto.parRequestUriLifespan,
       // User lifecycle
       deletionGracePeriodDays: dto.deletionGracePeriodDays,
       // RFC 8705 certificate client authentication
       mtlsClientAuthEnabled: dto.mtlsClientAuthEnabled,
       mtlsTrustGlobalAnchors: dto.mtlsTrustGlobalAnchors,
+      // RFC 9449 §8 DPoP server nonces
+      dpopNonceRequired: dto.dpopNonceRequired,
     };
 
     // Only update password if a real value is provided (not the redacted placeholder)

@@ -1,5 +1,5 @@
 import apiClient from './client';
-import type { Realm } from '../types';
+import type { Realm, SigningAlgorithm } from '../types';
 
 export async function getAllRealms(): Promise<Realm[]> {
   const { data } = await apiClient.get<Realm[]>('/realms');
@@ -138,9 +138,10 @@ export async function testRealmSmtp(
 /** A realm's published signing key (no key material; the public keys are in its JWKS). */
 export interface SigningKey {
   kid: string;
+  /** RS256 (RSA), ES256 (EC P-256) or EdDSA (Ed25519). */
   algorithm: string;
   createdAt: string;
-  /** The key new tokens and SAML responses are signed with. */
+  /** The key that signs with its algorithm: each algorithm has its own current key. SAML uses the RS256 one. */
   current: boolean;
   /** current: signs; previous: replaced, still verifies; next: published by the schedule, signs from activatesAt. */
   status?: 'current' | 'previous' | 'next';
@@ -173,16 +174,18 @@ export async function getSigningKeyRotation(name: string): Promise<SigningKeyRot
 }
 
 /**
- * Adds a new current signing key. The previous ones stay published until
- * retired; with `retirePrevious` they are retired at once (everyone signs in
- * again).
+ * Adds a new current signing key of `algorithm` (default RS256; the first
+ * key of an algorithm the realm has none of). The previous keys of that
+ * algorithm stay published until retired; with `retirePrevious` they are
+ * retired at once (everyone signs in again).
  */
 export async function rotateSigningKey(
   name: string,
-  options?: { retirePrevious?: boolean },
+  options?: { retirePrevious?: boolean; algorithm?: SigningAlgorithm },
 ): Promise<{ current: string; retired: string[]; keys: SigningKey[] }> {
   const { data } = await apiClient.post(`/realms/${name}/keys/rotate`, {
     retirePrevious: options?.retirePrevious === true,
+    algorithm: options?.algorithm ?? 'RS256',
   });
   return data;
 }

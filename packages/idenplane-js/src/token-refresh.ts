@@ -23,6 +23,8 @@ export interface TokenRefresherDeps {
   refreshStrategy: 'silent' | 'rotation' | 'eager';
   refreshBuffer: number;
   autoRefresh: boolean;
+  /** Sends a token endpoint request; adds a DPoP proof when DPoP is on. Default: fetch. */
+  tokenFetch?: (url: string, init: RequestInit) => Promise<Response>;
 }
 
 /**
@@ -58,7 +60,7 @@ export class TokenRefresher {
       client_id: this.deps.clientId,
     });
 
-    const response = await fetch(config.token_endpoint, {
+    const response = await (this.deps.tokenFetch ?? fetch)(config.token_endpoint, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),

@@ -7,6 +7,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Logger,
+  Optional,
 } from '@nestjs/common';
 import type { ProtocolMapper, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -48,6 +49,19 @@ import {
   nhiCredentialStatus,
 } from '../nhi/nhi-credential-status.js';
 import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
+import { DpopService, type DpopRequest } from '../dpop/dpop.service.js';
+import {
+  CNF_JKT,
+  DPOP_TOKEN_TYPE,
+  DpopProofError,
+  boundDpopThumbprint,
+} from '../dpop/dpop-proof.js';
+import { DpopTokenError } from '../dpop/dpop-binding.js';
+
+/** How a resource request presented its access token (RFC 9449 §7). */
+export interface ResourceTokenPresentation extends DpopRequest {
+  scheme: 'Bearer' | 'DPoP';
+}
 
 @Injectable()
 export class TokensService {
@@ -65,6 +79,7 @@ export class TokensService {
     private readonly customAttributesService: CustomAttributesService,
     private readonly certificateResolvers: ClientCertificateResolverRegistry,
     private readonly protocolMapperExecutor: ProtocolMapperExecutor,
+    @Optional() private readonly dpop?: DpopService,
   ) {}
 
   async introspect(realm: Realm, token: string) {
@@ -194,9 +209,15 @@ export class TokensService {
         email: payload['email'],
         realm_access: payload['realm_access'],
         resource_access: payload['resource_access'],
-        // RFC 8705 §3.2: the resource server checks the binding itself.
-        // Absent (undefined, left out of the JSON) for an unbound token.
+        // RFC 8705 §3.2 and RFC 9449 §6.2: the resource server checks the
+        // binding itself. Absent (undefined, left out of the JSON) for an
+        // unbound token.
         cnf: payload['cnf'] as Record<string, unknown> | undefined,
+        // RFC 7662 §2.2, RFC 9449 §6.2: how the token must be presented.
+        token_type:
+          boundDpopThumbprint(payload) !== null
+            ? DPOP_TOKEN_TYPE
+            : ('Bearer' as const),
       };
     } catch {
       // Not a verifiable JWT (access/id token). Treat it as an opaque refresh
@@ -303,8 +324,16 @@ export class TokensService {
       scope: stored.scope ?? undefined,
       exp: Math.floor(stored.expiresAt.getTime() / 1000),
       iat: Math.floor(stored.createdAt.getTime() / 1000),
-      // A public client's refresh token bound to its certificate (RFC 8705 §4).
-      ...(stored.cnfX5tS256 ? { cnf: { [X5T_S256]: stored.cnfX5tS256 } } : {}),
+      // A public client's refresh token bound to its certificate (RFC 8705
+      // §4) or its DPoP key (RFC 9449 §5).
+      ...(stored.cnfX5tS256 || stored.cnfJkt
+        ? {
+            cnf: {
+              ...(stored.cnfX5tS256 ? { [X5T_S256]: stored.cnfX5tS256 } : {}),
+              ...(stored.cnfJkt ? { [CNF_JKT]: stored.cnfJkt } : {}),
+            },
+          }
+        : {}),
     };
   }
 
@@ -630,6 +659,36 @@ export class TokensService {
   }
 
   /**
+   * RFC 9449 §7.1 at a resource endpoint: a token sent with the DPoP scheme
+   * must be DPoP-bound, and the request's proof must be valid for this
+   * endpoint and token (`ath`) and signed with the key the token is bound
+   * to. True when that was checked. A bound token sent as Bearer is left to
+   * assertCertificateBinding, which refuses it (§7.2).
+   */
+  private async verifyDpopPresentation(
+    realm: Realm,
+    payload: Record<string, unknown>,
+    accessToken: string,
+    presentation: ResourceTokenPresentation | undefined,
+  ): Promise<boolean> {
+    if (presentation?.scheme !== 'DPoP') return false;
+    const jkt = boundDpopThumbprint(payload);
+    if (jkt === null || !this.dpop) throw DpopTokenError.of('not_bound');
+    let proof;
+    try {
+      proof = await this.dpop.verify(realm, presentation, {
+        path: DpopService.protocolPath(realm, 'userinfo'),
+        accessToken,
+      });
+    } catch (err) {
+      if (err instanceof DpopProofError) throw DpopTokenError.fromProof(err);
+      throw err;
+    }
+    if (proof.jkt !== jkt) throw DpopTokenError.of('key_mismatch');
+    return true;
+  }
+
+  /**
    * OIDC UserInfo. `presentedCert` is the certificate the request presented
    * (see ClientCertificateSource), read only when the token is
    * certificate-bound: a bound token without its certificate is 401
@@ -639,6 +698,7 @@ export class TokensService {
     realm: Realm,
     accessToken: string,
     presentedCert: PresentedCertificateInput = null,
+    presentation?: ResourceTokenPresentation,
   ) {
     const signingKey = await this.lookups.verificationKey(
       realm.id,
@@ -663,7 +723,13 @@ export class TokensService {
     if (!isAccessTokenPayload(payload)) {
       throw new UnauthorizedException('Invalid access token');
     }
-    assertCertificateBinding(payload, presentedCert);
+    const dpopVerified = await this.verifyDpopPresentation(
+      realm,
+      payload,
+      accessToken,
+      presentation,
+    );
+    assertCertificateBinding(payload, presentedCert, { dpopVerified });
 
     // Check blacklist
     const jti = payload['jti'];

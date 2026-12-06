@@ -15,6 +15,11 @@ import {
   isValidClientScopeName,
   splitScopes,
 } from '../scopes/scope-names.js';
+import {
+  isSigningAlgorithm,
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../crypto/signing-algorithms.js';
 
 /**
  * The grant types a realm's policy may let registered clients use. Never
@@ -106,10 +111,16 @@ export interface ValidatedRegistration {
   grantTypes: string[];
   responseTypes: string[];
   tokenEndpointAuthMethod: RegistrationAuthMethod;
+  /** id_token_signed_response_alg; RS256 when left out (OIDC DCR 1.0 §2). */
+  idTokenSignedResponseAlg: SigningAlgorithm;
   jwks: Record<string, unknown> | null;
   jwksUri: string | null;
+  /** RFC 9449 §5.2 `dpop_bound_access_tokens` (default false). */
+  dpopBoundAccessTokens: boolean;
   /** The realm client scopes (not built-in) the client is given. */
   clientScopes: string[];
+  /** RFC 9126 §6 require_pushed_authorization_requests (default false). */
+  requirePushedAuthorizationRequests: boolean;
   metadata: StoredRegistrationMetadata;
 }
 
@@ -291,8 +302,12 @@ function redirectList(
  * - Redirect URIs (and `post_logout_redirect_uris`): see redirectUriProblem.
  * - `jwks` and `jwks_uri` are exclusive, and only for `private_key_jwt`,
  *   which needs one of them.
+ * - `dpop_bound_access_tokens` (RFC 9449 §5.2) is a boolean.
  * - `scope`: the built-in OpenID Connect scopes, and the realm client scopes
  *   the policy lists; `realmScopes` are the names that exist in the realm.
+ * - `id_token_signed_response_alg` (OpenID Connect Dynamic Client
+ *   Registration 1.0 §2; default RS256): an algorithm Idenplane signs with.
+ *   Whether the realm has a key of it is the service's check.
  */
 export function validateRegistration(
   body: unknown,
@@ -380,6 +395,22 @@ export function validateRegistration(
     throw metadataError('jwks_uri must be an https URL');
   }
 
+  // ID token signing algorithm. "none" is never accepted: Idenplane's ID
+  // tokens are always signed (§2 allows none only without the code flow's
+  // other protections, and only if the OP supports it).
+  const idTokenAlg = b['id_token_signed_response_alg'] ?? 'RS256';
+  if (!isSigningAlgorithm(idTokenAlg)) {
+    throw metadataError(
+      `id_token_signed_response_alg ${JSON.stringify(idTokenAlg)} is not supported; supported: ${SIGNING_ALGORITHMS.join(', ')}`,
+    );
+  }
+
+  // RFC 9449 §5.2: the client always sends DPoP proofs.
+  const dpopBound = b['dpop_bound_access_tokens'] ?? false;
+  if (typeof dpopBound !== 'boolean') {
+    throw metadataError('dpop_bound_access_tokens must be a boolean');
+  }
+
   // Redirect URIs.
   const hosts = policy.clientRegistrationRedirectHosts;
   const redirectUris = redirectList(b, 'redirect_uris', hosts);
@@ -427,6 +458,14 @@ export function validateRegistration(
     clientScopes.push(scope);
   }
 
+  // RFC 9126 §6: the client asks to be served only pushed requests.
+  const requirePar = b['require_pushed_authorization_requests'] ?? false;
+  if (typeof requirePar !== 'boolean') {
+    throw metadataError(
+      'require_pushed_authorization_requests must be a boolean',
+    );
+  }
+
   // What is only kept and shown.
   const metadata: StoredRegistrationMetadata = {};
   for (const name of [
@@ -458,9 +497,12 @@ export function validateRegistration(
     grantTypes,
     responseTypes,
     tokenEndpointAuthMethod: method as RegistrationAuthMethod,
+    idTokenSignedResponseAlg: idTokenAlg,
     jwks: jwksValue as Record<string, unknown> | null,
     jwksUri: jwksUriValue as string | null,
+    dpopBoundAccessTokens: dpopBound,
     clientScopes,
+    requirePushedAuthorizationRequests: requirePar,
     metadata,
   };
 }

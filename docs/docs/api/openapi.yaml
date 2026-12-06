@@ -2960,6 +2960,27 @@ paths:
       summary: Authorization endpoint (code flow, POST)
       tags:
         - OAuth
+  /realms/{realmName}/protocol/openid-connect/ext/par/request:
+    post:
+      description: Takes the parameters of an authorization request, authenticated like a token request, and returns a request_uri to send to the authorization endpoint with client_id instead of them. The request_uri is used once and expires after expires_in seconds.
+      operationId: PushedAuthorizationController_push
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: '{ request_uri, expires_in }'
+        '400':
+          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target or request_not_supported
+        '401':
+          description: invalid_client
+      summary: Pushed authorization request endpoint (RFC 9126)
+      tags:
+        - OAuth
   /admin/realms/{realm}/risk-assessments:
     get:
       operationId: RiskAssessmentController_listAssessments
@@ -6256,6 +6277,8 @@ paths:
                         type: integer
                       signingKeyRetainDays:
                         type: integer
+                      defaultSigningAlg:
+                        type: string
                       clientRegistrationEnabled:
                         type: boolean
                       clientRegistrationOpen:
@@ -6276,6 +6299,10 @@ paths:
                         type: array
                         items:
                           type: string
+                      requirePushedAuthorizationRequests:
+                        type: boolean
+                      parRequestUriLifespan:
+                        type: integer
                       rateLimitEnabled:
                         type: boolean
                       clientRateLimitPerMinute:
@@ -6331,6 +6358,8 @@ paths:
                       mtlsClientAuthEnabled:
                         type: boolean
                       mtlsTrustGlobalAnchors:
+                        type: boolean
+                      dpopNonceRequired:
                         type: boolean
                       smtpPassword:
                         type: string
@@ -6442,6 +6471,12 @@ paths:
                           nullable: true
                         backchannelLogoutSessionRequired:
                           type: boolean
+                        idTokenSignedResponseAlg:
+                          type: string
+                          nullable: true
+                        accessTokenSignedResponseAlg:
+                          type: string
+                          nullable: true
                         requiredAcr:
                           type: string
                           nullable: true
@@ -6473,6 +6508,10 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requirePushedAuthorizationRequests:
+                          type: boolean
+                        requireDpopBoundTokens:
                           type: boolean
                         jwks:
                           nullable: true
@@ -7581,6 +7620,8 @@ paths:
                         type: integer
                       signingKeyRetainDays:
                         type: integer
+                      defaultSigningAlg:
+                        type: string
                       clientRegistrationEnabled:
                         type: boolean
                       clientRegistrationOpen:
@@ -7601,6 +7642,10 @@ paths:
                         type: array
                         items:
                           type: string
+                      requirePushedAuthorizationRequests:
+                        type: boolean
+                      parRequestUriLifespan:
+                        type: integer
                       rateLimitEnabled:
                         type: boolean
                       clientRateLimitPerMinute:
@@ -7656,6 +7701,8 @@ paths:
                       mtlsClientAuthEnabled:
                         type: boolean
                       mtlsTrustGlobalAnchors:
+                        type: boolean
+                      dpopNonceRequired:
                         type: boolean
                       smtpPassword:
                         type: string
@@ -7767,6 +7814,12 @@ paths:
                           nullable: true
                         backchannelLogoutSessionRequired:
                           type: boolean
+                        idTokenSignedResponseAlg:
+                          type: string
+                          nullable: true
+                        accessTokenSignedResponseAlg:
+                          type: string
+                          nullable: true
                         requiredAcr:
                           type: string
                           nullable: true
@@ -7798,6 +7851,10 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requirePushedAuthorizationRequests:
+                          type: boolean
+                        requireDpopBoundTokens:
                           type: boolean
                         jwks:
                           nullable: true
@@ -8911,6 +8968,8 @@ paths:
                       type: integer
                     signingKeyRetainDays:
                       type: integer
+                    defaultSigningAlg:
+                      type: string
                     clientRegistrationEnabled:
                       type: boolean
                     clientRegistrationOpen:
@@ -8931,6 +8990,10 @@ paths:
                       type: array
                       items:
                         type: string
+                    requirePushedAuthorizationRequests:
+                      type: boolean
+                    parRequestUriLifespan:
+                      type: integer
                     rateLimitEnabled:
                       type: boolean
                     clientRateLimitPerMinute:
@@ -8986,6 +9049,8 @@ paths:
                     mtlsClientAuthEnabled:
                       type: boolean
                     mtlsTrustGlobalAnchors:
+                      type: boolean
+                    dpopNonceRequired:
                       type: boolean
                     smtpPassword:
                       type: string
@@ -9097,6 +9162,12 @@ paths:
                         nullable: true
                       backchannelLogoutSessionRequired:
                         type: boolean
+                      idTokenSignedResponseAlg:
+                        type: string
+                        nullable: true
+                      accessTokenSignedResponseAlg:
+                        type: string
+                        nullable: true
                       requiredAcr:
                         type: string
                         nullable: true
@@ -9128,6 +9199,10 @@ paths:
                         type: string
                         nullable: true
                       tlsClientCertificateBoundAccessTokens:
+                        type: boolean
+                      requirePushedAuthorizationRequests:
+                        type: boolean
+                      requireDpopBoundTokens:
                         type: boolean
                       jwks:
                         nullable: true
@@ -10113,7 +10188,7 @@ paths:
         - Realms
   /admin/realms/{realmName}/keys:
     get:
-      description: 'The keys the realm publishes in its JWKS and SAML metadata, the current signing key first and a key the rotation schedule published ahead of time (status next) last. No key material: the public keys are in the JWKS.'
+      description: 'The keys the realm publishes in its JWKS, the current signing keys first and a key the rotation schedule published ahead of time (status next) last. Each algorithm (RS256, ES256, EdDSA) has its own current key; the SAML metadata has the RS256 keys only. No key material: the public keys are in the JWKS.'
       operationId: RealmSigningKeysController_list
       parameters:
         - name: realmName
@@ -10153,7 +10228,7 @@ paths:
         - Realms
   /admin/realms/{realmName}/keys/rotate:
     post:
-      description: 'Adds a new key, which signs every token, ID token and SAML response from now on (a key the rotation schedule published ahead of time is dropped; the schedule counts from the new key). The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).'
+      description: 'Adds a new key of the given algorithm (RS256 by default; ES256 or EdDSA), which signs every token of that algorithm from now on, and every SAML response for RS256 (a key of the algorithm the rotation schedule published ahead of time is dropped; the schedule counts from the new key). For an algorithm the realm has no key of yet, this adds its first key. The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key of the algorithm is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).'
       operationId: RealmSigningKeysController_rotate
       parameters:
         - name: realmName
@@ -10181,7 +10256,7 @@ paths:
         - Realms
   /admin/realms/{realmName}/keys/{kid}:
     delete:
-      description: 'Deletes a key that no longer signs, private half included: it leaves the JWKS and SAML metadata, and nothing it signed verifies any more. The current signing key cannot be retired: rotate first.'
+      description: 'Deletes a key that no longer signs, private half included: it leaves the JWKS and SAML metadata, and nothing it signed verifies any more. The current RS256 key cannot be retired: rotate first. The current ES256 or EdDSA key can, when it is the last key of its algorithm and neither the realm default nor a client chooses that algorithm: the realm then stops signing with it.'
       operationId: RealmSigningKeysController_retire
       parameters:
         - name: realmName
@@ -10202,7 +10277,7 @@ paths:
         '404':
           description: Realm or key not found
         '409':
-          description: The key is the current signing key
+          description: The key is the current RS256 key, or the current key of an algorithm still in use
       security:
         - admin-api-key: []
       summary: Retire a signing key
@@ -17806,6 +17881,22 @@ components:
         backchannelLogoutSessionRequired:
           type: boolean
           default: true
+        idTokenSignedResponseAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          nullable: true
+          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+        accessTokenSignedResponseAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          nullable: true
+          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         resourceIdentifier:
           type: object
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
@@ -17867,6 +17958,14 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
+        requireDpopBoundTokens:
+          type: boolean
+          default: false
+          description: 'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.'
         jwks:
           type: object
           nullable: true
@@ -17949,6 +18048,22 @@ components:
         backchannelLogoutSessionRequired:
           type: boolean
           default: true
+        idTokenSignedResponseAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          nullable: true
+          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+        accessTokenSignedResponseAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          nullable: true
+          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         resourceIdentifier:
           type: object
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
@@ -18010,6 +18125,14 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
+        requireDpopBoundTokens:
+          type: boolean
+          default: false
+          description: 'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.'
         jwks:
           type: object
           nullable: true
@@ -19407,6 +19530,14 @@ components:
           minimum: 0
           maximum: 3650
           description: 'How many days a replaced key stays published (and verifies what it signed) before the schedule retires it. 0 = automatic: one day more than the longest of accessTokenLifespan, refreshTokenLifespan, ssoSessionMaxLifespanRememberMe and impersonationMaxDuration. A value under that minimum is raised to it. Only applies while scheduled rotation is on.'
+        defaultSigningAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          default: RS256
+          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
         clientRegistrationEnabled:
           type: boolean
           default: false
@@ -19459,6 +19590,16 @@ components:
               - client_secret_basic
               - client_secret_post
               - none
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.'
+        parRequestUriLifespan:
+          type: number
+          default: 60
+          minimum: 10
+          maximum: 600
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
         deletionGracePeriodDays:
           type: number
           default: 14
@@ -19471,6 +19612,10 @@ components:
           type: boolean
           default: false
           description: Also trust the CAs in MTLS_GLOBAL_TRUST_ANCHORS_FILE for tls_client_auth, besides the realm’s own trust anchors.
+        dpopNonceRequired:
+          type: boolean
+          default: false
+          description: DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.
       required:
         - name
     UpdateRealmDto:
@@ -19877,6 +20022,14 @@ components:
           minimum: 0
           maximum: 3650
           description: 'How many days a replaced key stays published (and verifies what it signed) before the schedule retires it. 0 = automatic: one day more than the longest of accessTokenLifespan, refreshTokenLifespan, ssoSessionMaxLifespanRememberMe and impersonationMaxDuration. A value under that minimum is raised to it. Only applies while scheduled rotation is on.'
+        defaultSigningAlg:
+          type: string
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          default: RS256
+          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
         clientRegistrationEnabled:
           type: boolean
           default: false
@@ -19929,6 +20082,16 @@ components:
               - client_secret_basic
               - client_secret_post
               - none
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.'
+        parRequestUriLifespan:
+          type: number
+          default: 60
+          minimum: 10
+          maximum: 600
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
         deletionGracePeriodDays:
           type: number
           default: 14
@@ -19941,6 +20104,10 @@ components:
           type: boolean
           default: false
           description: Also trust the CAs in MTLS_GLOBAL_TRUST_ANCHORS_FILE for tls_client_auth, besides the realm’s own trust anchors.
+        dpopNonceRequired:
+          type: boolean
+          default: false
+          description: DPoP proofs at the token endpoint must carry a nonce this server issued (RFC 9449 §8). A proof without a current one is refused with use_dpop_nonce and a DPoP-Nonce header the client retries with; every token response carries a fresh nonce.
     ExportRealmDto:
       type: object
       properties:
@@ -19967,8 +20134,16 @@ components:
       properties:
         retirePrevious:
           type: boolean
-          description: 'Also retire every other key of the realm at once: every token, ID token and SAML signature made with them stops verifying, so everyone signs in again. For a key that leaked. Without it, the previous key stays published and keeps verifying what it signed until it is retired.'
+          description: 'Also retire every other key of the realm with the same algorithm at once: every token, ID token and SAML signature made with them stops verifying, so everyone signs in again. For a key that leaked. Without it, the previous key stays published and keeps verifying what it signed until it is retired. Keys of other algorithms are left alone.'
           default: false
+        algorithm:
+          type: string
+          description: 'The algorithm of the new key: RS256 (RSA 2048), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each algorithm has its own current key; rotating an algorithm the realm has no key of yet adds its first key. SAML always signs with the RS256 key.'
+          enum:
+            - RS256
+            - ES256
+            - EdDSA
+          default: RS256
     SaveAdminAccountDto:
       type: object
       properties:

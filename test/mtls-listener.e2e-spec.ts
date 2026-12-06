@@ -150,6 +150,48 @@ describe('mTLS listener (e2e)', () => {
     expect(JSON.parse(res.body).access_token).toEqual(expect.any(String));
   });
 
+  it('serves the pushed authorization request endpoint alias', async () => {
+    const res = await new Promise<Response>((resolve, reject) => {
+      const body = new URLSearchParams({
+        client_id: seeded.client.clientId,
+        client_secret: 'test-client-secret',
+        response_type: 'code',
+        redirect_uri: 'http://localhost:3000/callback',
+        scope: 'openid',
+      }).toString();
+      const req = httpsRequest(
+        {
+          hostname: '127.0.0.1',
+          servername: 'localhost',
+          port,
+          path: `/realms/${seeded.realm.name}/protocol/openid-connect/ext/par/request`,
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-www-form-urlencoded',
+            'content-length': Buffer.byteLength(body),
+          },
+          ca: serverCertificate.pem,
+          cert: clientCertificate.pem,
+          key: clientCertificate.privateKeyPem,
+          agent: false,
+        },
+        (response) => {
+          let text = '';
+          response.on('data', (chunk) => (text += chunk));
+          response.on('end', () =>
+            resolve({ status: response.statusCode ?? 0, body: text }),
+          );
+        },
+      );
+      req.on('error', reject);
+      req.end(body);
+    });
+    expect(res.status).toBe(201);
+    expect(JSON.parse(res.body).request_uri).toMatch(
+      /^urn:ietf:params:oauth:request_uri:/,
+    );
+  });
+
   it('accepts a client without a certificate at the handshake', async () => {
     const res = await get(
       `/realms/${seeded.realm.name}/.well-known/openid-configuration`,

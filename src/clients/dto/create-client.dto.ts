@@ -32,6 +32,10 @@ import {
 import { isResourceUri } from '../../authn-core/resource-indicators.js';
 import { isClientBaseUrl } from '../client-base-url.js';
 import {
+  SIGNING_ALGORITHMS,
+  type SigningAlgorithm,
+} from '../../crypto/signing-algorithms.js';
+import {
   POLICY_ENFORCEMENT_MODES,
   type PolicyEnforcementModeValue,
 } from '../../authorization/policy-enforcement.js';
@@ -208,6 +212,26 @@ export class CreateClientDto {
   backchannelLogoutSessionRequired?: boolean;
 
   @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    nullable: true,
+    description:
+      "The JWS algorithm of the client's ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  idTokenSignedResponseAlg?: SigningAlgorithm | null;
+
+  @ApiPropertyOptional({
+    enum: SIGNING_ALGORITHMS,
+    nullable: true,
+    description:
+      "The JWS algorithm of the client's access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+  })
+  @IsOptional()
+  @IsIn(SIGNING_ALGORITHMS)
+  accessTokenSignedResponseAlg?: SigningAlgorithm | null;
+
+  @ApiPropertyOptional({
     description:
       'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.',
     example: 'https://api.example.com',
@@ -324,6 +348,24 @@ export class CreateClientDto {
   @NotNullIfPresent()
   @IsBoolean()
   tlsClientCertificateBoundAccessTokens?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requirePushedAuthorizationRequests?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requireDpopBoundTokens?: boolean;
 
   @ApiPropertyOptional({
     nullable: true,

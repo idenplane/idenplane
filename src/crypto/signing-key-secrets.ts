@@ -13,7 +13,7 @@ export const signingKeySecrets = {
   createData(crypto: CryptoService, keyPair: GeneratedKeyPair) {
     return {
       kid: keyPair.kid,
-      algorithm: 'RS256',
+      algorithm: keyPair.algorithm ?? 'RS256',
       publicKey: keyPair.publicKeyPem,
       privateKey: sealSecret(crypto, keyPair.privateKeyPem),
     };

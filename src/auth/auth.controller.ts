@@ -19,7 +19,7 @@ import {
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
-import { AuthService } from './auth.service.js';
+import { AuthService, type TokenRequestContext } from './auth.service.js';
 import { OAuthTokenError } from './oauth-token-error.js';
 import { TokenRequestDto } from './dto/token-request.dto.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
@@ -28,6 +28,13 @@ import { Public } from '../common/decorators/public.decorator.js';
 import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
+import { DpopService } from '../dpop/dpop.service.js';
+import {
+  DPOP_HEADER,
+  DPOP_NONCE_HEADER,
+  DpopProofError,
+  type VerifiedDpopProof,
+} from '../dpop/dpop-proof.js';
 
 @ApiTags('Authentication')
 @Controller('realms/:realmName/protocol/openid-connect')
@@ -37,6 +44,7 @@ export class AuthController {
   constructor(
     private readonly authService: AuthService,
     private readonly clientCertificates: ClientCertificateSource,
+    private readonly dpop: DpopService,
   ) {}
 
   @Post('token')
@@ -76,16 +84,27 @@ export class AuthController {
       );
     }
 
+    // RFC 9449 §8: where the realm requires server nonces, every answer
+    // carries a fresh one for the client's next proof.
+    if (realm.dpopNonceRequired) {
+      res.set(DPOP_NONCE_HEADER, this.dpop.issueNonce(realm));
+    }
+
     try {
+      const ctx: TokenRequestContext = {
+        authorization: req.headers['authorization'],
+        clientCert: this.clientCertificates.fromRequest(req),
+      };
+      const proof = req.headers[DPOP_HEADER];
+      if (proof !== undefined) {
+        ctx.dpop = await this.verifyDpopProof(realm, req, proof);
+      }
       return await this.authService.handleTokenRequest(
         realm,
         body,
         resolveClientIp(req),
         req.headers['user-agent'],
-        {
-          authorization: req.headers['authorization'],
-          clientCert: this.clientCertificates.fromRequest(req),
-        },
+        ctx,
       );
     } catch (err) {
       // RFC 6749 §5.2: serialize token-endpoint errors as
@@ -109,6 +128,16 @@ export class AuthController {
         });
         return;
       }
+      // RFC 9449 §5 and §8: a refused proof is 400 `invalid_dpop_proof`, or
+      // `use_dpop_nonce` when it lacks the server's current nonce (which
+      // the DPoP-Nonce header set above carries).
+      if (err instanceof DpopProofError) {
+        res.status(HttpStatus.BAD_REQUEST).json({
+          error: err.code,
+          error_description: err.message,
+        });
+        return;
+      }
       // Other HttpExceptions whose body already carries an `error` field — e.g.
       // the `mfa_required` challenge response — are passed through verbatim so
       // they keep their extra fields (such as `mfa_token`).
@@ -126,6 +155,28 @@ export class AuthController {
       // Anything else is genuinely unexpected — let the global filter handle it.
       throw err;
     }
+  }
+
+  /**
+   * The token request's DPoP proof (RFC 9449 §4.3), checked for this
+   * endpoint. Throws DpopProofError. A request without a proof is not
+   * asked for one here, even where the realm requires nonces (§8 applies
+   * to clients that send proofs): requiring proofs is the client's setting
+   * (requireDpopBoundTokens), which AuthService enforces.
+   */
+  private verifyDpopProof(
+    realm: Realm,
+    req: Request,
+    proof: string | string[],
+  ): Promise<VerifiedDpopProof> {
+    return this.dpop.verify(
+      realm,
+      { proof, method: req.method },
+      {
+        path: DpopService.protocolPath(realm, 'token'),
+        requireNonce: realm.dpopNonceRequired === true,
+      },
+    );
   }
 
   /**

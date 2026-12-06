@@ -1,6 +1,12 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { JwkService } from '../crypto/jwk.service.js';
+import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import {
+  keycloakClientSigningAlgorithms,
+  keycloakSigningAlgorithms,
+} from './keycloak-signing-algorithms.js';
 import type {
   KeycloakRealmExport,
   KeycloakIdentityProviderMapper,
@@ -41,6 +47,7 @@ import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { keycloakOtp } from './keycloak-credentials.js';
 import { keycloakSecondFactors } from './keycloak-second-factors.js';
+import { parRequestUriLifespan } from '../oauth/par.service.js';
 import { totpSecret } from '../mfa/totp-secret.js';
 import {
   KEYCLOAK_USER_STORAGE,
@@ -116,6 +123,27 @@ function keycloakRememberMe(data: KeycloakRealmExport): {
 }
 
 /**
+ * Keycloak's `parRequestUriLifespan` (a realm attribute, in seconds), held
+ * to the range Idenplane allows. Absent or not a number, the realm keeps the
+ * default.
+ */
+export function keycloakParLifespan(data: KeycloakRealmExport): {
+  parRequestUriLifespan?: number;
+} {
+  const raw =
+    data.parRequestUriLifespan ?? data.attributes?.['parRequestUriLifespan'];
+  const value = typeof raw === 'string' ? Number(raw) : raw;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    return {};
+  }
+  return {
+    parRequestUriLifespan: parRequestUriLifespan({
+      parRequestUriLifespan: value,
+    }),
+  };
+}
+
+/**
  * Keycloak's localization settings in Idenplane's terms, keeping only the
  * languages Idenplane bundles. With internationalization off, Keycloak
  * shows one language (the default locale, else English): the realm gets
@@ -163,6 +191,9 @@ export class KeycloakImporterService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly crypto: CryptoService,
+    // Optional so the importer also works where JwkService is not provided
+    // (unit tests); it has no dependencies of its own.
+    @Optional() private readonly jwk: JwkService = new JwkService(),
   ) {}
 
   async importRealm(
@@ -360,9 +391,27 @@ export class KeycloakImporterService {
       for (const message of secondFactors.warnings) {
         report.warnings.push({ entity: 'realm', message });
       }
+      // Keycloak's keys stay with Keycloak: the realm gets new ones, of
+      // RS256 and of every algorithm the realm and its clients sign with.
+      const signing = keycloakSigningAlgorithms(data);
+      for (const message of signing.warnings) {
+        report.warnings.push({ entity: 'realm', message });
+      }
+      const keyPairs = [];
+      for (const algorithm of signing.algorithms) {
+        keyPairs.push(await this.jwk.generateKeyPair(algorithm));
+      }
       const realm = await db.realm.create({
         data: {
           name: realmName,
+          ...(signing.defaultSigningAlg
+            ? { defaultSigningAlg: signing.defaultSigningAlg }
+            : {}),
+          signingKeys: {
+            create: keyPairs.map((keyPair) =>
+              signingKeySecrets.createData(this.crypto, keyPair),
+            ),
+          },
           ...registration.settings,
           // WebAuthn and email codes as second factors, from the browser
           // flow; off where Keycloak has no equivalent, as in a realm that
@@ -380,6 +429,7 @@ export class KeycloakImporterService {
             ? Math.max(60, data.ssoSessionIdleTimeout)
             : 0,
           ...keycloakRememberMe(data),
+          ...keycloakParLifespan(data),
           ...locales.settings,
           ...(data.smtpServer?.host && {
             smtpHost: data.smtpServer.host,
@@ -822,6 +872,21 @@ export class KeycloakImporterService {
     tx?: PrismaTx,
   ): Promise<void> {
     const db = tx ?? this.prisma;
+    // The algorithms the realm has keys of: a client keeps its algorithm
+    // only then (a realm that existed before the import may lack one).
+    let realmAlgorithms: Set<string> | undefined;
+    const signsWith = async (alg: string): Promise<boolean> => {
+      if (dryRun) return true;
+      realmAlgorithms ??= new Set(
+        (
+          await db.realmSigningKey.findMany({
+            where: { realmId, active: true },
+            select: { algorithm: true },
+          })
+        ).map((k) => k.algorithm),
+      );
+      return realmAlgorithms.has(alg);
+    };
     for (const client of data.clients ?? []) {
       if (this.isKeycloakBuiltinClient(client.clientId)) continue;
       if (client.protocol === 'saml') {
@@ -857,6 +922,26 @@ export class KeycloakImporterService {
         if (exchange.warning) {
           report.warnings.push({ entity: 'client', message: exchange.warning });
         }
+        const signing = keycloakClientSigningAlgorithms(client);
+        for (const message of signing.warnings) {
+          report.warnings.push({ entity: 'client', message });
+        }
+        const algorithms: Record<string, string> = {};
+        for (const field of [
+          'idTokenSignedResponseAlg',
+          'accessTokenSignedResponseAlg',
+        ] as const) {
+          const alg = signing[field];
+          if (!alg) continue;
+          if (await signsWith(alg)) {
+            algorithms[field] = alg;
+          } else {
+            report.warnings.push({
+              entity: 'client',
+              message: `Client '${client.clientId}' signs with ${alg}, but the realm has no ${alg} key: the realm's default is used. Add a ${alg} key and set ${field} on the client.`,
+            });
+          }
+        }
         if (!dryRun) {
           const grantTypes = [
             ...this.mapKeycloakGrantTypes(client),
@@ -889,7 +974,15 @@ export class KeycloakImporterService {
               }),
               grantTypes,
               requireConsent: client.consentRequired ?? false,
+              // Keycloak's "Pushed authorization request required" switch.
+              requirePushedAuthorizationRequests:
+                client.attributes?.['require.pushed.authorization.requests'] ===
+                'true',
               baseUrl: keycloakHomeUrl(client),
+              ...algorithms,
+              // Keycloak's "Require DPoP bound tokens" (RFC 9449 §5.2).
+              requireDpopBoundTokens:
+                client.attributes?.['dpop.bound.access.tokens'] === 'true',
               ...(auth.tokenEndpointAuthMethod
                 ? {
                     tokenEndpointAuthMethod: auth.tokenEndpointAuthMethod,

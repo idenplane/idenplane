@@ -20,6 +20,8 @@ import {
 } from '../prisma/prisma.mock.js';
 import type { Realm } from '@prisma/client';
 import { CertificateBindingError } from '../mtls/certificate-binding.js';
+import { DpopTokenError } from '../dpop/dpop-binding.js';
+import { DpopProofError } from '../dpop/dpop-proof.js';
 import { ProtocolMapperExecutor } from '../scopes/protocol-mapper.executor.js';
 
 /**
@@ -176,6 +178,46 @@ describe('TokensService', () => {
       expect(result.preferred_username).toBe('testuser');
       expect(result.email).toBe('test@example.com');
       expect(result.realm_access).toEqual({ roles: ['admin'] });
+    });
+
+    it('reports token_type and cnf.jkt for a DPoP-bound token (RFC 9449 §6.2)', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        username: 'testuser',
+        enabled: true,
+      });
+      jwkService.verifyJwt.mockResolvedValue({
+        sub: 'user-1',
+        exp: Math.floor(Date.now() / 1000) + 300,
+        cnf: { jkt: 'jkt-1' },
+      });
+
+      const result = await service.introspect(mockRealm, 'bound-token');
+
+      expect(result).toMatchObject({
+        active: true,
+        token_type: 'DPoP',
+        cnf: { jkt: 'jkt-1' },
+      });
+    });
+
+    it('reports token_type Bearer for an unbound token', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      prisma.user.findUnique.mockResolvedValue({
+        id: 'user-1',
+        username: 'testuser',
+        enabled: true,
+      });
+      jwkService.verifyJwt.mockResolvedValue({
+        sub: 'user-1',
+        exp: Math.floor(Date.now() / 1000) + 300,
+      });
+
+      const result = await service.introspect(mockRealm, 'plain-token');
+
+      expect(result).toMatchObject({ active: true, token_type: 'Bearer' });
+      expect(result).not.toHaveProperty('cnf', expect.anything());
     });
 
     describe('client_credentials token of a client without a service account', () => {
@@ -831,6 +873,86 @@ describe('TokensService', () => {
         'profile',
         'email',
       ]);
+    });
+
+    describe('DPoP-bound tokens (RFC 9449 §7)', () => {
+      const JKT = '0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I';
+      let dpop: { verify: jest.Mock };
+      const presentation = (scheme: 'Bearer' | 'DPoP') => ({
+        scheme,
+        proof: 'eyJ.proof.sig',
+        method: 'GET',
+      });
+
+      beforeEach(() => {
+        dpop = { verify: jest.fn().mockResolvedValue({ jkt: JKT }) };
+        (service as any).dpop = dpop;
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        prisma.user.findUnique.mockResolvedValue(mockUser);
+        scopesService.getClaimsForScopes.mockReturnValue(new Set(['sub']));
+      });
+
+      const bound = () =>
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          scope: 'openid',
+          cnf: { jkt: JKT },
+        });
+
+      it('answers a bound token sent with the DPoP scheme and a proof of its key', async () => {
+        bound();
+        await expect(
+          service.userinfo(mockRealm, 'tok', null, presentation('DPoP')),
+        ).resolves.toMatchObject({ sub: 'user-1' });
+        expect(dpop.verify).toHaveBeenCalledWith(
+          mockRealm,
+          presentation('DPoP'),
+          {
+            path: '/realms/test-realm/protocol/openid-connect/userinfo',
+            accessToken: 'tok',
+          },
+        );
+      });
+
+      it('refuses a bound token sent as Bearer, with a DPoP challenge', async () => {
+        bound();
+        const err = await service
+          .userinfo(mockRealm, 'tok', null, presentation('Bearer'))
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(DpopTokenError);
+        expect((err as DpopTokenError).wwwAuthenticate).toMatch(
+          /^DPoP error="invalid_token"/,
+        );
+        expect(dpop.verify).not.toHaveBeenCalled();
+      });
+
+      it('refuses a proof signed with another key', async () => {
+        bound();
+        dpop.verify.mockResolvedValue({ jkt: 'another-key' });
+        const err = await service
+          .userinfo(mockRealm, 'tok', null, presentation('DPoP'))
+          .catch((e: unknown) => e);
+        expect((err as DpopTokenError).error).toBe('invalid_dpop_proof');
+      });
+
+      it('refuses an invalid proof (wrong ath, replay, ...) as invalid_dpop_proof', async () => {
+        bound();
+        dpop.verify.mockRejectedValue(new DpopProofError('ath'));
+        const err = await service
+          .userinfo(mockRealm, 'tok', null, presentation('DPoP'))
+          .catch((e: unknown) => e);
+        expect(err).toBeInstanceOf(DpopTokenError);
+        expect((err as DpopTokenError).getStatus()).toBe(401);
+        expect((err as DpopTokenError).error).toBe('invalid_dpop_proof');
+      });
+
+      it('refuses an unbound token sent with the DPoP scheme', async () => {
+        jwkService.verifyJwt.mockResolvedValue({ sub: 'user-1' });
+        const err = await service
+          .userinfo(mockRealm, 'tok', null, presentation('DPoP'))
+          .catch((e: unknown) => e);
+        expect((err as DpopTokenError).error).toBe('invalid_token');
+      });
     });
 
     it("runs the UserInfo mappers of the token's own client scopes too", async () => {

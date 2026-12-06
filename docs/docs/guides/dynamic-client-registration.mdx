@@ -117,6 +117,7 @@ Store `client_secret` and `registration_access_token`: neither is shown again. T
 | `response_types` | Only `code`, with `authorization_code`. |
 | `token_endpoint_auth_method` | Default `client_secret_basic`. Must be in the policy. |
 | `jwks`, `jwks_uri` | For `private_key_jwt`, which needs exactly one of them. `jwks_uri` must be `https`; Idenplane fetches it once at registration, through the SSRF-safe HTTP client (private addresses refused), and refuses the registration if it does not answer with a valid JWK Set. |
+| `dpop_bound_access_tokens` | Boolean, default `false` (RFC 9449 §5.2). `true` makes every token request of the client carry a DPoP proof; returned when set. See [DPoP](dpop.mdx). |
 | `scope` | Space-separated. Built-in scopes, and realm client scopes the policy lists. The listed ones become the client's optional scopes. |
 | `client_name`, `client_uri`, `logo_uri`, `tos_uri`, `policy_uri`, `contacts`, `software_id`, `software_version` | Stored and returned. The URLs must be `https`. |
 

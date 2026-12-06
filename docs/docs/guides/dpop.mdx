@@ -1,0 +1,148 @@
+---
+id: dpop
+title: DPoP Sender-Constrained Tokens (RFC 9449)
+description: Bind access and refresh tokens to a key the client holds, with DPoP proofs — for browser apps, mobile apps and services, at every grant, with optional server nonces and per-client enforcement.
+---
+
+# DPoP Sender-Constrained Tokens (RFC 9449)
+
+A stolen bearer token works for whoever holds it. With **DPoP** ([RFC 9449](https://www.rfc-editor.org/rfc/rfc9449)) the client holds a key pair and signs a small JWT, the *proof*, for every request. Idenplane binds the tokens it issues to that key (`cnf.jkt`), and a bound token is accepted only together with a fresh proof signed by the same key.
+
+Unlike [certificate-bound tokens](mtls-client-auth.mdx#certificate-bound-access-tokens) (RFC 8705), DPoP needs no TLS client certificates, so it works for single-page apps and mobile apps, behind any proxy.
+
+## Nothing to turn on
+
+DPoP is opt-in per request: a token request with a `DPoP` header gets a DPoP-bound token, one without it gets a Bearer token as before. Existing clients, realms and tokens are not affected.
+
+Discovery advertises the proof algorithms:
+
+```json
+"dpop_signing_alg_values_supported": ["ES256", "ES384", "EdDSA", "Ed25519", "RS256", "PS256"]
+```
+
+`none` and the symmetric `HS*` algorithms are refused (§4.2), as are RSA keys under 2048 bits.
+
+## The token request
+
+The client sends a proof for the token endpoint with any grant: `authorization_code`, `refresh_token`, `client_credentials`, device code, token exchange, `password`, the API-key and JWT bearer grants.
+
+```http
+POST /realms/acme/protocol/openid-connect/token
+Content-Type: application/x-www-form-urlencoded
+DPoP: eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVTMjU2IiwiandrIjp7Imt0eSI6…
+
+grant_type=authorization_code&code=…&code_verifier=…&client_id=my-spa&redirect_uri=…
+```
+
+The proof's header carries `typ: dpop+jwt`, the `alg` and the public key (`jwk`); its claims are `jti` (unique), `htm` (`POST`), `htu` (the token endpoint URL, without query or fragment) and `iat`. Idenplane accepts the URL under `BASE_URL` and, when mTLS is configured, under `MTLS_BASE_URL`.
+
+```json
+{ "access_token": "eyJ…", "token_type": "DPoP", "expires_in": 300, "refresh_token": "…" }
+```
+
+The access token carries the RFC 7638 thumbprint of the key:
+
+```json
+{ "sub": "…", "azp": "my-spa", "cnf": { "jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I" } }
+```
+
+- **Refresh tokens.** A public client has no other credential, so its refresh token is bound to the key too: a refresh must carry a proof of the **same** key, or it is `400 invalid_grant` and the refresh token stays usable by its owner (§5). A confidential client's refresh token is not bound (it authenticates anyway), and each refreshed access token is bound to the key of that refresh.
+- **Nothing can change the binding.** `cnf` is set after protocol mappers and token plugins, as for certificate-bound tokens.
+- **Both bindings.** A client with `tlsClientCertificateBoundAccessTokens` that also sends a proof gets `cnf` with both `x5t#S256` and `jkt`.
+
+| Response | Meaning |
+|---|---|
+| `400 invalid_dpop_proof` | The proof is malformed, signed with a refused algorithm, for another method or URL, too old or too far in the future, or a replay. `error_description` says which. |
+| `400 use_dpop_nonce` with a `DPoP-Nonce` header | The realm requires a nonce (below). Send the request again with a proof carrying it. |
+
+Each proof's `jti` is used once. The replay check uses the same store as `private_key_jwt` client assertions (Redis when configured, else the database), so it holds across instances.
+
+## Binding the authorization code: `dpop_jkt`
+
+A browser app can bind the authorization code to its key from the start (§10): send the key's thumbprint as `dpop_jkt` on the authorization request.
+
+```
+GET /realms/acme/protocol/openid-connect/auth?response_type=code&client_id=my-spa
+    &code_challenge=…&code_challenge_method=S256&dpop_jkt=0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I&…
+```
+
+The code is then redeemed only with a proof of that key; any other proof, or none, is `400 invalid_grant`.
+
+## Using a DPoP-bound token
+
+Send the token with the `DPoP` scheme and a proof for the request, with `ath`, the base64url SHA-256 of the access token:
+
+```http
+GET /realms/acme/protocol/openid-connect/userinfo
+Authorization: DPoP eyJ…
+DPoP: eyJ0eXAiOiJkcG9wK2p3dCIs…
+```
+
+| Endpoint | With a DPoP-bound token |
+|---|---|
+| **UserInfo** (GET and POST) | Needs `Authorization: DPoP` and a proof of the bound key with `ath`. |
+| **Introspection** | Returns `token_type: "DPoP"` and `cnf.jkt` (and `cnf.jkt` of a public client's bound refresh token), so a resource server can check the binding. Unbound tokens report `token_type: "Bearer"`. |
+| **Token exchange** | A bound `subject_token` is accepted; the issued token is bound to the key of the exchange request's own proof (or unbound without one). |
+| **Revocation** | Works as for any token. |
+| **Admin API** (bearer authentication) and the **session events WebSocket** | Refused (`401 invalid_token`): they take no proofs. Use unbound tokens there. |
+
+A bound token sent as a Bearer token is refused with:
+
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: DPoP error="invalid_token", error_description="…", algs="ES256 ES384 EdDSA Ed25519 RS256 PS256"
+```
+
+A wrong or missing proof at UserInfo answers `401` with `DPoP error="invalid_dpop_proof"`.
+
+Your own APIs must check the binding too: verify the proof (`typ`, `alg`, signature, `htm`, `htu`, `iat`, a unique `jti`), that `ath` matches the token, and that the proof key's thumbprint equals the token's `cnf.jkt`.
+
+## Requiring DPoP for a client
+
+A client can be made to always use DPoP (§5.2). Its token requests without a proof are then `400 invalid_dpop_proof`:
+
+```bash
+curl -X PUT https://idp.example.com/admin/realms/acme/clients/my-spa \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"requireDpopBoundTokens": true}'
+```
+
+In the admin console: **Clients → the client → Require DPoP-bound tokens**. With [dynamic client registration](dynamic-client-registration.mdx) the client metadata is `dpop_bound_access_tokens: true`. The [Keycloak importer](../migration/keycloak.mdx) maps the client attribute `dpop.bound.access.tokens`. The setting is part of realm export and import.
+
+## Server nonces
+
+A realm can make the token endpoint ask for a nonce it issued (§8), which limits how long a proof made in advance can be used:
+
+```bash
+curl -X PATCH https://idp.example.com/admin/realms/acme \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{"dpopNonceRequired": true}'
+```
+
+In the admin console: the realm's token settings, **Require a DPoP nonce**. Every token endpoint response then carries a `DPoP-Nonce` header. A proof without a current nonce is answered `400 use_dpop_nonce`; the client retries with the nonce from the header. Nonces are stateless (an HMAC of the realm and a time period of `DPOP_PROOF_MAX_AGE_SECONDS`), so they work across instances; a nonce stays valid for one to two periods. Off by default.
+
+## The JavaScript SDK
+
+`idenplane-sdk` does all of this for a browser app with `dpop: true`: it creates a non-extractable ECDSA P-256 key with Web Crypto, sends proofs with the code exchange, refreshes and UserInfo, and retries once when asked for a nonce. See the [SDK README](https://github.com/idenplane/idenplane/tree/dev/packages/idenplane-js#dpop-sender-constrained-tokens).
+
+```ts
+const idenplane = new IdenplaneClient({
+  url: 'https://auth.example.com',
+  realm: 'acme',
+  clientId: 'my-spa',
+  redirectUri: 'https://app.example.com/callback',
+  dpop: true,
+});
+```
+
+## Configuration
+
+| Variable | Default | |
+|---|---|---|
+| `DPOP_PROOF_MAX_AGE_SECONDS` | `60` | How far a proof's `iat` may be from the server's clock (5 to 600 seconds). Also how long a `jti` is remembered and the nonce period. |
+
+## Standards
+
+- RFC 9449 §4 (proof syntax and checks), §5 (token request, refresh token binding of public clients), §5.2 (`dpop_bound_access_tokens`), §6.1 (`cnf.jkt`), §7 (resource access, `ath`, the `DPoP` scheme and `WWW-Authenticate` challenge), §8 (nonces), §10 (`dpop_jkt`), §11.1 (replay).
+- RFC 7638 (JWK thumbprint), RFC 7662 (introspection).
+- FAPI 2.0 Security Profile allows DPoP as the sender-constraining mechanism. With `requireDpopBoundTokens` on a client, every access token it gets is sender-constrained, as FAPI 2.0 requires. Nonces are optional in FAPI 2.0.

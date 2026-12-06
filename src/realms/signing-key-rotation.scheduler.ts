@@ -5,6 +5,11 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { JwkService, type GeneratedKeyPair } from '../crypto/jwk.service.js';
 import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import {
+  DEFAULT_SIGNING_ALGORITHM,
+  sortedAlgorithms,
+  type SigningAlgorithm,
+} from '../crypto/signing-algorithms.js';
 import { LeaderService } from '../cache/leader.service.js';
 import { EventsService } from '../events/events.service.js';
 import { OperationType, ResourceType } from '../events/event-types.js';
@@ -51,6 +56,9 @@ const NOTHING: RotationOutcome = {
  *   trigger), the same way a manual rotation does.
  * - Every change is an admin event of the realm, recorded even when the
  *   realm's admin events are off (as security events are).
+ * - Each algorithm's keys (RS256, ES256, EdDSA) are a schedule of their
+ *   own, on the realm's settings: a realm with ES256 keys rotates them as it
+ *   rotates its RS256 keys.
  */
 @Injectable()
 export class SigningKeyRotationScheduler {
@@ -90,7 +98,9 @@ export class SigningKeyRotationScheduler {
     });
     for (const realm of realms) {
       try {
-        await this.runRealm(realm, now);
+        for (const algorithm of await this.algorithms(realm.id)) {
+          await this.runRealm(realm, now, algorithm);
+        }
       } catch (err) {
         this.logger.error(
           `Signing key schedule of realm ${realm.name} failed (retried next run): ${(err as Error).message}`,
@@ -99,17 +109,41 @@ export class SigningKeyRotationScheduler {
     }
   }
 
-  /** One realm's schedule at `now` (tests move the clock with it). */
-  async runRealm(realm: ScheduleRealm, now: Date): Promise<RotationOutcome> {
-    const before = planRotation(await this.keys(realm.id), realm, realm, now);
+  /** The algorithms a realm publishes keys of, RS256 first. */
+  private async algorithms(realmId: string): Promise<SigningAlgorithm[]> {
+    const keys = await this.prisma.realmSigningKey.findMany({
+      where: { realmId, ...PUBLISHED_KEYS },
+      select: { algorithm: true },
+    });
+    const algorithms = sortedAlgorithms(keys.map((k) => k.algorithm));
+    return algorithms.length > 0 ? algorithms : [DEFAULT_SIGNING_ALGORITHM];
+  }
+
+  /**
+   * One realm's schedule for the keys of one algorithm at `now` (tests move
+   * the clock with it).
+   */
+  async runRealm(
+    realm: ScheduleRealm,
+    now: Date,
+    algorithm: SigningAlgorithm = DEFAULT_SIGNING_ALGORITHM,
+  ): Promise<RotationOutcome> {
+    const before = planRotation(
+      await this.keys(realm.id, algorithm),
+      realm,
+      realm,
+      now,
+    );
     if (!before.activate && !before.publish && before.retire.length === 0) {
       return NOTHING;
     }
-    const keyPair = before.publish ? await this.jwk.generateRsaKeyPair() : null;
+    const keyPair = before.publish
+      ? await this.jwk.generateKeyPair(algorithm)
+      : null;
     const outcome = await this.prisma.$transaction((tx) =>
-      this.apply(tx, realm, now, keyPair),
+      this.apply(tx, realm, now, algorithm, keyPair),
     );
-    await this.record(realm, outcome);
+    await this.record(realm, algorithm, outcome);
     return outcome;
   }
 
@@ -117,11 +151,12 @@ export class SigningKeyRotationScheduler {
     tx: Prisma.TransactionClient,
     realm: ScheduleRealm,
     now: Date,
+    algorithm: SigningAlgorithm,
     keyPair: GeneratedKeyPair | null,
   ): Promise<RotationOutcome> {
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`signing-keys:${realm.id}`}, 0))`;
     const plan: RotationPlan = planRotation(
-      await this.keys(realm.id, tx),
+      await this.keys(realm.id, algorithm, tx),
       realm,
       realm,
       now,
@@ -161,9 +196,13 @@ export class SigningKeyRotationScheduler {
     return outcome;
   }
 
-  private keys(realmId: string, db: Prisma.TransactionClient = this.prisma) {
+  private keys(
+    realmId: string,
+    algorithm: SigningAlgorithm,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     return db.realmSigningKey.findMany({
-      where: { realmId, ...PUBLISHED_KEYS },
+      where: { realmId, algorithm, ...PUBLISHED_KEYS },
       select: {
         id: true,
         kid: true,
@@ -176,6 +215,7 @@ export class SigningKeyRotationScheduler {
 
   private async record(
     realm: ScheduleRealm,
+    algorithm: SigningAlgorithm,
     outcome: RotationOutcome,
   ): Promise<void> {
     const event = (
@@ -189,7 +229,7 @@ export class SigningKeyRotationScheduler {
         operationType,
         resourceType: ResourceType.REALM,
         resourcePath: `/admin/realms/${realm.name}/keys/${kid}`,
-        representation: { kid, scheduled: true, ...representation },
+        representation: { kid, algorithm, scheduled: true, ...representation },
         always: true,
       });
     if (outcome.activated) {
