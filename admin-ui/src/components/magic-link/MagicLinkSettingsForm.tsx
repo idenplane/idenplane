@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type FormEvent, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Realm } from '../../types';
 import type { MagicLinkSettings } from '../../types';
 import { updateRealm } from '../../api/realms';
-import { formatDuration } from '../../utils/formatDuration';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../ui';
 
 type MagicLinkSettingsFormProps = {
   realm: Realm;
@@ -22,7 +23,12 @@ function seedFromRealm(realm: Realm): MagicLinkSettings {
   };
 }
 
+const MAGIC_LINK_URL = '{{magicLinkUrl}}';
+const EMAIL_VAR = '{{email}}';
+
 export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormProps) {
+  const { t, rich } = useT('magic-link');
+  const format = useFormat();
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
@@ -57,14 +63,13 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
     updateMutation.mutate();
   }
 
+  const strong = (chunks: ReactNode) => <strong>{chunks}</strong>;
+
   return (
     <form onSubmit={handleSubmit} className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold text-fg">Magic Link Settings</h2>
-        <p className="mt-1 text-sm text-subtle">
-          Passwordless sign-in by email: a sign-in link or a one-time code. Both need email delivery set up for the realm,
-          go only to accounts with a verified address, and still apply MFA, lockouts, CAPTCHA and the other sign-in rules.
-        </p>
+        <h2 className="text-lg font-semibold text-fg">{t('title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('description')}</p>
       </div>
 
       <div className="flex items-center gap-2">
@@ -76,13 +81,10 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
         <label htmlFor="magicLinkEnabled" className="text-sm font-medium text-muted">
-          Enable Magic Link Authentication
+          {t('enabled.label')}
         </label>
       </div>
-      <p className="ms-6 -mt-4 text-xs text-subtle">
-        Shows <strong>Email me a sign-in link</strong> on the hosted login page, and enables the magic-link API for
-        custom login pages.
-      </p>
+      <p className="ms-6 -mt-4 text-xs text-subtle">{rich('enabled.hint', { b: strong })}</p>
 
       <div className="flex items-center gap-2">
         <input
@@ -93,18 +95,15 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
         <label htmlFor="emailOtpLoginEnabled" className="text-sm font-medium text-muted">
-          Enable Sign-in with an Emailed Code
+          {t('emailOtp.label')}
         </label>
       </div>
-      <p className="ms-6 -mt-4 text-xs text-subtle">
-        Shows <strong>Email me a code</strong> on the hosted login page: a six-digit code, valid for the link expiry
-        below, entered in the same browser.
-      </p>
+      <p className="ms-6 -mt-4 text-xs text-subtle">{rich('emailOtp.hint', { b: strong })}</p>
 
       <div className="space-y-6">
         <div>
           <label htmlFor="expirySeconds" className="mb-1.5 block text-sm font-medium text-muted">
-            Link Expiry Duration
+            {t('expiry.label')}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -115,20 +114,17 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
               onChange={(e) => setForm({ ...form, expirySeconds: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <span className="text-sm text-subtle">seconds</span>
+            <span className="text-sm text-subtle">{t('seconds')}</span>
             <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-              {formatDuration(form.expirySeconds)}
+              {format.duration(form.expirySeconds)}
             </span>
           </div>
-          <p className="mt-1 text-xs text-subtle">
-            How long a sign-in link or code remains valid. Default: 5 minutes (300s). Minimum: 60 seconds; the login page
-            uses at most one hour.
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('expiry.hint')}</p>
         </div>
 
         <div>
           <label htmlFor="rateLimitPerEmail" className="mb-1.5 block text-sm font-medium text-muted">
-            Rate Limit - Max Requests Per Email
+            {t('rateLimit.label')}
           </label>
           <input
             id="rateLimitPerEmail"
@@ -139,14 +135,12 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
             onChange={(e) => setForm({ ...form, rateLimitPerEmail: Number(e.target.value) })}
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
-          <p className="mt-1 text-xs text-subtle">
-            Maximum number of sign-in links and codes sent to one email address within the rate limit window.
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('rateLimit.hint')}</p>
         </div>
 
         <div>
           <label htmlFor="rateLimitWindowSeconds" className="mb-1.5 block text-sm font-medium text-muted">
-            Rate Limit Window
+            {t('rateLimitWindow.label')}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -157,75 +151,71 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
               onChange={(e) => setForm({ ...form, rateLimitWindowSeconds: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <span className="text-sm text-subtle">seconds</span>
+            <span className="text-sm text-subtle">{t('seconds')}</span>
             <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-              {formatDuration(form.rateLimitWindowSeconds)}
+              {format.duration(form.rateLimitWindowSeconds)}
             </span>
           </div>
-          <p className="mt-1 text-xs text-subtle">
-            Time window for rate limiting. Default: 15 minutes (900s).
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('rateLimitWindow.hint')}</p>
         </div>
       </div>
 
       <div className="space-y-4 border-t border-line pt-6">
         <div>
-          <h3 className="text-sm font-semibold text-muted">Email Customization</h3>
-          <p className="mt-1 text-xs text-subtle">
-            Overrides for the sign-in link email. Leave both blank to use the email theme, which is translated into the
-            user's language; a value here is used for every language.
-          </p>
+          <h3 className="text-sm font-semibold text-muted">{t('email.title')}</h3>
+          <p className="mt-1 text-xs text-subtle">{t('email.description')}</p>
         </div>
 
         <div>
           <label htmlFor="emailSubject" className="mb-1.5 block text-sm font-medium text-muted">
-            Email Subject Line
+            {t('email.subject.label')}
           </label>
           <input
             id="emailSubject"
             type="text"
             value={form.emailSubject ?? ''}
             onChange={(e) => setForm({ ...form, emailSubject: e.target.value || null })}
-            placeholder="Your sign-in link"
+            placeholder={t('email.subject.placeholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
-          <p className="mt-1 text-xs text-subtle">
-            Subject line for the sign-in link email, in every language. Leave blank to use the theme's translated subject.
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('email.subject.hint')}</p>
         </div>
 
         <div>
           <label htmlFor="emailTemplate" className="mb-1.5 block text-sm font-medium text-muted">
-            Custom Email Template
+            {t('email.template.label')}
           </label>
           <textarea
             id="emailTemplate"
             value={form.emailTemplate ?? ''}
             onChange={(e) => setForm({ ...form, emailTemplate: e.target.value || null })}
-            placeholder="Use {{magicLinkUrl}} to insert the magic link..."
+            placeholder={t('email.template.placeholder', { url: MAGIC_LINK_URL })}
             rows={6}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Handlebars body replacing the theme's <code>magic-link</code> email template. Use {'{{magicLinkUrl}}'} for the
-            link and {'{{email}}'} for the address. Leave blank to use the theme template (translated).
+            {rich('email.template.hint', {
+              code: (chunks) => <code>{chunks}</code>,
+              url: <Ltr>{MAGIC_LINK_URL}</Ltr>,
+              email: <Ltr>{EMAIL_VAR}</Ltr>,
+            })}
           </p>
         </div>
       </div>
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Magic link settings updated successfully.
+          {t('saved')}
         </div>
       )}
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update magic link settings.
+          {t('saveFailed')}
         </div>
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button
@@ -233,7 +223,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

@@ -14,18 +14,17 @@ import {
   type PermissionResource,
 } from '../../api/adminApiKeys';
 import { getAllRealms } from '../../api/realms';
-import { Alert, Badge, Button, Card, Input } from '../../components/ui';
+import { Alert, Badge, Button, Card, Input, Ltr } from '../../components/ui';
+import { useFormat, useT, type TranslationKey } from '../../i18n';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { withStepUp } from '../../utils/stepUp';
 
 const MASTER = 'master';
+/** Documentation ranges only (RFC 5737 / RFC 3849). */
+const IP_EXAMPLE = '203.0.113.0/24, 2001:db8::/32';
 
 type Levels = Partial<Record<PermissionResource, PermissionLevel>>;
-
-function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleString() : 'never';
-}
 
 /** "a, b" → ["a", "b"]. */
 function addressList(value: string): string[] {
@@ -45,11 +44,19 @@ function dateInput(value: string | null): string {
 
 /** How long the old secret keeps working after a rotation. */
 const GRACE_OPTIONS = [
-  { seconds: 0, label: 'Stops at once' },
-  { seconds: 300, label: '5 minutes' },
-  { seconds: 3600, label: '1 hour' },
-  { seconds: 86_400, label: '24 hours' },
+  { seconds: 0, label: 'rotate.grace.none' },
+  { seconds: 300, label: 'rotate.grace.fiveMinutes' },
+  { seconds: 3600, label: 'rotate.grace.oneHour' },
+  { seconds: 86_400, label: 'rotate.grace.oneDay' },
 ] as const;
+
+/** A date and time, or "never". */
+function useDateOrNever() {
+  const { t } = useT('admin-api-keys');
+  const format = useFormat();
+  return (value: string | null) =>
+    value ? format.dateTime(value) : t('never');
+}
 
 /**
  * Edits a key: name, description, addresses, an earlier expiry. The
@@ -62,6 +69,7 @@ function EditKeyForm({
   apiKey: AdminApiKey;
   onDone: () => void;
 }) {
+  const { t } = useT('admin-api-keys');
   const queryClient = useQueryClient();
   const [name, setName] = useState(apiKey.name);
   const [description, setDescription] = useState(apiKey.description ?? '');
@@ -103,39 +111,37 @@ function EditKeyForm({
     >
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         <Input
-          label="Name"
+          label={t('form.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           maxLength={100}
         />
         <Input
-          label="Description"
+          label={t('form.description')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
           maxLength={500}
         />
         <Input
-          label="Allowed addresses"
+          label={t('form.addresses')}
           value={ips}
           onChange={(e) => setIps(e.target.value)}
-          placeholder="203.0.113.0/24, 2001:db8::/32"
-          hint="Comma-separated addresses or CIDR blocks. Empty: anywhere."
+          placeholder={IP_EXAMPLE}
+          dir="ltr"
+          hint={t('form.addressesHint')}
         />
         <Input
-          label="Expires"
+          label={t('form.expires')}
           type="date"
           value={expires}
           onChange={(e) => setExpires(e.target.value)}
           max={dateInput(apiKey.expiresAt) || undefined}
-          hint="Only an earlier day: an expiry is never extended or removed."
+          hint={t('edit.expiresHint')}
         />
       </div>
-      <p className="text-xs text-subtle">
-        The permissions and realms of a key do not change: create a new key for
-        other access.
-      </p>
+      <p className="text-xs text-subtle">{t('edit.fixedAccess')}</p>
       {save.isError && (
-        <Alert>{getErrorMessage(save.error, 'Could not save the key')}</Alert>
+        <Alert>{getErrorMessage(save.error, t('edit.saveFailed'))}</Alert>
       )}
       <div className="flex gap-2">
         <Button
@@ -143,10 +149,12 @@ function EditKeyForm({
           size="sm"
           disabled={!name.trim() || save.isPending}
         >
-          {save.isPending ? 'Saving…' : 'Save'}
+          {save.isPending
+            ? t('common:status.saving')
+            : t('common:actions.save')}
         </Button>
         <Button type="button" size="sm" variant="ghost" onClick={onDone}>
-          Cancel
+          {t('common:actions.cancel')}
         </Button>
       </div>
     </form>
@@ -163,6 +171,7 @@ function RotateKeyForm({
   onRotated: (name: string, key: string) => void;
   onDone: () => void;
 }) {
+  const { t } = useT('admin-api-keys');
   const queryClient = useQueryClient();
   const [grace, setGrace] = useState(0);
   const rotate = useMutation({
@@ -178,29 +187,24 @@ function RotateKeyForm({
       className="mt-3 space-y-3 border-t border-line pt-3"
       data-testid={`rotate-admin-api-key-${apiKey.name}`}
     >
-      <p className="text-sm text-muted">
-        A new secret replaces the current one; the key keeps its permissions,
-        realms and expiry. Update every client that uses it.
-      </p>
+      <p className="text-sm text-muted">{t('rotate.description')}</p>
       <label className="flex items-center gap-2 text-sm text-fg">
-        The current secret
+        {t('rotate.currentSecret')}
         <select
-          aria-label="Old secret works"
+          aria-label={t('rotate.graceLabel')}
           value={grace}
           onChange={(e) => setGrace(Number(e.target.value))}
           className="rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-fg"
         >
           {GRACE_OPTIONS.map((o) => (
             <option key={o.seconds} value={o.seconds}>
-              {o.seconds === 0 ? o.label : `keeps working for ${o.label}`}
+              {t(o.label)}
             </option>
           ))}
         </select>
       </label>
       {rotate.isError && (
-        <Alert>
-          {getErrorMessage(rotate.error, 'Could not rotate the key')}
-        </Alert>
+        <Alert>{getErrorMessage(rotate.error, t('rotate.failed'))}</Alert>
       )}
       <div className="flex gap-2">
         <Button
@@ -208,10 +212,10 @@ function RotateKeyForm({
           onClick={() => rotate.mutate()}
           disabled={rotate.isPending}
         >
-          {rotate.isPending ? 'Rotating…' : 'Rotate secret'}
+          {rotate.isPending ? t('rotate.rotating') : t('rotate.submit')}
         </Button>
         <Button size="sm" variant="ghost" onClick={onDone}>
-          Cancel
+          {t('common:actions.cancel')}
         </Button>
       </div>
     </div>
@@ -224,6 +228,7 @@ function CreateKeyForm({
 }: {
   onCreated: (name: string, key: string) => void;
 }) {
+  const { t } = useT('admin-api-keys');
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
@@ -287,32 +292,33 @@ function CreateKeyForm({
   return (
     <Card padding="sm" data-testid="create-admin-api-key">
       <form onSubmit={submit} className="space-y-4">
-        <h2 className="text-sm font-semibold text-fg">Create a key</h2>
+        <h2 className="text-sm font-semibold text-fg">{t('create.title')}</h2>
         <Input
-          label="Name"
+          label={t('form.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="mcp-support-agent"
+          dir="ltr"
           maxLength={100}
         />
         <Input
-          label="Description (optional)"
+          label={t('create.description')}
           value={description}
           onChange={(e) => setDescription(e.target.value)}
-          placeholder="What the key is for"
+          placeholder={t('create.descriptionPlaceholder')}
           maxLength={500}
         />
 
         <fieldset>
           <legend className="mb-2 flex flex-wrap items-center gap-2 text-[12.5px] font-medium text-fg">
-            Permissions
+            {t('create.permissions')}
             <Button
               type="button"
               size="sm"
               variant="secondary"
               onClick={() => setLevels({ ...READ_ONLY_PRESET })}
             >
-              Read-only preset
+              {t('create.readOnlyPreset')}
             </Button>
             <Button
               type="button"
@@ -320,7 +326,7 @@ function CreateKeyForm({
               variant="ghost"
               onClick={() => setLevels({})}
             >
-              Clear
+              {t('create.clear')}
             </Button>
           </legend>
           <div className="grid grid-cols-1 gap-2 md:grid-cols-2">
@@ -330,13 +336,19 @@ function CreateKeyForm({
                 className="flex items-center justify-between gap-3 text-sm"
               >
                 <span>
-                  <span className="text-fg">{r.label}</span>
+                  <span className="text-fg">{t(`resources.${r.id}`)}</span>
                   {r.hint && (
-                    <span className="block text-xs text-subtle">{r.hint}</span>
+                    <span className="block text-xs text-subtle">
+                      {t(
+                        `resourceHints.${r.id}` as TranslationKey<'admin-api-keys'>,
+                      )}
+                    </span>
                   )}
                 </span>
                 <select
-                  aria-label={`${r.label} permission`}
+                  aria-label={t('create.permissionLabel', {
+                    resource: t(`resources.${r.id}`),
+                  })}
                   value={levels[r.id] ?? 'none'}
                   onChange={(e) =>
                     setLevels((prev) => ({
@@ -346,9 +358,9 @@ function CreateKeyForm({
                   }
                   className="rounded-md border border-line-strong bg-surface px-2 py-1 text-sm text-fg"
                 >
-                  <option value="none">none</option>
-                  <option value="read">read</option>
-                  <option value="write">read and write</option>
+                  <option value="none">{t('level.none')}</option>
+                  <option value="read">{t('level.read')}</option>
+                  <option value="write">{t('level.write')}</option>
                 </select>
               </label>
             ))}
@@ -357,7 +369,7 @@ function CreateKeyForm({
 
         <fieldset>
           <legend className="mb-2 text-[12.5px] font-medium text-fg">
-            Realms
+            {t('create.realms')}
           </legend>
           <label className="mb-2 flex items-center gap-2 text-sm text-fg">
             <input
@@ -365,7 +377,7 @@ function CreateKeyForm({
               checked={allRealms}
               onChange={(e) => setAllRealms(e.target.checked)}
             />
-            All realms, the master realm and server-wide routes included
+            {t('create.allRealms')}
           </label>
           {!allRealms && (
             <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
@@ -379,13 +391,11 @@ function CreateKeyForm({
                     checked={realms.has(realm)}
                     onChange={() => toggleRealm(realm)}
                   />
-                  {realm}
+                  <Ltr>{realm}</Ltr>
                 </label>
               ))}
               {realmNames.length === 0 && (
-                <p className="text-sm text-subtle">
-                  There are no realms besides master.
-                </p>
+                <p className="text-sm text-subtle">{t('create.noRealms')}</p>
               )}
             </div>
           )}
@@ -393,50 +403,50 @@ function CreateKeyForm({
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           <Input
-            label="Expires (optional)"
+            label={t('create.expires')}
             type="date"
             value={expires}
             onChange={(e) => setExpires(e.target.value)}
-            hint="The key stops working at the end of this day."
+            hint={t('create.expiresHint')}
           />
           <Input
-            label="Allowed addresses (optional)"
+            label={t('create.addresses')}
             value={ips}
             onChange={(e) => setIps(e.target.value)}
-            placeholder="203.0.113.0/24, 2001:db8::/32"
-            hint="Comma-separated addresses or CIDR blocks. Empty: anywhere."
+            placeholder={IP_EXAMPLE}
+            dir="ltr"
+            hint={t('form.addressesHint')}
           />
         </div>
 
         {create.isError && (
-          <Alert>
-            {getErrorMessage(create.error, 'Could not create the key')}
-          </Alert>
+          <Alert>{getErrorMessage(create.error, t('create.failed'))}</Alert>
         )}
         <Button type="submit" disabled={!ready || create.isPending}>
-          {create.isPending ? 'Creating…' : 'Create key'}
+          {create.isPending ? t('create.creating') : t('create.submit')}
         </Button>
       </form>
     </Card>
   );
 }
 
-function statusBadge(status: AdminApiKey['status']) {
+function StatusBadge({ status }: { status: AdminApiKey['status'] }) {
+  const { t } = useT('admin-api-keys');
   if (status === 'active')
     return (
       <Badge variant="success" size="sm">
-        active
+        {t('status.active')}
       </Badge>
     );
   if (status === 'expired')
     return (
       <Badge variant="warning" size="sm">
-        expired
+        {t('status.expired')}
       </Badge>
     );
   return (
     <Badge variant="danger" size="sm">
-      revoked
+      {t('status.revoked')}
     </Badge>
   );
 }
@@ -449,6 +459,8 @@ function statusBadge(status: AdminApiKey['status']) {
  * cannot.
  */
 export default function AdminApiKeysPage() {
+  const { t, rich } = useT('admin-api-keys');
+  const formatDate = useDateOrNever();
   const queryClient = useQueryClient();
   const keys = useQuery({
     queryKey: ['admin-api-keys'],
@@ -486,22 +498,20 @@ export default function AdminApiKeysPage() {
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-semibold text-fg">Admin API Keys</h1>
+        <h1 className="text-xl font-semibold text-fg">{t('title')}</h1>
         <p className="mt-1 text-sm text-muted">
-          Keys for the admin API, each limited to some permissions and realms,
-          for automation and AI agents (the Idenplane MCP server). A write
-          permission includes the read. Only a hash of each key is stored; the
-          key is shown once. The <code>ADMIN_API_KEY</code> of the server is not
-          listed here and keeps full access.
+          {rich('subtitle', { code: (chunks) => <code>{chunks}</code> })}
         </p>
       </div>
 
       {created && (
         <Alert
           variant="success"
-          title={`Key "${created.name}" ${created.rotated ? 'rotated' : 'created'}`}
+          title={t(created.rotated ? 'shown.rotated' : 'shown.created', {
+            name: created.name,
+          })}
         >
-          <p>Copy it now: it is not shown again.</p>
+          <p>{t('shown.copyNow')}</p>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <code
               data-testid="created-admin-api-key"
@@ -510,10 +520,10 @@ export default function AdminApiKeysPage() {
               {created.key}
             </code>
             <Button size="sm" variant="secondary" onClick={copy}>
-              {copied ? 'Copied' : 'Copy'}
+              {copied ? t('common:status.copied') : t('common:actions.copy')}
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setCreated(null)}>
-              Done
+              {t('shown.done')}
             </Button>
           </div>
         </Alert>
@@ -527,14 +537,14 @@ export default function AdminApiKeysPage() {
       />
 
       {keys.isError && (
-        <Alert>{getErrorMessage(keys.error, 'Could not load the keys')}</Alert>
+        <Alert>{getErrorMessage(keys.error, t('loadFailed'))}</Alert>
       )}
       {revoke.isError && (
-        <Alert>
-          {getErrorMessage(revoke.error, 'Could not revoke the key')}
-        </Alert>
+        <Alert>{getErrorMessage(revoke.error, t('revoke.failed'))}</Alert>
       )}
-      {keys.isLoading && <p className="text-sm text-subtle">Loading…</p>}
+      {keys.isLoading && (
+        <p className="text-sm text-subtle">{t('common:status.loading')}</p>
+      )}
 
       <div className="space-y-3">
         {keys.data?.map((key) => (
@@ -546,48 +556,66 @@ export default function AdminApiKeysPage() {
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 space-y-1">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium text-fg">{key.name}</span>
-                  {statusBadge(key.status)}
-                  <span className="font-mono text-xs text-subtle">
+                  <Ltr className="font-medium text-fg">{key.name}</Ltr>
+                  <StatusBadge status={key.status} />
+                  <Ltr className="font-mono text-xs text-subtle">
                     {key.keyPrefix}…
-                  </span>
+                  </Ltr>
                 </div>
                 {key.description && (
                   <p className="text-sm text-fg">{key.description}</p>
                 )}
                 <p className="text-sm text-muted">
-                  Permissions:{' '}
-                  <span className="font-mono text-[12.5px] text-fg">
+                  {t('key.permissions')}{' '}
+                  <Ltr className="font-mono text-[12.5px] text-fg">
                     {key.permissions.join(', ')}
-                  </span>
+                  </Ltr>
                 </p>
                 <p className="text-sm text-muted">
-                  Realms:{' '}
-                  <span className="font-mono text-[12.5px] text-fg">
-                    {key.allRealms
-                      ? 'all realms'
-                      : key.realms.join(', ') || 'none left'}
-                  </span>
+                  {t('key.realms')}{' '}
+                  {key.allRealms ? (
+                    <span className="text-[12.5px] text-fg">
+                      {t('key.allRealms')}
+                    </span>
+                  ) : key.realms.length > 0 ? (
+                    <Ltr className="font-mono text-[12.5px] text-fg">
+                      {key.realms.join(', ')}
+                    </Ltr>
+                  ) : (
+                    <span className="text-[12.5px] text-fg">
+                      {t('key.noRealmsLeft')}
+                    </span>
+                  )}
                 </p>
                 {key.allowedIps.length > 0 && (
                   <p className="text-sm text-muted">
-                    Addresses:{' '}
-                    <span className="font-mono text-[12.5px] text-fg">
+                    {t('key.addresses')}{' '}
+                    <Ltr className="font-mono text-[12.5px] text-fg">
                       {key.allowedIps.join(', ')}
-                    </span>
+                    </Ltr>
                   </p>
                 )}
                 <p className="text-xs text-subtle">
-                  Expires {formatDate(key.expiresAt)} · last used{' '}
-                  {formatDate(key.lastUsedAt)} · created{' '}
-                  {formatDate(key.createdAt)} by {key.createdBy}
-                  {key.revokedAt && ` · revoked ${formatDate(key.revokedAt)}`}
-                  {key.rotatedAt && ` · rotated ${formatDate(key.rotatedAt)}`}
+                  {[
+                    t('key.expires', { date: formatDate(key.expiresAt) }),
+                    t('key.lastUsed', { date: formatDate(key.lastUsedAt) }),
+                    t('key.created', {
+                      date: formatDate(key.createdAt),
+                      user: key.createdBy,
+                    }),
+                    ...(key.revokedAt
+                      ? [t('key.revoked', { date: formatDate(key.revokedAt) })]
+                      : []),
+                    ...(key.rotatedAt
+                      ? [t('key.rotated', { date: formatDate(key.rotatedAt) })]
+                      : []),
+                  ].join(' · ')}
                 </p>
                 {key.previousKeyValidUntil && (
                   <p className="text-xs text-warning-fg">
-                    The secret before the last rotation works until{' '}
-                    {formatDate(key.previousKeyValidUntil)}.
+                    {t('key.previousValidUntil', {
+                      date: formatDate(key.previousKeyValidUntil),
+                    })}
                   </p>
                 )}
               </div>
@@ -598,7 +626,7 @@ export default function AdminApiKeysPage() {
                     variant="secondary"
                     onClick={() => setOpen({ id: key.id, mode: 'edit' })}
                   >
-                    Edit
+                    {t('common:actions.edit')}
                   </Button>
                   {key.status === 'active' && (
                     <Button
@@ -606,7 +634,7 @@ export default function AdminApiKeysPage() {
                       variant="secondary"
                       onClick={() => setOpen({ id: key.id, mode: 'rotate' })}
                     >
-                      Rotate
+                      {t('rotate.button')}
                     </Button>
                   )}
                   <Button
@@ -614,7 +642,7 @@ export default function AdminApiKeysPage() {
                     variant="danger"
                     onClick={() => setRevoking(key)}
                   >
-                    Revoke
+                    {t('revoke.button')}
                   </Button>
                 </div>
               )}
@@ -635,15 +663,15 @@ export default function AdminApiKeysPage() {
           </Card>
         ))}
         {keys.data?.length === 0 && (
-          <p className="text-sm text-subtle">No admin API keys yet.</p>
+          <p className="text-sm text-subtle">{t('empty')}</p>
         )}
       </div>
 
       <ConfirmDialog
         isOpen={revoking !== null}
-        title={`Revoke ${revoking?.name ?? ''}?`}
-        message="The key stops working at once, for every request. This cannot be undone. It is recorded as an admin event."
-        confirmText="Revoke"
+        title={t('revoke.title', { name: revoking?.name ?? '' })}
+        message={t('revoke.message')}
+        confirmText={t('revoke.button')}
         confirmDisabled={revoke.isPending}
         onConfirm={() => revoking && revoke.mutate(revoking)}
         onCancel={() => setRevoking(null)}

@@ -4,6 +4,7 @@ import FlowStepNode from './FlowStepNode';
 import FlowStepPalette from './FlowStepPalette';
 import FlowStepEditor from './FlowStepEditor';
 import FlowConnectionLine from './FlowConnectionLine';
+import { useT, type Translator } from '../../i18n';
 
 // ─── Validation ──────────────────────────────────────────────
 
@@ -12,7 +13,10 @@ interface ValidationWarning {
   message: string;
 }
 
-function validateSteps(steps: FlowStep[]): ValidationWarning[] {
+function validateSteps(
+  steps: FlowStep[],
+  t: Translator<'flow-editor'>['t'],
+): ValidationWarning[] {
   const warnings: ValidationWarning[] = [];
   const ids = new Set(steps.map((s) => s.id));
 
@@ -21,7 +25,10 @@ function validateSteps(steps: FlowStep[]): ValidationWarning[] {
     if (step.fallbackStepId && !ids.has(step.fallbackStepId)) {
       warnings.push({
         type: 'invalid_fallback',
-        message: `Step "${step.id}" references a non-existent fallback "${step.fallbackStepId}".`,
+        message: t('warn.invalidFallback', {
+          id: step.id,
+          fallback: step.fallbackStepId,
+        }),
       });
     }
   }
@@ -39,8 +46,7 @@ function validateSteps(steps: FlowStep[]): ValidationWarning[] {
   if (steps.length > 0 && !hasCredentialStep) {
     warnings.push({
       type: 'missing_required',
-      message:
-        'The flow has no credential step (password, WebAuthn, social, LDAP, magic link or plugin). Users may not be able to authenticate.',
+      message: t('warn.noCredential'),
     });
   }
 
@@ -49,7 +55,7 @@ function validateSteps(steps: FlowStep[]): ValidationWarning[] {
   if (steps.length > 0 && conditionalOnly) {
     warnings.push({
       type: 'unreachable',
-      message: 'All steps are conditional — the flow may be entirely skipped.',
+      message: t('warn.allConditional'),
     });
   }
 
@@ -84,12 +90,13 @@ export default function FlowCanvas({
   onChange,
   isPreview = false,
 }: FlowCanvasProps) {
+  const { t } = useT('flow-editor');
   const [selectedStepId, setSelectedStepId] = useState<string | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
   const sorted = [...steps].sort((a, b) => a.order - b.order);
-  const warnings = validateSteps(sorted);
+  const warnings = validateSteps(sorted, t);
   const selectedStep = sorted.find((s) => s.id === selectedStepId) ?? null;
 
   // ── Helpers ──────────────────────────────────────────────
@@ -287,9 +294,7 @@ export default function FlowCanvas({
               />
             </svg>
             <p className="text-sm">
-              {isPreview
-                ? 'No steps defined.'
-                : 'Drag a step from the palette or click a type to add it.'}
+              {isPreview ? t('canvas.emptyPreview') : t('canvas.empty')}
             </p>
           </div>
         ) : (
@@ -347,7 +352,7 @@ export default function FlowCanvas({
                   onClick={() => {}}
                   className="flex items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-strong py-3 text-sm text-subtle hover:border-accent-soft hover:text-accent"
                   style={{ width: NODE_WIDTH }}
-                  title="Drag a step from the palette or click a type on the left"
+                  title={t('canvas.addHint')}
                 >
                   <svg
                     className="h-4 w-4"
@@ -360,7 +365,7 @@ export default function FlowCanvas({
                       clipRule="evenodd"
                     />
                   </svg>
-                  Add step from palette
+                  {t('canvas.add')}
                 </button>
               )}
             </div>

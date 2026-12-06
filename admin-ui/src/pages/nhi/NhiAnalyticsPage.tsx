@@ -3,6 +3,9 @@ import { useParams, useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getNhiIdentities, getRotationStatusSummary, queryNhiAuditLogs } from '../../api/nhi';
 import type { NhiIdentityType, NhiLifecycleStatus } from '../../types';
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
+import { identityTypeBadgeKeys, identityTypeLabelKeys, lifecycleStatusKeys } from './labels';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
@@ -38,6 +41,8 @@ interface TypeDistributionProps {
 }
 
 function TypeDistribution({ identities }: TypeDistributionProps) {
+  const { t } = useT('nhi');
+  const format = useFormat();
   const counts: Record<NhiIdentityType, number> = {
     IOT_DEVICE: 0,
     AI_AGENT: 0,
@@ -57,13 +62,6 @@ function TypeDistribution({ identities }: TypeDistributionProps) {
     MACHINE_TO_MACHINE: 'bg-success',
   };
 
-  const typeLabels: Record<NhiIdentityType, string> = {
-    IOT_DEVICE: 'IoT Device',
-    AI_AGENT: 'AI Agent',
-    BOT: 'Bot',
-    MACHINE_TO_MACHINE: 'M2M',
-  };
-
   return (
     <div className="space-y-3">
       {(Object.keys(counts) as NhiIdentityType[]).map((type) => {
@@ -71,8 +69,15 @@ function TypeDistribution({ identities }: TypeDistributionProps) {
         return (
           <div key={type}>
             <div className="mb-1 flex items-center justify-between text-sm">
-              <span className="font-medium text-muted">{typeLabels[type]}</span>
-              <span className="text-subtle">{counts[type]} ({percentage}%)</span>
+              <span className="font-medium text-muted">
+                {type === 'MACHINE_TO_MACHINE' ? t('analytics.m2m') : t(identityTypeLabelKeys[type])}
+              </span>
+              <span className="text-subtle">
+                {t('analytics.countWithShare', {
+                  value: format.number(counts[type]),
+                  share: format.percent(percentage / 100),
+                })}
+              </span>
             </div>
             <div className="h-2.5 w-full overflow-hidden rounded-full bg-sunken">
               <div
@@ -94,6 +99,8 @@ interface StatusDistributionProps {
 }
 
 function StatusDistribution({ identities }: StatusDistributionProps) {
+  const { t } = useT('nhi');
+  const format = useFormat();
   const counts: Record<NhiLifecycleStatus, number> = {
     PROVISIONING: 0,
     ACTIVE: 0,
@@ -120,7 +127,10 @@ function StatusDistribution({ identities }: StatusDistributionProps) {
           className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-medium ${statusColors[status]}`}
         >
           <span className="h-2 w-2 rounded-full bg-current" />
-          {status}: {counts[status]}
+          {t('analytics.statusCount', {
+            status: t(lifecycleStatusKeys[status]),
+            value: format.number(counts[status]),
+          })}
         </span>
       ))}
     </div>
@@ -135,6 +145,7 @@ interface BarChartProps {
 }
 
 function BarChart({ data, maxValue }: BarChartProps) {
+  const format = useFormat();
   const max = maxValue ?? Math.max(...data.map((d) => d.value), 1);
 
   return (
@@ -150,7 +161,7 @@ function BarChart({ data, maxValue }: BarChartProps) {
               />
             </div>
           </div>
-          <span className="w-16 text-end text-sm font-medium text-fg">{item.value}</span>
+          <span className="w-16 text-end text-sm font-medium text-fg">{format.number(item.value)}</span>
         </div>
       ))}
     </div>
@@ -167,11 +178,13 @@ interface RotationStatusCardProps {
 }
 
 function RotationStatusCard({ total, requiring, recentlyRotated, atRisk }: RotationStatusCardProps) {
+  const { t } = useT('nhi');
+  const format = useFormat();
   const items = [
-    { label: 'Total Credentials', value: total, color: 'bg-gray-500' },
-    { label: 'Requiring Rotation', value: requiring, color: 'bg-warning' },
-    { label: 'Recently Rotated', value: recentlyRotated, color: 'bg-info' },
-    { label: 'At Risk', value: atRisk, color: 'bg-danger' },
+    { label: t('analytics.rotation.total'), value: total, color: 'bg-gray-500' },
+    { label: t('analytics.rotation.requiring'), value: requiring, color: 'bg-warning' },
+    { label: t('analytics.rotation.recent'), value: recentlyRotated, color: 'bg-info' },
+    { label: t('analytics.rotation.atRisk'), value: atRisk, color: 'bg-danger' },
   ];
 
   return (
@@ -186,7 +199,7 @@ function RotationStatusCard({ total, requiring, recentlyRotated, atRisk }: Rotat
                 style={{ width: `${total > 0 ? Math.round((item.value / total) * 100) : 0}%` }}
               />
             </div>
-            <span className="w-12 text-end text-sm font-semibold text-fg">{item.value}</span>
+            <span className="w-12 text-end text-sm font-semibold text-fg">{format.number(item.value)}</span>
           </div>
         </div>
       ))}
@@ -210,9 +223,11 @@ interface ActivityFeedProps {
 }
 
 function ActivityFeed({ activities }: ActivityFeedProps) {
+  const { t } = useT('nhi');
+  const format = useFormat();
   if (activities.length === 0) {
     return (
-      <p className="py-6 text-center text-sm text-subtle">No recent activity</p>
+      <p className="py-6 text-center text-sm text-subtle">{t('analytics.noActivity')}</p>
     );
   }
 
@@ -226,9 +241,11 @@ function ActivityFeed({ activities }: ActivityFeedProps) {
             }`}
           />
           <div className="min-w-0 flex-1">
-            <p className="text-sm font-medium text-fg">{activity.action}</p>
+            <p className="text-sm font-medium text-fg">
+              <Ltr>{activity.action}</Ltr>
+            </p>
             <p className="text-xs text-subtle">
-              {activity.ipAddress ?? '—'} · {new Date(activity.createdAt).toLocaleString()}
+              {activity.ipAddress ? <Ltr>{activity.ipAddress}</Ltr> : '—'} · {format.dateTime(activity.createdAt)}
             </p>
           </div>
           <span
@@ -238,7 +255,7 @@ function ActivityFeed({ activities }: ActivityFeedProps) {
                 : 'bg-danger-soft text-danger-fg'
             }`}
           >
-            {activity.success ? 'Success' : 'Failed'}
+            {activity.success ? t('analytics.success') : t('analytics.failed')}
           </span>
         </div>
       ))}
@@ -251,6 +268,8 @@ function ActivityFeed({ activities }: ActivityFeedProps) {
 export default function NhiAnalyticsPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('nhi');
+  const format = useFormat();
 
   const [activityFilter, setActivityFilter] = useState<'all' | 'success' | 'failure'>('all');
 
@@ -281,7 +300,7 @@ export default function NhiAnalyticsPage() {
   if (identitiesLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading analytics...</div>
+        <div className="text-subtle">{t('analytics.loading')}</div>
       </div>
     );
   }
@@ -307,7 +326,7 @@ export default function NhiAnalyticsPage() {
   });
 
   const typeChartData = (Object.keys(typeCounts) as NhiIdentityType[]).map((type) => ({
-    label: type.replace(/_/g, ' ').replace('MACHINE TO MACHINE', 'M2M'),
+    label: type === 'MACHINE_TO_MACHINE' ? t('analytics.m2m') : t(identityTypeBadgeKeys[type]),
     value: typeCounts[type],
     color:
       type === 'IOT_DEVICE'
@@ -329,26 +348,26 @@ export default function NhiAnalyticsPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">NHI Analytics</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('analytics.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Usage metrics for non-human identities in <span className="font-medium">{name}</span>
+            {rich('analytics.subtitle', { realm: <span className="font-medium">{name}</span> })}
           </p>
         </div>
         <button
           onClick={() => navigate(`/console/realms/${name}/nhi`)}
           className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
         >
-          View All Identities
+          {t('analytics.viewAll')}
         </button>
       </div>
 
       {/* Overview Stats */}
       <div>
-        <h2 className="mb-3 text-base font-semibold text-fg">Overview</h2>
+        <h2 className="mb-3 text-base font-semibold text-fg">{t('analytics.overview')}</h2>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <StatCard
-            label="Total Identities"
-            value={totalIdentities}
+            label={t('analytics.totalIdentities')}
+            value={format.number(totalIdentities)}
             colorClass="bg-accent-soft"
             icon={
               <svg className="h-5 w-5 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -357,9 +376,12 @@ export default function NhiAnalyticsPage() {
             }
           />
           <StatCard
-            label="Active Identities"
-            value={activeCount}
-            sublabel={`${suspendedCount} suspended, ${decommissionedCount} decommissioned`}
+            label={t('analytics.activeIdentities')}
+            value={format.number(activeCount)}
+            sublabel={t('analytics.activeHint', {
+              suspended: format.number(suspendedCount),
+              decommissioned: format.number(decommissionedCount),
+            })}
             colorClass="bg-success-soft"
             icon={
               <svg className="h-5 w-5 text-success" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -368,9 +390,11 @@ export default function NhiAnalyticsPage() {
             }
           />
           <StatCard
-            label="With Certificates"
-            value={withCertificate}
-            sublabel={`${totalIdentities > 0 ? Math.round((withCertificate / totalIdentities) * 100) : 0}% of total`}
+            label={t('analytics.withCertificates')}
+            value={format.number(withCertificate)}
+            sublabel={t('analytics.ofTotal', {
+              share: format.percent(totalIdentities > 0 ? Math.round((withCertificate / totalIdentities) * 100) / 100 : 0),
+            })}
             colorClass="bg-emerald-100"
             icon={
               <svg className="h-5 w-5 text-emerald-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -379,9 +403,11 @@ export default function NhiAnalyticsPage() {
             }
           />
           <StatCard
-            label="Enabled"
-            value={enabledCount}
-            sublabel={`${totalIdentities > 0 ? Math.round((enabledCount / totalIdentities) * 100) : 0}% enabled rate`}
+            label={t('analytics.enabled')}
+            value={format.number(enabledCount)}
+            sublabel={t('analytics.enabledRate', {
+              share: format.percent(totalIdentities > 0 ? Math.round((enabledCount / totalIdentities) * 100) / 100 : 0),
+            })}
             colorClass="bg-info-soft"
             icon={
               <svg className="h-5 w-5 text-info" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -396,17 +422,17 @@ export default function NhiAnalyticsPage() {
       <div className="grid gap-6 lg:grid-cols-2">
         {/* Identity Type Distribution */}
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-base font-semibold text-fg">Identity Type Distribution</h2>
+          <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.typeDistribution')}</h2>
           {totalIdentities > 0 ? (
             <TypeDistribution identities={identities ?? []} />
           ) : (
-            <p className="py-6 text-center text-sm text-subtle">No identities to display</p>
+            <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
           )}
         </div>
 
         {/* Rotation Status */}
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="mb-4 text-base font-semibold text-fg">Credential Rotation Status</h2>
+          <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.rotationStatus')}</h2>
           {rotationLoading ? (
             <div className="h-24 animate-pulse rounded-lg bg-sunken" />
           ) : rotationStatus ? (
@@ -417,25 +443,25 @@ export default function NhiAnalyticsPage() {
               atRisk={rotationStatus.credentialsAtRisk}
             />
           ) : (
-            <p className="py-6 text-center text-sm text-subtle">Rotation data unavailable</p>
+            <p className="py-6 text-center text-sm text-subtle">{t('analytics.rotationUnavailable')}</p>
           )}
         </div>
       </div>
 
       {/* Identity Type Breakdown Chart */}
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold text-fg">Identities by Type</h2>
+        <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.byType')}</h2>
         {totalIdentities > 0 ? (
           <BarChart data={typeChartData} />
         ) : (
-          <p className="py-6 text-center text-sm text-subtle">No identities to display</p>
+          <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
         )}
       </div>
 
       {/* Activity Summary */}
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-fg">Recent Activity</h2>
+          <h2 className="text-base font-semibold text-fg">{t('analytics.recentActivity')}</h2>
           <div className="flex items-center gap-2">
             <button
               onClick={() => setActivityFilter('all')}
@@ -445,7 +471,7 @@ export default function NhiAnalyticsPage() {
                   : 'bg-sunken text-muted hover:bg-active'
               }`}
             >
-              All
+              {t('analytics.filterAll')}
             </button>
             <button
               onClick={() => setActivityFilter('success')}
@@ -455,7 +481,7 @@ export default function NhiAnalyticsPage() {
                   : 'bg-sunken text-muted hover:bg-active'
               }`}
             >
-              Success
+              {t('analytics.success')}
             </button>
             <button
               onClick={() => setActivityFilter('failure')}
@@ -465,7 +491,7 @@ export default function NhiAnalyticsPage() {
                   : 'bg-sunken text-muted hover:bg-active'
               }`}
             >
-              Failed
+              {t('analytics.failed')}
             </button>
           </div>
         </div>
@@ -474,15 +500,21 @@ export default function NhiAnalyticsPage() {
         <div className="mb-4 flex items-center gap-4">
           <div className="flex items-center gap-2">
             <span className="h-3 w-3 rounded-full bg-success" />
-            <span className="text-sm text-muted">Success: {successCount}</span>
+            <span className="text-sm text-muted">
+              {t('analytics.successCount', { value: format.number(successCount) })}
+            </span>
           </div>
           <div className="flex items-center gap-2">
             <span className="h-3 w-3 rounded-full bg-danger" />
-            <span className="text-sm text-muted">Failed: {failureCount}</span>
+            <span className="text-sm text-muted">
+              {t('analytics.failedCount', { value: format.number(failureCount) })}
+            </span>
           </div>
           {filteredLogs.length > 0 && (
             <span className="text-sm text-subtle">
-              ({Math.round((successCount / filteredLogs.length) * 100)}% success rate)
+              {t('analytics.successRate', {
+                share: format.percent(Math.round((successCount / filteredLogs.length) * 100) / 100),
+              })}
             </span>
           )}
         </div>
@@ -496,11 +528,11 @@ export default function NhiAnalyticsPage() {
 
       {/* Status Distribution */}
       <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="mb-4 text-base font-semibold text-fg">Lifecycle Status Distribution</h2>
+        <h2 className="mb-4 text-base font-semibold text-fg">{t('analytics.statusDistribution')}</h2>
         {totalIdentities > 0 ? (
           <StatusDistribution identities={identities ?? []} />
         ) : (
-          <p className="py-6 text-center text-sm text-subtle">No identities to display</p>
+          <p className="py-6 text-center text-sm text-subtle">{t('analytics.noIdentities')}</p>
         )}
       </div>
     </div>

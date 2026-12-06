@@ -6,31 +6,9 @@ import {
   type ContinuousRiskDashboard as DashboardData,
   type SessionRiskProfile,
 } from '../../api/continuousVerification';
-
-function formatDate(date: string) {
-  return new Date(date).toLocaleString();
-}
-
-function formatNumber(n: number) {
-  return n.toFixed(1);
-}
-
-// ─── Risk Level Badge ─────────────────────────────────────────────────────────
-
-function RiskLevelBadge({ level }: { level: string }) {
-  const config: Record<string, { bg: string; text: string }> = {
-    LOW: { bg: 'bg-success-soft', text: 'text-success-fg' },
-    MEDIUM: { bg: 'bg-warning-soft', text: 'text-warning-fg' },
-    HIGH: { bg: 'bg-warning-soft', text: 'text-warning-fg' },
-    CRITICAL: { bg: 'bg-danger-soft', text: 'text-danger-fg' },
-  };
-  const c = config[level] ?? { bg: 'bg-sunken', text: 'text-muted' };
-  return (
-    <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${c.bg} ${c.text}`}>
-      {level}
-    </span>
-  );
-}
+import { useT, useFormat } from '../../i18n';
+import { Ltr } from '../../components/ui';
+import { RiskLevelBadge } from './RiskBadges';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
@@ -67,17 +45,19 @@ interface DistributionBarProps {
 }
 
 function DistributionBar({ distribution, total }: DistributionBarProps) {
+  const { t } = useT('continuous-verification');
+  const format = useFormat();
   const levels: Array<{ key: keyof typeof distribution; label: string; color: string }> = [
-    { key: 'LOW', label: 'Low', color: 'bg-success' },
-    { key: 'MEDIUM', label: 'Medium', color: 'bg-warning' },
-    { key: 'HIGH', label: 'High', color: 'bg-warning' },
-    { key: 'CRITICAL', label: 'Critical', color: 'bg-danger' },
+    { key: 'LOW', label: t('riskLevel.low'), color: 'bg-success' },
+    { key: 'MEDIUM', label: t('riskLevel.medium'), color: 'bg-warning' },
+    { key: 'HIGH', label: t('riskLevel.high'), color: 'bg-warning' },
+    { key: 'CRITICAL', label: t('riskLevel.critical'), color: 'bg-danger' },
   ];
 
   if (total === 0) {
     return (
       <div className="flex h-6 w-full items-center rounded-full bg-sunken text-xs text-subtle">
-        No active sessions
+        {t('distribution.noActiveSessions')}
       </div>
     );
   }
@@ -85,7 +65,7 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
   return (
     <div className="space-y-2">
       <div className="flex h-6 w-full overflow-hidden rounded-full">
-        {levels.map(({ key, color }) => {
+        {levels.map(({ key, label, color }) => {
           const count = distribution[key];
           const pct = (count / total) * 100;
           return (
@@ -93,7 +73,11 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
               key={key}
               className={color}
               style={{ width: `${pct}%` }}
-              title={`${key}: ${count} (${pct.toFixed(1)}%)`}
+              title={t('distribution.segmentTitle', {
+                level: label,
+                count: format.number(count),
+                percent: format.percent(count / total, { maximumFractionDigits: 1 }),
+              })}
             />
           );
         })}
@@ -101,11 +85,11 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
       <div className="flex justify-between text-xs">
         {levels.map(({ key, label }) => {
           const count = distribution[key];
-          const pct = total > 0 ? ((count / total) * 100).toFixed(0) : '0';
+          const percent = format.percent(total > 0 ? count / total : 0, { maximumFractionDigits: 0 });
           return (
             <div key={key} className="flex items-center gap-1">
-              <span className="font-medium text-muted">{count}</span>
-              <span className="text-subtle">{label} ({pct}%)</span>
+              <span className="font-medium text-muted">{format.number(count)}</span>
+              <span className="text-subtle">{t('distribution.legend', { level: label, percent })}</span>
             </div>
           );
         })}
@@ -117,19 +101,21 @@ function DistributionBar({ distribution, total }: DistributionBarProps) {
 // ─── Trend Row ────────────────────────────────────────────────────────────────
 
 function TrendRow({ trend }: { trend: { date: string; total: number; stepUp: number; terminate: number } }) {
+  const { t } = useT('continuous-verification');
+  const format = useFormat();
   return (
     <div className="flex items-center justify-between border-b border-line py-2 text-sm">
-      <span className="text-subtle">{new Date(trend.date).toLocaleDateString()}</span>
+      <span className="text-subtle">{format.date(trend.date)}</span>
       <div className="flex items-center gap-4">
-        <span className="text-muted">{trend.total} events</span>
+        <span className="text-muted">{t('trend.events', { count: trend.total })}</span>
         {trend.stepUp > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
-            {trend.stepUp} step-up
+            {t('trend.stepUp', { count: trend.stepUp })}
           </span>
         )}
         {trend.terminate > 0 && (
           <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">
-            {trend.terminate} terminated
+            {t('trend.terminated', { count: trend.terminate })}
           </span>
         )}
       </div>
@@ -140,6 +126,8 @@ function TrendRow({ trend }: { trend: { date: string; total: number; stepUp: num
 // ─── High Risk Session Row ────────────────────────────────────────────────────
 
 function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; realmName: string }) {
+  const { t } = useT('continuous-verification');
+  const format = useFormat();
   return (
     <tr className="hover:bg-hover">
       <td className="whitespace-nowrap px-4 py-3 text-sm">
@@ -147,45 +135,47 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
           to={`/console/realms/${realmName}/users/${profile.userId}`}
           className="font-medium text-accent hover:text-accent"
         >
-          {profile.userId}
+          <Ltr>{profile.userId}</Ltr>
         </Link>
       </td>
-      <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">{profile.sessionId.slice(0, 8)}...</td>
+      <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
+        <Ltr>{profile.sessionId.slice(0, 8)}...</Ltr>
+      </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
         <RiskLevelBadge level={profile.riskLevel} />
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
         <span className={profile.riskScore >= 70 ? 'font-bold text-danger' : 'text-muted'}>
-          {profile.riskScore.toFixed(0)}
+          {format.number(profile.riskScore, { maximumFractionDigits: 0 })}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
         <span className={profile.trustScore <= 30 ? 'font-bold text-danger' : 'text-muted'}>
-          {profile.trustScore.toFixed(0)}
+          {format.number(profile.trustScore, { maximumFractionDigits: 0 })}
         </span>
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm">
         {profile.stepUpRequired ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
-            Step-up
+            {t('action.stepUp')}
           </span>
         ) : profile.terminateSession ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">
-            Terminate
+            {t('action.terminate')}
           </span>
         ) : (
-          <span className="text-subtle">OK</span>
+          <span className="text-subtle">{t('highRisk.ok')}</span>
         )}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-        {formatDate(profile.lastEvaluatedAt)}
+        {format.dateTime(profile.lastEvaluatedAt)}
       </td>
       <td className="whitespace-nowrap px-4 py-3 text-end">
         <Link
           to={`/console/realms/${realmName}/risk-sessions/${profile.sessionId}`}
           className="text-sm font-medium text-accent hover:text-accent"
         >
-          Details
+          {t('highRisk.details')}
         </Link>
       </td>
     </tr>
@@ -195,7 +185,10 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export default function ContinuousRiskDashboard() {
+  const { t, rich } = useT('continuous-verification');
+  const format = useFormat();
   const { name: realmName } = useParams<{ name: string }>();
+  const oneDecimal = { minimumFractionDigits: 1, maximumFractionDigits: 1 };
 
   const { data: dashboard, isLoading: dashboardLoading } = useQuery<DashboardData>({
     queryKey: ['continuousRiskDashboard', realmName],
@@ -222,14 +215,16 @@ export default function ContinuousRiskDashboard() {
       dashboard.distribution.CRITICAL
     : 0;
 
+  const thClass = 'px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle';
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Continuous Risk Dashboard</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('dashboard.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Real-time session risk monitoring for <span className="font-medium">{realmName}</span>
+            {rich('dashboard.subtitle', { realm: <Ltr className="font-medium">{realmName}</Ltr> })}
           </p>
         </div>
         <div className="flex gap-2">
@@ -237,7 +232,7 @@ export default function ContinuousRiskDashboard() {
             to={`/console/realms/${realmName}/risk-policies`}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Risk Policies
+            {t('dashboard.riskPolicies')}
           </Link>
         </div>
       </div>
@@ -245,7 +240,7 @@ export default function ContinuousRiskDashboard() {
       {/* Loading state */}
       {dashboardLoading && (
         <div className="flex items-center justify-center py-12">
-          <div className="text-subtle">Loading risk dashboard...</div>
+          <div className="text-subtle">{t('dashboard.loading')}</div>
         </div>
       )}
 
@@ -254,9 +249,9 @@ export default function ContinuousRiskDashboard() {
         <>
           <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <StatCard
-              label="Active Sessions"
-              value={dashboard.activeSessions}
-              sublabel={`Evaluated ${dashboard.totalEvaluations} times`}
+              label={t('dashboard.activeSessions')}
+              value={format.number(dashboard.activeSessions)}
+              sublabel={t('dashboard.evaluatedTimes', { count: dashboard.totalEvaluations })}
               colorClass="bg-accent-soft"
               icon={
                 <svg className="h-5 w-5 text-accent" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -265,9 +260,9 @@ export default function ContinuousRiskDashboard() {
               }
             />
             <StatCard
-              label="Step-up Triggered"
-              value={dashboard.stepUpTriggered}
-              sublabel="Sessions requiring re-auth"
+              label={t('dashboard.stepUpTriggered')}
+              value={format.number(dashboard.stepUpTriggered)}
+              sublabel={t('dashboard.stepUpTriggeredHint')}
               colorClass="bg-warning-soft"
               icon={
                 <svg className="h-5 w-5 text-warning" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -276,9 +271,9 @@ export default function ContinuousRiskDashboard() {
               }
             />
             <StatCard
-              label="Sessions Terminated"
-              value={dashboard.sessionsTerminated}
-              sublabel="Automatically revoked"
+              label={t('dashboard.sessionsTerminated')}
+              value={format.number(dashboard.sessionsTerminated)}
+              sublabel={t('dashboard.sessionsTerminatedHint')}
               colorClass="bg-danger-soft"
               icon={
                 <svg className="h-5 w-5 text-danger" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -287,9 +282,9 @@ export default function ContinuousRiskDashboard() {
               }
             />
             <StatCard
-              label="Avg Risk Score"
-              value={formatNumber(dashboard.avgRiskScore)}
-              sublabel={`Avg trust: ${formatNumber(dashboard.avgTrustScore)}`}
+              label={t('dashboard.avgRiskScore')}
+              value={format.number(dashboard.avgRiskScore, oneDecimal)}
+              sublabel={t('dashboard.avgTrust', { score: format.number(dashboard.avgTrustScore, oneDecimal) })}
               colorClass="bg-purple-100"
               icon={
                 <svg className="h-5 w-5 text-purple-600" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -302,24 +297,27 @@ export default function ContinuousRiskDashboard() {
           {/* Risk Distribution */}
           <div className="grid gap-4 lg:grid-cols-2">
             <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-              <h2 className="mb-4 text-base font-semibold text-fg">Risk Distribution</h2>
+              <h2 className="mb-4 text-base font-semibold text-fg">{t('dashboard.riskDistribution')}</h2>
               <DistributionBar distribution={dashboard.distribution} total={totalDistribution} />
               <p className="mt-2 text-xs text-subtle">
-                Period: {new Date(dashboard.period.from).toLocaleDateString()} — {new Date(dashboard.period.to).toLocaleDateString()}
+                {t('dashboard.period', {
+                  from: format.date(dashboard.period.from),
+                  to: format.date(dashboard.period.to),
+                })}
               </p>
             </div>
 
             {/* Trend */}
             <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-              <h2 className="mb-3 text-base font-semibold text-fg">Daily Trend</h2>
+              <h2 className="mb-3 text-base font-semibold text-fg">{t('dashboard.dailyTrend')}</h2>
               {dashboard.trend.length > 0 ? (
                 <div className="space-y-0">
-                  {dashboard.trend.slice(-7).map((t) => (
-                    <TrendRow key={t.date} trend={t} />
+                  {dashboard.trend.slice(-7).map((day) => (
+                    <TrendRow key={day.date} trend={day} />
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-subtle">No trend data available yet.</p>
+                <p className="text-sm text-subtle">{t('dashboard.noTrend')}</p>
               )}
             </div>
           </div>
@@ -328,47 +326,45 @@ export default function ContinuousRiskDashboard() {
           <div className="rounded-lg border border-line bg-surface shadow-sm">
             <div className="border-b border-line px-6 py-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-base font-semibold text-fg">High Risk Sessions</h2>
+                <h2 className="text-base font-semibold text-fg">{t('highRisk.title')}</h2>
                 <span className="text-sm text-subtle">
-                  {highRiskProfiles?.length ?? 0} requiring attention
+                  {t('highRisk.requiringAttention', { count: highRiskProfiles?.length ?? 0 })}
                 </span>
               </div>
             </div>
 
             {profilesLoading ? (
-              <div className="px-6 py-8 text-center text-sm text-subtle">Loading session profiles...</div>
+              <div className="px-6 py-8 text-center text-sm text-subtle">{t('highRisk.loading')}</div>
             ) : !highRiskProfiles || highRiskProfiles.length === 0 ? (
-              <div className="px-6 py-8 text-center text-sm text-subtle">
-                No high-risk sessions at this time.
-              </div>
+              <div className="px-6 py-8 text-center text-sm text-subtle">{t('highRisk.empty')}</div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-line text-sm">
                   <thead className="bg-sunken">
                     <tr>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        User
+                      <th scope="col" className={thClass}>
+                        {t('highRisk.col.user')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Session
+                      <th scope="col" className={thClass}>
+                        {t('highRisk.col.session')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Risk Level
+                      <th scope="col" className={thClass}>
+                        {t('col.riskLevel')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Risk Score
+                      <th scope="col" className={thClass}>
+                        {t('col.riskScore')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Trust Score
+                      <th scope="col" className={thClass}>
+                        {t('col.trustScore')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Status
+                      <th scope="col" className={thClass}>
+                        {t('highRisk.col.status')}
                       </th>
-                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Last Evaluated
+                      <th scope="col" className={thClass}>
+                        {t('col.lastEvaluated')}
                       </th>
                       <th scope="col" className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                        Actions
+                        {t('col.actions')}
                       </th>
                     </tr>
                   </thead>
@@ -381,9 +377,7 @@ export default function ContinuousRiskDashboard() {
               </div>
             )}
 
-            <div className="border-t border-line px-6 py-3 text-xs text-subtle">
-              Auto-refreshes every 60 seconds
-            </div>
+            <div className="border-t border-line px-6 py-3 text-xs text-subtle">{t('dashboard.autoRefresh')}</div>
           </div>
         </>
       )}

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getUserConsents, getUserConsentHistory, type UserConsent } from '../../api/consent';
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../ui';
 
 interface UserConsentPanelProps {
   realmName: string;
@@ -10,7 +12,20 @@ interface UserConsentPanelProps {
 
 const PAGE_SIZE = 20;
 
+const DATE_OPTIONS: Intl.DateTimeFormatOptions = {
+  year: 'numeric',
+  month: 'short',
+  day: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+};
+
+type ActionKey = 'granted' | 'revoked' | 'updated' | 'expired';
+const ACTIONS: readonly ActionKey[] = ['granted', 'revoked', 'updated', 'expired'];
+
 export default function UserConsentPanel({ realmName, userId, username }: UserConsentPanelProps) {
+  const { t, rich } = useT('consent');
+  const format = useFormat();
   const [activeTab, setActiveTab] = useState<'current' | 'history'>('current');
   const [historyPage, setHistoryPage] = useState(1);
 
@@ -26,10 +41,15 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
     enabled: !!realmName && !!userId,
   });
 
+  const formatAction = (action: string): string => {
+    const a = action.toLowerCase() as ActionKey;
+    return ACTIONS.includes(a) ? t(`userPanel.action.${a}`) : action;
+  };
+
   if (loadingConsents && loadingHistory) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading user consents...</div>
+        <div className="text-subtle">{t('userPanel.loading')}</div>
       </div>
     );
   }
@@ -44,9 +64,9 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h2 className="text-lg font-semibold text-fg">User Consents</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('userPanel.title')}</h2>
           <p className="mt-1 text-sm text-subtle">
-            View and manage consent preferences for {username}
+            {rich('userPanel.subtitle', { username: <Ltr>{username}</Ltr> })}
           </p>
         </div>
       </div>
@@ -62,7 +82,7 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                 : 'border-transparent text-subtle hover:border-line-strong hover:text-fg'
             }`}
           >
-            Current Consents ({consents?.length ?? 0})
+            {t('userPanel.currentTab', { n: format.number(consents?.length ?? 0) })}
           </button>
           <button
             onClick={() => setActiveTab('history')}
@@ -72,7 +92,7 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                 : 'border-transparent text-subtle hover:border-line-strong hover:text-fg'
             }`}
           >
-            Consent History
+            {t('userPanel.historyTab')}
           </button>
         </nav>
       </div>
@@ -92,33 +112,33 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                       {consent.clientName}
                     </h3>
                     <span className="inline-flex rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success-fg">
-                      Active
+                      {t('userPanel.active')}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     {consent.scopes.length > 0 ? (
                       consent.scopes.map((scope) => (
-                        <span
+                        <Ltr
                           key={scope}
                           className="inline-flex rounded-md bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent"
                         >
                           {scope}
-                        </span>
+                        </Ltr>
                       ))
                     ) : (
-                      <span className="text-xs text-subtle">No scopes</span>
+                      <span className="text-xs text-subtle">{t('userPanel.noScopes')}</span>
                     )}
                   </div>
                   <p className="mt-3 text-xs text-subtle">
-                    Granted {formatDate(consent.createdAt)}
+                    {t('userPanel.granted', { date: format.date(consent.createdAt, DATE_OPTIONS) })}
                   </p>
                 </div>
               ))}
             </div>
           ) : (
             <EmptyState
-              title="No consents found"
-              message="This user has not granted any consents yet."
+              title={t('userPanel.empty.title')}
+              message={t('userPanel.empty.message')}
             />
           )}
         </div>
@@ -134,16 +154,16 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                   <thead className="bg-sunken">
                     <tr>
                       <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Action
+                        {t('userPanel.history.action')}
                       </th>
                       <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Client
+                        {t('userPanel.history.client')}
                       </th>
                       <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Scopes
+                        {t('userPanel.history.scopes')}
                       </th>
                       <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                        Date
+                        {t('userPanel.history.date')}
                       </th>
                     </tr>
                   </thead>
@@ -163,10 +183,10 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                           {entry.clientName}
                         </td>
                         <td className="px-4 py-3 text-sm text-subtle">
-                          {entry.scopes.length > 0 ? entry.scopes.join(', ') : '-'}
+                          {entry.scopes.length > 0 ? <Ltr>{entry.scopes.join(', ')}</Ltr> : '-'}
                         </td>
                         <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
-                          {formatDate(entry.createdAt)}
+                          {format.date(entry.createdAt, DATE_OPTIONS)}
                         </td>
                       </tr>
                     ))}
@@ -177,8 +197,11 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
               {/* Pagination */}
               <div className="flex items-center justify-between">
                 <p className="text-sm text-subtle">
-                  Showing {(historyPage - 1) * pageSize + 1} to{' '}
-                  {Math.min(historyPage * pageSize, total)} of {total} entries
+                  {t('userPanel.pagination', {
+                    from: format.number((historyPage - 1) * pageSize + 1),
+                    to: format.number(Math.min(historyPage * pageSize, total)),
+                    total: format.number(total),
+                  })}
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -186,22 +209,22 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                     disabled={historyPage === 1}
                     className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
                   >
-                    Previous
+                    {t('common:actions.previous')}
                   </button>
                   <button
                     onClick={() => setHistoryPage((p) => p + 1)}
                     disabled={historyPage * pageSize >= total}
                     className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50"
                   >
-                    Next
+                    {t('common:actions.next')}
                   </button>
                 </div>
               </div>
             </>
           ) : (
             <EmptyState
-              title="No consent history"
-              message="This user has no recorded consent activity."
+              title={t('userPanel.emptyHistory.title')}
+              message={t('userPanel.emptyHistory.message')}
             />
           )}
         </div>
@@ -234,28 +257,4 @@ function actionClass(action: string): string {
   if (a === 'granted') return 'bg-success-soft text-success-fg';
   if (a === 'revoked') return 'bg-danger-soft text-danger-fg';
   return 'bg-info-soft text-info-fg';
-}
-
-function formatDate(dateString: string): string {
-  try {
-    return new Date(dateString).toLocaleDateString('en-US', {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return dateString;
-  }
-}
-
-function formatAction(action: string): string {
-  const labels: Record<string, string> = {
-    granted: 'Granted',
-    revoked: 'Revoked',
-    updated: 'Updated',
-    expired: 'Expired',
-  };
-  return labels[action.toLowerCase()] ?? action;
 }

@@ -3,13 +3,10 @@ import { Link, useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createNhiIdentity } from '../../api/nhi';
 import type { NhiIdentityType } from '../../types';
+import { useT } from '../../i18n';
+import { identityTypeLabelKeys } from './labels';
 
-const IDENTITY_TYPES: { value: NhiIdentityType; label: string }[] = [
-  { value: 'MACHINE_TO_MACHINE', label: 'Machine to Machine' },
-  { value: 'IOT_DEVICE', label: 'IoT Device' },
-  { value: 'AI_AGENT', label: 'AI Agent' },
-  { value: 'BOT', label: 'Bot' },
-];
+const IDENTITY_TYPES: NhiIdentityType[] = ['MACHINE_TO_MACHINE', 'IOT_DEVICE', 'AI_AGENT', 'BOT'];
 
 /** Split a comma/newline separated string into a trimmed, de-empted list. */
 function toList(raw: string): string[] {
@@ -23,6 +20,7 @@ export default function NhiCreatePage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { t, rich } = useT('nhi');
 
   const [form, setForm] = useState({
     name: '',
@@ -62,9 +60,9 @@ export default function NhiCreatePage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-fg">Create Non-Human Identity</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          Provision a new machine identity in <span className="font-medium">{name}</span>
+          {rich('create.subtitle', { realm: <span className="font-medium">{name}</span> })}
         </p>
       </div>
 
@@ -73,13 +71,13 @@ export default function NhiCreatePage() {
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label htmlFor="field-nhi-name" className="mb-1.5 block text-sm font-medium text-muted">
-                Name *
+                {t('create.nameRequired')}
               </label>
               <input
                 id="field-nhi-name"
                 type="text"
                 required
-                placeholder="e.g. billing-service"
+                placeholder={t('create.namePlaceholder')}
                 value={form.name}
                 onChange={(e) => set('name', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -87,7 +85,7 @@ export default function NhiCreatePage() {
             </div>
             <div>
               <label htmlFor="field-nhi-type" className="mb-1.5 block text-sm font-medium text-muted">
-                Identity Type
+                {t('create.identityType')}
               </label>
               <select
                 id="field-nhi-type"
@@ -95,9 +93,9 @@ export default function NhiCreatePage() {
                 onChange={(e) => set('identityType', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                {IDENTITY_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
+                {IDENTITY_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(identityTypeLabelKeys[type])}
                   </option>
                 ))}
               </select>
@@ -106,7 +104,7 @@ export default function NhiCreatePage() {
 
           <div>
             <label htmlFor="field-nhi-description" className="mb-1.5 block text-sm font-medium text-muted">
-              Description
+              {t('create.description')}
             </label>
             <textarea
               id="field-nhi-description"
@@ -120,12 +118,12 @@ export default function NhiCreatePage() {
           {form.identityType === 'AI_AGENT' && (
             <div>
               <label htmlFor="field-nhi-purpose" className="mb-1.5 block text-sm font-medium text-muted">
-                Agent Purpose
+                {t('create.agentPurpose')}
               </label>
               <input
                 id="field-nhi-purpose"
                 type="text"
-                placeholder="What this agent is authorized to do"
+                placeholder={t('create.agentPurposePlaceholder')}
                 value={form.agentPurpose}
                 onChange={(e) => set('agentPurpose', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -135,38 +133,42 @@ export default function NhiCreatePage() {
 
           <div>
             <label htmlFor="field-nhi-scopes" className="mb-1.5 block text-sm font-medium text-muted">
-              Permission Scopes
+              {t('create.permissionScopes')}
             </label>
             <input
               id="field-nhi-scopes"
               type="text"
+              dir="ltr"
+              translate="no"
               placeholder="scope-a, scope-b"
               value={form.permissionScopes}
               onChange={(e) => set('permissionScopes', e.target.value)}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">Comma-separated</p>
+            <p className="mt-1 text-xs text-subtle">{t('create.commaSeparated')}</p>
           </div>
 
           <div>
             <label htmlFor="field-nhi-tags" className="mb-1.5 block text-sm font-medium text-muted">
-              Tags
+              {t('create.tags')}
             </label>
             <input
               id="field-nhi-tags"
               type="text"
+              dir="ltr"
+              translate="no"
               placeholder="prod, region-eu"
               value={form.tags}
               onChange={(e) => set('tags', e.target.value)}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">Comma-separated</p>
+            <p className="mt-1 text-xs text-subtle">{t('create.commaSeparated')}</p>
           </div>
         </div>
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create identity.'}
+            {(mutation.error as Error)?.message || t('create.failed')}
           </div>
         )}
 
@@ -175,14 +177,14 @@ export default function NhiCreatePage() {
             to={`/console/realms/${name}/nhi`}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </Link>
           <button
             type="submit"
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create Identity'}
+            {mutation.isPending ? t('create.creating') : t('create.submit')}
           </button>
         </div>
       </form>

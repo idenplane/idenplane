@@ -2,8 +2,11 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getServiceAccounts } from '../../api/serviceAccounts';
 import { CanWrite } from '../../components/PermissionGate';
+import { useFormat, useT } from '../../i18n';
 
 export default function ServiceAccountListPage() {
+  const { t } = useT('service-accounts');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
   const { data: accounts, isLoading, error } = useQuery({
@@ -15,38 +18,38 @@ export default function ServiceAccountListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Service Accounts</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/service-accounts/new`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Service Account
+            {t('list.create')}
           </Link>
         </CanWrite>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('list.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading service accounts...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !accounts || accounts.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No service accounts configured.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Description</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.description')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.created')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -71,11 +74,11 @@ export default function ServiceAccountListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {account.enabled ? 'Enabled' : 'Disabled'}
+                      {account.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(account.createdAt).toLocaleDateString()}
+                    {format.date(account.createdAt)}
                   </td>
                 </tr>
               ))}

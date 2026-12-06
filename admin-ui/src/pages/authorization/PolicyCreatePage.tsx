@@ -3,11 +3,13 @@ import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createPolicy, type PolicyInput } from '../../api/authorization';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useT } from '../../i18n';
 import PolicyFormFields from './PolicyFormFields';
 import { emptyPolicyForm, policyInputFrom, type PolicyFormErrors } from './policyForm';
 
 export default function PolicyCreatePage() {
   const { name } = useParams<{ name: string }>();
+  const { t } = useT('authorization');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -31,7 +33,7 @@ export default function PolicyCreatePage() {
 
   return (
     <div className="space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Create Policy</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form
         onSubmit={handleSubmit}
@@ -41,7 +43,7 @@ export default function PolicyCreatePage() {
 
         {createMutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(createMutation.error, 'Failed to create policy.')}
+            {getErrorMessage(createMutation.error, t('create.failed'))}
           </div>
         )}
 
@@ -51,14 +53,14 @@ export default function PolicyCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/authorization-policies`)}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={createMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {createMutation.isPending ? 'Creating...' : 'Create Policy'}
+            {createMutation.isPending ? t('create.creating') : t('create.title')}
           </button>
         </div>
       </form>

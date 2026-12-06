@@ -4,12 +4,14 @@ import {
   getConsentStatistics,
   type ConsentStatistics,
 } from '../../api/consent';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 // ─── Stat Card ────────────────────────────────────────────────────────────────
 
 interface StatCardProps {
   label: string;
-  value: number | string;
+  value: string;
   sublabel?: string;
   colorClass: string;
   icon: React.ReactNode;
@@ -37,6 +39,8 @@ function StatCard({ label, value, sublabel, colorClass, icon }: StatCardProps) {
 // ─── Main Page ───────────────────────────────────────────────────────────────
 
 export default function ConsentStatisticsPage() {
+  const { t, rich } = useT('consent');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
   const { data: stats, isLoading, error } = useQuery<ConsentStatistics>({
@@ -49,7 +53,7 @@ export default function ConsentStatisticsPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading consent statistics...</div>
+        <div className="text-subtle">{t('stats.loading')}</div>
       </div>
     );
   }
@@ -57,7 +61,7 @@ export default function ConsentStatisticsPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Failed to load consent statistics.
+        {t('stats.loadFailed')}
       </div>
     );
   }
@@ -66,18 +70,17 @@ export default function ConsentStatisticsPage() {
     <div>
       {/* Header */}
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-fg">Consent Statistics</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('stats.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          GDPR consent analytics for{' '}
-          <span className="font-medium">{name}</span>
+          {rich('stats.subtitle', { realm: <Ltr className="font-medium">{name}</Ltr> })}
         </p>
       </div>
 
       {/* Stats grid */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <StatCard
-          label="Total Consents"
-          value={stats?.totalConsents ?? 0}
+          label={t('stats.totalConsents')}
+          value={format.number(stats?.totalConsents ?? 0)}
           colorClass="bg-accent-soft"
           icon={
             <svg
@@ -96,9 +99,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Users with Consents (24h)"
-          value={stats?.activeUsersWithConsents24h ?? 0}
-          sublabel="Distinct users who acted on consent in last 24 hours"
+          label={t('stats.users24h')}
+          value={format.number(stats?.activeUsersWithConsents24h ?? 0)}
+          sublabel={t('stats.users24hHint')}
           colorClass="bg-success-soft"
           icon={
             <svg
@@ -117,9 +120,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Users with Consents (7d)"
-          value={stats?.activeUsersWithConsents7d ?? 0}
-          sublabel="Distinct users who acted on consent in last 7 days"
+          label={t('stats.users7d')}
+          value={format.number(stats?.activeUsersWithConsents7d ?? 0)}
+          sublabel={t('stats.users7dHint')}
           colorClass="bg-info-soft"
           icon={
             <svg
@@ -138,9 +141,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Users with Consents (30d)"
-          value={stats?.activeUsersWithConsents30d ?? 0}
-          sublabel="Distinct users who acted on consent in last 30 days"
+          label={t('stats.users30d')}
+          value={format.number(stats?.activeUsersWithConsents30d ?? 0)}
+          sublabel={t('stats.users30dHint')}
           colorClass="bg-purple-100"
           icon={
             <svg
@@ -159,9 +162,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Consent Actions (24h)"
-          value={stats?.consentActionsLast24h ?? 0}
-          sublabel="Grant or revoke actions in last 24 hours"
+          label={t('stats.actions24h')}
+          value={format.number(stats?.consentActionsLast24h ?? 0)}
+          sublabel={t('stats.actions24hHint')}
           colorClass="bg-teal-100"
           icon={
             <svg
@@ -180,9 +183,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Consent Actions (7d)"
-          value={stats?.consentActionsLast7d ?? 0}
-          sublabel="Grant or revoke actions in last 7 days"
+          label={t('stats.actions7d')}
+          value={format.number(stats?.consentActionsLast7d ?? 0)}
+          sublabel={t('stats.actions7dHint')}
           colorClass="bg-cyan-100"
           icon={
             <svg
@@ -201,9 +204,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Consent Actions (30d)"
-          value={stats?.consentActionsLast30d ?? 0}
-          sublabel="Grant or revoke actions in last 30 days"
+          label={t('stats.actions30d')}
+          value={format.number(stats?.consentActionsLast30d ?? 0)}
+          sublabel={t('stats.actions30dHint')}
           colorClass="bg-sky-100"
           icon={
             <svg
@@ -222,9 +225,9 @@ export default function ConsentStatisticsPage() {
           }
         />
         <StatCard
-          label="Pending Deletions"
-          value={stats?.pendingDeletions ?? 0}
-          sublabel="Data deletion requests awaiting processing"
+          label={t('stats.pendingDeletions')}
+          value={format.number(stats?.pendingDeletions ?? 0)}
+          sublabel={t('stats.pendingDeletionsHint')}
           colorClass="bg-warning-soft"
           icon={
             <svg
@@ -247,7 +250,7 @@ export default function ConsentStatisticsPage() {
       {/* Consents by Category */}
       <div className="mt-8">
         <h2 className="mb-3 text-base font-semibold text-fg">
-          Consents by Category
+          {t('stats.byCategory.title')}
         </h2>
         {stats?.consentsByCategory && stats.consentsByCategory.length > 0 ? (
           <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
@@ -259,13 +262,13 @@ export default function ConsentStatisticsPage() {
                       scope="col"
                       className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                     >
-                      Category
+                      {t('stats.byCategory.category')}
                     </th>
                     <th
                       scope="col"
                       className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                     >
-                      Total Grants
+                      {t('stats.byCategory.totalGrants')}
                     </th>
                   </tr>
                 </thead>
@@ -276,7 +279,7 @@ export default function ConsentStatisticsPage() {
                         {cat.categoryName}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                        {cat.totalGrants.toLocaleString()}
+                        {format.number(cat.totalGrants)}
                       </td>
                     </tr>
                   ))}
@@ -286,7 +289,7 @@ export default function ConsentStatisticsPage() {
           </div>
         ) : (
           <div className="rounded-lg border border-line bg-surface p-6 text-center text-sm text-subtle">
-            No consent categories configured or no grants found yet.
+            {t('stats.byCategory.empty')}
           </div>
         )}
       </div>

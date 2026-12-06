@@ -5,9 +5,12 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
 import DecisionTestPanel from './DecisionTestPanel';
 import { conditionSummary } from './policyForm';
+import { useFormat, useT } from '../../i18n';
 
 export default function PolicyListPage() {
   const { name } = useParams<{ name: string }>();
+  const { t } = useT('authorization');
+  const format = useFormat();
 
   const { data: policies, isLoading, error } = useQuery({
     queryKey: ['policies', name],
@@ -18,40 +21,40 @@ export default function PolicyListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Authorization Policies</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/authorization-policies/new`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Policy
+            {t('list.create')}
           </Link>
         </CanWrite>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {getErrorMessage(error, 'Failed to load policies.')}
+          {getErrorMessage(error, t('list.loadFailed'))}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading policies...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !policies || policies.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No authorization policies defined for this realm.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Effect</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Priority</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Client</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Conditions</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.effect')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.priority')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.client')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.conditions')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.status')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -78,12 +81,12 @@ export default function PolicyListPage() {
                             : 'bg-danger-soft text-danger-fg'
                         }`}
                       >
-                        {policy.effect === 'ALLOW' ? 'Allow' : 'Deny'}
+                        {policy.effect === 'ALLOW' ? t('effect.allow') : t('effect.deny')}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{policy.priority}</td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{format.number(policy.priority)}</td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                      {policy.clientId ? <code className="font-mono text-xs">{policy.clientId}</code> : 'All clients'}
+                      {policy.clientId ? <code className="font-mono text-xs">{policy.clientId}</code> : t('list.allClients')}
                     </td>
                     <td className="px-6 py-4 text-sm text-subtle">
                       <code className="block max-w-xs truncate font-mono text-xs">
@@ -100,7 +103,7 @@ export default function PolicyListPage() {
                             : 'bg-sunken text-muted'
                         }`}
                       >
-                        {policy.enabled ? 'Enabled' : 'Disabled'}
+                        {policy.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                       </span>
                     </td>
                   </tr>
