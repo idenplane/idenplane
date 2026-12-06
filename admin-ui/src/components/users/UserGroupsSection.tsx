@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { getUserGroups, getGroups, addUserToGroup, removeUserFromGroup } from '../../api/groups';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
 
 type UserGroupsSectionProps = {
   realmName: string;
@@ -9,6 +10,7 @@ type UserGroupsSectionProps = {
 };
 
 export default function UserGroupsSection({ realmName, userId }: UserGroupsSectionProps) {
+  const { t } = useT('users');
   const canWrite = useCanWriteRealm(realmName);
   const [selectedGroup, setSelectedGroup] = useState('');
 
@@ -40,11 +42,11 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
 
   return (
     <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-      <h2 className="text-lg font-semibold text-fg">Groups</h2>
+      <h2 className="text-lg font-semibold text-fg">{t('groups.title')}</h2>
 
       {/* Assigned groups */}
       <div>
-        <h3 className="mb-2 text-sm font-medium text-muted">Member of</h3>
+        <h3 className="mb-2 text-sm font-medium text-muted">{t('groups.memberOf')}</h3>
         {userGroups && userGroups.length > 0 ? (
           <div className="flex flex-wrap gap-2">
             {userGroups.map((group) => (
@@ -57,6 +59,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
                   <button
                     type="button"
                     onClick={() => removeGroupMutation.mutate(group.id)}
+                    aria-label={t('groups.remove', { group: group.name })}
                     className="ms-1 text-emerald-400 hover:text-emerald-600"
                   >
                     <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -68,7 +71,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
             ))}
           </div>
         ) : (
-          <p className="text-sm text-subtle">Not a member of any group.</p>
+          <p className="text-sm text-subtle">{t('groups.none')}</p>
         )}
       </div>
 
@@ -77,7 +80,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
         <div className="flex items-end gap-3 border-t border-line pt-4">
           <div className="flex-1">
             <label htmlFor="field-user-addToGroup" className="mb-1.5 block text-sm font-medium text-muted">
-              Add to Group
+              {t('groups.addTo')}
             </label>
             <select
               id="field-user-addToGroup"
@@ -85,7 +88,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
               onChange={(e) => setSelectedGroup(e.target.value)}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="">Select a group...</option>
+              <option value="">{t('groups.select')}</option>
               {availableGroups.map((group) => (
                 <option key={group.id} value={group.id}>
                   {group.name}
@@ -99,7 +102,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
             disabled={!selectedGroup || addGroupMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            Add
+            {t('common:actions.add')}
           </button>
         </div>
       )}

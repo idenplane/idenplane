@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { updateClient } from '../../api/clients';
 import type { Client, TokenEndpointAuthMethod } from '../../types';
+import { useT, type TranslationKey } from '../../i18n';
 
 const inputClass =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -9,33 +10,30 @@ const inputClass =
 /** The methods this panel sets; the certificate methods are set through the API. */
 const SELECTABLE: Array<{
   value: '' | TokenEndpointAuthMethod;
-  label: string;
+  label: TranslationKey<'clients'>;
 }> = [
-  { value: '', label: 'Client secret (Basic or POST)' },
-  { value: 'client_secret_basic', label: 'Client secret, HTTP Basic only' },
-  { value: 'client_secret_post', label: 'Client secret, POST body only' },
-  {
-    value: 'private_key_jwt',
-    label: 'Signed JWT with a private key (private_key_jwt)',
-  },
+  { value: '', label: 'auth.methods.secret' },
+  { value: 'client_secret_basic', label: 'auth.methods.secretBasic' },
+  { value: 'client_secret_post', label: 'auth.methods.secretPost' },
+  { value: 'private_key_jwt', label: 'auth.methods.privateKeyJwt' },
 ];
 
 type KeySource = 'jwksUri' | 'jwks';
 
-/** Why the inline JWK Set text cannot be sent, or null. */
-function jwksTextProblem(text: string): string | null {
+/** Why the inline JWK Set text cannot be sent (a translation key), or null. */
+function jwksTextProblem(text: string): TranslationKey<'clients'> | null {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return 'Not valid JSON.';
+    return 'auth.problems.invalidJson';
   }
   if (
     typeof parsed !== 'object' ||
     parsed === null ||
     !Array.isArray((parsed as { keys?: unknown }).keys)
   ) {
-    return 'A JWK Set is an object with a "keys" array.';
+    return 'auth.problems.notJwkSet';
   }
   return null;
 }
@@ -55,6 +53,7 @@ export default function ClientAuthenticationPanel({
   client: Client;
   canWrite: boolean;
 }) {
+  const { t, rich } = useT('clients');
   const queryClient = useQueryClient();
   const current = client.tokenEndpointAuthMethod ?? '';
   const certificateMethod =
@@ -73,7 +72,7 @@ export default function ClientAuthenticationPanel({
     ? null
     : source === 'jwksUri'
       ? jwksUri.trim() === ''
-        ? 'Enter the URL the client publishes its JWK Set at.'
+        ? 'auth.problems.jwksUriRequired'
         : null
       : jwksTextProblem(jwksText);
 
@@ -95,10 +94,9 @@ export default function ClientAuthenticationPanel({
   if (certificateMethod) {
     return (
       <div className="space-y-2 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Client Authentication</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('auth.title')}</h2>
         <p className="text-sm text-muted">
-          This client authenticates with a TLS client certificate (
-          <code>{current}</code>). Change it through the admin API.
+          {rich('auth.certificateMethod', { method: <code>{current}</code> })}
         </p>
       </div>
     );
@@ -122,15 +120,15 @@ export default function ClientAuthenticationPanel({
     <form
       onSubmit={handleSubmit}
       className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
-      aria-label="Client authentication"
+      aria-label={t('auth.formLabel')}
     >
-      <h2 className="text-lg font-semibold text-fg">Client Authentication</h2>
+      <h2 className="text-lg font-semibold text-fg">{t('auth.title')}</h2>
       <div>
         <label
           htmlFor="field-client-tokenEndpointAuthMethod"
           className="mb-1.5 block text-sm font-medium text-muted"
         >
-          Authentication method
+          {t('auth.method')}
         </label>
         <select
           id="field-client-tokenEndpointAuthMethod"
@@ -143,20 +141,17 @@ export default function ClientAuthenticationPanel({
         >
           {SELECTABLE.map((m) => (
             <option key={m.value} value={m.value}>
-              {m.label}
+              {t(m.label)}
             </option>
           ))}
         </select>
-        <p className="mt-1 text-xs text-subtle">
-          Used at the token, introspection, revocation and device authorization
-          endpoints.
-        </p>
+        <p className="mt-1 text-xs text-subtle">{t('auth.methodHint')}</p>
       </div>
 
       {usesKeys && (
         <fieldset className="space-y-3">
           <legend className="mb-1.5 text-sm font-medium text-muted">
-            Public keys
+            {t('auth.publicKeys')}
           </legend>
           <div className="flex gap-4 text-sm">
             <label className="flex items-center gap-2">
@@ -167,7 +162,7 @@ export default function ClientAuthenticationPanel({
                 disabled={!canWrite}
                 onChange={() => setSource('jwksUri')}
               />
-              Fetch from a URL
+              {t('auth.source.uri')}
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -177,7 +172,7 @@ export default function ClientAuthenticationPanel({
                 disabled={!canWrite}
                 onChange={() => setSource('jwks')}
               />
-              Paste the keys
+              {t('auth.source.inline')}
             </label>
           </div>
           {source === 'jwksUri' ? (
@@ -186,11 +181,12 @@ export default function ClientAuthenticationPanel({
                 htmlFor="field-client-jwksUri"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                JWKS URL
+                {t('auth.jwksUri')}
               </label>
               <input
                 id="field-client-jwksUri"
                 type="url"
+                dir="ltr"
                 value={jwksUri}
                 disabled={!canWrite}
                 onChange={(e) => setJwksUri(e.target.value)}
@@ -198,9 +194,7 @@ export default function ClientAuthenticationPanel({
                 className={inputClass}
               />
               <p className="mt-1 text-xs text-subtle">
-                Fetched when needed and cached for 5 minutes; an unknown key ID
-                fetches it again, so the client can rotate keys by publishing
-                the new one first.
+                {t('auth.jwksUriHint')}
               </p>
             </div>
           ) : (
@@ -209,7 +203,7 @@ export default function ClientAuthenticationPanel({
                 htmlFor="field-client-jwks"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                JWK Set (public keys only)
+                {t('auth.jwks')}
               </label>
               <textarea
                 id="field-client-jwks"
@@ -217,13 +211,11 @@ export default function ClientAuthenticationPanel({
                 disabled={!canWrite}
                 onChange={(e) => setJwksText(e.target.value)}
                 rows={6}
+                dir="ltr"
                 placeholder='{"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"key-1"}]}'
                 className={`${inputClass} font-mono`}
               />
-              <p className="mt-1 text-xs text-subtle">
-                RSA (2048 bits or more) or P-256 keys. Assertions are signed
-                with RS256, PS256 or ES256.
-              </p>
+              <p className="mt-1 text-xs text-subtle">{t('auth.jwksHint')}</p>
             </div>
           )}
         </fieldset>
@@ -235,17 +227,17 @@ export default function ClientAuthenticationPanel({
           className="text-sm text-danger-fg"
           data-testid="client-auth-problem"
         >
-          {localProblem}
+          {t(localProblem)}
         </p>
       )}
       {mutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Client authentication updated.
+          {t('auth.saved')}
         </div>
       )}
       {mutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {serverMessage ?? 'Failed to update client authentication.'}
+          {serverMessage ?? t('auth.saveFailed')}
         </div>
       )}
       <div className="flex justify-end border-t border-line pt-4">
@@ -254,7 +246,7 @@ export default function ClientAuthenticationPanel({
           disabled={!canWrite || mutation.isPending || localProblem !== null}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {mutation.isPending ? 'Saving...' : 'Save Authentication'}
+          {mutation.isPending ? t('common:status.saving') : t('auth.save')}
         </button>
       </div>
     </form>

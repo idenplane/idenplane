@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getClients, updateClient } from '../../api/clients';
 import type { Client } from '../../types';
+import { useT } from '../../i18n';
 
 const TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
 
@@ -19,6 +20,7 @@ export default function TokenExchangePanel({
   client: Client;
   canWrite: boolean;
 }) {
+  const { t } = useT('clients');
   const queryClient = useQueryClient();
   const confidential = client.clientType === 'CONFIDENTIAL';
   const [enabled, setEnabled] = useState(
@@ -82,16 +84,15 @@ export default function TokenExchangePanel({
     >
       <div>
         <h2 id="token-exchange-heading" className="text-lg font-semibold text-fg">
-          Token Exchange
+          {t('tokenExchange.title')}
         </h2>
         <p className="mt-1 text-sm text-subtle">
-          Let this client exchange a user&apos;s access token it received for a token to another client of the realm
-          (RFC 8693), with the same or fewer scopes and roles. No refresh token is issued for an exchanged token.
+          {t('tokenExchange.description')}
         </p>
       </div>
 
       {!confidential ? (
-        <p className="text-sm text-muted">Only a confidential client can exchange tokens.</p>
+        <p className="text-sm text-muted">{t('tokenExchange.confidentialOnly')}</p>
       ) : (
         <>
           <div className="flex items-center gap-2">
@@ -104,17 +105,17 @@ export default function TokenExchangePanel({
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="token-exchange-enabled" className="text-sm font-medium text-muted">
-              Allow token exchange
+              {t('tokenExchange.allow')}
             </label>
           </div>
 
           {enabled && (
             <fieldset>
               <legend className="mb-1.5 block text-sm font-medium text-muted">
-                Audiences this client may exchange tokens for
+                {t('tokenExchange.audiences')}
               </legend>
               {listed.length === 0 ? (
-                <p className="text-sm text-subtle">The realm has no other clients.</p>
+                <p className="text-sm text-subtle">{t('tokenExchange.noOtherClients')}</p>
               ) : (
                 <div className="max-h-60 space-y-2 overflow-y-auto">
                   {listed.map((id) => (
@@ -136,18 +137,18 @@ export default function TokenExchangePanel({
               )}
               {audiences.length === 0 && (
                 <p className="mt-2 text-xs text-subtle">
-                  With no audience selected the client cannot exchange any token.
+                  {t('tokenExchange.noAudience')}
                 </p>
               )}
             </fieldset>
           )}
 
           {mutation.isSuccess && (
-            <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">Token exchange settings saved.</div>
+            <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">{t('tokenExchange.saved')}</div>
           )}
           {mutation.isError && (
             <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {serverMessage ?? 'Failed to save the token exchange settings.'}
+              {serverMessage ?? t('tokenExchange.saveFailed')}
             </div>
           )}
 
@@ -157,7 +158,8 @@ export default function TokenExchangePanel({
               disabled={!canWrite || mutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {mutation.isPending ? 'Saving...' : 'Save token exchange'}
+              {mutation.isPending ? t('common:status.saving') : t('tokenExchange.save')}
+
             </button>
           </div>
         </>

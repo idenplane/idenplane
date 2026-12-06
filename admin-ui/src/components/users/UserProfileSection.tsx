@@ -6,6 +6,7 @@ import { getRealmByName } from '../../api/realms';
 import { BUNDLED_LOCALES, realmLocales } from '../../utils/locales';
 import { useFormSeed } from '../../hooks/useFormSeed';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
 
 type UserProfileSectionProps = {
   realmName: string;
@@ -30,6 +31,7 @@ export default function UserProfileSection({
   userId,
   user,
 }: UserProfileSectionProps) {
+  const { t } = useT('users');
   const canWrite = useCanWriteRealm(realmName);
   const queryClient = useQueryClient();
   const [form, setForm] = useFormSeed(user, seedFromUser);
@@ -62,18 +64,19 @@ export default function UserProfileSection({
       onSubmit={handleSubmit}
       className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
-      <h2 className="text-lg font-semibold text-fg">Profile</h2>
+      <h2 className="text-lg font-semibold text-fg">{t('profile.title')}</h2>
 
       <div>
         <label
           htmlFor="field-user-username"
           className="mb-1.5 block text-sm font-medium text-muted"
         >
-          Username
+          {t('fields.username')}
         </label>
         <input
           id="field-user-username"
           type="text"
+          dir="ltr"
           value={user.username}
           disabled
           className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
@@ -86,7 +89,7 @@ export default function UserProfileSection({
             htmlFor="field-user-email"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Email
+            {t('fields.email')}
           </label>
           <input
             id="field-user-email"
@@ -110,7 +113,7 @@ export default function UserProfileSection({
             htmlFor="emailVerified"
             className="text-sm font-medium text-muted"
           >
-            Email Verified
+            {t('profile.emailVerified')}
           </label>
         </div>
       </div>
@@ -121,7 +124,7 @@ export default function UserProfileSection({
             htmlFor="field-user-firstName"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            First Name
+            {t('fields.firstName')}
           </label>
           <input
             id="field-user-firstName"
@@ -136,7 +139,7 @@ export default function UserProfileSection({
             htmlFor="field-user-lastName"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Last Name
+            {t('fields.lastName')}
           </label>
           <input
             id="field-user-lastName"
@@ -153,7 +156,7 @@ export default function UserProfileSection({
           htmlFor="field-user-locale"
           className="mb-1.5 block text-sm font-medium text-muted"
         >
-          Language
+          {t('profile.language')}
         </label>
         <select
           id="field-user-locale"
@@ -162,8 +165,9 @@ export default function UserProfileSection({
           className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
         >
           <option value="">
-            Realm default
-            {realm?.defaultLocale ? ` (${realm.defaultLocale})` : ''}
+            {realm?.defaultLocale
+              ? t('profile.realmDefaultWith', { locale: realm.defaultLocale })
+              : t('profile.realmDefault')}
           </option>
           {languages.map((l) => (
             <option key={l.code} value={l.code}>
@@ -172,16 +176,16 @@ export default function UserProfileSection({
           ))}
           {savedOutside && (
             <option value={form.locale}>
-              {BUNDLED_LOCALES.find((l) => l.code === form.locale)?.label ??
-                form.locale}{' '}
-              ({form.locale}, not offered by the realm)
+              {t('profile.notOffered', {
+                label:
+                  BUNDLED_LOCALES.find((l) => l.code === form.locale)?.label ??
+                  form.locale,
+                locale: form.locale,
+              })}
             </option>
           )}
         </select>
-        <p className="mt-1 text-xs text-subtle">
-          The language of the sign-in pages, the account console and emails for
-          this user.
-        </p>
+        <p className="mt-1 text-xs text-subtle">{t('profile.languageHint')}</p>
       </div>
 
       <div className="flex items-center gap-2">
@@ -193,34 +197,32 @@ export default function UserProfileSection({
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
         <label htmlFor="enabled" className="text-sm font-medium text-muted">
-          Enabled
+          {t('common:status.enabled')}
         </label>
       </div>
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          User updated successfully.
+          {t('profile.updated')}
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update user.
+          {t('profile.updateFailed')}
         </div>
       )}
 
-      {!canWrite && (
-        <p className="text-xs text-subtle">
-          Read-only: your admin role can't change this realm.
-        </p>
-      )}
+      {!canWrite && <p className="text-xs text-subtle">{t('readOnly')}</p>}
       <div className="flex justify-end border-t border-line pt-4">
         <button
           type="submit"
           disabled={!canWrite || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending
+            ? t('profile.saving')
+            : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

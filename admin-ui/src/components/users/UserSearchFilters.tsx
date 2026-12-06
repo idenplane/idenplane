@@ -5,6 +5,7 @@ import { getGroups } from '../../api/groups';
 import { getClients } from '../../api/clients';
 import type { UserListFilters } from '../../api/users';
 import { Button, Icons, Input } from '../ui';
+import { useT } from '../../i18n';
 
 type UserSearchFiltersProps = {
   realmName: string;
@@ -22,6 +23,7 @@ export default function UserSearchFilters({
   realmName,
   onApply,
 }: UserSearchFiltersProps) {
+  const { t } = useT('users');
   const [open, setOpen] = useState(false);
   const [form, setForm] = useState<UserListFilters>({});
 
@@ -61,13 +63,13 @@ export default function UserSearchFilters({
     <form
       onSubmit={submit}
       className="mb-4 space-y-3"
-      aria-label="Search users"
+      aria-label={t('filters.formLabel')}
     >
       <div className="flex items-end gap-2">
         <div className="flex-1">
           <Input
-            aria-label="Search"
-            placeholder="Username, email or name"
+            aria-label={t('common:actions.search')}
+            placeholder={t('filters.searchPlaceholder')}
             prefix={<Icons.Search className="h-4 w-4" />}
             value={form.search ?? ''}
             onChange={(e) => setForm({ ...form, search: e.target.value })}
@@ -80,20 +82,21 @@ export default function UserSearchFilters({
           onClick={() => setOpen((o) => !o)}
           aria-expanded={open}
         >
-          Filters
+          {t('filters.toggle')}
         </Button>
-        <Button type="submit">Search</Button>
+        <Button type="submit">{t('common:actions.search')}</Button>
         <Button type="button" variant="ghost" onClick={clear}>
-          Clear
+          {t('filters.clear')}
         </Button>
       </div>
 
       {open && (
         <div className="grid grid-cols-1 gap-3 rounded-lg border border-line bg-surface p-4 md:grid-cols-2">
           <Input
-            label="Attributes"
-            placeholder='department:sales team:"Platform Ops"'
-            hint="Custom attributes as key:value pairs; all must match."
+            label={t('filters.attributes')}
+            placeholder={t('filters.attributesPlaceholder')}
+            hint={t('filters.attributesHint')}
+            dir="ltr"
             value={form.q ?? ''}
             onChange={(e) => setForm({ ...form, q: e.target.value })}
           />
@@ -102,7 +105,7 @@ export default function UserSearchFilters({
               htmlFor="user-filter-group"
               className="text-[12.5px] font-medium text-fg"
             >
-              Group
+              {t('filters.group')}
             </label>
             <select
               id="user-filter-group"
@@ -112,7 +115,7 @@ export default function UserSearchFilters({
                 setForm({ ...form, group: e.target.value || undefined })
               }
             >
-              <option value="">Any group</option>
+              <option value="">{t('filters.anyGroup')}</option>
               {groups?.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -125,7 +128,7 @@ export default function UserSearchFilters({
               htmlFor="user-filter-role-client"
               className="text-[12.5px] font-medium text-fg"
             >
-              Role of
+              {t('filters.roleOf')}
             </label>
             <select
               id="user-filter-role-client"
@@ -139,10 +142,10 @@ export default function UserSearchFilters({
                 })
               }
             >
-              <option value="">The realm</option>
+              <option value="">{t('filters.theRealm')}</option>
               {clients?.map((c) => (
                 <option key={c.id} value={c.clientId}>
-                  Client {c.clientId}
+                  {t('filters.clientOption', { clientId: c.clientId })}
                 </option>
               ))}
             </select>
@@ -152,7 +155,7 @@ export default function UserSearchFilters({
               htmlFor="user-filter-role"
               className="text-[12.5px] font-medium text-fg"
             >
-              Role
+              {t('filters.role')}
             </label>
             <select
               id="user-filter-role"
@@ -162,16 +165,14 @@ export default function UserSearchFilters({
                 setForm({ ...form, role: e.target.value || undefined })
               }
             >
-              <option value="">Any role</option>
+              <option value="">{t('filters.anyRole')}</option>
               {roleOptions?.map((r) => (
                 <option key={r.id} value={r.name}>
                   {r.name}
                 </option>
               ))}
             </select>
-            <span className="text-xs text-subtle">
-              Counts roles held through groups and composite roles too.
-            </span>
+            <span className="text-xs text-subtle">{t('filters.roleHint')}</span>
           </div>
           <label className="flex items-center gap-2 text-sm text-muted md:col-span-2">
             <input
@@ -179,7 +180,7 @@ export default function UserSearchFilters({
               checked={!!form.exact}
               onChange={(e) => setForm({ ...form, exact: e.target.checked })}
             />
-            Exact match (whole values, ignoring case)
+            {t('filters.exact')}
           </label>
         </div>
       )}

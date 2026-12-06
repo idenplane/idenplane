@@ -2,8 +2,10 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { createGroup, getGroups } from '../../api/groups';
+import { useT } from '../../i18n';
 
 export default function GroupCreatePage() {
+  const { t } = useT('groups');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -40,12 +42,12 @@ export default function GroupCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Create Group</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div>
           <label htmlFor="field-group-name" className="mb-1.5 block text-sm font-medium text-muted">
-            Group Name *
+            {t('form.nameRequired')}
           </label>
           <input
             id="field-group-name"
@@ -59,7 +61,7 @@ export default function GroupCreatePage() {
 
         <div>
           <label htmlFor="field-group-description" className="mb-1.5 block text-sm font-medium text-muted">
-            Description
+            {t('form.description')}
           </label>
           <textarea
             id="field-group-description"
@@ -72,7 +74,7 @@ export default function GroupCreatePage() {
 
         <div>
           <label htmlFor="field-group-parentId" className="mb-1.5 block text-sm font-medium text-muted">
-            Parent Group
+            {t('form.parent')}
           </label>
           <select
             id="field-group-parentId"
@@ -80,7 +82,7 @@ export default function GroupCreatePage() {
             onChange={(e) => setForm({ ...form, parentId: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           >
-            <option value="">None (top-level)</option>
+            <option value="">{t('form.noParent')}</option>
             {groups?.map((g) => (
               <option key={g.id} value={g.id}>
                 {g.name}
@@ -91,7 +93,7 @@ export default function GroupCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create group.'}
+            {(mutation.error as Error)?.message || t('create.failed')}
           </div>
         )}
 
@@ -101,14 +103,14 @@ export default function GroupCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/groups`)}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create'}
+            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
           </button>
         </div>
       </form>

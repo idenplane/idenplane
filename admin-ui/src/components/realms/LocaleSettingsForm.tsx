@@ -4,6 +4,8 @@ import type { Realm } from '../../types';
 import { updateRealm } from '../../api/realms';
 import { usePermissions } from '../../hooks/usePermissions';
 import { BUNDLED_LOCALES } from '../../utils/locales';
+import { useT } from '../../i18n';
+import { Ltr } from '../ui';
 
 type LocaleSettingsFormProps = {
   realm: Realm;
@@ -17,6 +19,7 @@ function seedFromRealm(realm: Realm) {
 }
 
 export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
+  const { t, rich } = useT('realms');
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
@@ -80,12 +83,8 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
       className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm"
     >
       <div>
-        <h2 className="text-lg font-semibold text-fg">
-          Locale &amp; Internationalization
-        </h2>
-        <p className="mt-1 text-sm text-subtle">
-          The languages of the login, account and email pages of this realm.
-        </p>
+        <h2 className="text-lg font-semibold text-fg">{t('locale.title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('locale.description')}</p>
       </div>
 
       <div className="space-y-6">
@@ -94,7 +93,7 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
             htmlFor="default-locale"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Default Locale
+            {t('locale.default')}
           </label>
           <select
             id="default-locale"
@@ -113,16 +112,12 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
               </option>
             ))}
           </select>
-          <p className="mt-1 text-xs text-subtle">
-            Used when no language was picked, the user has no saved language and
-            the browser asks for none of the supported ones; also for emails to
-            users without a saved language.
-          </p>
+          <p className="mt-1 text-xs text-subtle">{t('locale.defaultHint')}</p>
         </div>
 
         <fieldset>
           <legend className="mb-1.5 block text-sm font-medium text-muted">
-            Supported Locales
+            {t('locale.supported')}
           </legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
             {BUNDLED_LOCALES.map((l) => (
@@ -141,17 +136,17 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
           </div>
           {unknownLocales.length > 0 && (
             <p className="mt-1 text-xs text-subtle">
-              Not available, ignored: {unknownLocales.join(', ')}
+              {rich('locale.unknown', {
+                codes: <Ltr>{unknownLocales.join(', ')}</Ltr>,
+              })}
             </p>
           )}
           <p className="mt-1 text-xs text-subtle">
-            {allLanguages
-              ? 'None selected: every language is offered.'
-              : 'Only these languages are offered in the language switcher and used for emails.'}
+            {allLanguages ? t('locale.allLanguages') : t('locale.onlySelected')}
           </p>
           {defaultMissing && (
             <p className="mt-1 text-xs text-subtle">
-              The default locale is always offered as well.
+              {t('locale.defaultAlwaysOffered')}
             </p>
           )}
         </fieldset>
@@ -159,19 +154,17 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Locale settings updated successfully.
+          {t('locale.saved')}
         </div>
       )}
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update locale settings.
+          {t('locale.saveFailed')}
         </div>
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">
-          Read-only: only a super-admin can change realm settings.
-        </p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button
@@ -179,7 +172,9 @@ export default function LocaleSettingsForm({ realm }: LocaleSettingsFormProps) {
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending
+            ? t('saving')
+            : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

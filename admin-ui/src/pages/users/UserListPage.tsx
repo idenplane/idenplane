@@ -5,11 +5,14 @@ import { getUsers, type UserListFilters } from '../../api/users';
 import UserSearchFilters from '../../components/users/UserSearchFilters';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
-import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons, cn } from '../../components/ui';
+import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons, Ltr, cn } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 const PAGE_SIZE = 20;
 
 export default function UserListPage() {
+  const { t, rich } = useT('users');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const [page, setPage] = useState(1);
@@ -31,24 +34,26 @@ export default function UserListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading users...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
 
   if (error) {
-    return <Alert variant="danger">{getErrorMessage(error, 'Failed to load users.')}</Alert>;
+    return <Alert variant="danger">{getErrorMessage(error, t('list.loadFailed'))}</Alert>;
   }
+
+  const realm = <Ltr className="font-medium">{name}</Ltr>;
+  const strong = (n: number) => <span className="font-medium">{format.number(n)}</span>;
 
   return (
     <div>
       <SectionHeader
-        title="Users"
+        title={t('list.title')}
         hint={
-          <>
-            Manage users in <span className="font-medium">{name}</span>
-            {total > 0 && ` (${total} total)`}
-          </>
+          total > 0
+            ? rich('list.hintTotal', { realm, total: format.number(total) })
+            : rich('list.hint', { realm })
         }
         action={
           <CanWrite>
@@ -56,7 +61,7 @@ export default function UserListPage() {
               icon={Icons.Plus}
               onClick={() => navigate(`/console/realms/${name}/users/create`)}
             >
-              Create User
+              {t('list.create')}
             </Button>
           </CanWrite>
         }
@@ -71,23 +76,23 @@ export default function UserListPage() {
       />
 
       <Card padding="none">
-        <table className="min-w-full divide-y divide-line" aria-label="Users">
+        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
           <thead className="bg-sunken">
             <tr>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Username
+                {t('list.columns.username')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Email
+                {t('list.columns.email')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+                {t('list.columns.name')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Enabled
+                {t('list.columns.enabled')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+                {t('list.columns.created')}
               </th>
             </tr>
           </thead>
@@ -108,7 +113,7 @@ export default function UserListPage() {
                   }}
                   tabIndex={0}
                   role="button"
-                  aria-label={`View user ${user.username}`}
+                  aria-label={t('list.viewUser', { username: user.username })}
                   className="cursor-pointer hover:bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                 >
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
@@ -122,11 +127,11 @@ export default function UserListPage() {
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <Badge variant={user.enabled ? 'success' : 'neutral'} size="sm">
-                      {user.enabled ? 'Yes' : 'No'}
+                      {user.enabled ? t('common:status.yes') : t('common:status.no')}
                     </Badge>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(user.createdAt).toLocaleDateString()}
+                    {format.date(user.createdAt)}
                   </td>
                 </tr>
               ))
@@ -135,7 +140,7 @@ export default function UserListPage() {
                 <td colSpan={5} className="p-0">
                   <EmptyState
                     icon={Icons.Users}
-                    title={filtered ? 'No users match these filters.' : 'No users found in this realm.'}
+                    title={filtered ? t('list.noMatch') : t('list.empty')}
                   />
                 </td>
               </tr>
@@ -146,16 +151,16 @@ export default function UserListPage() {
         {/* Pagination */}
         {totalPages > 1 && (
           <nav
-            aria-label="Users pagination"
+            aria-label={t('list.pagination')}
             className="flex items-center justify-between border-t border-line px-6 py-3"
           >
             <p className="text-sm text-muted" aria-live="polite" aria-atomic="true">
-              Showing{' '}
-              <span className="font-medium">{(page - 1) * PAGE_SIZE + 1}</span>
-              {' '}&ndash;{' '}
-              <span className="font-medium">{Math.min(page * PAGE_SIZE, total)}</span>
-              {' '}of{' '}
-              <span className="font-medium">{total}</span> users
+              {rich('list.showing', {
+                count: total,
+                from: strong((page - 1) * PAGE_SIZE + 1),
+                to: strong(Math.min(page * PAGE_SIZE, total)),
+                total: strong(total),
+              })}
             </p>
             <div className="flex gap-2">
               <Button
@@ -163,18 +168,18 @@ export default function UserListPage() {
                 size="sm"
                 onClick={() => setPage((p) => Math.max(1, p - 1))}
                 disabled={page === 1}
-                aria-label="Previous page"
+                aria-label={t('list.previousPage')}
               >
-                Previous
+                {t('common:actions.previous')}
               </Button>
               <Button
                 variant="secondary"
                 size="sm"
                 onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                 disabled={page >= totalPages}
-                aria-label="Next page"
+                aria-label={t('list.nextPage')}
               >
-                Next
+                {t('common:actions.next')}
               </Button>
             </div>
           </nav>

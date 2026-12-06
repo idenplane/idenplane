@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Realm } from '../../types';
 import { updateRealm } from '../../api/realms';
-import { formatDuration } from '../../utils/formatDuration';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, useFormat } from '../../i18n';
 
 type SecuritySettingsFormProps = {
   realm: Realm;
@@ -64,6 +64,8 @@ function seedFromRealm(realm: Realm) {
 }
 
 export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProps) {
+  const { t } = useT('realms');
+  const format = useFormat();
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
@@ -95,15 +97,13 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Password Policy */}
       <div className="space-y-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Password Policy</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Define password complexity and rotation requirements for users in this realm.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.password.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.password.description')}</p>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Minimum Password Length
+            {t('security.password.minLength')}
           </label>
           <input
             type="number"
@@ -128,7 +128,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="passwordRequireUppercase" className="text-sm font-medium text-muted">
-              Require uppercase letters
+              {t('security.password.uppercase')}
             </label>
           </div>
 
@@ -143,7 +143,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="passwordRequireLowercase" className="text-sm font-medium text-muted">
-              Require lowercase letters
+              {t('security.password.lowercase')}
             </label>
           </div>
 
@@ -158,7 +158,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="passwordRequireDigits" className="text-sm font-medium text-muted">
-              Require digits
+              {t('security.password.digits')}
             </label>
           </div>
 
@@ -173,14 +173,14 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="passwordRequireSpecialChars" className="text-sm font-medium text-muted">
-              Require special characters
+              {t('security.password.specialChars')}
             </label>
           </div>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Password History Count
+            {t('security.password.history')}
           </label>
           <input
             type="number"
@@ -192,13 +192,13 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Number of previous passwords to remember. Users cannot reuse these.
+            {t('security.password.historyHint')}
           </p>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Password Max Age (days)
+            {t('security.password.maxAge')}
           </label>
           <input
             type="number"
@@ -210,7 +210,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            0 = no expiry. Users will be required to change their password after this many days.
+            {t('security.password.maxAgeHint')}
           </p>
         </div>
 
@@ -225,18 +225,16 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="passwordBreachCheck" className="text-sm font-medium text-muted">
-            Refuse breached passwords
+            {t('security.password.breachCheck')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Checks a new password against Have I Been Pwned&apos;s Pwned Passwords list. Only the first 5
-          characters of the password&apos;s SHA-1 hash are sent. If the service cannot be reached, the
-          password is accepted and a warning is logged.
+          {t('security.password.breachCheckHint')}
         </p>
         {form.passwordBreachCheck && (
           <div className="ps-6">
             <label htmlFor="passwordBreachMinCount" className="mb-1.5 block text-sm font-medium text-muted">
-              Minimum breach count
+              {t('security.password.breachMinCount')}
             </label>
             <input
               id="passwordBreachMinCount"
@@ -249,7 +247,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <p className="mt-1 text-xs text-subtle">
-              A password seen in breaches at least this many times is refused. 1 refuses every breached password.
+              {t('security.password.breachMinCountHint')}
             </p>
           </div>
         )}
@@ -258,10 +256,8 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Brute Force Protection */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Brute Force Protection</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Protect user accounts from brute force login attacks.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.bruteForce.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.bruteForce.description')}</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -275,7 +271,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="bruteForceEnabled" className="text-sm font-medium text-muted">
-            Enable brute force protection
+            {t('security.bruteForce.enable')}
           </label>
         </div>
 
@@ -285,18 +281,14 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             data-testid="brute-force-off-warning"
             className="rounded-md border border-warning-soft bg-warning-soft p-3 text-sm text-warning-fg"
           >
-            <p className="font-medium">Brute-force protection is off</p>
-            <p className="mt-1">
-              Nothing limits how many passwords can be tried against an account in this realm.
-              New realms have it on; realms created before 0.10.0 keep their old setting until
-              you turn it on here.
-            </p>
+            <p className="font-medium">{t('security.bruteForce.offTitle')}</p>
+            <p className="mt-1">{t('security.bruteForce.offDescription')}</p>
           </div>
         )}
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Max Login Failures
+            {t('security.bruteForce.maxFailures')}
           </label>
           <input
             type="number"
@@ -308,13 +300,13 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Number of consecutive login failures before the account is locked.
+            {t('security.bruteForce.maxFailuresHint')}
           </p>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Lockout Duration (seconds)
+            {t('security.bruteForce.lockoutDuration')}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -327,17 +319,17 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-              {formatDuration(form.lockoutDuration)}
+              {format.duration(form.lockoutDuration)}
             </span>
           </div>
           <p className="mt-1 text-xs text-subtle">
-            How long an account is locked after exceeding max failures.
+            {t('security.bruteForce.lockoutDurationHint')}
           </p>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Failure Reset Time (seconds)
+            {t('security.bruteForce.failureReset')}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -350,17 +342,17 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-              {formatDuration(form.failureResetTime)}
+              {format.duration(form.failureResetTime)}
             </span>
           </div>
           <p className="mt-1 text-xs text-subtle">
-            Time after which the failure counter is reset if no new failures occur.
+            {t('security.bruteForce.failureResetHint')}
           </p>
         </div>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Permanent Lockout After
+            {t('security.bruteForce.permanentLockout')}
           </label>
           <input
             type="number"
@@ -372,12 +364,11 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            0 = disabled. Number of temporary lockouts before the account is permanently locked.
+            {t('security.bruteForce.permanentLockoutHint')}
           </p>
           {form.bruteForceEnabled && form.permanentLockoutAfter > 0 && (
             <p role="alert" data-testid="permanent-lockout-warning" className="mt-2 text-xs text-warning-fg">
-              A permanent lockout disables the account. Anyone who knows a username can trigger it,
-              so it can be used to switch accounts off. Temporary lockout (0) is recommended.
+              {t('security.bruteForce.permanentLockoutWarning')}
             </p>
           )}
         </div>
@@ -393,19 +384,17 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="ipLockoutEnabled" className="text-sm font-medium text-muted">
-            Block an IP address after repeated failures
+            {t('security.bruteForce.ipLockout')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Counts failed sign-ins from one IP address across all usernames, to stop password spraying. No
-          account is locked, but everyone signing in from the blocked address is refused until the block ends.
-          Applies only while brute force protection is on.
+          {t('security.bruteForce.ipLockoutHint')}
         </p>
         {form.bruteForceEnabled && form.ipLockoutEnabled && (
           <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-3">
             <div>
               <label htmlFor="ipLockoutMaxFailures" className="mb-1.5 block text-sm font-medium text-muted">
-                Failures per IP
+                {t('security.bruteForce.ipMaxFailures')}
               </label>
               <input
                 id="ipLockoutMaxFailures"
@@ -420,7 +409,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             </div>
             <div>
               <label htmlFor="ipLockoutWindow" className="mb-1.5 block text-sm font-medium text-muted">
-                Within (seconds)
+                {t('security.bruteForce.ipWindow')}
               </label>
               <input
                 id="ipLockoutWindow"
@@ -436,7 +425,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             </div>
             <div>
               <label htmlFor="ipLockoutDuration" className="mb-1.5 block text-sm font-medium text-muted">
-                Block for (seconds)
+                {t('security.bruteForce.ipDuration')}
               </label>
               <input
                 id="ipLockoutDuration"
@@ -457,10 +446,8 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* MFA */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Multi-Factor Authentication</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Configure MFA requirements for this realm.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.mfa.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.mfa.description')}</p>
         </div>
 
         <div className="flex items-center gap-2">
@@ -474,7 +461,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="mfaRequired" className="text-sm font-medium text-muted">
-            Require all users to set up a second factor
+            {t('security.mfa.required')}
           </label>
         </div>
 
@@ -490,14 +477,11 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="emailMfaEnabled" className="text-sm font-medium text-muted">
-              Offer email codes as a second factor
+              {t('security.mfa.email')}
             </label>
           </div>
           <p className="mt-1 ps-6 text-xs text-subtle">
-            A one-time code sent to the user&apos;s verified email address. Weaker than an
-            authenticator app or a security key: anyone who can read the mailbox can use it.
-            Needs email delivery. Turning it off stops new enrolments; users who turned it on
-            keep it.
+            {t('security.mfa.emailHint')}
           </p>
         </div>
       </div>
@@ -505,51 +489,49 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* WebAuthn */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">WebAuthn / Passkeys</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Allow users to authenticate with hardware security keys and passkeys.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.webAuthn.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.webAuthn.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <input type="checkbox" id="webAuthnEnabled" checked={form.webAuthnEnabled}
             onChange={(e) => setForm({ ...form, webAuthnEnabled: e.target.checked })}
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
-          <label htmlFor="webAuthnEnabled" className="text-sm font-medium text-muted">Enable WebAuthn</label>
+          <label htmlFor="webAuthnEnabled" className="text-sm font-medium text-muted">{t('security.webAuthn.enable')}</label>
         </div>
         {form.webAuthnEnabled && (
           <div className="space-y-4 ps-6">
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-muted">Relying Party Name</label>
+              <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.webAuthn.rpName')}</label>
               <input type="text" value={form.webAuthnRpName}
                 onChange={(e) => setForm({ ...form, webAuthnRpName: e.target.value })}
-                placeholder="My App"
+                placeholder={t('security.webAuthn.rpNamePlaceholder')}
                 className="w-full max-w-md rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-              <p className="mt-1 text-xs text-subtle">Display name shown to users during passkey registration</p>
+              <p className="mt-1 text-xs text-subtle">{t('security.webAuthn.rpNameHint')}</p>
             </div>
             <div>
-              <label className="mb-1.5 block text-sm font-medium text-muted">Relying Party ID (domain)</label>
+              <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.webAuthn.rpId')}</label>
               <input type="text" value={form.webAuthnRpId}
                 onChange={(e) => setForm({ ...form, webAuthnRpId: e.target.value })}
                 placeholder="example.com"
+                dir="ltr"
                 className="w-full max-w-md rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-              <p className="mt-1 text-xs text-subtle">Must match your domain. Credentials registered here only work on this domain.</p>
+              <p className="mt-1 text-xs text-subtle">{t('security.webAuthn.rpIdHint')}</p>
             </div>
             <div className="flex items-center gap-2">
               <input type="checkbox" id="webAuthnUserVerificationRequired" checked={form.webAuthnUserVerificationRequired}
                 onChange={(e) => setForm({ ...form, webAuthnUserVerificationRequired: e.target.checked })}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
-              <label htmlFor="webAuthnUserVerificationRequired" className="text-sm font-medium text-muted">Require user verification (biometric/PIN)</label>
+              <label htmlFor="webAuthnUserVerificationRequired" className="text-sm font-medium text-muted">{t('security.webAuthn.userVerification')}</label>
             </div>
             <div>
               <div className="flex items-center gap-2">
                 <input type="checkbox" id="webAuthnMfaEnabled" checked={form.webAuthnMfaEnabled}
                   onChange={(e) => setForm({ ...form, webAuthnMfaEnabled: e.target.checked })}
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
-                <label htmlFor="webAuthnMfaEnabled" className="text-sm font-medium text-muted">Use passkeys and security keys as a second factor</label>
+                <label htmlFor="webAuthnMfaEnabled" className="text-sm font-medium text-muted">{t('security.webAuthn.mfa')}</label>
               </div>
               <p className="mt-1 ps-6 text-xs text-subtle">
-                A user who registered one is asked for it (or another second factor) after the
-                password, and it satisfies required MFA.
+                {t('security.webAuthn.mfaHint')}
               </p>
             </div>
           </div>
@@ -559,52 +541,50 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Rate Limiting */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Rate Limiting</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Throttle authentication requests to prevent abuse.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.rateLimit.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.rateLimit.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <input type="checkbox" id="rateLimitEnabled" checked={form.rateLimitEnabled}
             onChange={(e) => setForm({ ...form, rateLimitEnabled: e.target.checked })}
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
-          <label htmlFor="rateLimitEnabled" className="text-sm font-medium text-muted">Enable rate limiting</label>
+          <label htmlFor="rateLimitEnabled" className="text-sm font-medium text-muted">{t('security.rateLimit.enable')}</label>
         </div>
         {form.rateLimitEnabled && (
           <div className="space-y-4 ps-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">Client req/min</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.clientPerMinute')}</label>
                 <input type="number" min={1} value={form.clientRateLimitPerMinute}
                   onChange={(e) => setForm({ ...form, clientRateLimitPerMinute: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">Client req/hour</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.clientPerHour')}</label>
                 <input type="number" min={1} value={form.clientRateLimitPerHour}
                   onChange={(e) => setForm({ ...form, clientRateLimitPerHour: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">User req/min</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.userPerMinute')}</label>
                 <input type="number" min={1} value={form.userRateLimitPerMinute}
                   onChange={(e) => setForm({ ...form, userRateLimitPerMinute: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">User req/hour</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.userPerHour')}</label>
                 <input type="number" min={1} value={form.userRateLimitPerHour}
                   onChange={(e) => setForm({ ...form, userRateLimitPerHour: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">IP req/min</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.ipPerMinute')}</label>
                 <input type="number" min={1} value={form.ipRateLimitPerMinute}
                   onChange={(e) => setForm({ ...form, ipRateLimitPerMinute: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               </div>
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-muted">IP req/hour</label>
+                <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.rateLimit.ipPerHour')}</label>
                 <input type="number" min={1} value={form.ipRateLimitPerHour}
                   onChange={(e) => setForm({ ...form, ipRateLimitPerHour: Number(e.target.value) })}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
@@ -617,29 +597,27 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Impersonation */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Impersonation</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Allow admins to impersonate users for debugging and support.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.impersonation.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.impersonation.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <input type="checkbox" id="impersonationEnabled" checked={form.impersonationEnabled}
             onChange={(e) => setForm({ ...form, impersonationEnabled: e.target.checked })}
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
-          <label htmlFor="impersonationEnabled" className="text-sm font-medium text-muted">Allow admin impersonation</label>
+          <label htmlFor="impersonationEnabled" className="text-sm font-medium text-muted">{t('security.impersonation.enable')}</label>
         </div>
         {form.impersonationEnabled && (
           <div className="ps-6">
-            <label className="mb-1.5 block text-sm font-medium text-muted">Max impersonation duration (seconds)</label>
+            <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.impersonation.maxDuration')}</label>
             <div className="flex items-center gap-3">
               <input type="number" min={60} value={form.impersonationMaxDuration}
                 onChange={(e) => setForm({ ...form, impersonationMaxDuration: Number(e.target.value) })}
                 className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
               <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-                {formatDuration(form.impersonationMaxDuration)}
+                {format.duration(form.impersonationMaxDuration)}
               </span>
             </div>
-            <p className="mt-1 text-xs text-subtle">Default: 30 minutes. Impersonation tokens expire after this duration.</p>
+            <p className="mt-1 text-xs text-subtle">{t('security.impersonation.maxDurationHint')}</p>
           </div>
         )}
       </div>
@@ -647,25 +625,23 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Risk Thresholds */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Risk Thresholds</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Score boundaries (0–100) that trigger step-up authentication or session block.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.risk.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.risk.description')}</p>
         </div>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-muted">Step-up threshold</label>
+            <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.risk.stepUp')}</label>
             <input type="number" min={0} max={100} value={form.riskThresholdStepUp}
               onChange={(e) => setForm({ ...form, riskThresholdStepUp: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-            <p className="mt-1 text-xs text-subtle">Risk score ≥ this value triggers MFA step-up. Default: 50.</p>
+            <p className="mt-1 text-xs text-subtle">{t('security.risk.stepUpHint')}</p>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-muted">Block threshold</label>
+            <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.risk.block')}</label>
             <input type="number" min={0} max={100} value={form.riskThresholdBlock}
               onChange={(e) => setForm({ ...form, riskThresholdBlock: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-            <p className="mt-1 text-xs text-subtle">Risk score ≥ this value blocks the session entirely. Default: 80.</p>
+            <p className="mt-1 text-xs text-subtle">{t('security.risk.blockHint')}</p>
           </div>
         </div>
       </div>
@@ -673,19 +649,16 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Session Limits */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Session Limits</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Limit the number of concurrent active sessions per user.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.sessions.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.sessions.description')}</p>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-muted">Max sessions per user</label>
+          <label className="mb-1.5 block text-sm font-medium text-muted">{t('security.sessions.max')}</label>
           <input type="number" min={0} value={form.maxSessionsPerUser}
             onChange={(e) => setForm({ ...form, maxSessionsPerUser: Number(e.target.value) })}
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
           <p className="mt-1 text-xs text-subtle">
-            Maximum concurrent active sessions per user. When the limit is reached the oldest session is evicted.
-            Set to 0 for unlimited.
+            {t('security.sessions.maxHint')}
           </p>
         </div>
       </div>
@@ -693,10 +666,8 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
       {/* Adaptive Authentication */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Adaptive Authentication</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Enable AI-powered risk scoring to dynamically adjust authentication requirements.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('security.adaptive.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('security.adaptive.description')}</p>
         </div>
         <div className="flex items-center gap-2">
           <input
@@ -707,29 +678,27 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="adaptiveAuthEnabled" className="text-sm font-medium text-muted">
-            Enable adaptive authentication
+            {t('security.adaptive.enable')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          When enabled, each login attempt is scored for risk. High-risk logins trigger step-up MFA or are
-          blocked based on the thresholds above. Each new session is also re-evaluated while it lasts
-          (continuous verification) and stepped up or ended at the same thresholds.
+          {t('security.adaptive.enableHint')}
         </p>
       </div>
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Security settings updated successfully.
+          {t('security.saved')}
         </div>
       )}
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update security settings.
+          {t('security.saveFailed')}
         </div>
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button
@@ -737,7 +706,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

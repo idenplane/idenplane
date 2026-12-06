@@ -3,8 +3,12 @@ import { useParams, useNavigate } from 'react-router';
 import type { ClientScope } from '../../types';
 import { getClientScopes } from '../../api/clientScopes';
 import { CanWrite } from '../../components/PermissionGate';
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 export default function ClientScopeListPage() {
+  const { t, rich } = useT('client-scopes');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
 
@@ -17,7 +21,7 @@ export default function ClientScopeListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading client scopes...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -25,7 +29,7 @@ export default function ClientScopeListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Failed to load client scopes.
+        {t('list.loadFailed')}
       </div>
     );
   }
@@ -34,9 +38,12 @@ export default function ClientScopeListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Client Scopes</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Manage client scopes in <span className="font-medium">{name}</span>
+            {rich('list.subtitle', {
+              realm: <Ltr>{name}</Ltr>,
+              b: (chunks) => <span className="font-medium">{chunks}</span>,
+            })}
           </p>
         </div>
         <CanWrite>
@@ -44,7 +51,7 @@ export default function ClientScopeListPage() {
             onClick={() => navigate(`/console/realms/${name}/client-scopes/create`)}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Client Scope
+            {t('list.create')}
           </button>
         </CanWrite>
       </div>
@@ -54,19 +61,19 @@ export default function ClientScopeListPage() {
           <thead className="bg-sunken">
             <tr>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+                {t('list.columns.name')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Description
+                {t('list.columns.description')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Protocol
+                {t('list.columns.protocol')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Built-in
+                {t('list.columns.builtIn')}
               </th>
               <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+                {t('list.columns.created')}
               </th>
             </tr>
           </thead>
@@ -95,18 +102,18 @@ export default function ClientScopeListPage() {
                           : 'bg-sunken text-muted'
                       }`}
                     >
-                      {scope.builtIn ? 'Yes' : 'No'}
+                      {scope.builtIn ? t('common:status.yes') : t('common:status.no')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(scope.createdAt).toLocaleDateString()}
+                    {format.date(scope.createdAt)}
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
                 <td colSpan={5} className="px-6 py-8 text-center text-sm text-subtle">
-                  No client scopes found in this realm.
+                  {t('list.empty')}
                 </td>
               </tr>
             )}

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, updateRealm } from '../../api/realms';
 import { CanWrite } from '../../components/PermissionGate';
+import { useT } from '../../i18n';
 
 /**
  * The realm's organization admin portal switch: with it on, the owners and
@@ -13,6 +14,7 @@ export default function OrganizationPortalSetting({
 }: {
   realmName: string;
 }) {
+  const { t, rich } = useT('organizations');
   const queryClient = useQueryClient();
   const { data: realm } = useQuery({
     queryKey: ['realm', realmName],
@@ -36,34 +38,34 @@ export default function OrganizationPortalSetting({
     <div className="rounded-lg border border-line bg-surface p-4 shadow-sm">
       <div className="flex items-start justify-between gap-4">
         <div>
-          <h2 className="text-sm font-semibold text-fg">
-            Organization admin portal
-          </h2>
+          <h2 className="text-sm font-semibold text-fg">{t('portal.title')}</h2>
           <p className="mt-1 text-sm text-subtle">
-            Owners and admins of an organization manage it themselves in the
-            account console at{' '}
-            <code className="text-xs">
-              /realms/{realmName}/account/organizations
-            </code>
-            : members and roles, invitations, verified domains, the
-            organization&apos;s own SSO connection and its MFA requirement.
-            Every change is recorded in the admin events with the acting user.
+            {rich('portal.description', {
+              path: (
+                <code className="text-xs">
+                  /realms/{realmName}/account/organizations
+                </code>
+              ),
+            })}
           </p>
           <p className="mt-2 text-sm">
-            Status:{' '}
-            <span
-              className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
-                enabled
-                  ? 'bg-success-soft text-success-fg'
-                  : 'bg-sunken text-subtle'
-              }`}
-            >
-              {enabled ? 'On' : 'Off'}
-            </span>
+            {rich('portal.status', {
+              state: (
+                <span
+                  className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                    enabled
+                      ? 'bg-success-soft text-success-fg'
+                      : 'bg-sunken text-subtle'
+                  }`}
+                >
+                  {enabled ? t('portal.on') : t('portal.off')}
+                </span>
+              ),
+            })}
           </p>
           {mutation.isError && (
             <p role="alert" className="mt-2 text-sm text-danger-fg">
-              Failed to update: {mutation.error.message}
+              {t('portal.updateFailed', { message: mutation.error.message })}
             </p>
           )}
           <ReauthMinutes
@@ -79,7 +81,7 @@ export default function OrganizationPortalSetting({
             disabled={mutation.isPending}
             className="whitespace-nowrap rounded-md border border-line px-3 py-1.5 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
           >
-            {enabled ? 'Turn off portal' : 'Turn on portal'}
+            {enabled ? t('portal.turnOff') : t('portal.turnOn')}
           </button>
         </CanWrite>
       </div>
@@ -98,6 +100,7 @@ function ReauthMinutes({
   realmName: string;
   minutes: number;
 }) {
+  const { t } = useT('organizations');
   const queryClient = useQueryClient();
   const [value, setValue] = useState(String(minutes));
   const parsed = Number(value);
@@ -122,13 +125,9 @@ function ReauthMinutes({
         htmlFor="org-admin-reauth-minutes"
         className="block text-sm font-medium text-fg"
       >
-        Recent sign-in for SSO and MFA changes (minutes)
+        {t('portal.reauth.label')}
       </label>
-      <p className="mt-1 text-xs text-subtle">
-        An organization admin whose sign-in is older than this signs in again
-        before changing the organization&apos;s SSO connection or MFA
-        requirement. 0 turns the check off; at most 1440.
-      </p>
+      <p className="mt-1 text-xs text-subtle">{t('portal.reauth.hint')}</p>
       <div className="mt-1 flex items-center gap-2">
         <input
           id="org-admin-reauth-minutes"
@@ -146,18 +145,18 @@ function ReauthMinutes({
             disabled={!valid || parsed === minutes || mutation.isPending}
             className="rounded-md border border-line px-3 py-1 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
           >
-            Save
+            {t('common:actions.save')}
           </button>
         </CanWrite>
       </div>
       {!valid && (
         <p role="alert" className="mt-1 text-xs text-danger-fg">
-          Enter a whole number of minutes from 0 to 1440.
+          {t('portal.reauth.invalid')}
         </p>
       )}
       {mutation.isError && (
         <p role="alert" className="mt-1 text-xs text-danger-fg">
-          Failed to update: {mutation.error.message}
+          {t('portal.updateFailed', { message: mutation.error.message })}
         </p>
       )}
     </div>

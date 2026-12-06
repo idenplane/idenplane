@@ -2,9 +2,12 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getOrganizations } from '../../api/organizations';
 import { CanWrite } from '../../components/PermissionGate';
+import { useFormat, useT } from '../../i18n';
 import OrganizationPortalSetting from './OrganizationPortalSetting';
 
 export default function OrganizationListPage() {
+  const { t } = useT('organizations');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
 
   const { data: organizations, isLoading, error } = useQuery({
@@ -16,13 +19,13 @@ export default function OrganizationListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Organizations</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/organizations/new`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Organization
+            {t('list.create')}
           </Link>
         </CanWrite>
       </div>
@@ -31,26 +34,26 @@ export default function OrganizationListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('list.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading organizations...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !organizations || organizations.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No organizations configured.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Members</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.displayName')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.members')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.created')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -78,11 +81,11 @@ export default function OrganizationListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {org.enabled ? 'Enabled' : 'Disabled'}
+                      {org.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(org.createdAt).toLocaleDateString()}
+                    {format.date(org.createdAt)}
                   </td>
                 </tr>
               ))}
