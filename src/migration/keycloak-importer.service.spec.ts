@@ -322,6 +322,7 @@ describe('KeycloakImporterService', () => {
             webAuthnMfaEnabled: true,
             webAuthnUserVerificationRequired: true,
             emailMfaEnabled: false,
+            mfaRequired: true,
           }),
         }),
       );
@@ -342,6 +343,7 @@ describe('KeycloakImporterService', () => {
         expect.objectContaining({
           webAuthnMfaEnabled: false,
           emailMfaEnabled: false,
+          mfaRequired: false,
         }),
       );
       expect(data).not.toHaveProperty('webAuthnEnabled');

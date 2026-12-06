@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **The Keycloak importer requires MFA where Keycloak's browser flow does.** Since 0.28.0 the importer read WebAuthn second factors from the browser flow, but never set `mfaRequired`, so a realm whose Keycloak flow made every user enter a one-time code was imported with MFA optional. A second factor that every password sign-in must pass (an `auth-otp-form` or `webauthn-authenticator` step that is REQUIRED, in the flow or in a sub-flow that is REQUIRED or CONDITIONAL without conditions, or ALTERNATIVE steps that are all second factors) now sets `mfaRequired`, following Keycloak's rules for which steps run. Stock Keycloak's "Browser - Conditional OTP" (`conditional-user-configured`: only users who have set up OTP) and other CONDITIONAL sub-flows leave `mfaRequired` off, with a warning that says so. See [Second factors](docs/docs/migration/keycloak.mdx#second-factors).
+
 ### Security
 
 - **minimatch 11.0.10 (GHSA-3924-r96c-gp9w, low).** Two copies of `minimatch` 11.0.9 in the lockfiles, under `@eslint/config-array` and `@nestjs/cli` (and under `@eslint/config-array` in the Next.js quickstart), are now 11.0.10. `@nestjs/cli` pins 11.0.9, so an `overrides` entry lifts it. Build and lint tools only: the server's runtime dependencies do not change.
