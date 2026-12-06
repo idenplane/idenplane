@@ -49,7 +49,7 @@
   "picker.loading": "جارٍ تحميل أنواع الأحداث...",
   "picker.loadFailed": "تعذّر تحميل أنواع الأحداث.",
   "picker.coveredBy": "(ضمن {{pattern}})",
-  "picker.wildcards": "أنماط شاملة",
+  "picker.wildcards": "أنماط بحرف البدل",
   "picker.allEvents": "(كل الأحداث، بما فيها الأحداث المستقبلية)",
   "picker.everyPrefix": "(كل أحداث {{prefix}})",
   "picker.others": "اشتراكات أخرى",

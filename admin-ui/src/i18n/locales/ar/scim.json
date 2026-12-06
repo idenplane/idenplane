@@ -6,7 +6,7 @@
   "table.actions": "الإجراءات",
   "status.title": "الحالة",
   "status.provisioning": "التزويد عبر SCIM",
-  "status.provisioningHint": "عند التعطيل، تُرجع كل نقاط SCIM في هذا المجال الرمز 403.",
+  "status.provisioningHint": "عند التعطيل، تُرجع كل نقاط نهاية SCIM في هذا المجال الرمز 403.",
   "status.loading": "جارٍ تحميل الحالة...",
   "status.activeTokens": "الرموز النشطة",
   "status.userAutocreate": "إنشاء المستخدمين تلقائيًا",
