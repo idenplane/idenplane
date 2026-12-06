@@ -83,6 +83,8 @@
   "notFound.dashboard": "الانتقال إلى لوحة المعلومات",
   "password.show": "إظهار كلمة المرور",
   "password.hide": "إخفاء كلمة المرور",
+  "passkey.noneCreated": "لم يُنشأ أي مفتاح مرور",
+  "passkey.noneUsed": "لم يُستخدم أي مفتاح مرور",
   "forbidden.fallback": "لا يسمح دورك الإداري بهذا الإجراء",
   "forbidden.title": "ليست لديك صلاحية لتنفيذ ذلك",
   "forbidden.signedInAs": "مسجّل الدخول بصفة {{role}}.",

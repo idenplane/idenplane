@@ -109,7 +109,10 @@ describe('values', () => {
 });
 
 describe('untranslated-areas.txt', () => {
-  const lines = fs.readFileSync(path.join(i18nDir, 'untranslated-areas.txt'), 'utf8').split('\n').filter(Boolean);
+  const lines = fs
+    .readFileSync(path.join(i18nDir, 'untranslated-areas.txt'), 'utf8')
+    .split('\n')
+    .filter((line) => line && !line.startsWith('#'));
 
   it('is sorted, without duplicates or blank lines', () => {
     expect(lines).toEqual([...new Set(lines)].sort());

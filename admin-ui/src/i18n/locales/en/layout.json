@@ -83,6 +83,8 @@
   "notFound.dashboard": "Go to Dashboard",
   "password.show": "Show password",
   "password.hide": "Hide password",
+  "passkey.noneCreated": "No passkey was created",
+  "passkey.noneUsed": "No passkey was used",
   "forbidden.fallback": "Your admin role does not allow this action",
   "forbidden.title": "You don't have permission to do that",
   "forbidden.signedInAs": "Signed in as {{role}}.",

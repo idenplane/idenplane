@@ -143,7 +143,7 @@ src/i18n/
 ├── resources.ts             # types every key from the English files
 ├── locales/en/<area>.json   # English, the source (shell namespaces bundled, the rest lazy)
 ├── locales/ar/<area>.json   # Arabic: fetched when chosen, area by area
-├── untranslated-areas.txt   # areas the lint check still skips
+├── untranslated-areas.txt   # areas the lint check skips (none since 0.30.0)
 └── GLOSSARY.md              # Arabic terms; read it before translating
 ```
 
@@ -208,7 +208,9 @@ The layout uses logical Tailwind utilities, so it mirrors by itself: use `ms-`/`
 
 `npm run lint` (also run in CI) fails on text a user reads written as a literal: JSX text, the attributes `placeholder`, `title`, `alt`, `aria-label` and similar, the text props of our components (`label`, `hint`, `description`, `message`, `confirmText`, …), and messages passed to `setError(…)`-style setters or as the fallback of `getErrorMessage`. It allows text without letters, the names in `ALLOWED_WORDS` (`OAuth`, `SAML`, `JWT`, …), single code-like tokens (URLs, emails, `snake_case`, `kebab-case` IDs), and anything inside `<code>`, `<pre>`, `<kbd>`, `<Ltr>` or an element with `translate="no"`. The rule is `eslint-rules/no-literal-ui-text.js`.
 
-`src/i18n/untranslated-areas.txt` lists the directories not translated yet, one per line, sorted; the check skips them. **When you translate an area, remove its line** (and nothing else) and make `npm run lint` pass. At the end of 0.30.0 the file is empty. To see what is left in an area, run the check on it alone, for example:
+The check also flags a literal message given to `new Error(…)` (or any `…Error`), in `.ts` files as well as `.tsx`: pages show `err.message`, so it is UI text. An error only a developer can see (a hook used outside its provider) takes an `eslint-disable-next-line idenplane-i18n/no-literal-ui-text` comment that says so.
+
+`src/i18n/untranslated-areas.txt` lists the directories not translated yet, one per line, sorted (lines starting with `#` are comments); the check skips them. **When you translate an area, remove its line** (and nothing else) and make `npm run lint` pass. Since 0.30.0 no area is listed and the check covers all of `src/`; the file stays for a large new area whose translation lands in several changes. To see what is left in an area, run the check on it alone, for example:
 
 ```bash
 grep -v '^src/pages/clients$' src/i18n/untranslated-areas.txt > /tmp/areas && cp /tmp/areas src/i18n/untranslated-areas.txt
