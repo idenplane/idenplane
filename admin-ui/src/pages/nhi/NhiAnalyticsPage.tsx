@@ -46,7 +46,7 @@ function TypeDistribution({ identities }: TypeDistributionProps) {
   const counts: Record<NhiIdentityType, number> = {
     IOT_DEVICE: 0,
     AI_AGENT: 0,
-    BOT: 0,
+    SERVICE: 0,
     MACHINE_TO_MACHINE: 0,
   };
 
@@ -58,7 +58,7 @@ function TypeDistribution({ identities }: TypeDistributionProps) {
   const typeColors: Record<NhiIdentityType, string> = {
     IOT_DEVICE: 'bg-info',
     AI_AGENT: 'bg-purple-500',
-    BOT: 'bg-warning',
+    SERVICE: 'bg-warning',
     MACHINE_TO_MACHINE: 'bg-success',
   };
 
@@ -318,7 +318,7 @@ export default function NhiAnalyticsPage() {
   const typeCounts: Record<NhiIdentityType, number> = {
     IOT_DEVICE: 0,
     AI_AGENT: 0,
-    BOT: 0,
+    SERVICE: 0,
     MACHINE_TO_MACHINE: 0,
   };
   identities?.forEach((id) => {
@@ -333,7 +333,7 @@ export default function NhiAnalyticsPage() {
         ? 'bg-info'
         : type === 'AI_AGENT'
         ? 'bg-purple-500'
-        : type === 'BOT'
+        : type === 'SERVICE'
         ? 'bg-warning'
         : 'bg-success',
   }));

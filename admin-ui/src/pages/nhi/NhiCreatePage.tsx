@@ -4,9 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createNhiIdentity } from '../../api/nhi';
 import type { NhiIdentityType } from '../../types';
 import { useT } from '../../i18n';
-import { identityTypeLabelKeys } from './labels';
-
-const IDENTITY_TYPES: NhiIdentityType[] = ['MACHINE_TO_MACHINE', 'IOT_DEVICE', 'AI_AGENT', 'BOT'];
+import { identityTypeLabelKeys, NHI_IDENTITY_TYPES } from './labels';
 
 /** Split a comma/newline separated string into a trimmed, de-empted list. */
 function toList(raw: string): string[] {
@@ -93,7 +91,7 @@ export default function NhiCreatePage() {
                 onChange={(e) => set('identityType', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                {IDENTITY_TYPES.map((type) => (
+                {NHI_IDENTITY_TYPES.map((type) => (
                   <option key={type} value={type}>
                     {t(identityTypeLabelKeys[type])}
                   </option>

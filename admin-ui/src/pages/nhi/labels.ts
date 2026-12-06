@@ -5,6 +5,14 @@ import type {
   NhiLifecycleStatus,
 } from '../../types';
 
+/** The identity types the server accepts, in the order the create page offers them. */
+export const NHI_IDENTITY_TYPES: readonly NhiIdentityType[] = [
+  'MACHINE_TO_MACHINE',
+  'IOT_DEVICE',
+  'AI_AGENT',
+  'SERVICE',
+];
+
 /** Badge text for an identity type (`nhi` namespace keys, translated at render). */
 export const identityTypeBadgeKeys: Record<
   NhiIdentityType,
@@ -12,7 +20,7 @@ export const identityTypeBadgeKeys: Record<
 > = {
   IOT_DEVICE: 'identityType.badge.iotDevice',
   AI_AGENT: 'identityType.badge.aiAgent',
-  BOT: 'identityType.badge.bot',
+  SERVICE: 'identityType.badge.service',
   MACHINE_TO_MACHINE: 'identityType.badge.machineToMachine',
 };
 
@@ -23,7 +31,7 @@ export const identityTypeLabelKeys: Record<
 > = {
   IOT_DEVICE: 'identityType.label.iotDevice',
   AI_AGENT: 'identityType.label.aiAgent',
-  BOT: 'identityType.label.bot',
+  SERVICE: 'identityType.label.service',
   MACHINE_TO_MACHINE: 'identityType.label.machineToMachine',
 };
 

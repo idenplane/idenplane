@@ -9,7 +9,7 @@ import { identityTypeBadgeKeys, lifecycleStatusKeys } from './labels';
 const identityTypeColors: Record<NhiIdentityType, string> = {
   IOT_DEVICE: 'bg-info-soft text-info-fg',
   AI_AGENT: 'bg-purple-100 text-purple-700',
-  BOT: 'bg-warning-soft text-warning-fg',
+  SERVICE: 'bg-warning-soft text-warning-fg',
   MACHINE_TO_MACHINE: 'bg-success-soft text-success-fg',
 };
 

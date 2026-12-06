@@ -1,11 +1,11 @@
 {
   "identityType.badge.iotDevice": "جهاز IoT",
   "identityType.badge.aiAgent": "وكيل ذكاء اصطناعي",
-  "identityType.badge.bot": "روبوت",
+  "identityType.badge.service": "خدمة",
   "identityType.badge.machineToMachine": "آلة إلى آلة",
   "identityType.label.iotDevice": "جهاز IoT",
   "identityType.label.aiAgent": "وكيل ذكاء اصطناعي",
-  "identityType.label.bot": "روبوت",
+  "identityType.label.service": "خدمة",
   "identityType.label.machineToMachine": "آلة إلى آلة",
   "lifecycle.provisioning": "قيد التجهيز",
   "lifecycle.active": "نشطة",

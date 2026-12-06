@@ -1,11 +1,11 @@
 {
   "identityType.badge.iotDevice": "IOT DEVICE",
   "identityType.badge.aiAgent": "AI AGENT",
-  "identityType.badge.bot": "BOT",
+  "identityType.badge.service": "SERVICE",
   "identityType.badge.machineToMachine": "MACHINE TO MACHINE",
   "identityType.label.iotDevice": "IoT Device",
   "identityType.label.aiAgent": "AI Agent",
-  "identityType.label.bot": "Bot",
+  "identityType.label.service": "Service",
   "identityType.label.machineToMachine": "Machine to Machine",
   "lifecycle.provisioning": "PROVISIONING",
   "lifecycle.active": "ACTIVE",
