@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useLocation, useParams } from 'react-router';
 import { hostedSignUpUrl } from '../../utils/signUp';
+import { useT } from '../../i18n';
 
 /**
  * `/console/register/:realm`: a public entry that hands over to the hosted,
@@ -10,6 +11,7 @@ import { hostedSignUpUrl } from '../../utils/signUp';
  */
 export default function SignUpRedirectPage() {
   const { realm } = useParams<{ realm: string }>();
+  const { t, rich } = useT('registration');
   const { search } = useLocation();
   const target = hostedSignUpUrl(realm, search);
 
@@ -21,8 +23,8 @@ export default function SignUpRedirectPage() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-sunken px-4">
         <div className="w-full max-w-md rounded-xl border border-line bg-surface p-8 text-center shadow-sm">
-          <h1 className="text-xl font-semibold text-fg">Invalid sign-up link</h1>
-          <p className="mt-2 text-sm text-subtle">This link does not name a realm.</p>
+          <h1 className="text-xl font-semibold text-fg">{t('signUp.invalidTitle')}</h1>
+          <p className="mt-2 text-sm text-subtle">{t('signUp.invalidMessage')}</p>
         </div>
       </div>
     );
@@ -31,11 +33,13 @@ export default function SignUpRedirectPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-sunken px-4">
       <p className="text-sm text-subtle" role="status">
-        Opening the sign-up page… If nothing happens,{' '}
-        <a className="text-accent underline" href={target}>
-          continue to sign up
-        </a>
-        .
+        {rich('signUp.opening', {
+          link: (chunks) => (
+            <a className="text-accent underline" href={target}>
+              {chunks}
+            </a>
+          ),
+        })}
       </p>
     </div>
   );

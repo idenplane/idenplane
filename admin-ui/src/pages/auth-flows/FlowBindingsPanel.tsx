@@ -11,6 +11,7 @@ import {
 } from '../../api/authFlows';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
 
 interface FlowBindingsPanelProps {
   realmName: string;
@@ -80,6 +81,7 @@ function ErrorList({ errors }: { errors: FlowValidationError[] }) {
  */
 export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPanelProps) {
   const canWrite = useCanWriteRealm(realmName);
+  const { t, rich } = useT('auth-flows');
   const qc = useQueryClient();
   const { data: bindings, isLoading, error } = useQuery({
     queryKey: ['auth-flow-bindings', realmName],
@@ -116,10 +118,10 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
   if (isLoading || !draft || !bindings) {
     return error ? (
       <div className="mb-6 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-        Failed to load flow bindings.
+        {t('bindings.loadFailed')}
       </div>
     ) : (
-      <div className="mb-6 text-sm text-subtle">Loading flow bindings...</div>
+      <div className="mb-6 text-sm text-subtle">{t('bindings.loading')}</div>
     );
   }
 
@@ -175,13 +177,13 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
       <div className="mb-4 flex items-start justify-between gap-4">
         <div>
           <h2 id="flow-bindings-heading" className="text-lg font-semibold text-fg">
-            Flow bindings
+            {t('bindings.title')}
           </h2>
           <p className="mt-1 text-sm text-subtle">
-            Choose which flow runs at login for this realm, and override it per client.
+            {t('bindings.intro')}
           </p>
           {!canWrite && (
-            <p className="mt-1 text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+            <p className="mt-1 text-xs text-subtle">{t('readOnly')}</p>
           )}
         </div>
         <button
@@ -190,7 +192,7 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
           disabled={!canWrite || !isDirty || saveMutation.isPending}
           className="shrink-0 rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {saveMutation.isPending ? 'Saving...' : 'Save bindings'}
+          {saveMutation.isPending ? t('saving') : t('bindings.save')}
         </button>
       </div>
 
@@ -199,26 +201,27 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
           data-testid="runtime-active-note"
           className="mb-4 rounded-md border border-info-soft bg-info-soft p-3 text-sm text-info-fg"
         >
-          <strong>Flow runtime active.</strong> With <em>Use custom flows in this realm</em> on,
-          sign-ins run the bound flow; a binding to a missing or invalid flow fails closed with an
-          error page. With it off, the built-in login is used.
+          {rich('bindings.runtimeActive', {
+            b: (chunks) => <strong>{chunks}</strong>,
+            i: (chunks) => <em>{chunks}</em>,
+          })}
         </div>
       ) : (
         <div
           data-testid="runtime-inactive-note"
           className="mb-4 rounded-md border border-warning-soft bg-warning-soft p-3 text-sm text-warning-fg"
         >
-          <strong>Flow runtime off.</strong> This server runs without{' '}
-          <code className="font-mono">AUTH_FLOW_RUNTIME_ENABLED=true</code>, so login ignores these
-          bindings and uses the built-in login. You can configure and validate bindings now; they
-          take effect once the server is started with that setting.
+          {rich('bindings.runtimeOff', {
+            b: (chunks) => <strong>{chunks}</strong>,
+            code: (chunks) => <code className="font-mono">{chunks}</code>,
+          })}
         </div>
       )}
 
       <div className="grid gap-4 md:grid-cols-2">
         <div>
           <label htmlFor="realm-browser-flow" className="mb-1 block text-xs font-medium text-muted">
-            Realm browser flow
+            {t('bindings.realmBrowserFlow')}
           </label>
           <select
             id="realm-browser-flow"
@@ -227,7 +230,7 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
             className={selectClass}
             aria-invalid={realmErrors.length > 0}
           >
-            <option value="">None (built-in login)</option>
+            <option value="">{t('bindings.none')}</option>
             {flows.map((f) => (
               <option key={f.id} value={f.id}>
                 {f.name}
@@ -245,28 +248,27 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
               onChange={(e) => update({ authFlowsEnabled: e.target.checked })}
               className="rounded border-line-strong text-accent focus:ring-accent"
             />
-            Use custom flows in this realm
+            {t('bindings.useCustom')}
           </label>
           <p className="mt-1 text-xs text-subtle">
-            When off, every login in this realm uses the built-in login, even if flows are bound.
-            Turning it on validates every bound flow first.
+            {t('bindings.useCustomHelp')}
           </p>
         </div>
       </div>
 
       <div className="mt-5">
-        <h3 className="mb-2 text-sm font-semibold text-fg">Per-client overrides</h3>
+        <h3 className="mb-2 text-sm font-semibold text-fg">{t('bindings.overrides')}</h3>
         {bindings.clients.length === 0 ? (
-          <p className="text-sm text-subtle">This realm has no clients.</p>
+          <p className="text-sm text-subtle">{t('bindings.noClients')}</p>
         ) : (
           <table className="min-w-full divide-y divide-line text-sm">
             <thead>
               <tr>
                 <th className="py-2 pe-4 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Client
+                  {t('bindings.client')}
                 </th>
                 <th className="py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Flow
+                  {t('bindings.flow')}
                 </th>
               </tr>
             </thead>
@@ -281,7 +283,7 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
                     </td>
                     <td className="py-2 align-top">
                       <select
-                        aria-label={`Flow for client ${c.clientId}`}
+                        aria-label={t('bindings.flowForClient', { clientId: c.clientId })}
                         value={draft.overrides[c.clientId] ?? ''}
                         onChange={(e) =>
                           update({
@@ -291,7 +293,7 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
                         className={selectClass}
                         aria-invalid={ce.length > 0}
                       >
-                        <option value="">Realm browser flow</option>
+                        <option value="">{t('bindings.realmBrowserFlow')}</option>
                         {flows.map((f) => (
                           <option key={f.id} value={f.id}>
                             {f.name}
@@ -310,7 +312,7 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
 
       <ErrorList errors={otherErrors} />
       {saveError && <p className="mt-3 text-sm text-danger">{saveError}</p>}
-      {saved && !isDirty && <p className="mt-3 text-sm text-success-fg">Bindings saved.</p>}
+      {saved && !isDirty && <p className="mt-3 text-sm text-success-fg">{t('bindings.saved')}</p>}
     </section>
   );
 }

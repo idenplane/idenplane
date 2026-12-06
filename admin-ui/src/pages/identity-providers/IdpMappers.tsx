@@ -7,17 +7,21 @@ import {
   type IdpMapperPayload,
 } from '../../api/identityProviders';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { Ltr } from '../../components/ui';
 import type { IdentityProviderMapper } from '../../types';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useT, type TranslationKey, type Translator } from '../../i18n';
+
+type Translate = Translator<'identity-providers'>['t'];
 
 const inputClass =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
 const labelClass = 'mb-1.5 block text-sm font-medium text-muted';
 
-const TYPE_LABELS: Record<string, string> = {
-  role: 'Role',
-  group: 'Group',
-  attribute: 'Attribute',
+const TYPE_LABELS: Record<string, TranslationKey<'identity-providers'>> = {
+  role: 'mappers.types.role',
+  group: 'mappers.types.group',
+  attribute: 'mappers.types.attribute',
 };
 
 const emptyForm = {
@@ -32,24 +36,27 @@ const emptyForm = {
 };
 
 /** What a mapper does, in one line. */
-function describeIdpMapper(m: IdentityProviderMapper): string {
+function describeIdpMapper(m: IdentityProviderMapper, t: Translate): string {
   const target =
     m.mapperType === 'role'
       ? m.targetClientId
-        ? `client role ${m.targetClientId}/${m.target}`
-        : `role ${m.target}`
+        ? t('mappers.describe.clientRole', { client: m.targetClientId, role: m.target })
+        : t('mappers.describe.role', { role: m.target })
       : m.mapperType === 'group'
-        ? `group ${m.target}`
+        ? t('mappers.describe.group', { group: m.target })
         : m.target;
+  const claim = m.claim ?? '';
   if (m.mapperType === 'attribute') {
     return m.claimValueRegex && m.claimValue
-      ? `${m.claim ?? ''} (matching /${m.claimValue}/) → ${target}`
-      : `${m.claim ?? ''} → ${target}`;
+      ? t('mappers.describe.attributeMatching', { claim, pattern: m.claimValue, target })
+      : t('mappers.describe.attribute', { claim, target });
   }
-  if (!m.claim) return `always → ${target}`;
-  if (!m.claimValue) return `${m.claim} (any value) → ${target}`;
-  if (m.claimValueRegex) return `${m.claim} matches /${m.claimValue}/ → ${target}`;
-  return `${m.claim} = ${m.claimValue} → ${target}`;
+  if (!m.claim) return t('mappers.describe.always', { target });
+  if (!m.claimValue) return t('mappers.describe.anyValue', { claim, target });
+  if (m.claimValueRegex) {
+    return t('mappers.describe.matches', { claim, pattern: m.claimValue, target });
+  }
+  return t('mappers.describe.equals', { claim, value: m.claimValue, target });
 }
 
 /** The identity provider's mappers: listed, added and deleted. */
@@ -64,6 +71,7 @@ export default function IdpMappers({
   saml: boolean;
   canWrite: boolean;
 }) {
+  const { t, rich } = useT('identity-providers');
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -88,7 +96,7 @@ export default function IdpMappers({
       void refresh();
     },
     onError: (err: unknown) =>
-      setError(getErrorMessage(err, 'Failed to add the mapper.')),
+      setError(getErrorMessage(err, t('mappers.addFailed'))),
   });
 
   const deleteMutation = useMutation({
@@ -100,7 +108,7 @@ export default function IdpMappers({
     },
     onError: (err: unknown) => {
       setToDelete(null);
-      setError(getErrorMessage(err, 'Failed to delete the mapper.'));
+      setError(getErrorMessage(err, t('mappers.deleteFailed')));
     },
   });
 
@@ -127,7 +135,7 @@ export default function IdpMappers({
   ) => setForm((f) => ({ ...f, [field]: value }));
   const showValue = form.mapperType !== 'attribute' || form.claimValueRegex;
 
-  const claimLabel = saml ? 'Attribute Name' : 'Claim';
+  const claimLabel = saml ? t('mappers.form.attributeName') : t('mappers.form.claim');
   const list = mappers ?? [];
 
   return (
@@ -141,15 +149,10 @@ export default function IdpMappers({
             id="idp-mappers-heading"
             className="text-lg font-semibold text-fg"
           >
-            Mappers
+            {t('mappers.title')}
           </h2>
           <p className="mt-1 text-xs text-subtle">
-            Turn what the provider sends (
-            {saml ? 'SAML attributes' : 'ID token and userinfo claims'}) into
-            roles, group memberships and user attributes. FORCE mappers apply at
-            every sign-in and take back what they gave when the{' '}
-            {saml ? 'attribute' : 'claim'} no longer matches; IMPORT mappers
-            apply at the first sign-in only.
+            {saml ? t('mappers.intro.saml') : t('mappers.intro.oidc')}
           </p>
         </div>
         {canWrite && !adding && (
@@ -158,7 +161,7 @@ export default function IdpMappers({
             onClick={() => setAdding(true)}
             className="shrink-0 rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
           >
-            Add Mapper
+            {t('mappers.add')}
           </button>
         )}
       </div>
@@ -173,43 +176,45 @@ export default function IdpMappers({
       )}
 
       {isError ? (
-        <p className="text-sm text-danger-fg">Could not load the mappers.</p>
+        <p className="text-sm text-danger-fg">{t('mappers.loadFailed')}</p>
       ) : list.length === 0 ? (
         <p className="text-sm text-subtle">
-          No mappers: sign-ins through this provider grant no roles or groups.
+          {t('mappers.empty')}
         </p>
       ) : (
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-start text-xs uppercase text-subtle">
-                <th className="py-2 font-medium">Name</th>
-                <th className="py-2 font-medium">Type</th>
-                <th className="py-2 font-medium">Sync</th>
-                <th className="py-2 font-medium">Mapping</th>
+                <th className="py-2 font-medium">{t('mappers.columns.name')}</th>
+                <th className="py-2 font-medium">{t('mappers.columns.type')}</th>
+                <th className="py-2 font-medium">{t('mappers.columns.sync')}</th>
+                <th className="py-2 font-medium">{t('mappers.columns.mapping')}</th>
                 <th className="py-2" />
               </tr>
             </thead>
             <tbody>
               {list.map((m) => (
                 <tr key={m.id} className="border-t border-line">
-                  <td className="py-2 text-fg">{m.name}</td>
+                  <td className="py-2 text-fg">
+                    <Ltr>{m.name}</Ltr>
+                  </td>
                   <td className="py-2 text-muted">
-                    {TYPE_LABELS[m.mapperType] ?? m.mapperType}
+                    {TYPE_LABELS[m.mapperType] ? t(TYPE_LABELS[m.mapperType]) : m.mapperType}
                   </td>
                   <td className="py-2 text-muted">{m.syncMode}</td>
                   <td className="py-2 font-mono text-xs break-all text-muted">
-                    {describeIdpMapper(m)}
+                    {describeIdpMapper(m, t)}
                   </td>
                   <td className="py-2 text-end">
                     {canWrite && (
                       <button
                         type="button"
                         onClick={() => setToDelete(m)}
-                        aria-label={`Delete mapper ${m.name}`}
+                        aria-label={t('mappers.deleteLabel', { name: m.name })}
                         className="text-xs font-medium text-danger-fg hover:underline"
                       >
-                        Delete
+                        {t('common:actions.delete')}
                       </button>
                     )}
                   </td>
@@ -224,12 +229,12 @@ export default function IdpMappers({
         <form
           onSubmit={handleSubmit}
           className="space-y-4 border-t border-line pt-4"
-          aria-label="Add mapper"
+          aria-label={t('mappers.form.label')}
         >
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
             <div>
               <label htmlFor="field-idp-mapper-name" className={labelClass}>
-                Mapper Name *
+                {t('mappers.form.name')} *
               </label>
               <input
                 id="field-idp-mapper-name"
@@ -241,7 +246,7 @@ export default function IdpMappers({
             </div>
             <div>
               <label htmlFor="field-idp-mapper-type" className={labelClass}>
-                Type
+                {t('mappers.form.type')}
               </label>
               <select
                 id="field-idp-mapper-type"
@@ -249,14 +254,14 @@ export default function IdpMappers({
                 onChange={(e) => set('mapperType', e.target.value)}
                 className={inputClass}
               >
-                <option value="role">Role</option>
-                <option value="group">Group</option>
-                <option value="attribute">Attribute</option>
+                <option value="role">{t('mappers.types.role')}</option>
+                <option value="group">{t('mappers.types.group')}</option>
+                <option value="attribute">{t('mappers.types.attribute')}</option>
               </select>
             </div>
             <div>
               <label htmlFor="field-idp-mapper-sync" className={labelClass}>
-                Sync Mode
+                {t('mappers.form.syncMode')}
               </label>
               <select
                 id="field-idp-mapper-sync"
@@ -264,8 +269,8 @@ export default function IdpMappers({
                 onChange={(e) => set('syncMode', e.target.value)}
                 className={inputClass}
               >
-                <option value="FORCE">FORCE (every sign-in)</option>
-                <option value="IMPORT">IMPORT (first sign-in)</option>
+                <option value="FORCE">{t('mappers.form.syncModes.force')}</option>
+                <option value="IMPORT">{t('mappers.form.syncModes.import')}</option>
               </select>
             </div>
           </div>
@@ -284,20 +289,21 @@ export default function IdpMappers({
                 placeholder={
                   saml
                     ? 'http://schemas.microsoft.com/ws/2008/06/identity/claims/groups'
-                    : 'groups'
+                    : t('mappers.form.claimPlaceholder')
                 }
+                dir="ltr"
                 className={inputClass}
               />
               {form.mapperType !== 'attribute' && (
                 <p className="mt-1 text-xs text-subtle">
-                  Empty: applies at every sign-in.
+                  {t('mappers.form.claimHint')}
                 </p>
               )}
             </div>
             {showValue && (
               <div>
                 <label htmlFor="field-idp-mapper-value" className={labelClass}>
-                  {form.claimValueRegex ? 'Pattern' : 'Value'}
+                  {form.claimValueRegex ? t('mappers.form.pattern') : t('mappers.form.value')}
                   {form.claimValueRegex ? ' *' : ''}
                 </label>
                 <input
@@ -306,15 +312,20 @@ export default function IdpMappers({
                   maxLength={form.claimValueRegex ? 256 : undefined}
                   value={form.claimValue}
                   onChange={(e) => set('claimValue', e.target.value)}
-                  placeholder={form.claimValueRegex ? 'eng-.*' : 'engineering'}
+                  placeholder={
+                    form.claimValueRegex
+                      ? t('mappers.form.patternPlaceholder')
+                      : t('mappers.form.valuePlaceholder')
+                  }
+                  dir="ltr"
                   className={inputClass}
                 />
                 <p className="mt-1 text-xs text-subtle">
                   {form.claimValueRegex
                     ? form.mapperType === 'attribute'
-                      ? 'Copies the first value that matches the whole pattern.'
-                      : 'Applies when a value matches the whole pattern.'
-                    : 'Exact match, or one of a list. Empty: any value.'}
+                      ? t('mappers.form.patternHintAttribute')
+                      : t('mappers.form.patternHint')
+                    : t('mappers.form.valueHint')}
                 </p>
               </div>
             )}
@@ -336,16 +347,16 @@ export default function IdpMappers({
                 htmlFor="field-idp-mapper-regex"
                 className="text-sm text-muted"
               >
-                Regular expression
+                {t('mappers.form.regex')}
               </label>
               <p
                 id="field-idp-mapper-regex-help"
                 className="text-xs text-subtle"
               >
-                The value is a pattern matched against the whole claim value
-                (for example <code>eng-.*</code> or{' '}
-                <code>(sales|support)</code>). No backreferences or
-                lookarounds; at most 256 characters.
+                {rich('mappers.form.regexHelp', {
+                  example1: <code>eng-.*</code>,
+                  example2: <code>(sales|support)</code>,
+                })}
               </p>
             </div>
           </div>
@@ -354,10 +365,11 @@ export default function IdpMappers({
             <div>
               <label htmlFor="field-idp-mapper-target" className={labelClass}>
                 {form.mapperType === 'role'
-                  ? 'Role *'
+                  ? t('mappers.form.targetRole')
                   : form.mapperType === 'group'
-                    ? 'Group *'
-                    : 'User Attribute *'}
+                    ? t('mappers.form.targetGroup')
+                    : t('mappers.form.targetAttribute')}{' '}
+                *
               </label>
               <input
                 id="field-idp-mapper-target"
@@ -366,10 +378,10 @@ export default function IdpMappers({
                 onChange={(e) => set('target', e.target.value)}
                 placeholder={
                   form.mapperType === 'attribute'
-                    ? 'firstName, lastName or a custom attribute'
+                    ? t('mappers.form.targetAttributePlaceholder')
                     : form.mapperType === 'group'
-                      ? 'Group name'
-                      : 'Role name'
+                      ? t('mappers.form.targetGroupPlaceholder')
+                      : t('mappers.form.targetRolePlaceholder')
                 }
                 className={inputClass}
               />
@@ -377,13 +389,13 @@ export default function IdpMappers({
             {form.mapperType === 'role' && (
               <div>
                 <label htmlFor="field-idp-mapper-client" className={labelClass}>
-                  Client
+                  {t('mappers.form.client')}
                 </label>
                 <input
                   id="field-idp-mapper-client"
                   value={form.targetClientId}
                   onChange={(e) => set('targetClientId', e.target.value)}
-                  placeholder="Empty: a realm role"
+                  placeholder={t('mappers.form.clientPlaceholder')}
                   className={inputClass}
                 />
               </div>
@@ -399,14 +411,14 @@ export default function IdpMappers({
               }}
               className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={createMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {createMutation.isPending ? 'Adding...' : 'Add'}
+              {createMutation.isPending ? t('mappers.form.adding') : t('common:actions.add')}
             </button>
           </div>
         </form>
@@ -414,8 +426,8 @@ export default function IdpMappers({
 
       <ConfirmDialog
         isOpen={toDelete !== null}
-        title="Delete Mapper"
-        message={`Delete mapper "${toDelete?.name ?? ''}"? What it already gave (roles, groups, attribute values) stays.`}
+        title={t('mappers.deleteTitle')}
+        message={rich('mappers.deleteMessage', { name: <Ltr>{toDelete?.name ?? ''}</Ltr> })}
         onConfirm={() => toDelete && deleteMutation.mutate(toDelete.id)}
         onCancel={() => setToDelete(null)}
       />

@@ -4,6 +4,7 @@ import { getGroups } from '../../api/groups';
 import type { Group } from '../../types';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
+import { useT } from '../../i18n';
 
 function buildTree(groups: Group[]): (Group & { depth: number })[] {
   const map = new Map<string, Group>();
@@ -35,6 +36,7 @@ function buildTree(groups: Group[]): (Group & { depth: number })[] {
 }
 
 export default function GroupListPage() {
+  const { t } = useT('groups');
   const { name } = useParams<{ name: string }>();
 
   const { data: groups, isLoading, error } = useQuery({
@@ -48,7 +50,7 @@ export default function GroupListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load groups.')}
+        {getErrorMessage(error, t('list.loadFailed'))}
       </div>
     );
   }
@@ -56,36 +58,36 @@ export default function GroupListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Groups</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/groups/create`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Group
+            {t('list.create')}
           </Link>
         </CanWrite>
       </div>
 
       {isLoading ? (
-        <div className="text-subtle">Loading groups...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : tree.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No groups created yet.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-          <table aria-label="Groups list" className="min-w-full divide-y divide-line">
+          <table aria-label={t('list.tableLabel')} className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Name
+                  {t('list.columns.name')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Description
+                  {t('list.columns.description')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Members
+                  {t('list.columns.members')}
                 </th>
               </tr>
             </thead>

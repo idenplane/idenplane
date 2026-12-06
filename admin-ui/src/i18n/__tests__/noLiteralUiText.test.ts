@@ -32,6 +32,8 @@ tester.run('no-literal-ui-text', plugin.rules['no-literal-ui-text'], {
     { code: "setError(t('errors.failed'))" },
     { code: "getErrorMessage(err, t('errors.failed'))" },
     { code: "const label = 'Not checked: plain strings outside JSX'" },
+    { code: "throw new Error(translate('layout', 'passkey.noneUsed'))" },
+    { code: "new Error('E_CODE')" },
   ],
   invalid: [
     { code: '<p>Save</p>', errors: [literal] },
@@ -47,5 +49,7 @@ tester.run('no-literal-ui-text', plugin.rules['no-literal-ui-text'], {
     { code: "setError('Failed to save')", errors: [literal] },
     { code: "setSuccessMessage('Saved')", errors: [literal] },
     { code: "getErrorMessage(err, 'Failed to load')", errors: [literal] },
+    { code: "throw new Error('No passkey was used')", errors: [literal] },
+    { code: "throw new TypeError(`Bad value ${v}`)", errors: [literal] },
   ],
 });

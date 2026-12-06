@@ -21,6 +21,8 @@ import {
   mapperTargetsOf,
   type MapperTargets
 } from '../../utils/mapperTargets'
+import { useFormat, useT } from '../../i18n'
+import { Ltr } from '../../components/ui'
 
 const DEFAULT_MAPPER_TYPE = 'oidc-usermodel-attribute-mapper'
 
@@ -35,6 +37,8 @@ function emptyMapperForm() {
 }
 
 export default function ClientScopeDetailPage() {
+  const { t, rich } = useT('client-scopes')
+  const format = useFormat()
   const canWrite = useCanWriteRealm()
   const { name, scopeId } = useParams<{ name: string; scopeId: string }>()
   const navigate = useNavigate()
@@ -70,12 +74,12 @@ export default function ClientScopeDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
       queryClient.invalidateQueries({ queryKey: ['clientScopes', name] })
-      setSuccessMessage('Client scope updated successfully')
+      setSuccessMessage(t('detail.updated'))
       setErrorMessage('')
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to update client scope')
+      setErrorMessage(error.message || t('detail.updateFailed'))
       setSuccessMessage('')
     }
   })
@@ -87,7 +91,7 @@ export default function ClientScopeDetailPage() {
       navigate(`/console/realms/${name}/client-scopes`)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to delete client scope')
+      setErrorMessage(error.message || t('detail.deleteFailed'))
       setSuccessMessage('')
       setShowDeleteDialog(false)
     }
@@ -99,12 +103,12 @@ export default function ClientScopeDetailPage() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
       setMapperForm(emptyMapperForm())
-      setSuccessMessage('Mapper added successfully')
+      setSuccessMessage(t('mappers.added'))
       setErrorMessage('')
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to add mapper')
+      setErrorMessage(error.message || t('mappers.addFailed'))
       setSuccessMessage('')
     }
   })
@@ -116,12 +120,12 @@ export default function ClientScopeDetailPage() {
       queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
       setEditingMapper(null)
       setMapperForm(emptyMapperForm())
-      setSuccessMessage('Mapper updated successfully')
+      setSuccessMessage(t('mappers.updated'))
       setErrorMessage('')
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to update mapper')
+      setErrorMessage(error.message || t('mappers.updateFailed'))
       setSuccessMessage('')
     }
   })
@@ -130,14 +134,14 @@ export default function ClientScopeDetailPage() {
     mutationFn: (mapperId: string) => deleteMapper(name!, scopeId!, mapperId),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['clientScope', name, scopeId] })
-      setSuccessMessage('Mapper deleted successfully')
+      setSuccessMessage(t('mappers.deleted'))
       setErrorMessage('')
       setShowDeleteMapperDialog(false)
       setMapperToDelete(null)
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || 'Failed to delete mapper')
+      setErrorMessage(error.message || t('mappers.deleteFailed'))
       setSuccessMessage('')
       setShowDeleteMapperDialog(false)
       setMapperToDelete(null)
@@ -158,7 +162,7 @@ export default function ClientScopeDetailPage() {
       rest = undefined
     }
     if (!rest || typeof rest !== 'object' || Array.isArray(rest)) {
-      setErrorMessage('Invalid JSON in config field')
+      setErrorMessage(t('mappers.invalidJson'))
       setSuccessMessage('')
       return
     }
@@ -208,7 +212,7 @@ export default function ClientScopeDetailPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading...</div>
+        <div className="text-subtle">{t('detail.loading')}</div>
       </div>
     )
   }
@@ -216,7 +220,7 @@ export default function ClientScopeDetailPage() {
   if (!scope) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Client scope not found</div>
+        <div className="text-subtle">{t('detail.notFound')}</div>
       </div>
     )
   }
@@ -229,7 +233,7 @@ export default function ClientScopeDetailPage() {
           <h1 className="text-2xl font-bold text-fg">{scope.name}</h1>
           {scope.builtIn && (
             <span className="rounded-full bg-success-soft px-3 py-1 text-xs font-medium text-success-fg">
-              Built-in
+              {t('detail.builtIn')}
             </span>
           )}
         </div>
@@ -239,7 +243,7 @@ export default function ClientScopeDetailPage() {
             disabled={scope.builtIn}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft disabled:opacity-50"
           >
-            Delete
+            {t('common:actions.delete')}
           </button>
         )}
       </div>
@@ -258,15 +262,16 @@ export default function ClientScopeDetailPage() {
 
       {/* Settings Form */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="name" className="block text-sm font-medium text-muted">
-              Name
+              {t('detail.name')}
             </label>
             <input
               type="text"
               id="name"
+              dir="ltr"
               disabled={scope.builtIn}
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
@@ -275,7 +280,7 @@ export default function ClientScopeDetailPage() {
           </div>
           <div>
             <label htmlFor="description" className="block text-sm font-medium text-muted">
-              Description
+              {t('detail.description')}
             </label>
             <textarea
               id="description"
@@ -286,7 +291,7 @@ export default function ClientScopeDetailPage() {
             />
           </div>
           {!canWrite && (
-            <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+            <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
           )}
           <div>
             <button
@@ -294,7 +299,7 @@ export default function ClientScopeDetailPage() {
               disabled={!canWrite || updateMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {updateMutation.isPending ? 'Saving...' : 'Save'}
+              {updateMutation.isPending ? t('detail.saving') : t('common:actions.save')}
             </button>
           </div>
         </form>
@@ -302,7 +307,7 @@ export default function ClientScopeDetailPage() {
 
       {/* Protocol Mappers Section */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Protocol Mappers</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('mappers.title')}</h2>
 
         {/* Existing Mappers Table */}
         {scope.protocolMappers && scope.protocolMappers.length > 0 ? (
@@ -311,16 +316,16 @@ export default function ClientScopeDetailPage() {
               <thead className="bg-sunken">
                 <tr>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                    Name
+                    {t('mappers.columns.name')}
                   </th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                    Type
+                    {t('mappers.columns.type')}
                   </th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                    Added to
+                    {t('mappers.columns.addedTo')}
                   </th>
                   <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                    Actions
+                    {t('mappers.columns.actions')}
                   </th>
                 </tr>
               </thead>
@@ -331,10 +336,10 @@ export default function ClientScopeDetailPage() {
                       {mapper.name}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {mapper.mapperType}
+                      <Ltr>{mapper.mapperType}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {describeTargets(mapperTargetsOf(mapper.config))}
+                      {describeTargets(mapperTargetsOf(mapper.config), t, (items) => format.list(items, 'unit'))}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (
@@ -342,15 +347,15 @@ export default function ClientScopeDetailPage() {
                           <button
                             onClick={() => handleEditMapper(mapper)}
                             className="me-4 text-accent hover:text-accent-hover"
-                            aria-label={`Edit mapper ${mapper.name}`}
+                            aria-label={t('mappers.editAria', { name: mapper.name })}
                           >
-                            Edit
+                            {t('common:actions.edit')}
                           </button>
                           <button
                             onClick={() => handleDeleteMapper(mapper.id)}
                             className="text-danger hover:text-danger-fg"
                           >
-                            Delete
+                            {t('common:actions.delete')}
                           </button>
                         </>
                       )}
@@ -361,18 +366,18 @@ export default function ClientScopeDetailPage() {
             </table>
           </div>
         ) : (
-          <p className="text-sm text-subtle">No protocol mappers configured</p>
+          <p className="text-sm text-subtle">{t('mappers.empty')}</p>
         )}
 
         {/* Add Mapper Form */}
         <div className="border-t border-line pt-4">
           <h3 className="mb-4 text-base font-medium text-fg">
-            {editingMapper ? `Edit Mapper "${editingMapper.name}"` : 'Add Mapper'}
+            {editingMapper ? t('mappers.editTitle', { name: editingMapper.name }) : t('mappers.addTitle')}
           </h3>
           <form onSubmit={handleAddMapper} className="space-y-4">
             <div>
               <label htmlFor="mapperName" className="block text-sm font-medium text-muted">
-                Name
+                {t('mappers.name')}
               </label>
               <input
                 type="text"
@@ -385,10 +390,11 @@ export default function ClientScopeDetailPage() {
             </div>
             <div>
               <label htmlFor="mapperType" className="block text-sm font-medium text-muted">
-                Mapper Type
+                {t('mappers.type')}
               </label>
               <select
                 id="mapperType"
+                dir="ltr"
                 value={mapperForm.mapperType}
                 disabled={!!editingMapper}
                 onChange={(e) => setMapperForm({ ...mapperForm, mapperType: e.target.value })}
@@ -415,9 +421,9 @@ export default function ClientScopeDetailPage() {
               </select>
             </div>
             <fieldset>
-              <legend className="block text-sm font-medium text-muted">Token claims</legend>
+              <legend className="block text-sm font-medium text-muted">{t('mappers.tokenClaims')}</legend>
               <div className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
-                {MAPPER_TARGETS.map(({ target, key, label }) => (
+                {MAPPER_TARGETS.map(({ target, key, labelKey }) => (
                   <label key={key} className="flex items-center gap-2 text-sm text-fg">
                     <input
                       type="checkbox"
@@ -425,21 +431,25 @@ export default function ClientScopeDetailPage() {
                       onChange={(e) => setTarget(target, e.target.checked)}
                       className="rounded border-line-strong"
                     />
-                    {label}
+                    {t(labelKey)}
                   </label>
                 ))}
               </div>
               <p className="mt-1 text-xs text-subtle">
-                Sets <code>access.token.claim</code>, <code>id.token.claim</code> and{' '}
-                <code>userinfo.token.claim</code> in the mapper&apos;s config.
+                {rich('mappers.tokenClaimsHint', {
+                  access: <code>access.token.claim</code>,
+                  id: <code>id.token.claim</code>,
+                  userinfo: <code>userinfo.token.claim</code>
+                })}
               </p>
             </fieldset>
             <div>
               <label htmlFor="mapperConfig" className="block text-sm font-medium text-muted">
-                Config (JSON, without the token claim switches)
+                {t('mappers.config')}
               </label>
               <textarea
                 id="mapperConfig"
+                dir="ltr"
                 value={mapperForm.config}
                 onChange={(e) => setMapperForm({ ...mapperForm, config: e.target.value })}
                 rows={4}
@@ -454,11 +464,11 @@ export default function ClientScopeDetailPage() {
               >
                 {editingMapper
                   ? updateMapperMutation.isPending
-                    ? 'Saving...'
-                    : 'Save Mapper'
+                    ? t('mappers.saving')
+                    : t('mappers.save')
                   : addMapperMutation.isPending
-                    ? 'Adding...'
-                    : 'Add Mapper'}
+                    ? t('mappers.adding')
+                    : t('mappers.add')}
               </button>
               {editingMapper && (
                 <button
@@ -466,7 +476,7 @@ export default function ClientScopeDetailPage() {
                   onClick={cancelEditMapper}
                   className="ms-3 rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-sunken"
                 >
-                  Cancel
+                  {t('common:actions.cancel')}
                 </button>
               )}
             </div>
@@ -477,8 +487,8 @@ export default function ClientScopeDetailPage() {
       {/* Delete Client Scope Confirmation Dialog */}
       <ConfirmDialog
         isOpen={showDeleteDialog}
-        title="Delete Client Scope"
-        message={`Are you sure you want to delete the client scope "${scope.name}"? This action cannot be undone.`}
+        title={t('detail.deleteTitle')}
+        message={t('detail.deleteMessage', { name: scope.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDeleteDialog(false)}
       />
@@ -486,8 +496,8 @@ export default function ClientScopeDetailPage() {
       {/* Delete Mapper Confirmation Dialog */}
       <ConfirmDialog
         isOpen={showDeleteMapperDialog}
-        title="Delete Mapper"
-        message="Are you sure you want to delete this mapper? This action cannot be undone."
+        title={t('mappers.deleteTitle')}
+        message={t('mappers.deleteMessage')}
         onConfirm={confirmDeleteMapper}
         onCancel={() => {
           setShowDeleteMapperDialog(false)

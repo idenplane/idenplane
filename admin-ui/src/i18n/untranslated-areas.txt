@@ -1,27 +1,5 @@
-src/components/consent
-src/components/flow-editor
-src/components/magic-link
-src/components/realms
-src/components/roles
-src/components/users
-src/pages/admin-accounts
-src/pages/admin-api-keys
-src/pages/auth-flows
-src/pages/authorization
-src/pages/client-scopes
-src/pages/clients
-src/pages/consent
-src/pages/continuous-verification
-src/pages/groups
-src/pages/identity-providers
-src/pages/mfa
-src/pages/nhi
-src/pages/organizations
-src/pages/realms
-src/pages/registration
-src/pages/roles
-src/pages/saml
-src/pages/service-accounts
-src/pages/sessions
-src/pages/user-federation
-src/pages/users
+# Directories the untranslated-text check (eslint-rules/no-literal-ui-text.js)
+# skips while their translation is under way: src/pages/<area> or
+# src/components/<area>, one per line, sorted. When an area is translated,
+# remove its line. Keep this file when it lists nothing: a large new area can
+# be listed here while its translation lands in several changes.

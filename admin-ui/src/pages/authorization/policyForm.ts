@@ -6,6 +6,13 @@ import {
   type PolicyCondition,
   type PolicyInput,
 } from '../../api/authorization';
+import { translate, type TranslationKey, type Vars } from '../../i18n';
+
+/**
+ * Validation messages. These functions run in the form's event handlers and
+ * while the policy pages render, so the `authorization` namespace is loaded.
+ */
+const tr = (key: TranslationKey<'authorization'>, vars?: Vars) => translate('authorization', key, vars);
 
 /** The policy form: the conditions are edited as JSON, one list per category. */
 export interface PolicyFormState {
@@ -19,12 +26,13 @@ export interface PolicyFormState {
   conditions: Record<ConditionCategory, string>;
 }
 
-export const CATEGORY_LABELS: Record<ConditionCategory, string> = {
-  subjectConditions: 'Subject conditions',
-  resourceConditions: 'Resource conditions',
-  actionConditions: 'Action conditions',
-  environmentConditions: 'Environment conditions',
-};
+/** The category labels, as keys of the `authorization` namespace. */
+export const CATEGORY_LABEL_KEYS = {
+  subjectConditions: 'category.subjectConditions',
+  resourceConditions: 'category.resourceConditions',
+  actionConditions: 'category.actionConditions',
+  environmentConditions: 'category.environmentConditions',
+} as const satisfies Record<ConditionCategory, TranslationKey<'authorization'>>;
 
 export const CATEGORY_EXAMPLES: Record<ConditionCategory, string> = {
   subjectConditions: '[{ "field": "subject.roles", "operator": "contains", "value": "admin" }]',
@@ -77,29 +85,32 @@ export function policyFormFrom(policy: AuthPolicy): PolicyFormState {
 /** What is wrong with one condition, as the server would refuse it; null if nothing. */
 function conditionProblem(raw: unknown): string | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
-    return 'must be an object { field, operator, value }';
+    return tr('validation.notObject');
   }
   const c = raw as Record<string, unknown>;
   if (typeof c['field'] !== 'string' || c['field'].trim() === '') {
-    return '"field" must be a non-empty string';
+    return tr('validation.fieldRequired');
   }
   const operator = c['operator'];
   if (typeof operator !== 'string' || !OPERATORS.has(operator)) {
-    return `unknown operator "${String(operator)}" (expected one of: ${CONDITION_OPERATORS.join(', ')})`;
+    return tr('validation.unknownOperator', {
+      operator: String(operator),
+      operators: CONDITION_OPERATORS.join(', '),
+    });
   }
-  if (!Object.prototype.hasOwnProperty.call(c, 'value')) return '"value" is required';
+  if (!Object.prototype.hasOwnProperty.call(c, 'value')) return tr('validation.valueRequired');
   const value = c['value'];
   if ((operator === 'in' || operator === 'notIn') && !Array.isArray(value)) {
-    return `operator "${operator}" needs an array value`;
+    return tr('validation.needsArray', { operator });
   }
   if (
     (operator === 'greaterThan' || operator === 'lessThan') &&
     !(typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !isNaN(Number(value))))
   ) {
-    return `operator "${operator}" needs a numeric value`;
+    return tr('validation.needsNumber', { operator });
   }
   if ((operator === 'matches' || operator === 'ipInRange') && typeof value !== 'string') {
-    return `operator "${operator}" needs a string value`;
+    return tr('validation.needsString', { operator });
   }
   return null;
 }
@@ -112,14 +123,14 @@ export function parseConditions(text: string): { conditions?: PolicyCondition[];
   try {
     parsed = JSON.parse(trimmed);
   } catch {
-    return { error: 'Invalid JSON.' };
+    return { error: tr('validation.invalidJson') };
   }
   if (!Array.isArray(parsed)) {
-    return { error: 'Must be a JSON array of { field, operator, value } conditions.' };
+    return { error: tr('validation.notArray') };
   }
   for (let i = 0; i < parsed.length; i++) {
     const problem = conditionProblem(parsed[i]);
-    if (problem) return { error: `Condition ${i + 1}: ${problem}.` };
+    if (problem) return { error: tr('validation.condition', { index: i + 1, problem }) };
   }
   return { conditions: parsed as PolicyCondition[] };
 }
@@ -138,7 +149,7 @@ export function policyInputFrom(
   const errors: PolicyFormErrors = {};
   const priority = Number(form.priority);
   if (form.priority.trim() === '' || !Number.isInteger(priority) || priority < 0) {
-    errors.priority = 'Priority must be a whole number, 0 or more.';
+    errors.priority = tr('validation.priority');
   }
   const lists: Partial<Record<ConditionCategory, PolicyCondition[]>> = {};
   for (const category of CONDITION_CATEGORIES) {
@@ -171,5 +182,5 @@ export function conditionSummary(policy: AuthPolicy): string {
     const list = policy[category];
     return Array.isArray(list) ? list.map((c) => `${c.field} ${c.operator} ${JSON.stringify(c.value)}`) : [];
   });
-  return parts.length ? parts.join('; ') : 'No conditions';
+  return parts.length ? parts.join('; ') : tr('list.noConditions');
 }

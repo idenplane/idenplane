@@ -22,22 +22,28 @@ export function isWildcardUri(uri: string): boolean {
   return uri.endsWith('/*');
 }
 
-/** The problems with a list of redirect URIs, one message per bad entry. */
-export function redirectUriProblems(uris: string[], allowWildcard: boolean): string[] {
-  const problems: string[] = [];
+/** Why a redirect URI is refused; the message is the `clients` key `redirectUris.<reason>`. */
+export type RedirectUriProblemReason = 'fragment' | 'wildcardChar' | 'wildcard';
+
+export interface RedirectUriProblem {
+  uri: string;
+  reason: RedirectUriProblemReason;
+}
+
+/** The problems with a list of redirect URIs, one per bad entry. */
+export function redirectUriProblems(uris: string[], allowWildcard: boolean): RedirectUriProblem[] {
+  const problems: RedirectUriProblem[] = [];
   for (const uri of uris) {
     if (uri.includes('#')) {
-      problems.push(`"${uri}" has a fragment (#); redirect URIs must not contain one.`);
+      problems.push({ uri, reason: 'fragment' });
       continue;
     }
     if (!uri.includes('*')) continue;
     const trailingOnly = isWildcardUri(uri) && uri.indexOf('*') === uri.length - 1;
     if (!trailingOnly) {
-      problems.push(`"${uri}" contains "*". Wildcards are not supported; enter the exact URI.`);
+      problems.push({ uri, reason: 'wildcardChar' });
     } else if (!allowWildcard) {
-      problems.push(
-        `"${uri}" is a wildcard. Redirect URIs must match exactly since 0.11.0: enter each exact callback URL.`,
-      );
+      problems.push({ uri, reason: 'wildcard' });
     }
   }
   return problems;

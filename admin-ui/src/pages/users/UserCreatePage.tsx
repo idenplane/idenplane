@@ -4,9 +4,11 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createUser } from '../../api/users';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import PasswordInput from '../../components/PasswordInput';
-import { SectionHeader, Card, Input, Switch, Button, Alert } from '../../components/ui';
+import { SectionHeader, Card, Input, Switch, Button, Alert, Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function UserCreatePage() {
+  const { t, rich } = useT('users');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -44,12 +46,8 @@ export default function UserCreatePage() {
   return (
     <div className="mx-auto max-w-2xl">
       <SectionHeader
-        title="Create User"
-        hint={
-          <>
-            Add a new user to <span className="font-medium">{name}</span>
-          </>
-        }
+        title={t('create.title')}
+        hint={rich('create.hint', { realm: <Ltr className="font-medium">{name}</Ltr> })}
       />
 
       <Card padding="lg">
@@ -58,8 +56,9 @@ export default function UserCreatePage() {
             <Input
               id="username"
               name="username"
-              label="Username"
+              label={t('fields.username')}
               type="text"
+              dir="ltr"
               required
               value={form.username}
               onChange={(e) => setForm({ ...form, username: e.target.value })}
@@ -67,7 +66,7 @@ export default function UserCreatePage() {
             <Input
               id="email"
               name="email"
-              label="Email"
+              label={t('fields.email')}
               type="email"
               value={form.email}
               onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -78,7 +77,7 @@ export default function UserCreatePage() {
             <Input
               id="firstName"
               name="firstName"
-              label="First Name"
+              label={t('fields.firstName')}
               type="text"
               value={form.firstName}
               onChange={(e) => setForm({ ...form, firstName: e.target.value })}
@@ -86,7 +85,7 @@ export default function UserCreatePage() {
             <Input
               id="lastName"
               name="lastName"
-              label="Last Name"
+              label={t('fields.lastName')}
               type="text"
               value={form.lastName}
               onChange={(e) => setForm({ ...form, lastName: e.target.value })}
@@ -95,7 +94,7 @@ export default function UserCreatePage() {
 
           <div>
             <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-fg">
-              Password
+              {t('fields.password')}
             </label>
             <PasswordInput
               id="password"
@@ -110,12 +109,12 @@ export default function UserCreatePage() {
           <Switch
             checked={form.enabled}
             onChange={(enabled) => setForm({ ...form, enabled })}
-            label="Enabled"
+            label={t('common:status.enabled')}
           />
 
           {mutation.isError && (
             <Alert variant="danger" aria-live="assertive" aria-atomic="true">
-              {getErrorMessage(mutation.error, 'Failed to create user.')}
+              {getErrorMessage(mutation.error, t('create.failed'))}
             </Alert>
           )}
 
@@ -125,10 +124,10 @@ export default function UserCreatePage() {
               variant="secondary"
               onClick={() => navigate(`/console/realms/${name}/users`)}
             >
-              Cancel
+              {t('common:actions.cancel')}
             </Button>
             <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? 'Creating...' : 'Create User'}
+              {mutation.isPending ? t('create.creating') : t('create.submit')}
             </Button>
           </div>
         </form>

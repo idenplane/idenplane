@@ -19,7 +19,8 @@ import {
 } from '../../api/clientScopes';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
-import { Alert } from '../../components/ui';
+import { Alert, Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 import TokenExchangePanel from './TokenExchangePanel';
@@ -38,6 +39,7 @@ function serverMessage(err: unknown): string | null {
 }
 
 export default function ClientDetailPage() {
+  const { t, rich } = useT('clients');
   const canWrite = useCanWriteRealm();
   const { name, id } = useParams<{ name: string; id: string }>();
   const navigate = useNavigate();
@@ -237,7 +239,7 @@ export default function ClientDetailPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading client...</div>
+        <div className="text-subtle">{t('detail.loading')}</div>
       </div>
     );
   }
@@ -245,7 +247,7 @@ export default function ClientDetailPage() {
   if (!client) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Client not found.
+        {t('detail.notFound')}
       </div>
     );
   }
@@ -263,9 +265,11 @@ export default function ClientDetailPage() {
       {/* Header */}
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">{client.clientId}</h1>
+          <h1 className="text-2xl font-bold text-fg">
+            <Ltr>{client.clientId}</Ltr>
+          </h1>
           <p className="mt-1 text-sm text-subtle">
-            {client.name || 'No display name'} &middot;{' '}
+            {client.name || t('detail.noDisplayName')} &middot;{' '}
             <span
               className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                 client.clientType === 'CONFIDENTIAL'
@@ -273,16 +277,20 @@ export default function ClientDetailPage() {
                   : 'bg-info-soft text-info-fg'
               }`}
             >
-              {client.clientType}
+              {client.clientType === 'CONFIDENTIAL'
+                ? t('clientType.confidential')
+                : client.clientType === 'PUBLIC'
+                  ? t('clientType.public')
+                  : client.clientType}
             </span>
             {client.dynamicallyRegistered && (
               <>
                 {' '}
                 <span
-                  title="Registered by the application itself (dynamic client registration)"
+                  title={t('detail.dynamicallyRegisteredHint')}
                   className="inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg"
                 >
-                  Dynamically registered
+                  {t('detail.dynamicallyRegistered')}
                 </span>
               </>
             )}
@@ -293,14 +301,14 @@ export default function ClientDetailPage() {
             to={`/console/realms/${name}/clients/${id}/roles`}
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Client roles
+            {t('detail.clientRoles')}
           </Link>
           {canWrite && (
             <button
               onClick={() => setShowDelete(true)}
               className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
             >
-              Delete Client
+              {t('detail.delete')}
             </button>
           )}
         </div>
@@ -311,18 +319,19 @@ export default function ClientDetailPage() {
         onSubmit={handleSubmit}
         className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
-        <h2 className="text-lg font-semibold text-fg">Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.settings.title')}</h2>
 
         <div>
           <label
             htmlFor="field-client-clientId"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Client ID
+            {t('detail.settings.clientId')}
           </label>
           <input
             id="field-client-clientId"
             type="text"
+            dir="ltr"
             value={client.clientId}
             disabled
             className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
@@ -334,12 +343,18 @@ export default function ClientDetailPage() {
             htmlFor="field-client-clientType"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Client Type
+            {t('detail.settings.clientType')}
           </label>
           <input
             id="field-client-clientType"
             type="text"
-            value={client.clientType}
+            value={
+              client.clientType === 'CONFIDENTIAL'
+                ? t('clientType.confidential')
+                : client.clientType === 'PUBLIC'
+                  ? t('clientType.public')
+                  : client.clientType
+            }
             disabled
             className="w-full rounded-md border border-line bg-sunken px-3 py-2 text-sm text-subtle"
           />
@@ -351,7 +366,7 @@ export default function ClientDetailPage() {
               htmlFor="field-client-name"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Name
+              {t('detail.settings.name')}
             </label>
             <input
               id="field-client-name"
@@ -366,7 +381,7 @@ export default function ClientDetailPage() {
               htmlFor="field-client-description"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Description
+              {t('detail.settings.description')}
             </label>
             <input
               id="field-client-description"
@@ -385,32 +400,31 @@ export default function ClientDetailPage() {
             htmlFor="field-client-redirectUris"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Redirect URIs (one per line)
+            {t('detail.settings.redirectUris')}
           </label>
           <textarea
             id="field-client-redirectUris"
             value={form.redirectUris}
             onChange={(e) => setForm({ ...form, redirectUris: e.target.value })}
             rows={3}
+            dir="ltr"
             aria-invalid={redirectProblems.length > 0}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Each URI must match the one your app sends exactly. A loopback URI (
-            <code>http://127.0.0.1/callback</code>) matches on any port.
+            {rich('detail.settings.redirectUrisHint', {
+              loopback: <code>http://127.0.0.1/callback</code>,
+            })}
           </p>
           {client?.allowInsecureWildcardRedirectUris && (
             <Alert
               variant="warning"
-              title="Insecure wildcard redirect URIs"
+              title={t('detail.settings.wildcard.title')}
               className="mt-2"
               data-testid="wildcard-opt-in-warning"
             >
               <p>
-                This client keeps the pre-0.11.0 behaviour: a redirect URI
-                ending in <code>/*</code> matches any path below it, so any page
-                there can receive authorization codes. Replace each wildcard
-                with the exact callback URL, then turn this off.
+                {rich('detail.settings.wildcard.body', { wildcard: <code>/*</code> })}
               </p>
               <label className="mt-2 flex items-center gap-2 font-medium">
                 <input
@@ -424,7 +438,7 @@ export default function ClientDetailPage() {
                   }
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
-                Allow insecure wildcard redirect URIs
+                {t('detail.settings.wildcard.allow')}
               </label>
             </Alert>
           )}
@@ -435,7 +449,9 @@ export default function ClientDetailPage() {
               className="mt-2 space-y-1 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
             >
               {redirectProblems.map((p) => (
-                <li key={p}>{p}</li>
+                <li key={`${p.reason}:${p.uri}`}>
+                  {rich(`redirectUris.${p.reason}`, { uri: <Ltr>{p.uri}</Ltr> })}
+                </li>
               ))}
             </ul>
           )}
@@ -446,13 +462,14 @@ export default function ClientDetailPage() {
             htmlFor="field-client-webOrigins"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Web Origins (one per line)
+            {t('detail.settings.webOrigins')}
           </label>
           <textarea
             id="field-client-webOrigins"
             value={form.webOrigins}
             onChange={(e) => setForm({ ...form, webOrigins: e.target.value })}
             rows={2}
+            dir="ltr"
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
         </div>
@@ -462,11 +479,12 @@ export default function ClientDetailPage() {
             htmlFor="field-client-grantTypes"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Grant Types (comma-separated)
+            {t('detail.settings.grantTypes')}
           </label>
           <input
             id="field-client-grantTypes"
             type="text"
+            dir="ltr"
             value={form.grantTypes}
             onChange={(e) => setForm({ ...form, grantTypes: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -488,7 +506,7 @@ export default function ClientDetailPage() {
               htmlFor="requireConsent"
               className="text-sm font-medium text-muted"
             >
-              Require Consent
+              {t('detail.settings.requireConsent')}
             </label>
           </div>
           <div className="flex items-center gap-2">
@@ -507,9 +525,9 @@ export default function ClientDetailPage() {
             <label
               htmlFor="requirePushedAuthorizationRequests"
               className="text-sm font-medium text-muted"
-              title="The authorization endpoint serves this client only requests it pushed to the PAR endpoint (RFC 9126)."
+              title={t('detail.settings.requireParHint')}
             >
-              Require Pushed Authorization Requests
+              {t('detail.settings.requirePar')}
             </label>
           </div>
           <div className="flex items-center gap-2">
@@ -521,7 +539,7 @@ export default function ClientDetailPage() {
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="enabled" className="text-sm font-medium text-muted">
-              Enabled
+              {t('detail.settings.enabled')}
             </label>
           </div>
         </div>
@@ -542,16 +560,14 @@ export default function ClientDetailPage() {
               htmlFor="requireDpopBoundTokens"
               className="text-sm font-medium text-muted"
             >
-              Require DPoP-bound tokens
+              {t('detail.settings.requireDpop')}
             </label>
           </div>
           <p
             id="requireDpopBoundTokens-help"
             className="mt-1 text-xs text-muted"
           >
-            Every token request must carry a DPoP proof (RFC 9449), so each
-            access token is bound to the client’s key. Without this, a client
-            that sends a proof still gets a bound token.
+            {t('detail.settings.requireDpopHint')}
           </p>
         </div>
 
@@ -560,37 +576,37 @@ export default function ClientDetailPage() {
             htmlFor="field-client-baseUrl"
             className="mb-1.5 block text-sm font-medium text-muted"
           >
-            Home URL
+            {t('detail.settings.homeUrl')}
           </label>
           <input
             id="field-client-baseUrl"
             type="url"
+            dir="ltr"
             value={form.baseUrl}
             onChange={(e) => setForm({ ...form, baseUrl: e.target.value })}
             placeholder="https://app.example.com"
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            The application&apos;s home page. Users who may use this client see
-            it, with this link, on the &quot;My applications&quot; page of their
-            account console. Leave empty to keep the client off that page.
+            {t('detail.settings.homeUrlHint')}
           </p>
         </div>
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
-            API (resource server)
+            {t('detail.resourceServer.title')}
           </h3>
           <div>
             <label
               htmlFor="field-client-resourceIdentifier"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Resource identifier
+              {t('detail.resourceServer.identifier')}
             </label>
             <input
               id="field-client-resourceIdentifier"
               type="url"
+              dir="ltr"
               value={form.resourceIdentifier}
               onChange={(e) =>
                 setForm({ ...form, resourceIdentifier: e.target.value })
@@ -599,24 +615,21 @@ export default function ClientDetailPage() {
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <p className="mt-1 text-xs text-subtle">
-              Set this when the client is an API. A token requested with{' '}
-              <code>resource</code> set to this URI has it as its audience, and
-              this client may introspect such tokens. Leave empty for an
-              ordinary client.
+              {rich('detail.resourceServer.identifierHint', { param: <code>resource</code> })}
             </p>
           </div>
         </div>
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
-            Authorization policies
+            {t('detail.policies.title')}
           </h3>
           <div>
             <label
               htmlFor="field-client-policyEnforcementMode"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Policy enforcement at sign-in
+              {t('detail.policies.mode')}
             </label>
             <select
               id="field-client-policyEnforcementMode"
@@ -630,34 +643,28 @@ export default function ClientDetailPage() {
               }
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="DISABLED">
-                Disabled: policies are not checked
-              </option>
-              <option value="PERMISSIVE">
-                Permissive: refuse when a policy denies
-              </option>
-              <option value="ENFORCING">
-                Enforcing: allow only when a policy permits
-              </option>
+              <option value="DISABLED">{t('detail.policies.modes.disabled')}</option>
+              <option value="PERMISSIVE">{t('detail.policies.modes.permissive')}</option>
+              <option value="ENFORCING">{t('detail.policies.modes.enforcing')}</option>
             </select>
             <p className="mt-1 text-xs text-subtle">
-              Checks the realm&apos;s authorization policies (global, and those
-              scoped to this client) with action <code>token</code> before this
-              client gets a code or tokens for a user, refresh included. A
-              refused user gets <code>access_denied</code>.
+              {rich('detail.policies.hint', {
+                action: <code>token</code>,
+                error: <code>access_denied</code>,
+              })}
             </p>
           </div>
         </div>
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
-            Token Signing
+            {t('detail.signing.title')}
           </h3>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {(
               [
-                ['idTokenSignedResponseAlg', 'ID token signing algorithm'],
-                ['accessTokenSignedResponseAlg', 'Access token signing algorithm'],
+                ['idTokenSignedResponseAlg', 'detail.signing.idToken'],
+                ['accessTokenSignedResponseAlg', 'detail.signing.accessToken'],
               ] as const
             ).map(([field, label]) => (
               <div key={field}>
@@ -665,7 +672,7 @@ export default function ClientDetailPage() {
                   htmlFor={`field-client-${field}`}
                   className="mb-1.5 block text-sm font-medium text-muted"
                 >
-                  {label}
+                  {t(label)}
                 </label>
                 <select
                   id={`field-client-${field}`}
@@ -678,7 +685,7 @@ export default function ClientDetailPage() {
                   }
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="">Realm default</option>
+                  <option value="">{t('detail.signing.realmDefault')}</option>
                   {SIGNING_ALGORITHMS.map((alg) => (
                     <option key={alg} value={alg}>
                       {alg}
@@ -689,27 +696,25 @@ export default function ClientDetailPage() {
             ))}
           </div>
           <p className="mt-1 text-xs text-subtle">
-            The ID token algorithm also signs this client&apos;s logout tokens
-            (id_token_signed_response_alg in dynamic registration). The realm
-            needs an active key of the algorithm (Signing keys tab). RS256 works
-            with every client library; EdDSA is not supported by some.
+            {rich('detail.signing.hint', { param: <code>id_token_signed_response_alg</code> })}
           </p>
         </div>
 
         <div className="border-t border-line pt-4">
           <h3 className="mb-3 text-sm font-semibold text-fg">
-            Backchannel Logout
+            {t('detail.backchannel.title')}
           </h3>
           <div>
             <label
               htmlFor="field-client-backchannelLogoutUri"
               className="mb-1.5 block text-sm font-medium text-muted"
             >
-              Backchannel Logout URI
+              {t('detail.backchannel.uri')}
             </label>
             <input
               id="field-client-backchannelLogoutUri"
               type="url"
+              dir="ltr"
               value={form.backchannelLogoutUri}
               onChange={(e) =>
                 setForm({ ...form, backchannelLogoutUri: e.target.value })
@@ -718,7 +723,7 @@ export default function ClientDetailPage() {
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
             <p className="mt-1 text-xs text-subtle">
-              URL that will receive a logout token when the user logs out.
+              {t('detail.backchannel.uriHint')}
             </p>
           </div>
           <div className="mt-3 flex items-center gap-2">
@@ -738,20 +743,20 @@ export default function ClientDetailPage() {
               htmlFor="backchannelLogoutSessionRequired"
               className="text-sm font-medium text-muted"
             >
-              Include session ID in logout token
+              {t('detail.backchannel.sessionRequired')}
             </label>
           </div>
         </div>
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Client updated successfully.
+            {t('detail.saved')}
           </div>
         )}
 
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to update client.
+            {t('detail.saveFailed')}
             {serverMessage(updateMutation.error)
               ? ` ${serverMessage(updateMutation.error)}`
               : ''}
@@ -760,7 +765,7 @@ export default function ClientDetailPage() {
 
         {!canWrite && (
           <p className="text-xs text-subtle">
-            Read-only: your admin role can't change this realm.
+            {t('detail.readOnly')}
           </p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
@@ -773,7 +778,7 @@ export default function ClientDetailPage() {
             }
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
@@ -781,16 +786,15 @@ export default function ClientDetailPage() {
       {/* Credentials section (only for CONFIDENTIAL) */}
       {client.clientType === 'CONFIDENTIAL' && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Credentials</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('detail.credentials.title')}</h2>
           <p className="text-sm text-muted">
-            This is a confidential client. You can regenerate the client secret
-            below.
+            {t('detail.credentials.description')}
           </p>
 
           {newSecret && (
             <div className="rounded-md border border-success-soft bg-success-soft p-4">
               <p className="mb-2 text-sm font-medium text-success-fg">
-                New secret generated. Save it now -- it will not be shown again.
+                {t('detail.credentials.newSecret')}
               </p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg">
@@ -800,7 +804,7 @@ export default function ClientDetailPage() {
                   onClick={() => navigator.clipboard.writeText(newSecret)}
                   className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
                 >
-                  Copy
+                  {t('common:actions.copy')}
                 </button>
               </div>
             </div>
@@ -812,8 +816,8 @@ export default function ClientDetailPage() {
             className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
           >
             {regenerateMutation.isPending
-              ? 'Regenerating...'
-              : 'Regenerate Secret'}
+              ? t('detail.credentials.regenerating')
+              : t('detail.credentials.regenerate')}
           </button>
         </div>
       )}
@@ -838,15 +842,15 @@ export default function ClientDetailPage() {
 
       {/* Client Scopes */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Client Scopes</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.scopes.title')}</h2>
 
         {/* Default Scopes */}
         <div>
           <h3 className="mb-2 text-sm font-medium text-muted">
-            Default Scopes
+            {t('detail.scopes.default')}
           </h3>
           <p className="mb-2 text-xs text-subtle">
-            Always included in token requests for this client.
+            {t('detail.scopes.defaultHint')}
           </p>
           {defaultScopes && defaultScopes.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -883,7 +887,7 @@ export default function ClientDetailPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-subtle">No default scopes assigned.</p>
+            <p className="text-sm text-subtle">{t('detail.scopes.noDefault')}</p>
           )}
         </div>
 
@@ -894,7 +898,7 @@ export default function ClientDetailPage() {
                 htmlFor="field-client-addDefaultScope"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                Add Default Scope
+                {t('detail.scopes.addDefault')}
               </label>
               <select
                 id="field-client-addDefaultScope"
@@ -902,7 +906,7 @@ export default function ClientDetailPage() {
                 onChange={(e) => setSelectedDefaultScope(e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="">Select a scope...</option>
+                <option value="">{t('detail.scopes.select')}</option>
                 {availableForDefault.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -923,7 +927,7 @@ export default function ClientDetailPage() {
               }
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              Assign
+              {t('detail.scopes.assign')}
             </button>
           </div>
         )}
@@ -931,10 +935,10 @@ export default function ClientDetailPage() {
         {/* Optional Scopes */}
         <div className="border-t border-line pt-4">
           <h3 className="mb-2 text-sm font-medium text-muted">
-            Optional Scopes
+            {t('detail.scopes.optional')}
           </h3>
           <p className="mb-2 text-xs text-subtle">
-            Included only when explicitly requested in the scope parameter.
+            {rich('detail.scopes.optionalHint', { param: <code>scope</code> })}
           </p>
           {optionalScopes && optionalScopes.length > 0 ? (
             <div className="flex flex-wrap gap-2">
@@ -971,7 +975,7 @@ export default function ClientDetailPage() {
               ))}
             </div>
           ) : (
-            <p className="text-sm text-subtle">No optional scopes assigned.</p>
+            <p className="text-sm text-subtle">{t('detail.scopes.noOptional')}</p>
           )}
         </div>
 
@@ -982,7 +986,7 @@ export default function ClientDetailPage() {
                 htmlFor="field-client-addOptionalScope"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                Add Optional Scope
+                {t('detail.scopes.addOptional')}
               </label>
               <select
                 id="field-client-addOptionalScope"
@@ -990,7 +994,7 @@ export default function ClientDetailPage() {
                 onChange={(e) => setSelectedOptionalScope(e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="">Select a scope...</option>
+                <option value="">{t('detail.scopes.select')}</option>
                 {availableForOptional.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.name}
@@ -1011,7 +1015,7 @@ export default function ClientDetailPage() {
               }
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              Assign
+              {t('detail.scopes.assign')}
             </button>
           </div>
         )}
@@ -1020,29 +1024,30 @@ export default function ClientDetailPage() {
       {/* Service Account (only when client_credentials grant) */}
       {hasClientCredentials && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Service Account</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('detail.serviceAccount.title')}</h2>
           <p className="text-sm text-muted">
-            This client supports client_credentials grant. A service account
-            user is linked to this client.
+            {rich('detail.serviceAccount.description', { grant: <code>client_credentials</code> })}
           </p>
           {serviceAccount ? (
             <div className="flex items-center gap-4">
               <div>
                 <p className="text-sm font-medium text-fg">
-                  {serviceAccount.username}
+                  <Ltr>{serviceAccount.username}</Ltr>
                 </p>
-                <p className="text-xs text-subtle">ID: {serviceAccount.id}</p>
+                <p className="text-xs text-subtle">
+                  {rich('detail.serviceAccount.id', { id: <Ltr>{serviceAccount.id}</Ltr> })}
+                </p>
               </div>
               <Link
                 to={`/console/realms/${name}/users/${serviceAccount.id}`}
                 className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover"
               >
-                Manage Roles
+                {t('detail.serviceAccount.manageRoles')}
               </Link>
             </div>
           ) : (
             <p className="text-sm text-subtle">
-              No service account user found.
+              {t('detail.serviceAccount.notFound')}
             </p>
           )}
         </div>
@@ -1050,8 +1055,9 @@ export default function ClientDetailPage() {
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Client"
-        message={`Are you sure you want to delete client "${client.clientId}"? This action is irreversible.`}
+        title={t('detail.deleteDialog.title')}
+        message={rich('detail.deleteDialog.message', { clientId: <Ltr>{client.clientId}</Ltr> })}
+
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

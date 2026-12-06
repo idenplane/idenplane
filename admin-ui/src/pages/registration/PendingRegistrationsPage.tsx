@@ -4,9 +4,13 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getPendingRegistrations, approveRegistration, rejectRegistration } from '../../api/registration';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 export default function PendingRegistrationsPage() {
   const canWrite = useCanWriteRealm();
+  const { t } = useT('registration');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
   const [rejectReason, setRejectReason] = useState('');
@@ -45,7 +49,7 @@ export default function PendingRegistrationsPage() {
   if (error) {
     return (
       <div className="bg-danger-soft border border-danger-soft rounded-lg p-4 text-danger-fg">
-        Failed to load pending registrations: {(error as Error).message}
+        {t('pending.loadFailed', { message: (error as Error).message })}
       </div>
     );
   }
@@ -56,9 +60,9 @@ export default function PendingRegistrationsPage() {
     <div>
       <div className="sm:flex sm:items-center sm:justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Pending Registrations</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('pending.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            {total} pending approval{total !== 1 ? 's' : ''}
+            {t('pending.count', { count: total })}
           </p>
         </div>
       </div>
@@ -68,8 +72,8 @@ export default function PendingRegistrationsPage() {
           <svg className="mx-auto h-12 w-12 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z" />
           </svg>
-          <h3 className="mt-2 text-sm font-medium text-fg">No pending registrations</h3>
-          <p className="mt-1 text-sm text-subtle">All caught up!</p>
+          <h3 className="mt-2 text-sm font-medium text-fg">{t('pending.empty')}</h3>
+          <p className="mt-1 text-sm text-subtle">{t('pending.emptyHint')}</p>
         </div>
       ) : (
         <div className="bg-surface shadow-sm rounded-lg border border-line overflow-hidden">
@@ -77,19 +81,19 @@ export default function PendingRegistrationsPage() {
             <thead className="bg-sunken">
               <tr>
                 <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
-                  Username
+                  {t('pending.col.username')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
-                  Email
+                  {t('pending.col.email')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
-                  Name
+                  {t('pending.col.name')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
-                  Registered
+                  {t('pending.col.registered')}
                 </th>
                 <th className="px-6 py-3 text-end text-xs font-medium text-subtle uppercase tracking-wider">
-                  Actions
+                  {t('pending.col.actions')}
                 </th>
               </tr>
             </thead>
@@ -100,7 +104,7 @@ export default function PendingRegistrationsPage() {
                     <div className="text-sm font-medium text-fg">{user.username}</div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm text-subtle">{user.email || '—'}</div>
+                    <div className="text-sm text-subtle">{user.email ? <Ltr>{user.email}</Ltr> : '—'}</div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-subtle">
@@ -109,7 +113,7 @@ export default function PendingRegistrationsPage() {
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-subtle">
-                      {new Date(user.createdAt).toLocaleDateString()}
+                      {format.date(user.createdAt)}
                     </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-end text-sm font-medium">
@@ -119,7 +123,7 @@ export default function PendingRegistrationsPage() {
                         disabled={approveMutation.isPending}
                         className="text-success hover:text-green-900 me-4 disabled:opacity-50"
                       >
-                        {approveMutation.isPending && approveMutation.variables === user.id ? 'Approving...' : 'Approve'}
+                        {approveMutation.isPending && approveMutation.variables === user.id ? t('pending.approving') : t('pending.approve')}
                       </button>
                     )}
                     {canWrite && (
@@ -128,7 +132,7 @@ export default function PendingRegistrationsPage() {
                         disabled={rejectMutation.isPending}
                         className="text-danger hover:text-danger-fg disabled:opacity-50"
                       >
-                        Reject
+                        {t('pending.reject')}
                       </button>
                     )}
                   </td>
@@ -143,23 +147,23 @@ export default function PendingRegistrationsPage() {
         open={pendingReject !== null}
         onClose={() => setPendingReject(null)}
         onConfirm={() => pendingReject && rejectMutation.mutate(pendingReject)}
-        title="Reject Registration"
+        title={t('pending.rejectTitle')}
         message={
           <div className="space-y-3">
-            <p>Are you sure you want to reject this registration? This action cannot be undone.</p>
+            <p>{t('pending.rejectMessage')}</p>
             <div>
-              <label className="block text-sm font-medium text-muted mb-1">Reason (optional)</label>
+              <label className="block text-sm font-medium text-muted mb-1">{t('pending.reason')}</label>
               <textarea
                 value={rejectReason}
                 onChange={(e) => setRejectReason(e.target.value)}
                 className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                 rows={3}
-                placeholder="Provide a reason for the rejection..."
+                placeholder={t('pending.reasonPlaceholder')}
               />
             </div>
           </div>
         }
-        confirmText={rejectMutation.isPending ? 'Rejecting...' : 'Reject'}
+        confirmText={rejectMutation.isPending ? t('pending.rejecting') : t('pending.reject')}
         confirmDisabled={rejectMutation.isPending}
       />
     </div>

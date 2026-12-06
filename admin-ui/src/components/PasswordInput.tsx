@@ -6,13 +6,19 @@ type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
 /** What the API returns in place of a stored secret (and accepts back as "keep"). */
 export const SECRET_PLACEHOLDER = '••••••';
 
+/**
+ * A password or secret field with a show/hide button. Secrets read left to
+ * right in every language, so the field is `dir="ltr"`, and the button sits at
+ * its end (the right) in Arabic too.
+ */
 export default function PasswordInput(props: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
   const { t } = useT('layout');
 
   return (
-    <div className="relative">
+    <div className="relative" dir="ltr">
       <input
+        dir="ltr"
         {...props}
         type={visible ? 'text' : 'password'}
         className={`${props.className ?? ''} pe-10`}

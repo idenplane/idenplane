@@ -636,7 +636,7 @@ export interface MagicLinkSettings {
 }
 
 export type NhiIdentityType =
-  'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
+  'IOT_DEVICE' | 'AI_AGENT' | 'SERVICE' | 'MACHINE_TO_MACHINE';
 export type NhiLifecycleStatus =
   'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
 /** The server's NhiCredentialType. Only API_KEY and CERTIFICATE authenticate. */

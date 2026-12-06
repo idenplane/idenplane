@@ -3,6 +3,7 @@
  * sends (`@simplewebauthn/server`'s PublicKeyCredential*OptionsJSON) and the
  * JSON responses it expects back. Only base64url conversion is needed.
  */
+import { translate } from '../i18n/core';
 
 type Json = Record<string, unknown>;
 
@@ -50,7 +51,7 @@ export async function createPasskey(options: Json): Promise<Json> {
     excludeCredentials: descriptors(options.excludeCredentials) ?? [],
   } as PublicKeyCredentialCreationOptions;
   const credential = (await navigator.credentials.create({ publicKey })) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was created');
+  if (!credential) throw new Error(translate('layout', 'passkey.noneCreated'));
   const response = credential.response as AuthenticatorAttestationResponse;
   return {
     id: credential.id,
@@ -75,7 +76,7 @@ export async function getPasskey(options: Json): Promise<Json> {
     allowCredentials: descriptors(options.allowCredentials),
   } as PublicKeyCredentialRequestOptions;
   const credential = (await navigator.credentials.get({ publicKey })) as PublicKeyCredential | null;
-  if (!credential) throw new Error('No passkey was used');
+  if (!credential) throw new Error(translate('layout', 'passkey.noneUsed'));
   const response = credential.response as AuthenticatorAssertionResponse;
   return {
     id: credential.id,

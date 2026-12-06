@@ -13,6 +13,7 @@ import {
 import ConfirmDialog from '../ConfirmDialog';
 import PasswordInput from '../PasswordInput';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useFormat, useT, type TranslationKey } from '../../i18n';
 
 type UserSecuritySectionProps = {
   realmName: string;
@@ -20,7 +21,16 @@ type UserSecuritySectionProps = {
   username: string;
 };
 
+const METHOD_LABELS: Record<string, TranslationKey<'users'>> = {
+  totp: 'security.methods.totp',
+  sms: 'security.methods.sms',
+  email: 'security.methods.email',
+  webauthn: 'security.methods.webauthn',
+};
+
 export default function UserSecuritySection({ realmName, userId, username }: UserSecuritySectionProps) {
+  const { t } = useT('users');
+  const format = useFormat();
   const canWrite = useCanWriteRealm(realmName);
   const queryClient = useQueryClient();
   const [showResetMfa, setShowResetMfa] = useState(false);
@@ -29,7 +39,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
   const [keepPasskeys, setKeepPasskeys] = useState(false);
   const [passkeyToRemove, setPasskeyToRemove] = useState<UserPasskey | null>(null);
   const [newPassword, setNewPassword] = useState('');
-  const [passwordMsg, setPasswordMsg] = useState('');
+  const [passwordResult, setPasswordResult] = useState<'success' | 'error' | null>(null);
 
   const { data: mfaStatus } = useQuery({
     queryKey: ['mfaStatus', realmName, userId],
@@ -52,10 +62,10 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
     mutationFn: () => resetPassword(realmName, userId, newPassword),
     onSuccess: () => {
       setNewPassword('');
-      setPasswordMsg('Password reset successfully.');
+      setPasswordResult('success');
     },
     onError: () => {
-      setPasswordMsg('Failed to reset password.');
+      setPasswordResult('error');
     },
   });
 
@@ -93,16 +103,10 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
 
   const methods = mfaStatus?.methods ?? [];
   const hasAnyFactor = !!mfaStatus?.enabled || passkeyCount > 0;
-  const METHOD_LABELS: Record<string, string> = {
-    totp: 'Authenticator app',
-    sms: 'Text message',
-    email: 'Email codes',
-    webauthn: 'Passkey / security key',
-  };
 
   function handleResetPassword(e: FormEvent) {
     e.preventDefault();
-    setPasswordMsg('');
+    setPasswordResult(null);
     resetPwMutation.mutate();
   }
 
@@ -110,10 +114,10 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
     <>
       {/* Set Password */}
       <form onSubmit={handleResetPassword} className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Set Password</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('password.title')}</h2>
 
         <div>
-          <label htmlFor="field-user-newPassword" className="mb-1.5 block text-sm font-medium text-muted">New Password</label>
+          <label htmlFor="field-user-newPassword" className="mb-1.5 block text-sm font-medium text-muted">{t('password.new')}</label>
           <PasswordInput
             id="field-user-newPassword"
             required
@@ -123,20 +127,20 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
           />
         </div>
 
-        {passwordMsg && (
+        {passwordResult && (
           <div
             className={`rounded-md p-3 text-sm ${
-              passwordMsg.includes('success')
+              passwordResult === 'success'
                 ? 'bg-success-soft text-success-fg'
                 : 'bg-danger-soft text-danger-fg'
             }`}
           >
-            {passwordMsg}
+            {passwordResult === 'success' ? t('password.success') : t('password.failed')}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">{t('readOnly')}</p>
         )}
         <div className="flex justify-end">
           <button
@@ -144,29 +148,29 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
             disabled={!canWrite || resetPwMutation.isPending}
             className="rounded-md bg-amber-600 px-4 py-2 text-sm font-medium text-white hover:bg-amber-700 disabled:opacity-50"
           >
-            {resetPwMutation.isPending ? 'Resetting...' : 'Reset Password'}
+            {resetPwMutation.isPending ? t('password.resetting') : t('password.reset')}
           </button>
         </div>
       </form>
 
       {/* Security - MFA Status */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Security</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('security.title')}</h2>
 
         <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">MFA Status</h3>
+          <h3 className="mb-2 text-sm font-medium text-muted">{t('security.mfaStatus')}</h3>
           <div className="flex flex-wrap items-center gap-3">
             {mfaStatus?.enabled ? (
               <>
                 <span className="inline-flex rounded-full bg-success-soft px-2.5 py-0.5 text-xs font-medium text-success-fg">
-                  Enabled
+                  {t('common:status.enabled')}
                 </span>
                 {methods.map((m) => (
                   <span
                     key={m}
                     className="inline-flex rounded-full bg-active px-2.5 py-0.5 text-xs font-medium text-muted"
                   >
-                    {METHOD_LABELS[m] ?? m}
+                    {METHOD_LABELS[m] ? t(METHOD_LABELS[m]) : m}
                   </span>
                 ))}
                 {canWrite && methods.includes('sms') && methods.length > 1 && (
@@ -175,7 +179,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
                     onClick={() => setShowResetSms(true)}
                     className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
                   >
-                    Remove phone
+                    {t('security.removePhone')}
                   </button>
                 )}
                 {canWrite && methods.includes('email') && methods.length > 1 && (
@@ -184,13 +188,13 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
                     onClick={() => setShowResetEmail(true)}
                     className="rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
                   >
-                    Turn off email codes
+                    {t('security.turnOffEmail')}
                   </button>
                 )}
               </>
             ) : (
               <span className="inline-flex rounded-full bg-warning-soft px-2.5 py-0.5 text-xs font-medium text-warning-fg">
-                Not configured
+                {t('security.notConfigured')}
               </span>
             )}
             {/* Shown for a passkey-only user too: a passkey registered by
@@ -204,38 +208,39 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
                 }}
                 className="rounded-md border border-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-danger-soft"
               >
-                Reset MFA
+                {t('security.resetMfa')}
               </button>
             )}
           </div>
         </div>
 
         <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">Passkeys</h3>
+          <h3 className="mb-2 text-sm font-medium text-muted">{t('security.passkeys')}</h3>
           {passkeyCount === 0 ? (
-            <p className="text-sm text-subtle">No passkeys registered.</p>
+            <p className="text-sm text-subtle">{t('security.noPasskeys')}</p>
           ) : (
             <ul className="divide-y divide-line rounded-md border border-line">
               {passkeys.map((p) => (
                 <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
                   <div className="min-w-0">
-                    <p className="truncate font-medium text-fg">{p.friendlyName || 'Passkey'}</p>
+                    <p className="truncate font-medium text-fg">{p.friendlyName || t('security.passkey')}</p>
                     <p className="text-xs text-subtle">
-                      Added {new Date(p.createdAt).toLocaleDateString()}
-                      {' · '}
                       {p.lastUsedAt
-                        ? `last used ${new Date(p.lastUsedAt).toLocaleDateString()}`
-                        : 'never used'}
+                        ? t('security.passkeyUsed', {
+                            added: format.date(p.createdAt),
+                            used: format.date(p.lastUsedAt),
+                          })
+                        : t('security.passkeyNeverUsed', { added: format.date(p.createdAt) })}
                     </p>
                   </div>
                   {canWrite && (
                     <button
                       type="button"
                       onClick={() => setPasskeyToRemove(p)}
-                      aria-label={`Remove passkey ${p.friendlyName || p.id}`}
+                      aria-label={t('security.removePasskeyLabel', { name: p.friendlyName || p.id })}
                       className="shrink-0 rounded-md border border-line px-3 py-1.5 text-sm font-medium text-muted hover:bg-active"
                     >
-                      Remove
+                      {t('common:actions.remove')}
                     </button>
                   )}
                 </li>
@@ -246,55 +251,55 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
 
         {resetMfaMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            MFA has been reset successfully.
+            {t('security.resetMfaSuccess')}
           </div>
         )}
         {resetMfaMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to reset MFA.
+            {t('security.resetMfaFailed')}
           </div>
         )}
         {resetSmsMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            The phone number has been removed.
+            {t('security.removePhoneSuccess')}
           </div>
         )}
         {resetSmsMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to remove the phone number.
+            {t('security.removePhoneFailed')}
           </div>
         )}
         {resetEmailMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Email codes have been turned off.
+            {t('security.turnOffEmailSuccess')}
           </div>
         )}
         {resetEmailMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to turn off email codes.
+            {t('security.turnOffEmailFailed')}
           </div>
         )}
         {removePasskeyMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            The passkey has been removed and the user signed out everywhere.
+            {t('security.removePasskeySuccess')}
           </div>
         )}
         {removePasskeyMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to remove the passkey.
+            {t('security.removePasskeyFailed')}
           </div>
         )}
       </div>
 
       <ConfirmDialog
         isOpen={showResetMfa}
-        title="Reset MFA"
+        title={t('security.resetMfa')}
         message={
           <span className="block space-y-3">
             <span className="block">
-              Reset MFA for user &quot;{username}&quot;? This removes every second factor
-              (authenticator app, phone and email codes), the recovery codes
-              {keepPasskeys ? '' : ' and every passkey'}, and signs the user out everywhere.
+              {keepPasskeys
+                ? t('security.confirmResetMfaKeepPasskeys', { username })
+                : t('security.confirmResetMfa', { username })}
             </span>
             {passkeyCount > 0 && (
               <label className="flex items-start gap-2">
@@ -304,12 +309,7 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
                   onChange={(e) => setKeepPasskeys(e.target.checked)}
                   className="mt-0.5"
                 />
-                <span>
-                  Keep the user&apos;s {passkeyCount} passkey{passkeyCount === 1 ? '' : 's'}. Only
-                  if you are sure they are the user&apos;s own: a passkey signs in without the
-                  password. If the user signs in with passkeys only, set a password before
-                  removing them.
-                </span>
+                <span>{t('security.keepPasskeys', { count: passkeyCount })}</span>
               </label>
             )}
           </span>
@@ -320,24 +320,27 @@ export default function UserSecuritySection({ realmName, userId, username }: Use
 
       <ConfirmDialog
         isOpen={showResetSms}
-        title="Remove phone"
-        message={`Remove the SMS phone number of user "${username}"? Their other second factors keep working.`}
+        title={t('security.removePhone')}
+        message={t('security.confirmRemovePhone', { username })}
         onConfirm={() => resetSmsMutation.mutate()}
         onCancel={() => setShowResetSms(false)}
       />
 
       <ConfirmDialog
         isOpen={showResetEmail}
-        title="Turn off email codes"
-        message={`Turn off email codes for user "${username}"? Their other second factors keep working, and the user is signed out everywhere.`}
+        title={t('security.turnOffEmail')}
+        message={t('security.confirmTurnOffEmail', { username })}
         onConfirm={() => resetEmailMutation.mutate()}
         onCancel={() => setShowResetEmail(false)}
       />
 
       <ConfirmDialog
         isOpen={!!passkeyToRemove}
-        title="Remove passkey"
-        message={`Remove the passkey "${passkeyToRemove?.friendlyName || 'Passkey'}" of user "${username}"? It stops working at once and the user is signed out everywhere.`}
+        title={t('security.removePasskey')}
+        message={t('security.confirmRemovePasskey', {
+          name: passkeyToRemove?.friendlyName || t('security.passkey'),
+          username,
+        })}
         onConfirm={() => {
           if (passkeyToRemove) removePasskeyMutation.mutate(passkeyToRemove.id);
         }}

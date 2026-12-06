@@ -10,11 +10,28 @@ import {
 } from '../../api/registration';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useT, type TranslationKey } from '../../i18n';
 
 const FIELD_TYPES = ['text', 'email', 'password', 'number', 'select', 'checkbox'] as const;
 
+const FIELD_TYPE_KEYS: Record<(typeof FIELD_TYPES)[number], TranslationKey<'registration'>> = {
+  text: 'fields.type.text',
+  email: 'fields.type.email',
+  password: 'fields.type.password',
+  number: 'fields.type.number',
+  select: 'fields.type.select',
+  checkbox: 'fields.type.checkbox',
+};
+
+/** The label of a field type; an unknown type is shown as stored. */
+function fieldTypeKey(type: string): TranslationKey<'registration'> | undefined {
+  return (FIELD_TYPE_KEYS as Record<string, TranslationKey<'registration'>>)[type];
+}
+
 export default function RegistrationFieldsPage() {
   const canWrite = useCanWriteRealm();
+  const { t } = useT('registration');
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
   const [showCreate, setShowCreate] = useState(false);
@@ -124,7 +141,7 @@ export default function RegistrationFieldsPage() {
   if (error) {
     return (
       <div className="bg-danger-soft border border-danger-soft rounded-lg p-4 text-danger-fg">
-        Failed to load registration fields: {(error as Error).message}
+        {t('fields.loadFailed', { message: (error as Error).message })}
       </div>
     );
   }
@@ -133,9 +150,9 @@ export default function RegistrationFieldsPage() {
     <div>
       <div className="sm:flex sm:items-center sm:justify-between mb-6">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Registration Fields</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('fields.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Configure custom fields to collect during self-registration
+            {t('fields.subtitle')}
           </p>
         </div>
         {canWrite && (
@@ -143,7 +160,7 @@ export default function RegistrationFieldsPage() {
             onClick={() => { resetForm(); setShowCreate(true); }}
             className="mt-4 sm:mt-0 px-4 py-2 bg-accent text-white rounded-md hover:bg-accent-hover"
           >
-            Add Field
+            {t('fields.add')}
           </button>
         )}
       </div>
@@ -151,44 +168,45 @@ export default function RegistrationFieldsPage() {
       {(showCreate || editingField) && (
         <div className="bg-surface shadow-sm rounded-lg border border-line p-6 mb-6">
           <h2 className="text-lg font-medium mb-4">
-            {editingField ? 'Edit Field' : 'Create Field'}
+            {editingField ? t('fields.editTitle') : t('fields.createTitle')}
           </h2>
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
-              <label className="block text-sm font-medium text-muted">Field Name</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.name')}</label>
               <input
                 type="text"
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
+                dir="ltr"
                 disabled={!!editingField}
                 className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent disabled:bg-sunken"
-                placeholder="e.g., company_name"
+                placeholder={t('fields.form.namePlaceholder')}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">Display Name</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.displayName')}</label>
               <input
                 type="text"
                 value={form.displayName}
                 onChange={(e) => setForm({ ...form, displayName: e.target.value })}
                 className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
-                placeholder="e.g., Company Name"
+                placeholder={t('fields.form.displayNamePlaceholder')}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">Type</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.type')}</label>
               <select
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value })}
                 className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
               >
-                {FIELD_TYPES.map((t) => (
-                  <option key={t} value={t}>{t}</option>
+                {FIELD_TYPES.map((type) => (
+                  <option key={type} value={type}>{t(FIELD_TYPE_KEYS[type])}</option>
                 ))}
               </select>
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">Placeholder</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.placeholder')}</label>
               <input
                 type="text"
                 value={form.placeholder}
@@ -197,7 +215,7 @@ export default function RegistrationFieldsPage() {
               />
             </div>
             <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-muted">Help Text</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.helpText')}</label>
               <input
                 type="text"
                 value={form.helpText}
@@ -207,28 +225,29 @@ export default function RegistrationFieldsPage() {
             </div>
             {form.type === 'select' && (
               <div className="md:col-span-2">
-                <label className="block text-sm font-medium text-muted">Options (comma-separated)</label>
+                <label className="block text-sm font-medium text-muted">{t('fields.form.options')}</label>
                 <input
                   type="text"
                   value={form.options}
                   onChange={(e) => setForm({ ...form, options: e.target.value })}
                   className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
-                  placeholder="Option A, Option B, Option C"
+                  placeholder={t('fields.form.optionsPlaceholder')}
                 />
               </div>
             )}
             <div>
-              <label className="block text-sm font-medium text-muted">Validation Pattern</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.validationPattern')}</label>
               <input
                 type="text"
                 value={form.validationPattern}
                 onChange={(e) => setForm({ ...form, validationPattern: e.target.value })}
+                dir="ltr"
                 className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
-                placeholder="e.g., ^[A-Za-z]+$"
+                placeholder={t('fields.form.validationPatternPlaceholder')}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">Default Value</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.defaultValue')}</label>
               <input
                 type="text"
                 value={form.defaultValue}
@@ -237,7 +256,7 @@ export default function RegistrationFieldsPage() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">Sort Order</label>
+              <label className="block text-sm font-medium text-muted">{t('fields.form.sortOrder')}</label>
               <input
                 type="number"
                 value={form.sortOrder}
@@ -253,7 +272,7 @@ export default function RegistrationFieldsPage() {
                   onChange={(e) => setForm({ ...form, required: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ms-2 text-sm text-muted">Required field</span>
+                <span className="ms-2 text-sm text-muted">{t('fields.form.required')}</span>
               </label>
             </div>
             <div className="flex items-center">
@@ -264,7 +283,7 @@ export default function RegistrationFieldsPage() {
                   onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ms-2 text-sm text-muted">Enabled</span>
+                <span className="ms-2 text-sm text-muted">{t('fields.form.enabled')}</span>
               </label>
             </div>
           </div>
@@ -273,14 +292,14 @@ export default function RegistrationFieldsPage() {
               onClick={() => { setShowCreate(false); setEditingField(null); resetForm(); }}
               className="px-4 py-2 border border-line-strong rounded-md text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               onClick={() => editingField ? updateMutation.mutate() : createMutation.mutate()}
               disabled={!canWrite || createMutation.isPending || updateMutation.isPending}
               className="px-4 py-2 bg-accent text-white rounded-md hover:bg-accent-hover disabled:opacity-50"
             >
-              {editingField ? 'Update' : 'Create'}
+              {editingField ? t('fields.update') : t('common:actions.create')}
             </button>
           </div>
         </div>
@@ -291,46 +310,50 @@ export default function RegistrationFieldsPage() {
           <svg className="mx-auto h-12 w-12 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2" />
           </svg>
-          <h3 className="mt-2 text-sm font-medium text-fg">No registration fields</h3>
-          <p className="mt-1 text-sm text-subtle">Get started by creating a custom field.</p>
+          <h3 className="mt-2 text-sm font-medium text-fg">{t('fields.empty')}</h3>
+          <p className="mt-1 text-sm text-subtle">{t('fields.emptyHint')}</p>
         </div>
       ) : fields && (
         <div className="bg-surface shadow-sm rounded-lg border border-line overflow-hidden">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Display</th>
-                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Type</th>
-                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Required</th>
-                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Enabled</th>
-                <th className="px-6 py-3 text-end text-xs font-medium text-subtle uppercase tracking-wider">Actions</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.name')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.display')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.type')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.required')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.enabled')}</th>
+                <th className="px-6 py-3 text-end text-xs font-medium text-subtle uppercase tracking-wider">{t('fields.col.actions')}</th>
               </tr>
             </thead>
             <tbody className="bg-surface divide-y divide-line">
               {fields.map((field) => (
                 <tr key={field.id} className="hover:bg-hover">
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <div className="text-sm font-medium text-fg">{field.name}</div>
+                    <div className="text-sm font-medium text-fg">
+                      <Ltr>{field.name}</Ltr>
+                    </div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     <div className="text-sm text-subtle">{field.displayName}</div>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
-                    <span className="text-sm text-subtle">{field.type}</span>
+                    <span className="text-sm text-subtle">
+                      {fieldTypeKey(field.type) ? t(fieldTypeKey(field.type)!) : field.type}
+                    </span>
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {field.required ? (
-                      <span className="text-sm text-danger">Yes</span>
+                      <span className="text-sm text-danger">{t('common:status.yes')}</span>
                     ) : (
-                      <span className="text-sm text-subtle">No</span>
+                      <span className="text-sm text-subtle">{t('common:status.no')}</span>
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap">
                     {field.enabled ? (
-                      <span className="text-sm text-success">Yes</span>
+                      <span className="text-sm text-success">{t('common:status.yes')}</span>
                     ) : (
-                      <span className="text-sm text-subtle">No</span>
+                      <span className="text-sm text-subtle">{t('common:status.no')}</span>
                     )}
                   </td>
                   <td className="px-6 py-4 whitespace-nowrap text-end text-sm font-medium">
@@ -339,7 +362,7 @@ export default function RegistrationFieldsPage() {
                         onClick={() => startEdit(field)}
                         className="text-accent hover:text-accent me-4"
                       >
-                        Edit
+                        {t('common:actions.edit')}
                       </button>
                     )}
                     {canWrite && (
@@ -347,7 +370,7 @@ export default function RegistrationFieldsPage() {
                         onClick={() => setDeleteFieldId(field.id)}
                         className="text-danger hover:text-danger-fg"
                       >
-                        Delete
+                        {t('common:actions.delete')}
                       </button>
                     )}
                   </td>
@@ -362,9 +385,9 @@ export default function RegistrationFieldsPage() {
         open={deleteFieldId !== null}
         onClose={() => setDeleteFieldId(null)}
         onConfirm={() => deleteFieldId && deleteMutation.mutate(deleteFieldId)}
-        title="Delete Field"
-        message="Are you sure you want to delete this registration field? This action cannot be undone."
-        confirmText={deleteMutation.isPending ? 'Deleting...' : 'Delete'}
+        title={t('fields.deleteTitle')}
+        message={t('fields.deleteMessage')}
+        confirmText={deleteMutation.isPending ? t('fields.deleting') : t('common:actions.delete')}
         confirmDisabled={deleteMutation.isPending}
       />
     </div>

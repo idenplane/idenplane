@@ -10,7 +10,8 @@ import type {
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'BOT' | 'MACHINE_TO_MACHINE';
+/** The server's NhiIdentityType (prisma/schema.prisma). */
+export type NhiIdentityType = 'IOT_DEVICE' | 'AI_AGENT' | 'SERVICE' | 'MACHINE_TO_MACHINE';
 export type NhiLifecycleStatus = 'PROVISIONING' | 'ACTIVE' | 'SUSPENDED' | 'DECOMMISSIONED';
 /** The server's NhiCredentialType. MTLS is a legacy alias of CERTIFICATE. */
 export type NhiCredentialType = 'API_KEY' | 'CERTIFICATE' | 'JWT' | 'OAUTH' | 'MTLS';

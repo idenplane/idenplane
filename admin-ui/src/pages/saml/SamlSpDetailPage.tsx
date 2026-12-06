@@ -7,7 +7,9 @@ import {
   deleteSamlSp,
 } from '../../api/samlServiceProviders';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { Ltr } from '../../components/ui';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import SamlSpAttributes from './SamlSpAttributes';
 import SamlSpMetadataImport from './SamlSpMetadataImport';
@@ -24,6 +26,7 @@ import {
 } from './samlSpForm';
 
 export default function SamlSpDetailPage() {
+  const { t } = useT('saml');
   const canWrite = useCanWriteRealm();
   const { name, id } = useParams<{ name: string; id: string }>();
   const navigate = useNavigate();
@@ -83,11 +86,11 @@ export default function SamlSpDetailPage() {
     setForm((f) => ({ ...f, [field]: value }));
 
   if (isLoading) {
-    return <div className="text-subtle">Loading service provider...</div>;
+    return <div className="text-subtle">{t('detail.loading')}</div>;
   }
 
   if (!sp) {
-    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">SAML service provider not found.</div>;
+    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">{t('detail.notFound')}</div>;
   }
 
   return (
@@ -95,14 +98,14 @@ export default function SamlSpDetailPage() {
       <div className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold text-fg">{sp.name}</h1>
-          <p className="mt-1 text-sm text-subtle">{sp.entityId}</p>
+          <p className="mt-1 text-sm text-subtle"><Ltr>{sp.entityId}</Ltr></p>
         </div>
         {canWrite && (
           <button
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
-            Delete
+            {t('common:actions.delete')}
           </button>
         )}
       </div>
@@ -111,7 +114,7 @@ export default function SamlSpDetailPage() {
         {/* General */}
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-lg font-semibold text-fg">General</h2>
+            <h2 className="text-lg font-semibold text-fg">{t('form.general')}</h2>
             {canWrite && (
               <button
                 type="button"
@@ -119,7 +122,7 @@ export default function SamlSpDetailPage() {
                 aria-expanded={showImport}
                 className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
               >
-                Update from metadata
+                {t('detail.updateFromMetadata')}
               </button>
             )}
           </div>
@@ -128,7 +131,7 @@ export default function SamlSpDetailPage() {
             <div className="rounded-md border border-line bg-sunken/40 p-4">
               <SamlSpMetadataImport
                 realmName={name!}
-                title="Update from SP metadata"
+                title={t('detail.updateFromSpMetadata')}
                 onImport={(fields) => setForm((f) => applySpMetadata(f, fields))}
               />
             </div>
@@ -136,7 +139,7 @@ export default function SamlSpDetailPage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-saml-name" className="mb-1.5 block text-sm font-medium text-muted">Name *</label>
+              <label htmlFor="field-saml-name" className="mb-1.5 block text-sm font-medium text-muted">{t('form.name')}</label>
               <input
                 id="field-saml-name"
                 type="text"
@@ -155,16 +158,17 @@ export default function SamlSpDetailPage() {
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
               <label htmlFor="enabled" className="text-sm font-medium text-muted">
-                Enabled
+                {t('common:status.enabled')}
               </label>
             </div>
           </div>
 
           <div>
-            <label htmlFor="field-saml-entityId" className="mb-1.5 block text-sm font-medium text-muted">Entity ID *</label>
+            <label htmlFor="field-saml-entityId" className="mb-1.5 block text-sm font-medium text-muted">{t('form.entityId')}</label>
             <input
               id="field-saml-entityId"
               type="text"
+              dir="ltr"
               required
               value={form.entityId}
               onChange={(e) => set('entityId', e.target.value)}
@@ -179,17 +183,17 @@ export default function SamlSpDetailPage() {
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            SAML service provider updated successfully.
+            {t('detail.updated')}
           </div>
         )}
         {updateMutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(updateMutation.error, 'Failed to update SAML service provider.')}
+            {getErrorMessage(updateMutation.error, t('detail.updateFailed'))}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -197,15 +201,15 @@ export default function SamlSpDetailPage() {
             disabled={!canWrite || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete SAML Service Provider"
-        message={`Are you sure you want to delete SAML service provider "${sp.name}"?`}
+        title={t('detail.deleteTitle')}
+        message={t('detail.deleteMessage', { name: sp.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

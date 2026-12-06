@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Alert, Button } from '../ui';
 import PasswordInput from '../PasswordInput';
+import { useT } from '../../i18n';
 
 interface ImportPassphraseDialogProps {
   open: boolean;
@@ -22,6 +23,7 @@ export default function ImportPassphraseDialog({
   onSubmit,
   onCancel,
 }: ImportPassphraseDialogProps) {
+  const { t } = useT('realms');
   const [passphrase, setPassphrase] = useState('');
   useEffect(() => {
     if (open) document.getElementById('import-passphrase')?.focus();
@@ -51,15 +53,14 @@ export default function ImportPassphraseDialog({
         className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-lift"
       >
         <h3 id="import-passphrase-title" className="text-lg font-semibold text-fg">
-          Encrypted user credentials
+          {t('importPassphrase.title')}
         </h3>
         <p className="mt-2 text-sm text-muted">
-          This file holds the users&apos; password hashes and authenticator apps, encrypted with the
-          passphrase chosen at export. Enter it to import them.
+          {t('importPassphrase.description')}
         </p>
         <div className="mt-4">
           <label htmlFor="import-passphrase" className="mb-1 block text-sm font-medium text-fg">
-            Passphrase
+            {t('importPassphrase.label')}
           </label>
           <PasswordInput
             id="import-passphrase"
@@ -76,10 +77,10 @@ export default function ImportPassphraseDialog({
         )}
         <div className="mt-6 flex justify-end gap-3">
           <Button type="button" variant="secondary" onClick={cancel}>
-            Cancel
+            {t('common:actions.cancel')}
           </Button>
           <Button type="submit" disabled={busy || !passphrase}>
-            {busy ? 'Importing…' : 'Import'}
+            {busy ? t('importPassphrase.importing') : t('importPassphrase.submit')}
           </Button>
         </div>
       </form>

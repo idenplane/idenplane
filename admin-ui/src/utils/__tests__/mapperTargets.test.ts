@@ -5,7 +5,11 @@ import {
   configWithoutTargets,
   describeTargets,
   mapperTargetsOf,
+  type ScopeKey,
 } from '../mapperTargets';
+import { translate } from '../../i18n';
+
+const t = (key: ScopeKey) => translate('client-scopes', key);
 
 describe('mapperTargets', () => {
   it('reads the switches as strings or booleans', () => {
@@ -62,9 +66,9 @@ describe('mapperTargets', () => {
   });
 
   it('describes the targets for the mapper list', () => {
-    expect(describeTargets({ access: true, id: true, userinfo: true })).toBe(
+    expect(describeTargets({ access: true, id: true, userinfo: true }, t)).toBe(
       'Access, ID, UserInfo',
     );
-    expect(describeTargets({ access: false, id: false, userinfo: false })).toBe('None');
+    expect(describeTargets({ access: false, id: false, userinfo: false }, t)).toBe('None');
   });
 });

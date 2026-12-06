@@ -3,11 +3,13 @@ import { useParams, useNavigate } from 'react-router';
 import { getNhiIdentities } from '../../api/nhi';
 import type { NhiIdentityType, NhiLifecycleStatus } from '../../types';
 import { CanWrite } from '../../components/PermissionGate';
+import { useFormat, useT } from '../../i18n';
+import { identityTypeBadgeKeys, lifecycleStatusKeys } from './labels';
 
 const identityTypeColors: Record<NhiIdentityType, string> = {
   IOT_DEVICE: 'bg-info-soft text-info-fg',
   AI_AGENT: 'bg-purple-100 text-purple-700',
-  BOT: 'bg-warning-soft text-warning-fg',
+  SERVICE: 'bg-warning-soft text-warning-fg',
   MACHINE_TO_MACHINE: 'bg-success-soft text-success-fg',
 };
 
@@ -21,6 +23,8 @@ const statusColors: Record<NhiLifecycleStatus, string> = {
 export default function NhiListPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('nhi');
+  const format = useFormat();
 
   const { data: identities, isLoading, error } = useQuery({
     queryKey: ['nhi-identities', name],
@@ -31,7 +35,7 @@ export default function NhiListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading non-human identities...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -39,7 +43,7 @@ export default function NhiListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Failed to load non-human identities.
+        {t('list.loadFailed')}
       </div>
     );
   }
@@ -48,9 +52,9 @@ export default function NhiListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Non-Human Identities</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Manage machine identities in <span className="font-medium">{name}</span>
+            {rich('list.subtitle', { realm: <span className="font-medium">{name}</span> })}
           </p>
         </div>
         <CanWrite>
@@ -58,32 +62,32 @@ export default function NhiListPage() {
             onClick={() => navigate(`/console/realms/${name}/nhi/new`)}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Identity
+            {t('list.create')}
           </button>
         </CanWrite>
       </div>
 
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-        <table className="min-w-full divide-y divide-line" aria-label="Non-Human Identities">
+        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
           <thead className="bg-sunken">
             <tr>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+                {t('list.col.name')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Type
+                {t('list.col.type')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Status
+                {t('list.col.status')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Enabled
+                {t('list.col.enabled')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Certificate
+                {t('list.col.certificate')}
               </th>
               <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+                {t('list.col.created')}
               </th>
             </tr>
           </thead>
@@ -101,7 +105,7 @@ export default function NhiListPage() {
                   }}
                   tabIndex={0}
                   role="button"
-                  aria-label={`View identity ${identity.name}`}
+                  aria-label={t('list.viewIdentity', { name: identity.name })}
                   className="cursor-pointer hover:bg-hover focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent"
                 >
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
@@ -113,7 +117,7 @@ export default function NhiListPage() {
                         identityTypeColors[identity.identityType]
                       }`}
                     >
-                      {identity.identityType.replace(/_/g, ' ')}
+                      {t(identityTypeBadgeKeys[identity.identityType])}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -122,7 +126,7 @@ export default function NhiListPage() {
                         statusColors[identity.lifecycleStatus]
                       }`}
                     >
-                      {identity.lifecycleStatus}
+                      {t(lifecycleStatusKeys[identity.lifecycleStatus])}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -133,25 +137,25 @@ export default function NhiListPage() {
                           : 'bg-sunken text-muted'
                       }`}
                     >
-                      {identity.enabled ? 'Yes' : 'No'}
+                      {identity.enabled ? t('common:status.yes') : t('common:status.no')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {identity.certificateFingerprint ? (
-                      <span className="text-success">Active</span>
+                      <span className="text-success">{t('list.certificateActive')}</span>
                     ) : (
-                      <span className="text-subtle">None</span>
+                      <span className="text-subtle">{t('common:status.none')}</span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(identity.createdAt).toLocaleDateString()}
+                    {format.date(identity.createdAt)}
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
                 <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
-                  No non-human identities found in this realm.
+                  {t('list.empty')}
                 </td>
               </tr>
             )}

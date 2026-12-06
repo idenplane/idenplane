@@ -2,8 +2,8 @@ import { useState, type FormEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { Realm } from '../../types';
 import { updateRealm } from '../../api/realms';
-import { formatDuration } from '../../utils/formatDuration';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, useFormat } from '../../i18n';
 
 type EventSettingsFormProps = {
   realm: Realm;
@@ -21,6 +21,8 @@ function seedFromRealm(realm: Realm) {
 }
 
 export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
+  const { t } = useT('realms');
+  const format = useFormat();
   const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
 
@@ -58,10 +60,8 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
   return (
     <form onSubmit={handleSubmit} className="space-y-8 rounded-lg border border-line bg-surface p-6 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold text-fg">Event Configuration</h2>
-        <p className="mt-1 text-sm text-subtle">
-          Control whether login and admin events are recorded for this realm.
-        </p>
+        <h2 className="text-lg font-semibold text-fg">{t('events.title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('events.description')}</p>
       </div>
 
       <div className="space-y-6">
@@ -74,11 +74,11 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="eventsEnabled" className="text-sm font-medium text-muted">
-            Enable login events
+            {t('events.loginEvents')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Records login, logout, token refresh, and authentication error events.
+          {t('events.loginEventsHint')}
         </p>
 
         <div className="flex items-center gap-2">
@@ -90,16 +90,16 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="adminEventsEnabled" className="text-sm font-medium text-muted">
-            Enable admin events
+            {t('events.adminEvents')}
           </label>
         </div>
         <p className="ms-6 -mt-4 text-xs text-subtle">
-          Records create, update, and delete operations performed through the admin API.
+          {t('events.adminEventsHint')}
         </p>
 
         <div>
           <label className="mb-1.5 block text-sm font-medium text-muted">
-            Events Expiration (seconds)
+            {t('events.expiration')}
           </label>
           <div className="flex items-center gap-3">
             <input
@@ -111,13 +111,13 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
               }
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <span className="text-sm text-subtle">seconds</span>
+            <span className="text-sm text-subtle">{t('events.seconds')}</span>
             <span className="rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-muted">
-              {formatDuration(form.eventsExpiration)}
+              {format.duration(form.eventsExpiration)}
             </span>
           </div>
           <p className="mt-1 text-xs text-subtle">
-            How long events are kept before automatic cleanup. Default: 7 days (604800s).
+            {t('events.expirationHint')}
           </p>
         </div>
       </div>
@@ -125,25 +125,23 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
       {/* Event Retention */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Event Retention</h2>
-          <p className="mt-1 text-sm text-subtle">
-            How many days event records are retained in the database before being purged.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('events.retention.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('events.retention.description')}</p>
         </div>
         <div className="grid grid-cols-1 gap-6 sm:grid-cols-2">
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-muted">Login event retention (days)</label>
+            <label className="mb-1.5 block text-sm font-medium text-muted">{t('events.retention.login')}</label>
             <input type="number" min={1} value={form.loginEventRetentionDays}
               onChange={(e) => setForm({ ...form, loginEventRetentionDays: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-            <p className="mt-1 text-xs text-subtle">Days to keep login/auth event records. Default: 30.</p>
+            <p className="mt-1 text-xs text-subtle">{t('events.retention.loginHint')}</p>
           </div>
           <div>
-            <label className="mb-1.5 block text-sm font-medium text-muted">Admin event retention (days)</label>
+            <label className="mb-1.5 block text-sm font-medium text-muted">{t('events.retention.admin')}</label>
             <input type="number" min={1} value={form.adminEventRetentionDays}
               onChange={(e) => setForm({ ...form, adminEventRetentionDays: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
-            <p className="mt-1 text-xs text-subtle">Days to keep admin audit event records. Default: 90.</p>
+            <p className="mt-1 text-xs text-subtle">{t('events.retention.adminHint')}</p>
           </div>
         </div>
       </div>
@@ -151,35 +149,33 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
       {/* User Lifecycle */}
       <div className="space-y-6 border-t border-line pt-6">
         <div>
-          <h2 className="text-lg font-semibold text-fg">User Lifecycle</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Configure how long deleted user accounts are retained before permanent removal.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('events.lifecycle.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('events.lifecycle.description')}</p>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium text-muted">Deletion grace period (days)</label>
+          <label className="mb-1.5 block text-sm font-medium text-muted">{t('events.lifecycle.gracePeriod')}</label>
           <input type="number" min={0} value={form.deletionGracePeriodDays}
             onChange={(e) => setForm({ ...form, deletionGracePeriodDays: Number(e.target.value) })}
             className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none" />
           <p className="mt-1 text-xs text-subtle">
-            Days before a soft-deleted account is permanently purged. Set to 0 to disable soft-deletion. Default: 14.
+            {t('events.lifecycle.gracePeriodHint')}
           </p>
         </div>
       </div>
 
       {updateMutation.isSuccess && (
         <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          Event settings updated successfully.
+          {t('events.saved')}
         </div>
       )}
       {updateMutation.isError && (
         <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          Failed to update event settings.
+          {t('events.saveFailed')}
         </div>
       )}
 
       {!canManageServer && (
-        <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+        <p className="text-xs text-subtle">{t('readOnly')}</p>
       )}
       <div className="flex justify-end border-t border-line pt-4">
         <button
@@ -187,7 +183,7 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
           disabled={!canManageServer || updateMutation.isPending}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
         >
-          {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+          {updateMutation.isPending ? t('saving') : t('common:actions.saveChanges')}
         </button>
       </div>
     </form>

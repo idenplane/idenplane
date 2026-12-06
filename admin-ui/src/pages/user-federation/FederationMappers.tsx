@@ -8,6 +8,8 @@ import {
 import ConfirmDialog from '../../components/ConfirmDialog';
 import type { UserFederationMapper } from '../../types';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { useT, type Translator } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 const ATTRIBUTE = 'user-attribute-ldap-mapper';
 const GROUP = 'group-ldap-mapper';
@@ -30,13 +32,16 @@ const emptyForm = {
   nestedGroups: '',
 };
 
-function describeMapper(m: UserFederationMapper): string {
+function describeMapper(m: UserFederationMapper, t: Translator<'user-federation'>['t']): string {
   if (m.mapperType === GROUP) {
     const c = m.config ?? {};
     const strategy = c['retrieveStrategy'] === 'memberOf' ? 'memberOf' : m.ldapAttribute || 'member';
-    return `${String(c['groupsDn'] ?? '')} (${strategy}${c['nestedGroups'] === true ? ', nested' : ''})`;
+    const dn = String(c['groupsDn'] ?? '');
+    return c['nestedGroups'] === true
+      ? t('mappers.groupMappingNested', { dn, strategy })
+      : t('mappers.groupMapping', { dn, strategy });
   }
-  return `${m.ldapAttribute} → ${m.userAttribute}`;
+  return t('mappers.attributeMapping', { from: m.ldapAttribute, to: m.userAttribute });
 }
 
 /** The provider's LDAP mappers: listed, added and deleted. */
@@ -51,6 +56,7 @@ export default function FederationMappers({
   mappers: UserFederationMapper[];
   canWrite: boolean;
 }) {
+  const { t } = useT('user-federation');
   const queryClient = useQueryClient();
   const [adding, setAdding] = useState(false);
   const [form, setForm] = useState(emptyForm);
@@ -72,7 +78,7 @@ export default function FederationMappers({
       void refresh();
     },
     onError: (err: unknown) =>
-      setError(getErrorMessage(err, 'Failed to add the mapper.')),
+      setError(getErrorMessage(err, t('mappers.addFailed'))),
   });
 
   const deleteMutation = useMutation({
@@ -84,7 +90,7 @@ export default function FederationMappers({
     },
     onError: (err: unknown) => {
       setToDelete(null);
-      setError(getErrorMessage(err, 'Failed to delete the mapper.'));
+      setError(getErrorMessage(err, t('mappers.deleteFailed')));
     },
   });
 
@@ -126,9 +132,9 @@ export default function FederationMappers({
     <section className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm" aria-labelledby="mappers-heading">
       <div className="flex items-center justify-between">
         <div>
-          <h2 id="mappers-heading" className="text-lg font-semibold text-fg">Mappers</h2>
+          <h2 id="mappers-heading" className="text-lg font-semibold text-fg">{t('mappers.title')}</h2>
           <p className="mt-1 text-xs text-subtle">
-            What a sync and a first sign-in copy from LDAP: attributes to user fields or custom attributes, and LDAP groups to realm groups.
+            {t('mappers.description')}
           </p>
         </div>
         {canWrite && !adding && (
@@ -137,7 +143,7 @@ export default function FederationMappers({
             onClick={() => setAdding(true)}
             className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
           >
-            Add Mapper
+            {t('mappers.add')}
           </button>
         )}
       </div>
@@ -147,14 +153,14 @@ export default function FederationMappers({
       )}
 
       {mappers.length === 0 ? (
-        <p className="text-sm text-subtle">No mappers: a sync imports usernames only.</p>
+        <p className="text-sm text-subtle">{t('mappers.empty')}</p>
       ) : (
         <table className="w-full text-sm">
           <thead>
             <tr className="text-start text-xs uppercase text-subtle">
-              <th className="py-2 font-medium">Name</th>
-              <th className="py-2 font-medium">Type</th>
-              <th className="py-2 font-medium">Mapping</th>
+              <th className="py-2 font-medium">{t('mappers.col.name')}</th>
+              <th className="py-2 font-medium">{t('mappers.col.type')}</th>
+              <th className="py-2 font-medium">{t('mappers.col.mapping')}</th>
               <th className="py-2" />
             </tr>
           </thead>
@@ -162,17 +168,19 @@ export default function FederationMappers({
             {mappers.map((m) => (
               <tr key={m.id} className="border-t border-line">
                 <td className="py-2 text-fg">{m.name}</td>
-                <td className="py-2 text-muted">{m.mapperType === GROUP ? 'Groups' : 'Attribute'}</td>
-                <td className="py-2 font-mono text-xs text-muted">{describeMapper(m)}</td>
+                <td className="py-2 text-muted">{m.mapperType === GROUP ? t('mappers.type.groups') : t('mappers.type.attribute')}</td>
+                <td className="py-2 text-xs text-muted">
+                  <Ltr className="font-mono">{describeMapper(m, t)}</Ltr>
+                </td>
                 <td className="py-2 text-end">
                   {canWrite && (
                     <button
                       type="button"
                       onClick={() => setToDelete(m)}
-                      aria-label={`Delete mapper ${m.name}`}
+                      aria-label={t('mappers.deleteLabel', { name: m.name })}
                       className="text-xs font-medium text-danger-fg hover:underline"
                     >
-                      Delete
+                      {t('common:actions.delete')}
                     </button>
                   )}
                 </td>
@@ -183,17 +191,17 @@ export default function FederationMappers({
       )}
 
       {adding && (
-        <form onSubmit={handleSubmit} className="space-y-4 border-t border-line pt-4" aria-label="Add mapper">
+        <form onSubmit={handleSubmit} className="space-y-4 border-t border-line pt-4" aria-label={t('mappers.addFormLabel')}>
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-mapper-name" className={labelClass}>Mapper Name *</label>
+              <label htmlFor="field-mapper-name" className={labelClass}>{t('mappers.form.name')}</label>
               <input id="field-mapper-name" required value={form.name} onChange={(e) => set('name', e.target.value)} className={inputClass} />
             </div>
             <div>
-              <label htmlFor="field-mapper-type" className={labelClass}>Type</label>
+              <label htmlFor="field-mapper-type" className={labelClass}>{t('mappers.col.type')}</label>
               <select id="field-mapper-type" value={form.mapperType} onChange={(e) => set('mapperType', e.target.value)} className={inputClass}>
-                <option value={ATTRIBUTE}>Attribute</option>
-                <option value={GROUP}>Groups</option>
+                <option value={ATTRIBUTE}>{t('mappers.type.attribute')}</option>
+                <option value={GROUP}>{t('mappers.type.groups')}</option>
               </select>
             </div>
           </div>
@@ -201,51 +209,51 @@ export default function FederationMappers({
           {form.mapperType === ATTRIBUTE ? (
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label htmlFor="field-mapper-ldapAttribute" className={labelClass}>LDAP Attribute *</label>
-                <input id="field-mapper-ldapAttribute" required value={form.ldapAttribute} onChange={(e) => set('ldapAttribute', e.target.value)} placeholder="departmentNumber" className={inputClass} />
+                <label htmlFor="field-mapper-ldapAttribute" className={labelClass}>{t('mappers.form.ldapAttribute')}</label>
+                <input id="field-mapper-ldapAttribute" required value={form.ldapAttribute} onChange={(e) => set('ldapAttribute', e.target.value)} placeholder={t('mappers.form.ldapAttributePlaceholder')} dir="ltr" className={inputClass} />
               </div>
               <div>
-                <label htmlFor="field-mapper-userAttribute" className={labelClass}>User Attribute *</label>
-                <input id="field-mapper-userAttribute" required value={form.userAttribute} onChange={(e) => set('userAttribute', e.target.value)} placeholder="email, firstName, lastName or a custom attribute" className={inputClass} />
+                <label htmlFor="field-mapper-userAttribute" className={labelClass}>{t('mappers.form.userAttribute')}</label>
+                <input id="field-mapper-userAttribute" required value={form.userAttribute} onChange={(e) => set('userAttribute', e.target.value)} placeholder={t('mappers.form.userAttributePlaceholder')} dir="ltr" className={inputClass} />
               </div>
             </div>
           ) : (
             <>
               <div>
-                <label htmlFor="field-mapper-groupsDn" className={labelClass}>Groups DN *</label>
-                <input id="field-mapper-groupsDn" required value={form.groupsDn} onChange={(e) => set('groupsDn', e.target.value)} placeholder="ou=groups,dc=example,dc=org" className={inputClass} />
+                <label htmlFor="field-mapper-groupsDn" className={labelClass}>{t('mappers.form.groupsDn')}</label>
+                <input id="field-mapper-groupsDn" required value={form.groupsDn} onChange={(e) => set('groupsDn', e.target.value)} placeholder="ou=groups,dc=example,dc=org" dir="ltr" className={inputClass} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="field-mapper-groupObjectClass" className={labelClass}>Group Object Class</label>
-                  <input id="field-mapper-groupObjectClass" value={form.groupObjectClass} onChange={(e) => set('groupObjectClass', e.target.value)} className={inputClass} />
+                  <label htmlFor="field-mapper-groupObjectClass" className={labelClass}>{t('mappers.form.groupObjectClass')}</label>
+                  <input id="field-mapper-groupObjectClass" value={form.groupObjectClass} onChange={(e) => set('groupObjectClass', e.target.value)} dir="ltr" className={inputClass} />
                 </div>
                 <div>
-                  <label htmlFor="field-mapper-groupNameLdapAttr" className={labelClass}>Group Name Attribute</label>
-                  <input id="field-mapper-groupNameLdapAttr" value={form.groupNameLdapAttr} onChange={(e) => set('groupNameLdapAttr', e.target.value)} className={inputClass} />
+                  <label htmlFor="field-mapper-groupNameLdapAttr" className={labelClass}>{t('mappers.form.groupNameAttribute')}</label>
+                  <input id="field-mapper-groupNameLdapAttr" value={form.groupNameLdapAttr} onChange={(e) => set('groupNameLdapAttr', e.target.value)} dir="ltr" className={inputClass} />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div>
-                  <label htmlFor="field-mapper-retrieveStrategy" className={labelClass}>Memberships From</label>
+                  <label htmlFor="field-mapper-retrieveStrategy" className={labelClass}>{t('mappers.form.membershipsFrom')}</label>
                   <select id="field-mapper-retrieveStrategy" value={form.retrieveStrategy} onChange={(e) => set('retrieveStrategy', e.target.value)} className={inputClass}>
-                    <option value="member">The groups&apos; member attribute</option>
-                    <option value="memberOf">The users&apos; memberOf attribute</option>
+                    <option value="member">{t('mappers.form.membershipsFromMember')}</option>
+                    <option value="memberOf">{t('mappers.form.membershipsFromMemberOf')}</option>
                   </select>
                 </div>
                 {form.retrieveStrategy === 'member' && (
                   <div>
-                    <label htmlFor="field-mapper-membershipAttr" className={labelClass}>Membership Attribute</label>
-                    <input id="field-mapper-membershipAttr" value={form.ldapAttribute} onChange={(e) => set('ldapAttribute', e.target.value)} placeholder="member" className={inputClass} />
+                    <label htmlFor="field-mapper-membershipAttr" className={labelClass}>{t('mappers.form.membershipAttribute')}</label>
+                    <input id="field-mapper-membershipAttr" value={form.ldapAttribute} onChange={(e) => set('ldapAttribute', e.target.value)} placeholder={t('mappers.form.membershipAttributePlaceholder')} dir="ltr" className={inputClass} />
                   </div>
                 )}
               </div>
               {form.retrieveStrategy === 'member' && (
                 <div>
-                  <label htmlFor="field-mapper-membershipAttrType" className={labelClass}>Membership Values Are</label>
+                  <label htmlFor="field-mapper-membershipAttrType" className={labelClass}>{t('mappers.form.membershipValues')}</label>
                   <select id="field-mapper-membershipAttrType" value={form.membershipAttrType} onChange={(e) => set('membershipAttrType', e.target.value)} className={inputClass}>
-                    <option value="DN">User DNs (member, uniqueMember)</option>
-                    <option value="UID">Usernames (memberUid)</option>
+                    <option value="DN">{t('mappers.form.membershipValuesDn')}</option>
+                    <option value="UID">{t('mappers.form.membershipValuesUid')}</option>
                   </select>
                 </div>
               )}
@@ -259,8 +267,7 @@ export default function FederationMappers({
                     className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                   />
                   <label htmlFor="field-mapper-nestedGroups" className="text-sm text-muted">
-                    Nested groups: a member of a group inside another group is a member of both
-                    (LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, up to 20 levels elsewhere)
+                    {t('mappers.form.nestedGroups')}
                   </label>
                 </div>
               )}
@@ -276,14 +283,14 @@ export default function FederationMappers({
               }}
               className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={createMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {createMutation.isPending ? 'Adding...' : 'Add'}
+              {createMutation.isPending ? t('mappers.adding') : t('common:actions.add')}
             </button>
           </div>
         </form>
@@ -291,8 +298,8 @@ export default function FederationMappers({
 
       <ConfirmDialog
         isOpen={toDelete !== null}
-        title="Delete Mapper"
-        message={`Delete mapper "${toDelete?.name ?? ''}"? The next sync no longer copies what it maps; values already copied stay.`}
+        title={t('mappers.deleteTitle')}
+        message={t('mappers.deleteMessage', { name: toDelete?.name ?? '' })}
         onConfirm={() => toDelete && deleteMutation.mutate(toDelete.id)}
         onCancel={() => setToDelete(null)}
       />

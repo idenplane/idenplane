@@ -17,10 +17,13 @@ import type { OrgMember } from '../../api/organizations';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import OrganizationSsoCard from './OrganizationSsoCard';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 type OrgRole = 'owner' | 'admin' | 'member';
 
 function RoleBadge({ role }: { role: OrgRole }) {
+  const { t } = useT('organizations');
   const classes: Record<OrgRole, string> = {
     owner: 'bg-purple-100 text-purple-700',
     admin: 'bg-info-soft text-info-fg',
@@ -28,7 +31,7 @@ function RoleBadge({ role }: { role: OrgRole }) {
   };
   return (
     <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${classes[role]}`}>
-      {role.charAt(0).toUpperCase() + role.slice(1)}
+      {t(`roles.${role}` as const)}
     </span>
   );
 }
@@ -40,6 +43,8 @@ const ROLE_SELECT_CLS =
   'rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
 
 export default function OrganizationDetailPage() {
+  const { t, rich } = useT('organizations');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name, slug } = useParams<{ name: string; slug: string }>();
   const navigate = useNavigate();
@@ -213,13 +218,13 @@ export default function OrganizationDetailPage() {
     setForm((f) => ({ ...f, [field]: value }));
 
   if (isLoading) {
-    return <div className="text-subtle">Loading organization...</div>;
+    return <div className="text-subtle">{t('detail.loading')}</div>;
   }
 
   if (!org) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Organization not found.
+        {t('detail.notFound')}
       </div>
     );
   }
@@ -240,20 +245,21 @@ export default function OrganizationDetailPage() {
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
-            Delete
+            {t('common:actions.delete')}
           </button>
         )}
       </div>
 
       {/* Settings */}
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">Slug</label>
+            <label htmlFor="field-org-slug" className="mb-1.5 block text-sm font-medium text-muted">{t('form.slug')}</label>
             <input
               id="field-org-slug"
+              dir="ltr"
               type="text"
               value={org.slug}
               disabled
@@ -261,7 +267,7 @@ export default function OrganizationDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">Name *</label>
+            <label htmlFor="field-org-name" className="mb-1.5 block text-sm font-medium text-muted">{t('form.nameRequired')}</label>
             <input
               id="field-org-name"
               type="text"
@@ -275,7 +281,7 @@ export default function OrganizationDetailPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">Display Name</label>
+            <label htmlFor="field-org-displayName" className="mb-1.5 block text-sm font-medium text-muted">{t('form.displayName')}</label>
             <input
               id="field-org-displayName"
               type="text"
@@ -285,9 +291,10 @@ export default function OrganizationDetailPage() {
             />
           </div>
           <div>
-            <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">Logo URL</label>
+            <label htmlFor="field-org-logoUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.logoUrl')}</label>
             <input
               id="field-org-logoUrl"
+              dir="ltr"
               type="url"
               value={form.logoUrl}
               onChange={(e) => set('logoUrl', e.target.value)}
@@ -297,7 +304,7 @@ export default function OrganizationDetailPage() {
         </div>
 
         <div>
-          <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+          <label htmlFor="field-org-description" className="mb-1.5 block text-sm font-medium text-muted">{t('form.description')}</label>
           <textarea
             id="field-org-description"
             rows={3}
@@ -309,7 +316,7 @@ export default function OrganizationDetailPage() {
 
         <div className="grid grid-cols-2 gap-4">
           <div>
-            <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">Primary Color</label>
+            <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">{t('form.primaryColor')}</label>
             <input
               id="field-org-primaryColor"
               type="color"
@@ -327,7 +334,7 @@ export default function OrganizationDetailPage() {
                 onChange={(e) => set('requireMfa', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm font-medium text-muted">Require MFA</span>
+              <span className="text-sm font-medium text-muted">{t('form.requireMfa')}</span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -337,24 +344,24 @@ export default function OrganizationDetailPage() {
                 onChange={(e) => set('enabled', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm font-medium text-muted">Enabled</span>
+              <span className="text-sm font-medium text-muted">{t('common:status.enabled')}</span>
             </label>
           </div>
         </div>
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Organization updated successfully.
+            {t('detail.updated')}
           </div>
         )}
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            Failed to update organization.
+            {t('detail.updateFailed')}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -362,7 +369,7 @@ export default function OrganizationDetailPage() {
             disabled={!canWrite || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
@@ -372,7 +379,7 @@ export default function OrganizationDetailPage() {
       {/* Members */}
       <div className="rounded-lg border border-line bg-surface shadow-sm">
         <div className="border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold text-fg">Members</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('members.title')}</h2>
         </div>
 
         {members && members.length > 0 ? (
@@ -380,20 +387,20 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.username')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.email')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.role')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {members.map((member) => (
                   <tr key={member.id} className="hover:bg-hover">
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
-                      {member.user?.username ?? member.userId}
+                      <Ltr>{member.user?.username ?? member.userId}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {member.user?.email ?? '-'}
+                      {member.user?.email ? <Ltr>{member.user.email}</Ltr> : '-'}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={member.role} />
@@ -410,9 +417,9 @@ export default function OrganizationDetailPage() {
                           }
                           className={ROLE_SELECT_CLS}
                         >
-                          <option value="member">Member</option>
-                          <option value="admin">Admin</option>
-                          <option value="owner">Owner</option>
+                          <option value="member">{t('roles.member')}</option>
+                          <option value="admin">{t('roles.admin')}</option>
+                          <option value="owner">{t('roles.owner')}</option>
                         </select>
                         <button
                           type="button"
@@ -425,7 +432,7 @@ export default function OrganizationDetailPage() {
                           disabled={!canWrite || updateMemberMutation.isPending}
                           className="rounded-md bg-accent px-2 py-1 text-xs font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                         >
-                          Update
+                          {t('members.update')}
                         </button>
                         {canWrite && (
                           <button
@@ -433,7 +440,7 @@ export default function OrganizationDetailPage() {
                             onClick={() => setRemovingMemberId(member.userId)}
                             className="rounded-md border border-danger-soft px-2 py-1 text-xs font-medium text-danger-fg hover:bg-danger-soft"
                           >
-                            Remove
+                            {t('common:actions.remove')}
                           </button>
                         )}
                       </div>
@@ -444,18 +451,19 @@ export default function OrganizationDetailPage() {
             </table>
           </div>
         ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">No members yet.</div>
+          <div className="px-6 py-8 text-center text-sm text-subtle">{t('members.empty')}</div>
         )}
 
         <div className="border-t border-line px-6 py-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted">Add Member</h3>
+          <h3 className="mb-3 text-sm font-semibold text-muted">{t('members.addTitle')}</h3>
           <form onSubmit={handleAddMember} className="flex items-end gap-3">
             <div className="flex-1">
               <label htmlFor="field-add-userId" className="mb-1 block text-xs font-medium text-muted">
-                User ID
+                {t('members.userId')}
               </label>
               <input
                 id="field-add-userId"
+                dir="ltr"
                 type="text"
                 required
                 value={addForm.userId}
@@ -465,7 +473,7 @@ export default function OrganizationDetailPage() {
             </div>
             <div>
               <label htmlFor="field-add-role" className="mb-1 block text-xs font-medium text-muted">
-                Role
+                {t('columns.role')}
               </label>
               <select
                 id="field-add-role"
@@ -473,9 +481,9 @@ export default function OrganizationDetailPage() {
                 onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
                 className={ROLE_SELECT_CLS}
               >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option value="owner">Owner</option>
+                <option value="member">{t('roles.member')}</option>
+                <option value="admin">{t('roles.admin')}</option>
+                <option value="owner">{t('roles.owner')}</option>
               </select>
             </div>
             <button
@@ -483,12 +491,12 @@ export default function OrganizationDetailPage() {
               disabled={!canWrite || addMemberMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {addMemberMutation.isPending ? 'Adding...' : 'Add'}
+              {addMemberMutation.isPending ? t('members.adding') : t('common:actions.add')}
             </button>
           </form>
           {addMemberMutation.isError && (
             <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              Failed to add member.
+              {t('members.addFailed')}
             </div>
           )}
         </div>
@@ -497,7 +505,7 @@ export default function OrganizationDetailPage() {
       {/* Invitations */}
       <div className="rounded-lg border border-line bg-surface shadow-sm">
         <div className="border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold text-fg">Invitations</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('invitations.title')}</h2>
         </div>
 
         {invitations && invitations.length > 0 ? (
@@ -505,35 +513,35 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.email')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.role')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.status')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.created')}</th>
                   <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-                    <span className="sr-only">Actions</span>
+                    <span className="sr-only">{t('columns.actions')}</span>
                   </th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {invitations.map((inv) => (
                   <tr key={inv.id} className="hover:bg-hover">
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg">{inv.email}</td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-fg"><Ltr>{inv.email}</Ltr></td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={inv.role} />
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       {inv.acceptedAt ? (
                         <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
-                          Accepted
+                          {t('invitations.accepted')}
                         </span>
                       ) : (
                         <span className="inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg">
-                          Pending
+                          {t('invitations.pending')}
                         </span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {new Date(inv.createdAt).toLocaleDateString()}
+                      {format.date(inv.createdAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {!inv.acceptedAt && (
@@ -541,10 +549,10 @@ export default function OrganizationDetailPage() {
                           type="button"
                           disabled={!canWrite}
                           onClick={() => setRevokingInvitationId(inv.id)}
-                          aria-label={`Revoke the invitation for ${inv.email}`}
+                          aria-label={t('invitations.revokeLabel', { email: inv.email })}
                           className="text-xs font-medium text-danger-fg hover:underline disabled:opacity-50"
                         >
-                          Revoke
+                          {t('invitations.revoke')}
                         </button>
                       )}
                     </td>
@@ -554,18 +562,19 @@ export default function OrganizationDetailPage() {
             </table>
           </div>
         ) : (
-          <div className="px-6 py-8 text-center text-sm text-subtle">No invitations yet.</div>
+          <div className="px-6 py-8 text-center text-sm text-subtle">{t('invitations.empty')}</div>
         )}
 
         <div className="border-t border-line px-6 py-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted">Invite User</h3>
+          <h3 className="mb-3 text-sm font-semibold text-muted">{t('invitations.inviteTitle')}</h3>
           <form onSubmit={handleInvite} className="flex items-end gap-3">
             <div className="flex-1">
               <label htmlFor="field-invite-email" className="mb-1 block text-xs font-medium text-muted">
-                Email
+                {t('columns.email')}
               </label>
               <input
                 id="field-invite-email"
+                dir="ltr"
                 type="email"
                 required
                 value={inviteForm.email}
@@ -575,7 +584,7 @@ export default function OrganizationDetailPage() {
             </div>
             <div>
               <label htmlFor="field-invite-role" className="mb-1 block text-xs font-medium text-muted">
-                Role
+                {t('columns.role')}
               </label>
               <select
                 id="field-invite-role"
@@ -583,9 +592,9 @@ export default function OrganizationDetailPage() {
                 onChange={(e) => setInviteForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
                 className={ROLE_SELECT_CLS}
               >
-                <option value="member">Member</option>
-                <option value="admin">Admin</option>
-                <option value="owner">Owner</option>
+                <option value="member">{t('roles.member')}</option>
+                <option value="admin">{t('roles.admin')}</option>
+                <option value="owner">{t('roles.owner')}</option>
               </select>
             </div>
             <button
@@ -593,12 +602,12 @@ export default function OrganizationDetailPage() {
               disabled={!canWrite || inviteMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {inviteMutation.isPending ? 'Creating...' : 'Create invitation'}
+              {inviteMutation.isPending ? t('invitations.creating') : t('invitations.create')}
             </button>
           </form>
           {inviteMutation.isError && (
             <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              Failed to create the invitation.
+              {t('invitations.createFailed')}
             </div>
           )}
           {createdInvite && (
@@ -608,20 +617,19 @@ export default function OrganizationDetailPage() {
               className="mt-3 space-y-2 rounded-md border border-line bg-hover p-3 text-sm"
             >
               <p className="font-medium text-fg">
-                Invitation created for {createdInvite.email}
+                {rich('invitations.createdFor', { email: <Ltr>{createdInvite.email}</Ltr> })}
               </p>
               <p className="text-xs text-muted">
                 {createdInvite.emailSent
-                  ? `An email with the link to accept was sent to ${createdInvite.email}. `
-                  : 'No email was sent (the realm has no email set up, or sending failed): send this link to the invited user yourself. '}
-                The user signs in, or registers, with that address and accepts the invitation
-                themselves. The link is shown only once; Idenplane stores only a hash of its token.
-                Expires {new Date(createdInvite.expiresAt).toLocaleString()}.
+                  ? rich('invitations.emailSent', { email: <Ltr>{createdInvite.email}</Ltr> })
+                  : t('invitations.noEmailSent')}{' '}
+                {t('invitations.createdHint', { expires: format.dateTime(createdInvite.expiresAt) })}
               </p>
               <div className="flex items-center gap-2">
                 <input
                   id="field-invite-link"
-                  aria-label="Invitation link"
+                  dir="ltr"
+                  aria-label={t('invitations.link')}
                   readOnly
                   value={createdInvite.acceptUrl}
                   onFocus={(e) => e.currentTarget.select()}
@@ -632,14 +640,14 @@ export default function OrganizationDetailPage() {
                   onClick={copyInviteToken}
                   className="rounded-md border border-line px-3 py-2 text-xs font-medium text-fg hover:bg-surface"
                 >
-                  {inviteCopied ? 'Copied' : 'Copy'}
+                  {inviteCopied ? t('common:status.copied') : t('common:actions.copy')}
                 </button>
                 <button
                   type="button"
                   onClick={() => setCreatedInvite(null)}
                   className="rounded-md px-3 py-2 text-xs text-muted hover:text-fg"
                 >
-                  Done
+                  {t('invitations.done')}
                 </button>
               </div>
             </div>
@@ -649,25 +657,25 @@ export default function OrganizationDetailPage() {
 
       <ConfirmDialog
         isOpen={!!revokingInvitationId}
-        title="Revoke Invitation"
-        confirmText="Revoke"
-        message="Revoke this invitation? Its link stops working; you can invite the address again."
+        title={t('invitations.revokeTitle')}
+        confirmText={t('invitations.revoke')}
+        message={t('invitations.revokeMessage')}
         onConfirm={() => revokingInvitationId && revokeInvitationMutation.mutate(revokingInvitationId)}
         onCancel={() => setRevokingInvitationId(null)}
       />
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Organization"
-        message={`Are you sure you want to delete organization "${org.name}"? This action cannot be undone.`}
+        title={t('detail.deleteTitle')}
+        message={t('detail.deleteMessage', { name: org.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />
 
       <ConfirmDialog
         isOpen={!!removingMemberId}
-        title="Remove Member"
-        message={`Are you sure you want to remove ${memberToRemove?.user?.username ?? removingMemberId} from this organization?`}
+        title={t('members.removeTitle')}
+        message={t('members.removeMessage', { name: memberToRemove?.user?.username ?? removingMemberId ?? '' })}
         onConfirm={() => {
           if (removingMemberId) removeMemberMutation.mutate(removingMemberId);
         }}

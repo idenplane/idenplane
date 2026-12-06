@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useMutation } from '@tanstack/react-query';
 import { rotateNhiCredential } from '../../api/nhi';
 import type { NhiCredential } from '../../types';
+import { useT } from '../../i18n';
 
 interface Props {
   realmName: string;
@@ -23,6 +24,7 @@ export default function NhiRotateCertificateDialog({
   onClose,
   onRotated,
 }: Props) {
+  const { t } = useT('nhi');
   const selfSigned = credential.tlsAuthMode === 'SELF_SIGNED';
   const [certificatePem, setCertificatePem] = useState('');
   // Empty: the policy's overlap, else 24 hours.
@@ -53,7 +55,7 @@ export default function NhiRotateCertificateDialog({
         className="relative z-10 w-full max-w-lg rounded-lg bg-surface p-6 shadow-xl"
       >
         <h3 id="rotate-cert-title" className="text-lg font-semibold text-fg">
-          Rotate {credential.name}
+          {t('rotate.title', { name: credential.name })}
         </h3>
         <form
           onSubmit={(e) => {
@@ -65,7 +67,7 @@ export default function NhiRotateCertificateDialog({
           {selfSigned ? (
             <div>
               <label htmlFor="field-rotate-pem" className="mb-1.5 block text-sm font-medium text-muted">
-                New certificate (PEM)
+                {t('rotate.newCertificate')}
               </label>
               <textarea
                 id="field-rotate-pem"
@@ -73,17 +75,19 @@ export default function NhiRotateCertificateDialog({
                 onChange={(e) => setCertificatePem(e.target.value)}
                 required
                 rows={6}
+                dir="ltr"
+                translate="no"
                 placeholder="-----BEGIN CERTIFICATE-----"
                 className="w-full rounded-md border border-line-strong px-3 py-2 font-mono text-xs shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
-              <p className="mt-1 text-xs text-subtle">The certificate only. A private key is refused.</p>
+              <p className="mt-1 text-xs text-subtle">{t('certificateOnlyHint')}</p>
             </div>
           ) : (
-            <p className="text-sm text-subtle">The new credential keeps this credential&apos;s subject rule.</p>
+            <p className="text-sm text-subtle">{t('rotate.keepsRule')}</p>
           )}
           <div>
             <label htmlFor="field-rotate-overlap" className="mb-1.5 block text-sm font-medium text-muted">
-              Overlap (hours)
+              {t('rotate.overlap')}
             </label>
             <input
               id="field-rotate-overlap"
@@ -93,16 +97,14 @@ export default function NhiRotateCertificateDialog({
               step="any"
               value={overlapHours}
               onChange={(e) => setOverlapHours(e.target.value)}
-              placeholder="Policy default, else 24"
+              placeholder={t('rotate.overlapPlaceholder')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
-            <p className="mt-1 text-xs text-subtle">
-              How long the current certificate keeps working after the new one is added.
-            </p>
+            <p className="mt-1 text-xs text-subtle">{t('rotate.overlapHint')}</p>
           </div>
           {mutation.isError && (
             <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {error ?? 'Failed to rotate the credential.'}
+              {error ?? t('rotate.failed')}
             </div>
           )}
           <div className="flex justify-end gap-3">
@@ -111,14 +113,14 @@ export default function NhiRotateCertificateDialog({
               onClick={onClose}
               className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={mutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {mutation.isPending ? 'Rotating...' : 'Rotate'}
+              {mutation.isPending ? t('rotate.rotating') : t('rotate.submit')}
             </button>
           </div>
         </form>

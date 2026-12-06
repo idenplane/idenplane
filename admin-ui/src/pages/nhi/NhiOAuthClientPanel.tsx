@@ -7,12 +7,14 @@ import {
   type NhiClientAuthMethod,
 } from '../../api/nhi';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { Ltr } from '../../components/ui';
+import { useT, type TranslationKey } from '../../i18n';
 
-const METHOD_LABELS: Record<NhiClientAuthMethod, string> = {
-  self_signed_tls_client_auth: 'Self-signed certificate (self_signed_tls_client_auth)',
-  tls_client_auth: 'CA-issued certificate (tls_client_auth)',
-  client_secret_basic: 'OAuth credential secret, HTTP Basic (client_secret_basic)',
-  client_secret_post: 'OAuth credential secret, in the body (client_secret_post)',
+const METHOD_LABEL_KEYS: Record<NhiClientAuthMethod, TranslationKey<'nhi'>> = {
+  self_signed_tls_client_auth: 'oauthClient.method.selfSigned',
+  tls_client_auth: 'oauthClient.method.caIssued',
+  client_secret_basic: 'oauthClient.method.secretBasic',
+  client_secret_post: 'oauthClient.method.secretPost',
 };
 
 /** The client authenticates with an OAUTH credential's secret, not a certificate. */
@@ -33,6 +35,7 @@ interface Props {
  * to the certificate) or with the secret of one of its OAUTH credentials.
  */
 export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }: Props) {
+  const { t, rich } = useT('nhi');
   const queryClient = useQueryClient();
   const queryKey = ['nhi-oauth-client', realmName, identityId];
   const [method, setMethod] = useState<'' | NhiClientAuthMethod>('');
@@ -60,46 +63,51 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
   const createError = (createMutation.error as { response?: { data?: { message?: string } } } | null)
     ?.response?.data?.message;
 
+  const methodLabel = (value: NhiClientAuthMethod) =>
+    rich(METHOD_LABEL_KEYS[value], { method: <Ltr>{value}</Ltr> });
+
   return (
     <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
       <div>
-        <h2 className="text-lg font-semibold text-fg">OAuth client</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('oauthClient.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          The identity gets client_credentials tokens at the realm&apos;s token endpoint, with its
-          own certificate (certificate-bound tokens) or with an OAUTH credential&apos;s secret.
+          {rich('oauthClient.description', { grant: <Ltr>client_credentials</Ltr> })}
         </p>
       </div>
 
       {isLoading ? (
-        <p className="text-sm text-subtle">Loading OAuth client...</p>
+        <p className="text-sm text-subtle">{t('oauthClient.loading')}</p>
       ) : client ? (
         <>
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             <div>
-              <dt className="text-subtle">Client ID</dt>
-              <dd className="mt-0.5 font-mono text-fg break-all">{client.clientId}</dd>
+              <dt className="text-subtle">{t('oauthClient.clientId')}</dt>
+              <dd className="mt-0.5 font-mono text-fg break-all">
+                <Ltr>{client.clientId}</Ltr>
+              </dd>
             </div>
             <div>
-              <dt className="text-subtle">Authentication</dt>
-              <dd className="mt-0.5 text-fg">{METHOD_LABELS[client.tokenEndpointAuthMethod]}</dd>
+              <dt className="text-subtle">{t('oauthClient.authentication')}</dt>
+              <dd className="mt-0.5 text-fg">{methodLabel(client.tokenEndpointAuthMethod)}</dd>
             </div>
             <div>
-              <dt className="text-subtle">Token endpoint</dt>
-              <dd className="mt-0.5 font-mono text-fg break-all">{client.tokenEndpoint}</dd>
+              <dt className="text-subtle">{t('oauthClient.tokenEndpoint')}</dt>
+              <dd className="mt-0.5 font-mono text-fg break-all">
+                <Ltr>{client.tokenEndpoint}</Ltr>
+              </dd>
             </div>
             <div>
-              <dt className="text-subtle">Tokens</dt>
+              <dt className="text-subtle">{t('oauthClient.tokens')}</dt>
               <dd className="mt-0.5 text-fg">
                 {client.tlsClientCertificateBoundAccessTokens
-                  ? 'Always bound to the certificate (cnf)'
-                  : 'Not bound to a certificate'}
+                  ? t('oauthClient.boundAlways')
+                  : t('oauthClient.notBound')}
               </dd>
             </div>
           </dl>
           {!client.mtlsClientAuthEnabled && !isSecretMethod(client.tokenEndpointAuthMethod) && (
             <div role="status" className="rounded-md bg-warning-soft p-3 text-sm text-warning-fg">
-              Certificate authentication is off for this realm, so this client cannot get tokens
-              until the realm&apos;s mTLS client authentication is turned on.
+              {t('oauthClient.mtlsOff')}
             </div>
           )}
           {!readOnly && (
@@ -107,18 +115,18 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
               onClick={() => setConfirmDelete(true)}
               className="rounded-md border border-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-danger-soft"
             >
-              Delete OAuth client
+              {t('oauthClient.delete')}
             </button>
           )}
         </>
       ) : (
         <div className="space-y-3">
-          <p className="text-sm text-subtle">This identity has no OAuth client.</p>
+          <p className="text-sm text-subtle">{t('oauthClient.none')}</p>
           {!readOnly && (
             <div className="flex flex-wrap items-end gap-3">
               <div>
                 <label htmlFor="field-nhi-client-method" className="mb-1.5 block text-sm font-medium text-muted">
-                  Authentication
+                  {t('oauthClient.authentication')}
                 </label>
                 <select
                   id="field-nhi-client-method"
@@ -126,11 +134,12 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
                   onChange={(e) => setMethod(e.target.value as '' | NhiClientAuthMethod)}
                   className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="">From the identity&apos;s credentials</option>
-                  <option value="self_signed_tls_client_auth">{METHOD_LABELS.self_signed_tls_client_auth}</option>
-                  <option value="tls_client_auth">{METHOD_LABELS.tls_client_auth}</option>
-                  <option value="client_secret_basic">{METHOD_LABELS.client_secret_basic}</option>
-                  <option value="client_secret_post">{METHOD_LABELS.client_secret_post}</option>
+                  <option value="">{t('oauthClient.fromCredentials')}</option>
+                  {(Object.keys(METHOD_LABEL_KEYS) as NhiClientAuthMethod[]).map((value) => (
+                    <option key={value} value={value}>
+                      {t(METHOD_LABEL_KEYS[value], { method: value })}
+                    </option>
+                  ))}
                 </select>
               </div>
               <button
@@ -138,13 +147,13 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
                 disabled={createMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                {createMutation.isPending ? 'Creating...' : 'Create OAuth client'}
+                {createMutation.isPending ? t('oauthClient.creating') : t('oauthClient.create')}
               </button>
             </div>
           )}
           {createMutation.isError && (
             <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {createError ?? 'Failed to create the OAuth client.'}
+              {createError ?? t('oauthClient.createFailed')}
             </div>
           )}
         </div>
@@ -152,8 +161,8 @@ export default function NhiOAuthClientPanel({ realmName, identityId, readOnly }:
 
       <ConfirmDialog
         isOpen={confirmDelete}
-        title="Delete OAuth client"
-        message="The device will no longer get tokens, and its tokens will stop introspecting as active."
+        title={t('oauthClient.delete')}
+        message={t('oauthClient.deleteMessage')}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setConfirmDelete(false)}
       />

@@ -19,6 +19,7 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import { withStepUp } from '../../utils/stepUp';
 import { createPasskey, passkeysSupported } from '../../utils/webauthn';
 import RecoveryCodesPanel from './RecoveryCodesPanel';
+import { useFormat, useT } from '../../i18n';
 
 const STATUS_KEY = ['admin-mfa-status'];
 
@@ -27,15 +28,13 @@ function grouped(secret: string): string {
   return secret.replace(/(.{4})/g, '$1 ').trim();
 }
 
-function formatDate(value: string | null): string {
-  return value ? new Date(value).toLocaleDateString() : 'never';
-}
 
 function TotpEnrolment({
   onActivated,
 }: {
   onActivated: (codes: string[] | null, token?: string) => void;
 }) {
+  const { t } = useT('mfa');
   const [setup, setSetup] = useState<TotpSetup | null>(null);
   const [code, setCode] = useState('');
   const begin = useMutation({ mutationFn: () => withStepUp(startTotp), onSuccess: setSetup });
@@ -48,10 +47,10 @@ function TotpEnrolment({
     return (
       <div>
         {begin.isError && (
-          <Alert className="mb-3">{getErrorMessage(begin.error, 'Could not start the setup')}</Alert>
+          <Alert className="mb-3">{getErrorMessage(begin.error, t('totp.startFailed'))}</Alert>
         )}
         <Button icon={Icons.Plus} onClick={() => begin.mutate()} disabled={begin.isPending}>
-          Set up an authenticator app
+          {t('totp.setUp')}
         </Button>
       </div>
     );
@@ -66,13 +65,12 @@ function TotpEnrolment({
     <div className="grid gap-5 md:grid-cols-[180px_1fr]">
       <img
         src={setup.qrCodeDataUrl}
-        alt="QR code for your authenticator app"
+        alt={t('totp.qrAlt')}
         className="h-[180px] w-[180px] rounded-lg border border-line bg-white p-2"
       />
       <form onSubmit={submit} className="flex flex-col gap-3">
         <p className="text-sm text-muted">
-          Scan the QR code with an authenticator app (1Password, Google Authenticator, Microsoft
-          Authenticator, Aegis…), or enter this key by hand:
+          {t('totp.scan')}
         </p>
         <code
           className="w-fit select-all rounded-md border border-line bg-sunken px-3 py-1.5 font-mono text-[13px] tracking-wide text-fg"
@@ -81,7 +79,7 @@ function TotpEnrolment({
           {grouped(setup.secret)}
         </code>
         <Input
-          label="Code from the app"
+          label={t('totp.code')}
           value={code}
           onChange={(e) => setCode(e.target.value)}
           inputMode="numeric"
@@ -91,14 +89,14 @@ function TotpEnrolment({
           required
         />
         {activate.isError && (
-          <Alert>{getErrorMessage(activate.error, 'The code was not accepted')}</Alert>
+          <Alert>{getErrorMessage(activate.error, t('totp.notAccepted'))}</Alert>
         )}
         <div className="flex gap-2">
           <Button type="submit" disabled={activate.isPending || !code.trim()}>
-            {activate.isPending ? 'Checking…' : 'Activate'}
+            {activate.isPending ? t('totp.checking') : t('totp.activate')}
           </Button>
           <Button type="button" variant="secondary" onClick={() => setSetup(null)}>
-            Cancel
+            {t('common:actions.cancel')}
           </Button>
         </div>
       </form>
@@ -111,6 +109,7 @@ function AddPasskey({
 }: {
   onAdded: (codes: string[] | null, token?: string) => void;
 }) {
+  const { t } = useT('mfa');
   const [name, setName] = useState('');
   const add = useMutation({
     mutationFn: async () => {
@@ -125,25 +124,25 @@ function AddPasskey({
   });
 
   if (!passkeysSupported()) {
-    return <p className="text-sm text-subtle">This browser cannot use passkeys.</p>;
+    return <p className="text-sm text-subtle">{t('passkeys.unsupported')}</p>;
   }
 
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
       <div className="sm:w-72">
         <Input
-          label="Name (optional)"
+          label={t('passkeys.name')}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder="Laptop, security key…"
+          placeholder={t('passkeys.namePlaceholder')}
           maxLength={64}
         />
       </div>
       <Button icon={Icons.Plus} onClick={() => add.mutate()} disabled={add.isPending}>
-        {add.isPending ? 'Waiting for the passkey…' : 'Add a passkey'}
+        {add.isPending ? t('passkeys.waiting') : t('passkeys.add')}
       </Button>
       {add.isError && (
-        <Alert>{getErrorMessage(add.error, 'The passkey was not registered')}</Alert>
+        <Alert>{getErrorMessage(add.error, t('passkeys.notRegistered'))}</Alert>
       )}
     </div>
   );
@@ -155,6 +154,9 @@ function AddPasskey({
  * console layout, so an admin who must enrol first can reach it.
  */
 export default function AdminMfaPage() {
+  const { t, rich } = useT('mfa');
+  const format = useFormat();
+  const formatDate = (value: string | null) => (value ? format.date(value) : t('never'));
   const queryClient = useQueryClient();
   const { keepToken, logout } = useAuth();
   const [codes, setCodes] = useState<string[] | null>(null);
@@ -195,38 +197,38 @@ export default function AdminMfaPage() {
       <header className="flex items-center justify-between border-b border-line bg-surface px-4 py-3 sm:px-6">
         <div className="flex items-center gap-2.5">
           <Icons.IpMark size={28} fg="var(--fg)" accent="#10b981" />
-          <span className="text-[15px] font-semibold text-fg">idenplane</span>
+          <span className="text-[15px] font-semibold text-fg" translate="no">
+            idenplane
+          </span>
         </div>
         <div className="flex items-center gap-2">
           {!mustEnrol && (
             <Link to="/console" className="text-sm font-medium text-accent hover:text-accent-hover">
-              Back to the console
+              {t('backToConsole')}
             </Link>
           )}
           <Button size="sm" variant="secondary" icon={Icons.Logout} onClick={() => void logout()}>
-            Sign out
+            {t('signOut')}
           </Button>
         </div>
       </header>
 
       <main className="mx-auto max-w-3xl space-y-5 px-4 py-8 sm:px-6">
         <div>
-          <h1 className="text-xl font-semibold text-fg">Two-factor authentication</h1>
+          <h1 className="text-xl font-semibold text-fg">{t('title')}</h1>
           <p className="mt-1 text-sm text-muted">
-            A second factor protects your admin account if your password is stolen. Once you have
-            one, the console asks for it every time you sign in.
+            {t('intro')}
           </p>
         </div>
 
-        {status.isLoading && <p className="text-sm text-subtle">Loading…</p>}
+        {status.isLoading && <p className="text-sm text-subtle">{t('common:status.loading')}</p>}
         {status.isError && (
-          <Alert>{getErrorMessage(status.error, 'Could not load your second factors')}</Alert>
+          <Alert>{getErrorMessage(status.error, t('loadFailed'))}</Alert>
         )}
 
         {mustEnrol && (
-          <Alert variant="warning" title="Set up a second factor to continue">
-            This server requires a second factor for every admin. Set up an authenticator app or a
-            passkey; the rest of the console opens once you have.
+          <Alert variant="warning" title={t('mustEnrol.title')}>
+            {t('mustEnrol.body')}
           </Alert>
         )}
 
@@ -238,11 +240,14 @@ export default function AdminMfaPage() {
         )}
 
         {data && !codes && data.enrolled && data.policy.required && (
-          <Alert variant="success" title="You're set up">
-            Your account has a second factor.{' '}
-            <Link to="/console" className="font-medium underline">
-              Continue to the console
-            </Link>
+          <Alert variant="success" title={t('setUp.title')}>
+            {rich('setUp.body', {
+              link: (chunks) => (
+                <Link to="/console" className="font-medium underline">
+                  {chunks}
+                </Link>
+              ),
+            })}
           </Alert>
         )}
 
@@ -251,10 +256,10 @@ export default function AdminMfaPage() {
             <Card>
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div>
-                  <h2 className="text-base font-semibold text-fg">Authenticator app</h2>
-                  <p className="text-sm text-muted">Six-digit codes from an app on your phone.</p>
+                  <h2 className="text-base font-semibold text-fg">{t('totp.title')}</h2>
+                  <p className="text-sm text-muted">{t('totp.hint')}</p>
                 </div>
-                {data.totp && <Badge variant="success">On</Badge>}
+                {data.totp && <Badge variant="success">{t('totp.on')}</Badge>}
               </div>
               {data.totp ? (
                 <Button
@@ -263,7 +268,7 @@ export default function AdminMfaPage() {
                   icon={Icons.Trash}
                   onClick={() => setConfirm({ kind: 'totp' })}
                 >
-                  Remove the authenticator app
+                  {t('totp.remove')}
                 </Button>
               ) : (
                 <TotpEnrolment onActivated={enrolled} />
@@ -272,9 +277,9 @@ export default function AdminMfaPage() {
 
             <Card>
               <div className="mb-4">
-                <h2 className="text-base font-semibold text-fg">Passkeys</h2>
+                <h2 className="text-base font-semibold text-fg">{t('passkeys.title')}</h2>
                 <p className="text-sm text-muted">
-                  A security key, or the passkey built into your computer or phone.
+                  {t('passkeys.hint')}
                 </p>
               </div>
               {data.passkeys.length > 0 && (
@@ -282,20 +287,27 @@ export default function AdminMfaPage() {
                   {data.passkeys.map((p) => (
                     <li key={p.id} className="flex items-center justify-between gap-3 px-3 py-2">
                       <div>
-                        <div className="text-sm font-medium text-fg">{p.name ?? 'Passkey'}</div>
+                        <div className="text-sm font-medium text-fg">{p.name ?? t('passkeys.defaultName')}</div>
                         <div className="text-xs text-subtle">
-                          Added {formatDate(p.createdAt)} · last used {formatDate(p.lastUsedAt)}
+                          {t('passkeys.dates', {
+                            added: formatDate(p.createdAt),
+                            lastUsed: formatDate(p.lastUsedAt),
+                          })}
                         </div>
                       </div>
                       <Button
                         size="xs"
                         variant="danger"
-                        aria-label={`Remove passkey ${p.name ?? ''}`.trim()}
+                        aria-label={
+                          p.name
+                            ? t('passkeys.removeLabelNamed', { name: p.name })
+                            : t('passkeys.removeLabel')
+                        }
                         onClick={() =>
-                          setConfirm({ kind: 'passkey', id: p.id, name: p.name ?? 'this passkey' })
+                          setConfirm({ kind: 'passkey', id: p.id, name: p.name ?? t('passkeys.thisPasskey') })
                         }
                       >
-                        Remove
+                        {t('common:actions.remove')}
                       </Button>
                     </li>
                   ))}
@@ -306,20 +318,18 @@ export default function AdminMfaPage() {
 
             {data.enrolled && (
               <Card>
-                <h2 className="text-base font-semibold text-fg">Recovery codes</h2>
+                <h2 className="text-base font-semibold text-fg">{t('recovery.title')}</h2>
                 <p className="mt-1 text-sm text-muted">
-                  {data.recoveryCodes.remaining} unused recovery code
-                  {data.recoveryCodes.remaining === 1 ? '' : 's'} left.
+                  {t('recovery.remaining', { count: data.recoveryCodes.remaining })}
                 </p>
                 {data.recoveryCodes.oldFormat && (
-                  <Alert variant="warning" className="mt-3" title="Old-format recovery codes">
-                    Some of your codes were issued before Idenplane 0.11.0 and are weaker. Generate
-                    new ones.
+                  <Alert variant="warning" className="mt-3" title={t('recovery.oldTitle')}>
+                    {t('recovery.oldBody')}
                   </Alert>
                 )}
                 {regenerate.isError && (
                   <Alert className="mt-3">
-                    {getErrorMessage(regenerate.error, 'Could not generate new codes')}
+                    {getErrorMessage(regenerate.error, t('recovery.generateFailed'))}
                   </Alert>
                 )}
                 <Button
@@ -329,13 +339,13 @@ export default function AdminMfaPage() {
                   onClick={() => regenerate.mutate()}
                   disabled={regenerate.isPending}
                 >
-                  Generate new recovery codes
+                  {t('recovery.generate')}
                 </Button>
               </Card>
             )}
 
             {remove.isError && (
-              <Alert>{getErrorMessage(remove.error, 'Could not remove the factor')}</Alert>
+              <Alert>{getErrorMessage(remove.error, t('removeFailed'))}</Alert>
             )}
           </>
         )}
@@ -343,13 +353,13 @@ export default function AdminMfaPage() {
 
       <ConfirmDialog
         isOpen={confirm !== null}
-        title={confirm?.kind === 'totp' ? 'Remove the authenticator app?' : 'Remove the passkey?'}
+        title={confirm?.kind === 'totp' ? t('confirm.totpTitle') : t('confirm.passkeyTitle')}
         message={
           confirm?.kind === 'passkey'
-            ? `${confirm.name} will no longer sign you in.`
-            : 'Its codes will no longer sign you in.'
+            ? t('confirm.passkeyMessage', { name: confirm.name })
+            : t('confirm.totpMessage')
         }
-        confirmText="Remove"
+        confirmText={t('common:actions.remove')}
         confirmDisabled={remove.isPending}
         onConfirm={() => confirm && remove.mutate(confirm)}
         onCancel={() => setConfirm(null)}

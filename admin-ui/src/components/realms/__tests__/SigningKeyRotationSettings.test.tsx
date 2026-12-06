@@ -6,6 +6,7 @@ import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
 import { makeRealm } from '../../../test/mocks/data';
 import SigningKeyRotationSettings from '../SigningKeyRotationSettings';
+import { formatDateTime } from '../../../i18n';
 
 describe('SigningKeyRotationSettings', () => {
   it('seeds the settings from the realm and shows what the schedule does next', async () => {
@@ -26,10 +27,10 @@ describe('SigningKeyRotationSettings', () => {
       await screen.findByText(/31 days for this realm/),
     ).toBeInTheDocument();
     expect(screen.getByTestId('next-publish').textContent).toBe(
-      new Date('2027-02-25T10:00:00.000Z').toLocaleString(),
+      formatDateTime('2027-02-25T10:00:00.000Z'),
     );
     expect(screen.getByTestId('next-activation').textContent).toBe(
-      new Date('2027-02-26T10:00:00.000Z').toLocaleString(),
+      formatDateTime('2027-02-26T10:00:00.000Z'),
     );
   });
 
