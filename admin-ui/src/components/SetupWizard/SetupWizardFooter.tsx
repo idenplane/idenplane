@@ -93,7 +93,7 @@ export default function SetupWizardFooter({
         aria-label="Go to previous step"
       >
         <svg
-          className="h-4 w-4"
+          className="h-4 w-4 rtl:-scale-x-100"
           fill="none"
           viewBox="0 0 24 24"
           stroke="currentColor"
@@ -191,7 +191,7 @@ export default function SetupWizardFooter({
           </svg>
         ) : (
           <svg
-            className="h-4 w-4"
+            className={isLastStep ? "h-4 w-4" : "h-4 w-4 rtl:-scale-x-100"}
             fill="none"
             viewBox="0 0 24 24"
             stroke="currentColor"

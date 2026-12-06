@@ -114,7 +114,7 @@ export default function ThemeSettingsForm({ realm }: ThemeSettingsFormProps) {
           {loginWarnings.length > 0 && (
             <div role="alert" className="rounded-md border border-warning-soft bg-warning-soft p-3 text-sm text-warning-fg">
               <p className="font-medium">Login theme warnings</p>
-              <ul className="mt-1 list-disc space-y-1 pl-5">
+              <ul className="mt-1 list-disc space-y-1 ps-5">
                 {loginWarnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}

@@ -58,10 +58,10 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
+                  <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -84,7 +84,7 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
                       {new Date(session.createdAt).toLocaleString()}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-end">
                       {canWrite && (
                         <button
                           onClick={() => revokeSessionMutation.mutate(session)}
@@ -116,10 +116,10 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Session</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                  <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
-                  <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Session</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
+                  <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                  <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -134,7 +134,7 @@ export default function UserSessionsSection({ realmName, userId }: UserSessionsS
                     <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
                       {new Date(session.createdAt).toLocaleString()}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right">
+                    <td className="whitespace-nowrap px-4 py-3 text-end">
                       {canWrite && (
                         <button
                           onClick={() => revokeOfflineMutation.mutate(session.id)}

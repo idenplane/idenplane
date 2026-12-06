@@ -72,7 +72,7 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
         <span className="text-sm text-muted">
           {label}
           {coveredBy && !value.includes(entry) && (
-            <span className="ml-1 text-xs text-subtle">(in {coveredBy})</span>
+            <span className="ms-1 text-xs text-subtle">(in {coveredBy})</span>
           )}
         </span>
       </label>
@@ -123,7 +123,7 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
                 <>
                   <code>{t}</code>
                   {!eventTypes.some((e) => eventTypeMatches(t, e.type)) && (
-                    <span className="ml-1 text-xs text-danger-fg">(never sent)</span>
+                    <span className="ms-1 text-xs text-danger-fg">(never sent)</span>
                   )}
                 </>,
               ),

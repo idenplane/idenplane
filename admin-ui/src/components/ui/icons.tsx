@@ -2,6 +2,7 @@
    Icon registry module: exports a namespace object of stateless SVG components,
    not Fast-Refresh-able page components. */
 import type { SVGProps } from 'react';
+import { cn } from './cn';
 
 /**
  * Idenplane icon set — ported from `new Design/Idenplane/src/icons.jsx`.
@@ -17,7 +18,11 @@ export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'stroke'> {
   strokeWidth?: number;
 }
 
-function makeIcon(paths: string | string[]) {
+/**
+ * `mirrorInRtl` marks icons that point along the reading direction (chevrons,
+ * arrows, logout): they are mirrored when an ancestor has `dir="rtl"`.
+ */
+function makeIcon(paths: string | string[], { mirrorInRtl = false }: { mirrorInRtl?: boolean } = {}) {
   const d = Array.isArray(paths) ? paths : [paths];
   function Icon({ size = 18, strokeWidth = 1.75, className, ...rest }: IconProps) {
     return (
@@ -31,7 +36,7 @@ function makeIcon(paths: string | string[]) {
         strokeLinecap="round"
         strokeLinejoin="round"
         aria-hidden="true"
-        className={className}
+        className={mirrorInRtl ? cn('rtl:-scale-x-100', className) : className}
         {...rest}
       >
         {d.map((p, i) => (
@@ -79,13 +84,13 @@ export const Icons = {
   Plus: makeIcon(['M12 5v14', 'M5 12h14']),
   Search: makeIcon(['M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z', 'm21 21-4.35-4.35']),
   ChevronD: makeIcon('m6 9 6 6 6-6'),
-  ChevronR: makeIcon('m9 18 6-6-6-6'),
-  ChevronL: makeIcon('m15 18-6-6 6-6'),
+  ChevronR: makeIcon('m9 18 6-6-6-6', { mirrorInRtl: true }),
+  ChevronL: makeIcon('m15 18-6-6 6-6', { mirrorInRtl: true }),
   ChevronU: makeIcon('m18 15-6-6-6 6'),
-  ArrowR: makeIcon(['M5 12h14', 'm12 5 7 7-7 7']),
+  ArrowR: makeIcon(['M5 12h14', 'm12 5 7 7-7 7'], { mirrorInRtl: true }),
   ArrowUR: makeIcon(['M7 17 17 7', 'M7 7h10v10']),
   Menu: makeIcon(['M4 6h16', 'M4 12h16', 'M4 18h16']),
-  Logout: makeIcon(['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9']),
+  Logout: makeIcon(['M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4', 'M16 17l5-5-5-5', 'M21 12H9'], { mirrorInRtl: true }),
   Eye: makeIcon(['M2 12s4-8 10-8 10 8 10 8-4 8-10 8-10-8-10-8z', 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z']),
   EyeOff: makeIcon(['M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-10-8-10-8a18.45 18.45 0 0 1 5.06-5.94', 'M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 10 8 10 8a18.5 18.5 0 0 1-2.16 3.19', 'M14.12 14.12a3 3 0 1 1-4.24-4.24', 'M1 1l22 22']),
   Filter: makeIcon('M22 3H2l8 9.46V19l4 2v-8.54z'),

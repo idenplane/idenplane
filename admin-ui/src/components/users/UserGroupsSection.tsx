@@ -57,7 +57,7 @@ export default function UserGroupsSection({ realmName, userId }: UserGroupsSecti
                   <button
                     type="button"
                     onClick={() => removeGroupMutation.mutate(group.id)}
-                    className="ml-1 text-emerald-400 hover:text-emerald-600"
+                    className="ms-1 text-emerald-400 hover:text-emerald-600"
                   >
                     <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

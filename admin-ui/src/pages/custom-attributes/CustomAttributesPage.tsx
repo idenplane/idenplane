@@ -420,13 +420,13 @@ export default function CustomAttributesPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Required</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Registration</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Profile</th>
-                <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Required</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Registration</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Profile</th>
+                <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -464,11 +464,11 @@ export default function CustomAttributesPage() {
                       <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-subtle">No</span>
                     )}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right">
+                  <td className="whitespace-nowrap px-6 py-4 text-end">
                     {canWrite && (
                       <button
                         onClick={() => startEdit(attr)}
-                        className="mr-4 text-sm font-medium text-accent hover:text-accent"
+                        className="me-4 text-sm font-medium text-accent hover:text-accent"
                       >
                         Edit
                       </button>

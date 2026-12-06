@@ -180,7 +180,7 @@ function HighRiskRow({ profile, realmName }: { profile: SessionRiskProfile; real
       <td className="whitespace-nowrap px-4 py-3 text-sm text-subtle">
         {formatDate(profile.lastEvaluatedAt)}
       </td>
-      <td className="whitespace-nowrap px-4 py-3 text-right">
+      <td className="whitespace-nowrap px-4 py-3 text-end">
         <Link
           to={`/console/realms/${realmName}/risk-sessions/${profile.sessionId}`}
           className="text-sm font-medium text-accent hover:text-accent"
@@ -346,28 +346,28 @@ export default function ContinuousRiskDashboard() {
                 <table className="min-w-full divide-y divide-line text-sm">
                   <thead className="bg-sunken">
                     <tr>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         User
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Session
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Risk Level
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Risk Score
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Trust Score
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Status
                       </th>
-                      <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Last Evaluated
                       </th>
-                      <th scope="col" className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th scope="col" className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                         Actions
                       </th>
                     </tr>

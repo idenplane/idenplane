@@ -138,9 +138,9 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Connection</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Identity provider</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">Connection</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">Identity provider</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
                   <th className="px-3 py-2" />
                 </tr>
               </thead>
@@ -161,7 +161,7 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
                         className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                       />
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-end">
                       {canWrite && (
                         <button
                           type="button"

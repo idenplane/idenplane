@@ -66,31 +66,31 @@ export default function ProxyApplicationListPage() {
             <tr>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
                 Slug
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
                 Name
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
                 Cookie Domain
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
                 Enabled
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
                 Callback
               </th>

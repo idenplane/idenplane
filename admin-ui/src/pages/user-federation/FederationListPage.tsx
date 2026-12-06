@@ -43,11 +43,11 @@ export default function FederationListPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Provider Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Priority</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Last Sync</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Provider Type</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Priority</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Last Sync</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">

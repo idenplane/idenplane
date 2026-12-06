@@ -60,10 +60,10 @@ export default memo(function FlowStepNode({
           <div className="text-xs text-subtle mt-0.5">
             Step {step.order}
             {step.condition && (
-              <span className="ml-2 text-warning">• Conditional</span>
+              <span className="ms-2 text-warning">• Conditional</span>
             )}
             {step.fallbackStepId && (
-              <span className="ml-2 text-danger">• Has fallback</span>
+              <span className="ms-2 text-danger">• Has fallback</span>
             )}
           </div>
         </div>

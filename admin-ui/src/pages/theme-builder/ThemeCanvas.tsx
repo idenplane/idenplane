@@ -168,7 +168,7 @@ export default function ThemeCanvas({
     <div className="flex h-full gap-0">
       {/* Palette — hidden in preview mode */}
       {!isPreview && (
-        <div className="w-52 shrink-0 overflow-y-auto border-r border-line bg-sunken p-4">
+        <div className="w-52 shrink-0 overflow-y-auto border-e border-line bg-sunken p-4">
           <ComponentPalette onAddComponent={addComponent} />
         </div>
       )}
@@ -177,7 +177,7 @@ export default function ThemeCanvas({
       <div
         ref={canvasRef}
         className={`relative flex-1 overflow-auto bg-surface ${
-          !isPreview ? 'border-r border-line' : ''
+          !isPreview ? 'border-e border-line' : ''
         }`}
         onDragOver={handleCanvasDragOver}
         onDrop={handleCanvasDrop}
@@ -465,7 +465,7 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
       );
     case 'forgotPassword':
       return (
-        <div className="text-right text-sm text-accent">
+        <div className="text-end text-sm text-accent">
           Forgot password?
         </div>
       );

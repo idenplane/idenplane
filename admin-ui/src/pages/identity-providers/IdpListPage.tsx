@@ -43,10 +43,10 @@ export default function IdpListPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Alias</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Alias</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">

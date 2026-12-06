@@ -87,7 +87,7 @@ function StepIndicator({
       <button
         type="button"
         onClick={onClick}
-        className={`${baseClasses}${stateClasses}${clickableClasses} w-full text-left`}
+        className={`${baseClasses}${stateClasses}${clickableClasses} w-full text-start`}
       >
         {content}
       </button>

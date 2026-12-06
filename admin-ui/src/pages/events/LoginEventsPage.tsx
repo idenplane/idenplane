@@ -176,7 +176,7 @@ export default function LoginEventsPage() {
           className="rounded-md border border-danger-soft bg-danger-soft p-4"
         >
           <div className="flex">
-            <div className="ml-3">
+            <div className="ms-3">
               <h3 className="text-sm font-medium text-danger-fg">Failed to load login events</h3>
               <p className="mt-1 text-sm text-danger-fg">
                 {error instanceof Error ? error.message : 'An unexpected error occurred.'}
@@ -208,37 +208,37 @@ export default function LoginEventsPage() {
               <tr>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   Time
                 </th>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   Type
                 </th>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   User ID
                 </th>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   Client ID
                 </th>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   IP Address
                 </th>
                 <th
                   scope="col"
-                  className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                  className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                 >
                   Error
                 </th>

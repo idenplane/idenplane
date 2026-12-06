@@ -237,16 +237,16 @@ export default function ClientRolesPage() {
         >
           <thead className="bg-sunken">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Name
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Description
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Composite
               </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                 Actions
               </th>
             </tr>
@@ -339,7 +339,7 @@ export default function ClientRolesPage() {
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
                         {role.composite ? 'Yes' : 'No'}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                      <td className="whitespace-nowrap px-6 py-4 text-end">
                         <button
                           onClick={() =>
                             setExpanded(
@@ -347,7 +347,7 @@ export default function ClientRolesPage() {
                             )
                           }
                           aria-expanded={expanded === role.name}
-                          className="mr-4 text-sm font-medium text-accent hover:text-accent-hover"
+                          className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
                         >
                           Associated roles
                         </button>
@@ -363,7 +363,7 @@ export default function ClientRolesPage() {
                                 });
                               }}
                               aria-label={`Edit ${role.name}`}
-                              className="mr-4 text-sm font-medium text-accent hover:text-accent-hover"
+                              className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
                             >
                               Edit
                             </button>

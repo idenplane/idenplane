@@ -60,13 +60,13 @@ export default function SessionListPage() {
           <table className="min-w-full divide-y divide-line" aria-label="Active sessions">
             <thead className="bg-sunken">
               <tr>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">User</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">User Agent</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-                <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                <th scope="col" className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">User</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">IP Address</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">User Agent</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
+                <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
+                <th scope="col" className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -103,7 +103,7 @@ export default function SessionListPage() {
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {formatDate(session.expiresAt)}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right">
+                  <td className="whitespace-nowrap px-6 py-4 text-end">
                     {canWrite && (
                       <button
                         onClick={() =>

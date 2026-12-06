@@ -193,10 +193,10 @@ export default function InitialAccessTokensPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Remaining</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Remaining</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
                 <th className="px-6 py-3" />
               </tr>
             </thead>
@@ -223,7 +223,7 @@ export default function InitialAccessTokensPage() {
                         {token.expired ? 'Expired' : token.remainingCount > 0 ? 'Active' : 'Used up'}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (
                         <button
                           type="button"

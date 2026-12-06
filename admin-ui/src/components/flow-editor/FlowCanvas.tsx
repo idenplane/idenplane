@@ -245,7 +245,7 @@ export default function FlowCanvas({
     <div className="flex h-full gap-0">
       {/* Palette — hidden in preview mode */}
       {!isPreview && (
-        <div className="w-52 shrink-0 overflow-y-auto border-r border-line bg-sunken p-4">
+        <div className="w-52 shrink-0 overflow-y-auto border-e border-line bg-sunken p-4">
           <FlowStepPalette onAddStep={addStep} />
         </div>
       )}
@@ -254,7 +254,7 @@ export default function FlowCanvas({
       <div
         ref={canvasRef}
         className={`relative flex-1 overflow-auto bg-surface ${
-          !isPreview ? 'border-r border-line' : ''
+          !isPreview ? 'border-e border-line' : ''
         }`}
         onDragOver={handleCanvasDragOver}
         onDrop={handleCanvasDrop}
@@ -264,7 +264,7 @@ export default function FlowCanvas({
           <div className="sticky top-0 z-10 border-b border-warning-soft bg-warning-soft px-4 py-2">
             {warnings.map((w, i) => (
               <p key={i} className="text-xs text-warning-fg">
-                <span className="mr-1">&#9888;</span>
+                <span className="me-1">&#9888;</span>
                 {w.message}
               </p>
             ))}
@@ -370,7 +370,7 @@ export default function FlowCanvas({
 
       {/* Step editor side panel */}
       {!isPreview && selectedStep && (
-        <div className="w-72 shrink-0 overflow-y-auto border-l border-line bg-surface">
+        <div className="w-72 shrink-0 overflow-y-auto border-s border-line bg-surface">
           <FlowStepEditor
             step={selectedStep}
             allSteps={sorted}

@@ -234,7 +234,7 @@ export default function FederationDetailPage() {
               <span>Last sync: {new Date(federation.lastSyncAt).toLocaleString()}</span>
               {federation.lastSyncOk != null && (
                 <span
-                  className={`ml-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
+                  className={`ms-2 inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${
                     federation.lastSyncOk
                       ? 'bg-success-soft text-success-fg'
                       : 'bg-danger-soft text-danger-fg'

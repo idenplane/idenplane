@@ -149,7 +149,7 @@ export default function RoleCompositesPanel({
                         type="button"
                         aria-label={`Remove ${label(role)}`}
                         onClick={() => removeMutation.mutate(role)}
-                        className="ml-1 text-accent hover:text-accent"
+                        className="ms-1 text-accent hover:text-accent"
                       >
                         <svg
                           className="h-3.5 w-3.5"

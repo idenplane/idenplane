@@ -295,7 +295,7 @@ export default function ThemeVersionHistory({
                             title="Styles changed"
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -314,7 +314,7 @@ export default function ThemeVersionHistory({
                             title="Components changed"
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -333,7 +333,7 @@ export default function ThemeVersionHistory({
                             title="Settings changed"
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"

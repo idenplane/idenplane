@@ -311,7 +311,7 @@ export default function NhiDetailPage() {
           <p className="mt-1 text-sm text-subtle">
             {identity.description || 'No description'}
             {identity.certificateFingerprint && (
-              <span className="ml-2 text-success">· Certificate active</span>
+              <span className="ms-2 text-success">· Certificate active</span>
             )}
           </p>
         </div>
@@ -558,37 +558,37 @@ export default function NhiDetailPage() {
                 <tr>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Name
                   </th>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Type
                   </th>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Key Prefix
                   </th>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Expires
                   </th>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Status
                   </th>
                   <th
                     scope="col"
-                    className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                    className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                   >
                     Rotation
                   </th>
@@ -657,7 +657,7 @@ export default function NhiDetailPage() {
                         <span className="text-subtle">Optional</span>
                       )}
                     </td>
-                    <td className="whitespace-nowrap px-4 py-3 text-right text-sm">
+                    <td className="whitespace-nowrap px-4 py-3 text-end text-sm">
                       {!cred.revoked && !isDecommissioned && (
                         <div className="flex items-center justify-end gap-2">
                           {canRotate(cred) && canWrite && (

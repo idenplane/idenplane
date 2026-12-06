@@ -77,7 +77,7 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
             Enable login events
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Records login, logout, token refresh, and authentication error events.
         </p>
 
@@ -93,7 +93,7 @@ export default function EventSettingsForm({ realm }: EventSettingsFormProps) {
             Enable admin events
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Records create, update, and delete operations performed through the admin API.
         </p>
 

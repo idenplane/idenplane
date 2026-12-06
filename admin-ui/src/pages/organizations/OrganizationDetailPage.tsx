@@ -380,10 +380,10 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -505,11 +505,11 @@ export default function OrganizationDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Role</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>
@@ -535,7 +535,7 @@ export default function OrganizationDetailPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {new Date(inv.createdAt).toLocaleDateString()}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {!inv.acceptedAt && (
                         <button
                           type="button"

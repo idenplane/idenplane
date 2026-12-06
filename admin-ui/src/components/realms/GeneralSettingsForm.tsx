@@ -118,7 +118,7 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
                 {link.count !== undefined ? link.count : '-'}
               </p>
             </div>
-            <svg className="h-5 w-5 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <svg className="h-5 w-5 text-subtle rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
             </svg>
           </Link>
@@ -178,7 +178,7 @@ export default function GeneralSettingsForm({ realm }: GeneralSettingsFormProps)
               User Registration
             </label>
           </div>
-          <p className="mt-1 ml-6 text-xs text-subtle">When disabled, users cannot self-register. Only admins can create accounts.</p>
+          <p className="mt-1 ms-6 text-xs text-subtle">When disabled, users cannot self-register. Only admins can create accounts.</p>
         </div>
 
         {updateMutation.isSuccess && (

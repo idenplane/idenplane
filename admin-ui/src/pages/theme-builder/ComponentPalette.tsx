@@ -23,7 +23,7 @@ export default function ComponentPalette({ onAddComponent }: ComponentPalettePro
             e.dataTransfer.setData('application/x-component-type', component.type);
             e.dataTransfer.effectAllowed = 'copy';
           }}
-          className="flex cursor-grab items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-left text-sm font-medium text-muted transition-shadow hover:shadow-md active:cursor-grabbing"
+          className="flex cursor-grab items-center gap-2 rounded-lg border border-line bg-surface px-3 py-2 text-start text-sm font-medium text-muted transition-shadow hover:shadow-md active:cursor-grabbing"
         >
           <span role="img" aria-label={component.label} className="text-lg">
             {getComponentIcon(component.type)}

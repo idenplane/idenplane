@@ -81,7 +81,7 @@ export default function FlowConditionEditor({
       </label>
 
       {enabled && condition && (
-        <div className="ml-6 space-y-3 rounded-lg border border-warning-soft bg-warning-soft p-3">
+        <div className="ms-6 space-y-3 rounded-lg border border-warning-soft bg-warning-soft p-3">
           <p className="text-xs text-warning-fg">
             This step is skipped when the condition does NOT match.
           </p>
@@ -131,7 +131,7 @@ export default function FlowConditionEditor({
               <label htmlFor="condition-value" className="block text-xs font-medium text-muted mb-1">
                 Value
                 {(condition.operator === 'in' || condition.operator === 'not_in') && (
-                  <span className="ml-1 text-subtle">(comma-separated)</span>
+                  <span className="ms-1 text-subtle">(comma-separated)</span>
                 )}
               </label>
               <input

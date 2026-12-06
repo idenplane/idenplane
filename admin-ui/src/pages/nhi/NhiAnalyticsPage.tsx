@@ -150,7 +150,7 @@ function BarChart({ data, maxValue }: BarChartProps) {
               />
             </div>
           </div>
-          <span className="w-16 text-right text-sm font-medium text-fg">{item.value}</span>
+          <span className="w-16 text-end text-sm font-medium text-fg">{item.value}</span>
         </div>
       ))}
     </div>
@@ -186,7 +186,7 @@ function RotationStatusCard({ total, requiring, recentlyRotated, atRisk }: Rotat
                 style={{ width: `${total > 0 ? Math.round((item.value / total) * 100) : 0}%` }}
               />
             </div>
-            <span className="w-12 text-right text-sm font-semibold text-fg">{item.value}</span>
+            <span className="w-12 text-end text-sm font-semibold text-fg">{item.value}</span>
           </div>
         </div>
       ))}

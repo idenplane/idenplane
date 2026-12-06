@@ -161,7 +161,7 @@ export default function ProxyApplicationDetailPage() {
             <dd className={`${dd} break-all font-mono text-xs`}>
               {callbackUrl}{' '}
               {callbackRegistered && (
-                <span className="ml-1 inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
+                <span className="ms-1 inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
                   Registered
                 </span>
               )}

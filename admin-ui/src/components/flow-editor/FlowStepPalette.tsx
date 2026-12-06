@@ -47,7 +47,7 @@ export default function FlowStepPalette({ onAddStep }: FlowStepPaletteProps) {
               e.dataTransfer.setData('application/x-step-type', type);
               e.dataTransfer.effectAllowed = 'copy';
             }}
-            className={`flex cursor-grab items-center gap-2 rounded-lg border px-3 py-2 text-left text-sm font-medium transition-shadow hover:shadow-md active:cursor-grabbing ${meta.color}`}
+            className={`flex cursor-grab items-center gap-2 rounded-lg border px-3 py-2 text-start text-sm font-medium transition-shadow hover:shadow-md active:cursor-grabbing ${meta.color}`}
           >
             <span role="img" aria-label={meta.label} className="text-lg">
               {meta.icon}
@@ -55,7 +55,7 @@ export default function FlowStepPalette({ onAddStep }: FlowStepPaletteProps) {
             <span className="text-muted">{meta.label}</span>
             {!SUPPORTED_STEP_TYPES.has(type) && (
               <span
-                className="ml-auto text-xs text-subtle"
+                className="ms-auto text-xs text-subtle"
                 title="Not a flow step: consent follows the flow. A flow using it cannot be saved."
               >
                 coming

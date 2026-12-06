@@ -52,7 +52,7 @@ function PluginCard({
           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:outline-none disabled:opacity-50 ${plugin.enabled ? 'bg-accent' : 'bg-active'}`}
         >
           <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${plugin.enabled ? 'translate-x-5' : 'translate-x-0'}`}
+            className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${plugin.enabled ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'}`}
           />
         </button>
       </div>

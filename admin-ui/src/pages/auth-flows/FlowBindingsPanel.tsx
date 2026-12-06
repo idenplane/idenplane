@@ -59,7 +59,7 @@ function ErrorList({ errors }: { errors: FlowValidationError[] }) {
         <li key={`${e.path}-${e.code}-${i}`}>
           {e.message}
           {e.flowErrors && e.flowErrors.length > 1 && (
-            <ul className="ml-4 list-disc">
+            <ul className="ms-4 list-disc">
               {e.flowErrors.slice(1).map((fe, j) => (
                 <li key={`${fe.path}-${j}`}>
                   <span className="font-mono">{fe.path}</span>: {fe.message}
@@ -262,10 +262,10 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
           <table className="min-w-full divide-y divide-line text-sm">
             <thead>
               <tr>
-                <th className="py-2 pr-4 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="py-2 pe-4 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Client
                 </th>
-                <th className="py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Flow
                 </th>
               </tr>
@@ -275,9 +275,9 @@ export default function FlowBindingsPanel({ realmName, flows }: FlowBindingsPane
                 const ce = clientErrors(c.clientId);
                 return (
                   <tr key={c.id}>
-                    <td className="py-2 pr-4 align-top">
+                    <td className="py-2 pe-4 align-top">
                       <span className="font-mono text-fg">{c.clientId}</span>
-                      {c.name && <span className="ml-2 text-subtle">{c.name}</span>}
+                      {c.name && <span className="ms-2 text-subtle">{c.name}</span>}
                     </td>
                     <td className="py-2 align-top">
                       <select

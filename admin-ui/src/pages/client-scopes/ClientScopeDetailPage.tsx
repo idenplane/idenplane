@@ -310,16 +310,16 @@ export default function ClientScopeDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Name
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Type
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Added to
                   </th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                     Actions
                   </th>
                 </tr>
@@ -336,12 +336,12 @@ export default function ClientScopeDetailPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {describeTargets(mapperTargetsOf(mapper.config))}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (
                         <>
                           <button
                             onClick={() => handleEditMapper(mapper)}
-                            className="mr-4 text-accent hover:text-accent-hover"
+                            className="me-4 text-accent hover:text-accent-hover"
                             aria-label={`Edit mapper ${mapper.name}`}
                           >
                             Edit
@@ -464,7 +464,7 @@ export default function ClientScopeDetailPage() {
                 <button
                   type="button"
                   onClick={cancelEditMapper}
-                  className="ml-3 rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-sunken"
+                  className="ms-3 rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-sunken"
                 >
                   Cancel
                 </button>

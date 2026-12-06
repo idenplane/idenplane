@@ -240,7 +240,7 @@ export default function SdkIntegrationStep() {
             <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
               {'•'.repeat(32)}
             </code>
-            <span className="ml-2 text-xs text-subtle">(hidden for security)</span>
+            <span className="ms-2 text-xs text-subtle">(hidden for security)</span>
           </div>
         )}
       </div>

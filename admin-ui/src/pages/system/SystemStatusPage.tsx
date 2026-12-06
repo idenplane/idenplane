@@ -137,7 +137,7 @@ export default function SystemStatusPage() {
           <ComponentDetails health={health} />
 
           {dataUpdatedAt > 0 && (
-            <p className="text-right text-xs text-subtle" aria-live="polite">
+            <p className="text-end text-xs text-subtle" aria-live="polite">
               Last checked{' '}
               {new Date(dataUpdatedAt).toLocaleTimeString()}&nbsp;&middot;&nbsp;Auto-refreshes
               every 30 seconds

@@ -400,25 +400,25 @@ export default function ServiceAccountDetailPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Prefix
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Name
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Scopes
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Restrictions
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Expires
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Status
                   </th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                     Actions
                   </th>
                 </tr>

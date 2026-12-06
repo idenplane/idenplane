@@ -196,10 +196,13 @@
 
 /* ── Static design tokens ─────────────────────────────────────────────────── */
 @theme {
-  --font-sans: 'Inter Variable', -apple-system, BlinkMacSystemFont, 'Segoe UI',
-               Roboto, 'Helvetica Neue', Arial, sans-serif;
+  /* Noto Sans Arabic draws only the Arabic letters (Inter has none); it is
+     loaded with the Arabic strings, so English users never fetch it. */
+  --font-sans: 'Inter Variable', 'Noto Sans Arabic Variable', -apple-system,
+               BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, Menlo,
-               Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
+               Monaco, Consolas, 'Liberation Mono', 'Courier New',
+               'Noto Sans Arabic Variable', monospace;
 
   --animate-pulse-dot: pulse-dot 1.8s ease-in-out infinite;
   --animate-fade-up:   fade-up 380ms cubic-bezier(0.16, 1, 0.3, 1) both;
@@ -248,4 +251,26 @@
     background-clip: content-box;
   }
   *::-webkit-scrollbar-thumb:hover { background-color: var(--fg-subtle); }
+}
+
+/* ── Right-to-left (Arabic) ──────────────────────────────────────────────────
+   Layout uses logical utilities (ms-/pe-/start-/text-end …), so it mirrors
+   with <html dir="rtl">. These rules cover what classes cannot.
+   Unlayered on purpose: they win over the utility layer. */
+
+/* Letter-spacing breaks the joins between Arabic letters. */
+html[lang='ar'] * {
+  letter-spacing: normal;
+}
+
+/* Code, URLs, IDs and secrets read left-to-right inside Arabic text. Blocks of
+   code and the inputs that take such values stay left-aligned; inline values
+   keep their place in the sentence. For other cases use <Ltr> (components/ui). */
+[dir='rtl'] :is(code, kbd, samp, pre, span.font-mono:not(.block), textarea.font-mono, input.font-mono,
+    input[type='url'], input[type='email']) {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+[dir='rtl'] :is(pre, textarea.font-mono, input.font-mono, input[type='url'], input[type='email']) {
+  text-align: left;
 }

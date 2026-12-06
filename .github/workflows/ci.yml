@@ -191,6 +191,11 @@ jobs:
       - name: Install admin-ui dependencies
         run: npm ci
 
+      # Includes the check that UI text goes through translations
+      # (eslint-rules/no-literal-ui-text.js, src/i18n/untranslated-areas.txt).
+      - name: Lint admin-ui
+        run: npm run lint
+
       # `test` is `vitest run` and `test:coverage` is the same run with
       # --coverage, so running both executed every test twice for no extra
       # signal. Only the coverage variant is kept.

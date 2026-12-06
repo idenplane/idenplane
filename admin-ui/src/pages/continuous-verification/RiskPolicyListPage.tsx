@@ -424,28 +424,28 @@ export default function RiskPolicyListPage() {
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Name
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Action
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Priority
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Risk Score
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Cooldown
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Enabled
               </th>
-              <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Updated
               </th>
-              <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
                 Actions
               </th>
             </tr>
@@ -488,7 +488,7 @@ export default function RiskPolicyListPage() {
                   <td className="whitespace-nowrap px-4 py-4 text-sm text-subtle">
                     {new Date(policy.updatedAt).toLocaleDateString()}
                   </td>
-                  <td className="whitespace-nowrap px-4 py-4 text-right">
+                  <td className="whitespace-nowrap px-4 py-4 text-end">
                     <div className="flex justify-end gap-3">
                       {canWrite && (
                         <button

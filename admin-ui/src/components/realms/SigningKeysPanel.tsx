@@ -130,7 +130,7 @@ export default function SigningKeysPanel({ realm }: Props) {
       {keys && (
         <table className="w-full text-sm">
           <thead>
-            <tr className="border-b border-line text-left text-subtle">
+            <tr className="border-b border-line text-start text-subtle">
               <th className="py-2 font-medium">Key ID (kid)</th>
               <th className="py-2 font-medium">Algorithm</th>
               <th className="py-2 font-medium">Created</th>
@@ -145,7 +145,7 @@ export default function SigningKeysPanel({ realm }: Props) {
                 <td className="py-2 text-muted">{k.algorithm}</td>
                 <td className="py-2 text-muted">{new Date(k.createdAt).toLocaleString()}</td>
                 <td className="py-2">{keyStatus(k)}</td>
-                <td className="py-2 text-right">
+                <td className="py-2 text-end">
                   {canRetire(k) && (
                     <SuperAdminOnly>
                       <Button variant="danger" size="sm" onClick={() => setToRetire(k)} disabled={retire.isPending}>

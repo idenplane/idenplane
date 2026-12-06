@@ -862,7 +862,7 @@ export default function ClientDetailPage() {
                       onClick={() =>
                         removeDefaultScopeMutation.mutate(scope.id)
                       }
-                      className="ml-1 text-accent hover:text-accent"
+                      className="ms-1 text-accent hover:text-accent"
                     >
                       <svg
                         className="h-3.5 w-3.5"
@@ -950,7 +950,7 @@ export default function ClientDetailPage() {
                       onClick={() =>
                         removeOptionalScopeMutation.mutate(scope.id)
                       }
-                      className="ml-1 text-amber-400 hover:text-warning"
+                      className="ms-1 text-amber-400 hover:text-warning"
                     >
                       <svg
                         className="h-3.5 w-3.5"

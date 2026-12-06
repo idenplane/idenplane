@@ -40,7 +40,7 @@ function ChainResult({ result }: { result: AdminEventChainVerification }) {
     <Alert variant="danger" role="alert">
       Audit trail broken{b.seq !== null ? ` at event #${b.seq}` : ' at the end'}
       {b.createdAt ? ` (recorded ${formatDate(b.createdAt)})` : ''}: {b.message}
-      {b.id && <span className="ml-1 font-mono text-xs">{b.id}</span>} ({result.checked} event(s) before it verified.)
+      {b.id && <span className="ms-1 font-mono text-xs">{b.id}</span>} ({result.checked} event(s) before it verified.)
     </Alert>
   )
 }
@@ -79,7 +79,7 @@ export default function AdminEventsPage() {
         <div className="flex items-center gap-4">
           <span className="text-sm text-subtle">
             {events?.length ?? 0} event{events?.length !== 1 ? 's' : ''}
-            <span className="ml-2 text-subtle">Auto-refreshes every 30s</span>
+            <span className="ms-2 text-subtle">Auto-refreshes every 30s</span>
           </span>
           <button
             onClick={() => verify.mutate()}
@@ -168,22 +168,22 @@ export default function AdminEventsPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Time
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Operation
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Resource Type
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Resource Path
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Admin User ID
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   IP Address
                 </th>
               </tr>

@@ -133,16 +133,16 @@ export default function UserConsentPanel({ realmName, userId, username }: UserCo
                 <table className="min-w-full divide-y divide-line">
                   <thead className="bg-sunken">
                     <tr>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Action
                       </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Client
                       </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Scopes
                       </th>
-                      <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                      <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                         Date
                       </th>
                     </tr>

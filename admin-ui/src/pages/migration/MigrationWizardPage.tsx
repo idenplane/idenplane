@@ -66,7 +66,7 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
       {report.warnings.length > 0 && (
         <div className="rounded-md border border-warning-soft bg-warning-soft p-3">
           <p className="text-sm font-medium text-warning-fg">Warnings ({report.warnings.length})</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-warning-fg">
+          <ul className="mt-1 list-disc space-y-1 ps-5 text-sm text-warning-fg">
             {report.warnings.map((w, i) => (
               <li key={i}>
                 <span className="font-medium">[{w.entity}]</span> {w.message}
@@ -79,7 +79,7 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
       {report.errors.length > 0 && (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-3">
           <p className="text-sm font-medium text-danger-fg">Errors ({report.errors.length})</p>
-          <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-danger-fg">
+          <ul className="mt-1 list-disc space-y-1 ps-5 text-sm text-danger-fg">
             {report.errors.map((e, i) => (
               <li key={i}>
                 <span className="font-medium">
@@ -209,7 +209,7 @@ export default function MigrationWizardPage() {
                   key={s.id}
                   type="button"
                   onClick={() => setSource(s.id)}
-                  className={`w-full rounded-md border p-4 text-left transition-colors ${
+                  className={`w-full rounded-md border p-4 text-start transition-colors ${
                     source === s.id
                       ? 'border-accent bg-accent-soft'
                       : 'border-line-strong hover:bg-hover'
@@ -242,11 +242,11 @@ export default function MigrationWizardPage() {
               type="file"
               accept="application/json,.json"
               onChange={handleFileChange}
-              className="block w-full text-sm text-muted file:mr-4 file:rounded-md file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:text-sm file:font-medium file:text-accent hover:file:bg-accent-soft"
+              className="block w-full text-sm text-muted file:me-4 file:rounded-md file:border-0 file:bg-accent-soft file:px-4 file:py-2 file:text-sm file:font-medium file:text-accent hover:file:bg-accent-soft"
             />
             {fileName && (
               <p className="mt-2 text-sm text-success-fg">
-                <Icons.CheckCircle className="mr-1 inline h-4 w-4" />
+                <Icons.CheckCircle className="me-1 inline h-4 w-4" />
                 {fileName} loaded
               </p>
             )}

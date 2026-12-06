@@ -100,7 +100,7 @@ export default function DecisionTestPanel({ realm }: { realm: string }) {
               {mutation.data.decision}
             </span>
             {mutation.data.policies.length > 0 && (
-              <span className="ml-2 text-xs text-subtle">by {mutation.data.policies.join(', ')}</span>
+              <span className="ms-2 text-xs text-subtle">by {mutation.data.policies.join(', ')}</span>
             )}
           </p>
           <details>

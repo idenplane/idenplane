@@ -117,7 +117,7 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
             Enable client registration
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Registration needs an{' '}
           <Link to={`/console/realms/${realm.name}/initial-access-tokens`} className="text-accent hover:underline">
             initial access token
@@ -149,7 +149,7 @@ export default function ClientRegistrationSettingsForm({ realm }: ClientRegistra
             Allow open registration (no initial access token)
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Anyone can register a client within the policy. Keep the policy narrow if you turn this on.
         </p>
       </div>

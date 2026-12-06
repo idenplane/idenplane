@@ -77,10 +77,10 @@ describe('PasswordInput', () => {
     expect(capturedValue).toBe('mypass');
   });
 
-  it('appends pr-10 to ensure space for the toggle icon', () => {
+  it('appends pe-10 to ensure space for the toggle icon', () => {
     render(<PasswordInput className="custom" placeholder="pwd" />);
     const input = screen.getByPlaceholderText('pwd');
-    expect(input.className).toContain('pr-10');
+    expect(input.className).toContain('pe-10');
   });
 
   it('the toggle button does not have tabIndex -1 so it is reachable during keyboard navigation', () => {

@@ -195,7 +195,7 @@ function NetworkContextCard({ network }: { network: NetworkContextRecord }) {
         <div className="col-span-2">
           <span className="text-subtle">IP Address:</span>{' '}
           <span className="font-medium text-fg">{network.ipAddress}</span>
-          <span className="ml-2 text-subtle">(IPv{network.ipVersion})</span>
+          <span className="ms-2 text-subtle">(IPv{network.ipVersion})</span>
         </div>
         {network.geoVelocityAnomaly && (
           <div className="col-span-2 rounded-md bg-warning-soft px-2 py-1 text-warning-fg">
@@ -299,16 +299,16 @@ function RecentEventsTable({ events }: { events: ContinuousRiskEvent[] }) {
       <table className="min-w-full divide-y divide-line text-sm">
         <thead className="bg-sunken">
           <tr>
-            <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Time
             </th>
-            <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Signal
             </th>
-            <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Risk Change
             </th>
-            <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Action
             </th>
           </tr>

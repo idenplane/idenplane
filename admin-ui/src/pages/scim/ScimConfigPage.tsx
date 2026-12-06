@@ -197,7 +197,7 @@ export default function ScimConfigPage() {
                 checked={scimEnabledToggle}
                 onChange={(e) => setScimEnabledToggle(e.target.checked)}
               />
-              <div className="peer h-6 w-11 rounded-full bg-active after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-line-strong after:bg-surface after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent peer-focus:ring-offset-2" />
+              <div className="peer h-6 w-11 rounded-full bg-active after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-line-strong after:bg-surface after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent peer-focus:ring-offset-2" />
             </label>
           </div>
           <div className="mt-3 flex items-center gap-3">
@@ -408,11 +408,11 @@ export default function ScimConfigPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Prefix</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Prefix</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -421,7 +421,7 @@ export default function ScimConfigPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
                       {token.name}
                       {token.revoked && (
-                        <span className="ml-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">Revoked</span>
+                        <span className="ms-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">Revoked</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
@@ -435,18 +435,18 @@ export default function ScimConfigPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                       {token.expiresAt ? new Date(token.expiresAt).toLocaleDateString() : 'Never'}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (token.enabled ? (
                         <button
                           onClick={() => disableTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-muted hover:text-fg"
+                          className="me-3 font-medium text-muted hover:text-fg"
                         >
                           Disable
                         </button>
                       ) : (
                         <button
                           onClick={() => enableTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-accent hover:text-accent"
+                          className="me-3 font-medium text-accent hover:text-accent"
                         >
                           Enable
                         </button>
@@ -454,7 +454,7 @@ export default function ScimConfigPage() {
                       {!token.revoked && canWrite && (
                         <button
                           onClick={() => revokeTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-warning hover:text-warning-fg"
+                          className="me-3 font-medium text-warning hover:text-warning-fg"
                         >
                           Revoke
                         </button>
@@ -574,11 +574,11 @@ export default function ScimConfigPage() {
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Resource Type</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">SCIM Attribute</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Idenplane Attribute</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Direction</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Resource Type</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">SCIM Attribute</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Idenplane Attribute</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Direction</th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -588,7 +588,7 @@ export default function ScimConfigPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">{mapping.scimAttribute}</td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{mapping.idenplaneAttribute}</td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">{mapping.direction}</td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right">
+                    <td className="whitespace-nowrap px-6 py-4 text-end">
                       {canWrite && (
                         <button
                           onClick={() => setDeleteMappingTarget(mapping.id)}

@@ -182,7 +182,7 @@ export default function IdpMappers({
         <div className="overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
-              <tr className="text-left text-xs uppercase text-subtle">
+              <tr className="text-start text-xs uppercase text-subtle">
                 <th className="py-2 font-medium">Name</th>
                 <th className="py-2 font-medium">Type</th>
                 <th className="py-2 font-medium">Sync</th>
@@ -201,7 +201,7 @@ export default function IdpMappers({
                   <td className="py-2 font-mono text-xs break-all text-muted">
                     {describeIdpMapper(m)}
                   </td>
-                  <td className="py-2 text-right">
+                  <td className="py-2 text-end">
                     {canWrite && (
                       <button
                         type="button"

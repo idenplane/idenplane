@@ -285,9 +285,9 @@ export default function GroupDetailPage() {
               <table className="min-w-full divide-y divide-line">
                 <thead className="bg-sunken">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                    <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                    <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
+                    <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
+                    <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -302,7 +302,7 @@ export default function GroupDetailPage() {
                         </Link>
                       </td>
                       <td className="px-4 py-3 text-sm text-subtle">{user.email || '-'}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-end">
                         {canWrite && (
                           <button
                             onClick={() => removeMemberMutation.mutate(user.id)}
@@ -349,7 +349,7 @@ export default function GroupDetailPage() {
                       <button
                         type="button"
                         onClick={() => removeRoleMutation.mutate(role.name)}
-                        className="ml-1 text-accent hover:text-accent"
+                        className="ms-1 text-accent hover:text-accent"
                       >
                         <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -444,7 +444,7 @@ export default function GroupDetailPage() {
                             type="button"
                             aria-label={`Remove ${role.name}`}
                             onClick={() => removeClientRoleMutation.mutate(role.name)}
-                            className="ml-1 text-violet-400 hover:text-violet-600"
+                            className="ms-1 text-violet-400 hover:text-violet-600"
                           >
                             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

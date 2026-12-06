@@ -108,7 +108,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, registrationAllowed: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Allow self-registration</span>
+                <span className="ms-2 text-sm text-muted">Allow self-registration</span>
               </label>
 
               <label className="flex items-center">
@@ -118,7 +118,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, registrationApprovalRequired: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require admin approval</span>
+                <span className="ms-2 text-sm text-muted">Require admin approval</span>
               </label>
 
               <label className="flex items-center">
@@ -128,7 +128,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, requireEmailVerification: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require email verification</span>
+                <span className="ms-2 text-sm text-muted">Require email verification</span>
               </label>
 
               {realm?.registrationAllowed && name && (
@@ -203,7 +203,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaEnabled: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Enable CAPTCHA on registration</span>
+                <span className="ms-2 text-sm text-muted">Enable CAPTCHA on registration</span>
               </label>
 
               <label className="flex items-center">
@@ -213,11 +213,11 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaOnLogin: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require CAPTCHA on sign-in after failed attempts</span>
+                <span className="ms-2 text-sm text-muted">Require CAPTCHA on sign-in after failed attempts</span>
               </label>
 
               {form.captchaOnLogin && (
-                <div className="pl-6">
+                <div className="ps-6">
                   <label htmlFor="captchaLoginAfterFailures" className="block text-sm font-medium text-muted mb-1">
                     Failed sign-ins before CAPTCHA
                   </label>
@@ -245,11 +245,11 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaOnResetPassword: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require CAPTCHA on the forgot-password page</span>
+                <span className="ms-2 text-sm text-muted">Require CAPTCHA on the forgot-password page</span>
               </label>
 
               {captchaUsed && (
-                <div className="pl-6 space-y-4">
+                <div className="ps-6 space-y-4">
                   <div>
                     <label className="block text-sm font-medium text-muted mb-1">Provider</label>
                     <select

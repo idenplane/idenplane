@@ -163,7 +163,7 @@ export default function ClientCreatePage() {
               Redirect URIs field below before saving.
             </p>
             <p className="mt-3 font-medium text-info-fg">Setup on the {selectedTemplate.name} side:</p>
-            <ol className="mt-1 list-decimal space-y-1 pl-5 text-info-fg">
+            <ol className="mt-1 list-decimal space-y-1 ps-5 text-info-fg">
               {selectedTemplate.setupInstructions.map((step, i) => (
                 <li key={i}>{step}</li>
               ))}

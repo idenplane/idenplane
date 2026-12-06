@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **The admin console speaks Arabic, right to left.** A language menu in the console's header and on its login page switches between English and العربية at once, without a reload. The choice is kept in the browser (`localStorage`); the first time, the console follows the browser and opens in Arabic when that is the browser's language. In Arabic, `<html lang dir>` is `ar` / `rtl` and the whole layout mirrors: the sidebar moves to the right, menus, notices, tables and forms follow, and chevrons and arrows point the other way. Code, JSON, URLs, IDs, emails and secrets stay left to right inside Arabic text, and numbers keep Latin digits so IDs, counts and logs match the docs. The Arabic font (Noto Sans Arabic) is self-hosted and, with the Arabic strings, downloaded only when Arabic is chosen. This release translates the console's frame: navigation, header, breadcrumbs, login, dashboard, dialogs and error pages; the other pages are translated in the next changes of 0.30.0 and show English until then. Messages from the server (validation errors, event types) stay in English. See [Languages](docs/docs/getting-started/admin-console.md#languages); adding another language is copying one folder of JSON files and adding one line.
+
 ## [0.29.0] - 2026-12-06
 
 Adds the protocol features larger deployments ask for. Tokens can be signed with ES256 and EdDSA as well as RS256, per realm and per client. Clients can push their authorization requests first (PAR, RFC 9126), and realms or clients can require it. Tokens can be bound to a client's key with DPoP (RFC 9449), also through PAR. The Keycloak importer now requires MFA where Keycloak's browser flow does, and maps the new settings. Three database migrations run at startup: read _Before you upgrade_.

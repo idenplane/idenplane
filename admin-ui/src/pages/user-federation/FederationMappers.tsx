@@ -151,7 +151,7 @@ export default function FederationMappers({
       ) : (
         <table className="w-full text-sm">
           <thead>
-            <tr className="text-left text-xs uppercase text-subtle">
+            <tr className="text-start text-xs uppercase text-subtle">
               <th className="py-2 font-medium">Name</th>
               <th className="py-2 font-medium">Type</th>
               <th className="py-2 font-medium">Mapping</th>
@@ -164,7 +164,7 @@ export default function FederationMappers({
                 <td className="py-2 text-fg">{m.name}</td>
                 <td className="py-2 text-muted">{m.mapperType === GROUP ? 'Groups' : 'Attribute'}</td>
                 <td className="py-2 font-mono text-xs text-muted">{describeMapper(m)}</td>
-                <td className="py-2 text-right">
+                <td className="py-2 text-end">
                   {canWrite && (
                     <button
                       type="button"

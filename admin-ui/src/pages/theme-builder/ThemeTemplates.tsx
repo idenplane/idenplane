@@ -380,7 +380,7 @@ export default function ThemeTemplates({
               key={template.id}
               onClick={() => handleApplyTemplate(template)}
               disabled={applyingTemplateId !== null}
-              className={`group relative overflow-hidden rounded-xl border-2 bg-surface p-0 text-left transition-all hover:border-accent-soft hover:shadow-md ${
+              className={`group relative overflow-hidden rounded-xl border-2 bg-surface p-0 text-start transition-all hover:border-accent-soft hover:shadow-md ${
                 currentTemplateId === template.id
                   ? 'border-accent ring-2 ring-indigo-200'
                   : 'border-line'
@@ -430,7 +430,7 @@ export default function ThemeTemplates({
                     className="h-4 w-4 rounded-full border border-white shadow-sm"
                     style={{ backgroundColor: template.styles.colors.textColor }}
                   />
-                  <span className="ml-1 text-xs text-subtle">
+                  <span className="ms-1 text-xs text-subtle">
                     {template.components.length} components
                   </span>
                 </div>
@@ -452,7 +452,7 @@ export default function ThemeTemplates({
 
               {/* Current indicator */}
               {currentTemplateId === template.id && (
-                <div className="absolute right-2 top-2 rounded-full bg-accent p-1">
+                <div className="absolute end-2 top-2 rounded-full bg-accent p-1">
                   <svg className="h-3 w-3 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={3} d="M5 13l4 4L19 7" />
                   </svg>

@@ -448,7 +448,7 @@ export default function ThemeBuilderPage() {
       {/* Main content area */}
       <div className="flex flex-1 overflow-hidden">
         {/* Left: Component palette */}
-        <div className="w-52 shrink-0 overflow-y-auto border-r border-line bg-sunken p-4">
+        <div className="w-52 shrink-0 overflow-y-auto border-e border-line bg-sunken p-4">
           <ComponentPalette onAddComponent={(type) => {
             // When adding from palette, create a new component and add to state
             const id = `${type}-${Date.now()}`;
@@ -519,7 +519,7 @@ export default function ThemeBuilderPage() {
 
         {/* Right: Live Preview or Style Editor (always visible when in canvas mode) */}
         {activeSection === 'canvas' && (
-          <div className="w-[450px] shrink-0 flex flex-col border-l border-line">
+          <div className="w-[450px] shrink-0 flex flex-col border-s border-line">
             {/* Panel tabs */}
             <div className="flex border-b border-line bg-surface">
               <button

@@ -257,13 +257,13 @@ export default function ConsentStatisticsPage() {
                   <tr>
                     <th
                       scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                      className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                     >
                       Category
                     </th>
                     <th
                       scope="col"
-                      className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                      className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
                     >
                       Total Grants
                     </th>

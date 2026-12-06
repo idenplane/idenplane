@@ -79,7 +79,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
           Enable Magic Link Authentication
         </label>
       </div>
-      <p className="ml-6 -mt-4 text-xs text-subtle">
+      <p className="ms-6 -mt-4 text-xs text-subtle">
         Shows <strong>Email me a sign-in link</strong> on the hosted login page, and enables the magic-link API for
         custom login pages.
       </p>
@@ -96,7 +96,7 @@ export default function MagicLinkSettingsForm({ realm }: MagicLinkSettingsFormPr
           Enable Sign-in with an Emailed Code
         </label>
       </div>
-      <p className="ml-6 -mt-4 text-xs text-subtle">
+      <p className="ms-6 -mt-4 text-xs text-subtle">
         Shows <strong>Email me a code</strong> on the hosted login page: a six-digit code, valid for the link expiry
         below, entered in the same browser.
       </p>

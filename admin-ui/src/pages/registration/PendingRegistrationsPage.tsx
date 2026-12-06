@@ -76,19 +76,19 @@ export default function PendingRegistrationsPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
                   Username
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
                   Email
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
                   Name
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">
                   Registered
                 </th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-subtle uppercase tracking-wider">
+                <th className="px-6 py-3 text-end text-xs font-medium text-subtle uppercase tracking-wider">
                   Actions
                 </th>
               </tr>
@@ -112,12 +112,12 @@ export default function PendingRegistrationsPage() {
                       {new Date(user.createdAt).toLocaleDateString()}
                     </div>
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                  <td className="px-6 py-4 whitespace-nowrap text-end text-sm font-medium">
                     {canWrite && (
                       <button
                         onClick={() => approveMutation.mutate(user.id)}
                         disabled={approveMutation.isPending}
-                        className="text-success hover:text-green-900 mr-4 disabled:opacity-50"
+                        className="text-success hover:text-green-900 me-4 disabled:opacity-50"
                       >
                         {approveMutation.isPending && approveMutation.variables === user.id ? 'Approving...' : 'Approve'}
                       </button>

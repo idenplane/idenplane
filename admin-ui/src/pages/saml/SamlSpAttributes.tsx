@@ -61,7 +61,7 @@ export default function SamlSpAttributes({
           <span className="text-sm text-muted">Send the user&apos;s roles</span>
         </label>
         {form.rolesEnabled && (
-          <div className="grid grid-cols-1 gap-4 pl-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-2">
             <div>
               <label htmlFor="field-saml-roles-name" className={labelClass}>
                 Roles Attribute Name *
@@ -103,7 +103,7 @@ export default function SamlSpAttributes({
           </span>
         </label>
         {form.groupsEnabled && (
-          <div className="grid grid-cols-1 gap-4 pl-6 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-2">
             <div>
               <label htmlFor="field-saml-groups-name" className={labelClass}>
                 Groups Attribute Name *

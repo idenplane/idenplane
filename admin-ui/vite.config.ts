@@ -44,6 +44,10 @@ export default defineConfig({
         // function form is the supported equivalent. Keep the long-lived
         // framework deps in a single `vendor` chunk for stable cache headers.
         manualChunks(id) {
+          // One lazy chunk per translated language (English is the bundled
+          // source); see src/i18n/core.ts.
+          const locale = /[\\/]src[\\/]i18n[\\/]locales[\\/]([a-z-]+)[\\/]/i.exec(id)?.[1];
+          if (locale && locale !== 'en') return `locale-${locale}`;
           if (
             /[\\/]node_modules[\\/](react|react-dom|react-router|@tanstack[\\/]react-query)[\\/]/.test(
               id,

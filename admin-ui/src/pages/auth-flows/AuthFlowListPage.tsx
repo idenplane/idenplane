@@ -163,21 +163,21 @@ export default function AuthFlowListPage() {
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Name
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Description
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Steps
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 <span title="Deprecated: informational only, never used for binding. Use Flow bindings.">
                   Default (deprecated)
                 </span>
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Last Modified
               </th>
               <th className="px-6 py-3" />
@@ -214,7 +214,7 @@ export default function AuthFlowListPage() {
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
                     {new Date(flow.updatedAt).toLocaleDateString()}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                  <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                     <div className="flex justify-end gap-2">
                       <button
                         onClick={() => navigate(`/console/realms/${name}/auth-flows/${flow.id}`)}

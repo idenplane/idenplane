@@ -91,22 +91,22 @@ function MigrationHistoryTable({
       <table className="min-w-full divide-y divide-line text-sm" aria-label="Migration history">
         <thead className="bg-sunken">
           <tr>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Started
             </th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               From Version
             </th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               To Version
             </th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Status
             </th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
               Completed
             </th>
-            <th scope="col" className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
+            <th scope="col" className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
               Actions
             </th>
           </tr>
@@ -129,7 +129,7 @@ function MigrationHistoryTable({
               <td className="whitespace-nowrap px-4 py-2.5 text-subtle">
                 {formatDate(entry.completedAt)}
               </td>
-              <td className="whitespace-nowrap px-4 py-2.5 text-right">
+              <td className="whitespace-nowrap px-4 py-2.5 text-end">
                 <button
                   onClick={() => onViewDetails(entry)}
                   className="text-sm text-accent hover:text-indigo-800 hover:underline"

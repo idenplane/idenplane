@@ -56,19 +56,19 @@ export default function ConsentCategoriesListPage() {
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Name
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Key
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Description
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Required
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Created
               </th>
             </tr>

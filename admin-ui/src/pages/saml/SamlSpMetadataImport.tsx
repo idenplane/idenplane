@@ -87,7 +87,7 @@ export default function SamlSpMetadataImport({
       {importMutation.isSuccess && warnings.length > 0 && (
         <div className="rounded-md bg-warning-soft p-3 text-xs text-warning-fg">
           <p className="font-medium">Check these by hand:</p>
-          <ul className="mt-1 list-disc space-y-0.5 pl-4">
+          <ul className="mt-1 list-disc space-y-0.5 ps-4">
             {warnings.map((w) => (
               <li key={w}>{w}</li>
             ))}

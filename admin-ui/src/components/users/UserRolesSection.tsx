@@ -120,7 +120,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                     <button
                       type="button"
                       onClick={() => removeRoleMutation.mutate(role.name)}
-                      className="ml-1 text-accent hover:text-accent"
+                      className="ms-1 text-accent hover:text-accent"
                     >
                       <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -212,7 +212,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                         <button
                           type="button"
                           onClick={() => removeClientRoleMutation.mutate(role.name)}
-                          className="ml-1 text-violet-400 hover:text-violet-600"
+                          className="ms-1 text-violet-400 hover:text-violet-600"
                         >
                           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />

@@ -78,13 +78,13 @@ export default function GroupListPage() {
           <table aria-label="Groups list" className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Name
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Description
                 </th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                   Members
                 </th>
               </tr>
@@ -96,10 +96,10 @@ export default function GroupListPage() {
                     <Link
                       to={`/console/realms/${name}/groups/${group.id}`}
                       className="font-medium text-accent hover:text-accent"
-                      style={{ paddingLeft: `${group.depth * 1.5}rem` }}
+                      style={{ paddingInlineStart: `${group.depth * 1.5}rem` }}
                     >
                       {group.depth > 0 && (
-                        <span className="mr-1 text-subtle">&#8627;</span>
+                        <span className="me-1 text-subtle">&#8627;</span>
                       )}
                       {group.name}
                     </Link>

@@ -95,11 +95,11 @@ function UpgradeHistoryTable({ entries }: { entries: UpgradeAuditEntry[] }) {
       <table className="min-w-full divide-y divide-line text-sm" aria-label="Upgrade history">
         <thead className="bg-sunken">
           <tr>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">From</th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">To</th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-            <th scope="col" className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Completed</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">From</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">To</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Completed</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">

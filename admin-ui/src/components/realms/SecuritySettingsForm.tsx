@@ -228,13 +228,13 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             Refuse breached passwords
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Checks a new password against Have I Been Pwned&apos;s Pwned Passwords list. Only the first 5
           characters of the password&apos;s SHA-1 hash are sent. If the service cannot be reached, the
           password is accepted and a warning is logged.
         </p>
         {form.passwordBreachCheck && (
-          <div className="pl-6">
+          <div className="ps-6">
             <label htmlFor="passwordBreachMinCount" className="mb-1.5 block text-sm font-medium text-muted">
               Minimum breach count
             </label>
@@ -396,13 +396,13 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             Block an IP address after repeated failures
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           Counts failed sign-ins from one IP address across all usernames, to stop password spraying. No
           account is locked, but everyone signing in from the blocked address is refused until the block ends.
           Applies only while brute force protection is on.
         </p>
         {form.bruteForceEnabled && form.ipLockoutEnabled && (
-          <div className="grid grid-cols-1 gap-4 pl-6 sm:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 ps-6 sm:grid-cols-3">
             <div>
               <label htmlFor="ipLockoutMaxFailures" className="mb-1.5 block text-sm font-medium text-muted">
                 Failures per IP
@@ -493,7 +493,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
               Offer email codes as a second factor
             </label>
           </div>
-          <p className="mt-1 pl-6 text-xs text-subtle">
+          <p className="mt-1 ps-6 text-xs text-subtle">
             A one-time code sent to the user&apos;s verified email address. Weaker than an
             authenticator app or a security key: anyone who can read the mailbox can use it.
             Needs email delivery. Turning it off stops new enrolments; users who turned it on
@@ -517,7 +517,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
           <label htmlFor="webAuthnEnabled" className="text-sm font-medium text-muted">Enable WebAuthn</label>
         </div>
         {form.webAuthnEnabled && (
-          <div className="space-y-4 pl-6">
+          <div className="space-y-4 ps-6">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">Relying Party Name</label>
               <input type="text" value={form.webAuthnRpName}
@@ -547,7 +547,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent" />
                 <label htmlFor="webAuthnMfaEnabled" className="text-sm font-medium text-muted">Use passkeys and security keys as a second factor</label>
               </div>
-              <p className="mt-1 pl-6 text-xs text-subtle">
+              <p className="mt-1 ps-6 text-xs text-subtle">
                 A user who registered one is asked for it (or another second factor) after the
                 password, and it satisfies required MFA.
               </p>
@@ -571,7 +571,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
           <label htmlFor="rateLimitEnabled" className="text-sm font-medium text-muted">Enable rate limiting</label>
         </div>
         {form.rateLimitEnabled && (
-          <div className="space-y-4 pl-6">
+          <div className="space-y-4 ps-6">
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-muted">Client req/min</label>
@@ -629,7 +629,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
           <label htmlFor="impersonationEnabled" className="text-sm font-medium text-muted">Allow admin impersonation</label>
         </div>
         {form.impersonationEnabled && (
-          <div className="pl-6">
+          <div className="ps-6">
             <label className="mb-1.5 block text-sm font-medium text-muted">Max impersonation duration (seconds)</label>
             <div className="flex items-center gap-3">
               <input type="number" min={60} value={form.impersonationMaxDuration}
@@ -710,7 +710,7 @@ export default function SecuritySettingsForm({ realm }: SecuritySettingsFormProp
             Enable adaptive authentication
           </label>
         </div>
-        <p className="ml-6 -mt-4 text-xs text-subtle">
+        <p className="ms-6 -mt-4 text-xs text-subtle">
           When enabled, each login attempt is scored for risk. High-risk logins trigger step-up MFA or are
           blocked based on the thresholds above. Each new session is also re-evaluated while it lasts
           (continuous verification) and stepped up or ended at the same thresholds.

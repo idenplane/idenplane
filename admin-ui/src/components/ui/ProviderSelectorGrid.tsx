@@ -37,7 +37,7 @@ export function ProviderSelectorGrid<T extends string>({
             type="button"
             onClick={() => onChange(option.value)}
             className={cn(
-              'relative flex flex-col gap-1.5 rounded-lg border-2 p-4 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
+              'relative flex flex-col gap-1.5 rounded-lg border-2 p-4 text-start transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-accent',
               selected
                 ? 'border-accent bg-accent-soft'
                 : 'border-line bg-surface hover:border-line-strong hover:bg-hover',
@@ -45,7 +45,7 @@ export function ProviderSelectorGrid<T extends string>({
             aria-pressed={selected}
           >
             {option.badge && (
-              <span className="absolute right-2 top-2 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
+              <span className="absolute end-2 top-2 rounded-full bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-accent">
                 {option.badge}
               </span>
             )}

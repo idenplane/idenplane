@@ -133,7 +133,7 @@ export default function AuthFlowEditorPage() {
           onClick={() => navigate(`/console/realms/${name}/auth-flows`)}
           className="flex items-center gap-1 rounded px-2 py-1.5 text-sm text-subtle hover:bg-hover hover:text-fg"
         >
-          <svg className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <svg className="h-4 w-4 rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M15 19l-7-7 7-7" />
           </svg>
           Flows
@@ -212,7 +212,7 @@ export default function AuthFlowEditorPage() {
         <div className="shrink-0 border-b border-danger-soft bg-danger-soft px-4 py-2 text-sm text-danger-fg">
           {saveError}
           {validationErrors.length > 0 && (
-            <ul className="mt-1 list-disc pl-5" data-testid="flow-validation-errors">
+            <ul className="mt-1 list-disc ps-5" data-testid="flow-validation-errors">
               {validationErrors.map((e, i) => (
                 <li key={`${e.path}-${e.code}-${i}`}>
                   <span className="font-mono text-xs">{describePath(e.path, draftSteps)}</span>:{' '}

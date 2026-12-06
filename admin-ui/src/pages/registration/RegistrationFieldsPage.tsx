@@ -253,7 +253,7 @@ export default function RegistrationFieldsPage() {
                   onChange={(e) => setForm({ ...form, required: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Required field</span>
+                <span className="ms-2 text-sm text-muted">Required field</span>
               </label>
             </div>
             <div className="flex items-center">
@@ -264,7 +264,7 @@ export default function RegistrationFieldsPage() {
                   onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Enabled</span>
+                <span className="ms-2 text-sm text-muted">Enabled</span>
               </label>
             </div>
           </div>
@@ -299,12 +299,12 @@ export default function RegistrationFieldsPage() {
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">Display</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">Required</th>
-                <th className="px-6 py-3 text-left text-xs font-medium text-subtle uppercase tracking-wider">Enabled</th>
-                <th className="px-6 py-3 text-right text-xs font-medium text-subtle uppercase tracking-wider">Actions</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Name</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Display</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Type</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Required</th>
+                <th className="px-6 py-3 text-start text-xs font-medium text-subtle uppercase tracking-wider">Enabled</th>
+                <th className="px-6 py-3 text-end text-xs font-medium text-subtle uppercase tracking-wider">Actions</th>
               </tr>
             </thead>
             <tbody className="bg-surface divide-y divide-line">
@@ -333,11 +333,11 @@ export default function RegistrationFieldsPage() {
                       <span className="text-sm text-subtle">No</span>
                     )}
                   </td>
-                  <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                  <td className="px-6 py-4 whitespace-nowrap text-end text-sm font-medium">
                     {canWrite && (
                       <button
                         onClick={() => startEdit(field)}
-                        className="text-accent hover:text-accent mr-4"
+                        className="text-accent hover:text-accent me-4"
                       >
                         Edit
                       </button>

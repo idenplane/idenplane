@@ -144,7 +144,7 @@ export default function RealmListPage() {
         >
           {importStatus.message}
           {importStatus.details && (
-            <ul className="mt-2 list-disc pl-5">
+            <ul className="mt-2 list-disc ps-5">
               {importStatus.details.map((detail) => (
                 <li key={detail}>{detail}</li>
               ))}
@@ -153,7 +153,7 @@ export default function RealmListPage() {
           <button
             onClick={() => setImportStatus(null)}
             aria-label="Dismiss notification"
-            className="ml-2 underline"
+            className="ms-2 underline"
           >
             dismiss
           </button>
@@ -164,16 +164,16 @@ export default function RealmListPage() {
         <table className="min-w-full divide-y divide-line" aria-label="Realms">
           <thead className="bg-sunken">
             <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Name
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Display Name
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Enabled
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
                 Created
               </th>
             </tr>

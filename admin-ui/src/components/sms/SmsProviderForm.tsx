@@ -423,7 +423,7 @@ export default function SmsProviderForm({ realm }: SmsProviderFormProps) {
             <span
               className={[
                 'inline-block h-5 w-5 transform rounded-full bg-surface shadow ring-0 transition-transform',
-                form.smsMfaEnabled ? 'translate-x-5' : 'translate-x-0',
+                form.smsMfaEnabled ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0',
               ].join(' ')}
             />
           </button>
