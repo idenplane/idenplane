@@ -14,6 +14,23 @@ interface ImageUploaderProps {
 
 const ACCEPTED_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/svg+xml', 'image/webp'];
 
+/**
+ * Whether a URL may be shown as the preview image: an object URL of the chosen
+ * file, an image data URL, a web URL or a path on this server. Anything else
+ * (`javascript:`, other data URLs) is never put in `src` (CodeQL
+ * js/xss-through-dom).
+ */
+function isPreviewableImageUrl(url: string | null | undefined): url is string {
+  if (typeof url !== 'string') return false;
+  return (
+    url.startsWith('blob:') ||
+    url.startsWith('data:image/') ||
+    url.startsWith('https://') ||
+    url.startsWith('http://') ||
+    (url.startsWith('/') && !url.startsWith('//'))
+  );
+}
+
 export default function ImageUploader({
   assets,
   onAssetsChange,
@@ -74,7 +91,9 @@ export default function ImageUploader({
 
     // Create a local preview URL for immediate feedback
     const localPreviewUrl = URL.createObjectURL(file);
-    setPreviewUrl(localPreviewUrl);
+    if (localPreviewUrl.startsWith('blob:')) {
+      setPreviewUrl(localPreviewUrl);
+    }
 
     // Simulate upload and update assets
     // In production, this would call the uploadThemeAsset API
@@ -191,7 +210,7 @@ export default function ImageUploader({
             <div className="h-8 w-8 animate-spin rounded-full border-4 border-accent-soft border-t-indigo-600" />
             <p className="text-sm text-subtle">{t('uploader.uploading')}</p>
           </div>
-        ) : previewUrl ? (
+        ) : isPreviewableImageUrl(previewUrl) ? (
           <div className="flex flex-col items-center gap-4">
             <div className="relative">
               <img

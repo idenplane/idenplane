@@ -275,4 +275,24 @@ describe('ImageUploader', () => {
       vi.useRealTimers();
     });
   });
+
+  describe('Preview URL', () => {
+    it.each([
+      'blob:https://console.example.com/1',
+      'data:image/png;base64,iVBORw0KGgo=',
+      'https://cdn.example.com/logo.png',
+      '/themes/acme/logo.png',
+    ])('shows %s as the preview', (url) => {
+      render(<ImageUploader assets={defaultAssets} onAssetsChange={mockOnAssetsChange} currentUrl={url} />);
+      expect(screen.getByTestId('image-uploader-preview-logo')).toHaveAttribute('src', url);
+    });
+
+    it.each(['javascript:alert(1)', 'data:text/html;base64,PHNjcmlwdD4=', '//evil.example.com/x.png'])(
+      'never puts %s in the image src',
+      (url) => {
+        render(<ImageUploader assets={defaultAssets} onAssetsChange={mockOnAssetsChange} currentUrl={url} />);
+        expect(screen.queryByTestId('image-uploader-preview-logo')).not.toBeInTheDocument();
+      },
+    );
+  });
 });
