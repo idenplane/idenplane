@@ -29,17 +29,17 @@ const PAR_GRANT = 'par_grant';
  * back unchanged to where the code is issued. A code for a client that
  * requires PAR is issued only for exactly these values of a pushed request.
  */
-const BOUND_PARAMS = [
-  'client_id',
-  'redirect_uri',
-  'response_type',
-  'scope',
-  'state',
-  'nonce',
-  'code_challenge',
-  'code_challenge_method',
-  'resource',
-] as const;
+interface BoundParams {
+  client_id?: unknown;
+  redirect_uri?: unknown;
+  response_type?: unknown;
+  scope?: unknown;
+  state?: unknown;
+  nonce?: unknown;
+  code_challenge?: unknown;
+  code_challenge_method?: unknown;
+  resource?: unknown;
+}
 
 /** Whether the realm or the client requires pushed authorization requests. */
 export function requiresPushedAuthorizationRequests(
@@ -154,7 +154,7 @@ export class PushedAuthorizationService {
    */
   async hasGrant(
     realm: Pick<Realm, 'id'>,
-    params: Record<string, unknown>,
+    params: BoundParams,
   ): Promise<boolean> {
     const grant = await this.prisma.pendingAction.findUnique({
       where: { tokenHash: grantKey(realm.id, params) },
@@ -171,7 +171,7 @@ export class PushedAuthorizationService {
    */
   async redeemGrant(
     realm: Pick<Realm, 'id'>,
-    params: Record<string, unknown>,
+    params: BoundParams,
   ): Promise<boolean> {
     const { count } = await this.prisma.pendingAction.deleteMany({
       where: {
@@ -201,12 +201,27 @@ function sha256(value: string): string {
   return createHash('sha256').update(value).digest('hex');
 }
 
-/** The grant's key: the realm and the bound parameters, hashed. */
-function grantKey(realmId: string, params: Record<string, unknown>): string {
-  const values = BOUND_PARAMS.map((key) => {
-    const value = params[key];
-    if (Array.isArray(value)) return value.map(String).join(' ');
-    return typeof value === 'string' ? value : '';
-  });
+/** One bound parameter as text: a repeated `resource` space-separated. */
+function boundValue(value: unknown): string {
+  if (Array.isArray(value)) return value.map(String).join(' ');
+  return typeof value === 'string' ? value : '';
+}
+
+/**
+ * The grant's key: the realm and the bound parameters, hashed. Only these
+ * named parameters are read, never anything else a form carried.
+ */
+function grantKey(realmId: string, params: BoundParams): string {
+  const values = [
+    params.client_id,
+    params.redirect_uri,
+    params.response_type,
+    params.scope,
+    params.state,
+    params.nonce,
+    params.code_challenge,
+    params.code_challenge_method,
+    params.resource,
+  ].map(boundValue);
   return `par$${sha256(JSON.stringify([realmId, ...values]))}`;
 }
