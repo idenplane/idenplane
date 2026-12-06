@@ -40,10 +40,12 @@ describe('keycloakSecondFactors', () => {
       webAuthnMfaEnabled: true,
       webAuthnUserVerificationRequired: true,
       emailMfaEnabled: false,
+      mfaRequired: false,
     });
     expect(warnings).toEqual([
       expect.stringContaining("relying party ID 'sso.example.com'"),
       expect.stringContaining('count as a second factor (webAuthnMfaEnabled)'),
+      expect.stringContaining('only from users who have set one up'),
     ]);
   });
 
@@ -53,6 +55,7 @@ describe('keycloakSecondFactors', () => {
     expect(keycloakSecondFactors(data).settings).toEqual({
       webAuthnMfaEnabled: false,
       emailMfaEnabled: false,
+      mfaRequired: false,
     });
   });
 
@@ -102,21 +105,34 @@ describe('keycloakSecondFactors', () => {
       webAuthnMfaEnabled: false,
       webAuthnUserVerificationRequired: false,
       emailMfaEnabled: false,
+      mfaRequired: false,
     });
     // The passwordless policy names no relying party ID.
     expect(warnings).toEqual([]);
   });
 
-  it('leaves an authenticator-app-only realm as a realm that existed before', () => {
+  it('leaves an authenticator-app-only realm as a realm that existed before, when only users who set up OTP are asked', () => {
     expect(
       keycloakSecondFactors(
         withSecondFactorSteps([
+          {
+            authenticator: 'conditional-user-configured',
+            requirement: 'REQUIRED',
+          },
           { authenticator: 'auth-otp-form', requirement: 'REQUIRED' },
         ]),
       ),
     ).toEqual({
-      settings: { webAuthnMfaEnabled: false, emailMfaEnabled: false },
-      warnings: [],
+      settings: {
+        webAuthnMfaEnabled: false,
+        emailMfaEnabled: false,
+        mfaRequired: false,
+      },
+      warnings: [
+        expect.stringContaining(
+          "a CONDITIONAL sub-flow with 'conditional-user-configured'",
+        ),
+      ],
     });
   });
 
@@ -137,6 +153,7 @@ describe('keycloakSecondFactors', () => {
     expect(keycloakSecondFactors({ realm: 'bare' }).settings).toEqual({
       webAuthnMfaEnabled: false,
       emailMfaEnabled: false,
+      mfaRequired: false,
     });
     const looping: KeycloakRealmExport = {
       realm: 'loop',
@@ -156,5 +173,121 @@ describe('keycloakSecondFactors', () => {
     expect(keycloakSecondFactors(looping).settings.webAuthnMfaEnabled).toBe(
       true,
     );
+  });
+});
+
+describe('keycloakSecondFactors: required one-time codes', () => {
+  /**
+   * A Keycloak 26 export whose browser flow (a copy of `browser`) runs the
+   * OTP sub-flow as REQUIRED, so Keycloak skips its condition and asks every
+   * user for a one-time code (__fixtures__/keycloak-required-otp.json).
+   */
+  const requiredOtp = (): KeycloakRealmExport =>
+    JSON.parse(
+      readFileSync(
+        join(__dirname, '__fixtures__', 'keycloak-required-otp.json'),
+        'utf8',
+      ),
+    ) as KeycloakRealmExport;
+  const flow = (data: KeycloakRealmExport, alias: string) =>
+    data.authenticationFlows?.find(
+      (f) => f.alias === alias,
+    ) as KeycloakAuthenticationFlow;
+  const steps = (data: KeycloakRealmExport, alias: string) =>
+    flow(data, alias).authenticationExecutions ?? [];
+  const OTP_FLOW = 'browser with required OTP Conditional OTP';
+  const FORMS = 'browser with required OTP forms';
+
+  it('requires MFA when the OTP sub-flow is REQUIRED', () => {
+    const { settings, warnings } = keycloakSecondFactors(requiredOtp());
+    expect(settings).toEqual({
+      webAuthnMfaEnabled: false,
+      emailMfaEnabled: false,
+      mfaRequired: true,
+    });
+    expect(warnings).toEqual([
+      expect.stringContaining('the realm requires MFA (mfaRequired)'),
+    ]);
+  });
+
+  it('requires MFA for an auth-otp-form step that is REQUIRED after the password', () => {
+    const data = requiredOtp();
+    flow(data, FORMS).authenticationExecutions = [
+      { authenticator: 'auth-username-password-form', requirement: 'REQUIRED' },
+      { authenticator: 'auth-otp-form', requirement: 'REQUIRED' },
+    ];
+    expect(keycloakSecondFactors(data).settings.mfaRequired).toBe(true);
+  });
+
+  it('requires MFA for a CONDITIONAL OTP sub-flow without conditions, which always runs', () => {
+    const data = requiredOtp();
+    steps(data, FORMS)[1].requirement = 'CONDITIONAL';
+    steps(data, OTP_FLOW)[0].requirement = 'DISABLED';
+    expect(keycloakSecondFactors(data).settings.mfaRequired).toBe(true);
+  });
+
+  it('requires MFA when the only alternatives are second factors', () => {
+    const data = requiredOtp();
+    flow(data, OTP_FLOW).authenticationExecutions = [
+      { authenticator: 'auth-otp-form', requirement: 'ALTERNATIVE' },
+      { authenticator: 'webauthn-authenticator', requirement: 'ALTERNATIVE' },
+    ];
+    expect(keycloakSecondFactors(data).settings).toMatchObject({
+      webAuthnMfaEnabled: true,
+      mfaRequired: true,
+    });
+  });
+
+  it("keeps MFA optional, with a warning, for stock Keycloak's conditional OTP (conditional-user-configured)", () => {
+    const data = requiredOtp();
+    data.browserFlow = 'browser';
+    const { settings, warnings } = keycloakSecondFactors(data);
+    expect(settings.mfaRequired).toBe(false);
+    expect(warnings).toEqual([
+      expect.stringContaining(
+        "only from users who have set one up (a CONDITIONAL sub-flow with 'conditional-user-configured')",
+      ),
+    ]);
+  });
+
+  it('names other conditions of a CONDITIONAL OTP sub-flow', () => {
+    const data = requiredOtp();
+    steps(data, FORMS)[1].requirement = 'CONDITIONAL';
+    steps(data, OTP_FLOW)[0].authenticator = 'conditional-user-role';
+    const { settings, warnings } = keycloakSecondFactors(data);
+    expect(settings.mfaRequired).toBe(false);
+    expect(warnings).toEqual([
+      expect.stringContaining("condition(s) 'conditional-user-role' hold"),
+    ]);
+  });
+
+  it('does not require MFA for an OTP step Keycloak skips or does not need', () => {
+    // Disabled.
+    let data = requiredOtp();
+    steps(data, OTP_FLOW)[1].requirement = 'DISABLED';
+    expect(keycloakSecondFactors(data)).toEqual({
+      settings: {
+        webAuthnMfaEnabled: false,
+        emailMfaEnabled: false,
+        mfaRequired: false,
+      },
+      warnings: [],
+    });
+
+    // An ALTERNATIVE next to a REQUIRED step is not run.
+    data = requiredOtp();
+    steps(data, FORMS)[1].requirement = 'ALTERNATIVE';
+    expect(keycloakSecondFactors(data).settings.mfaRequired).toBe(false);
+
+    // One alternative of several, the other no second factor.
+    data = requiredOtp();
+    flow(data, OTP_FLOW).authenticationExecutions = [
+      { authenticator: 'auth-otp-form', requirement: 'ALTERNATIVE' },
+      {
+        authenticator: 'webauthn-authenticator-passwordless',
+        requirement: 'ALTERNATIVE',
+      },
+    ];
+    expect(keycloakSecondFactors(data).settings.mfaRequired).toBe(false);
   });
 });

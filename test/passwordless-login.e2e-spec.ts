@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import { forgetCachedRealm } from './helpers/realm-cache';
 import {
   REDIRECT_URI,
   codeFrom,
@@ -39,8 +40,15 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
   const newUser = () =>
     createUser(ctx.prisma, seeded.realm.id, `pwless-${++userSeq}`);
 
-  const setRealm = (data: Record<string, unknown>) =>
-    ctx.prisma.realm.update({ where: { id: seeded.realm.id }, data });
+  /**
+   * Changes the realm with Prisma, then drops the cached realm: the app
+   * learns of the write from a database notification, asynchronously, so
+   * the next page could otherwise still be served from the old realm.
+   */
+  const setRealm = async (data: Record<string, unknown>) => {
+    await ctx.prisma.realm.update({ where: { id: seeded.realm.id }, data });
+    await forgetCachedRealm(seeded.realm);
+  };
 
   /** The login page of an authorization request. */
   const loginPage = async (browser: Browser) => {

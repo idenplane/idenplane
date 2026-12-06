@@ -9,8 +9,13 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Before you upgrade
+
+- **A database migration adds the signing algorithm settings.** `realms.default_signing_alg` (`RS256` for every realm), and `clients.id_token_signed_response_alg` and `clients.access_token_signed_response_alg` (empty: the realm's default). Nothing changes until you add an ES256 or EdDSA key and choose it. Realm exports carry the new settings. Signing keys still never leave the instance: importing a realm creates a new key of RS256 and of every algorithm its settings choose.
+
 ### Added
 
+- **The Keycloak importer requires MFA where Keycloak's browser flow does.** Since 0.28.0 the importer read WebAuthn second factors from the browser flow, but never set `mfaRequired`, so a realm whose Keycloak flow made every user enter a one-time code was imported with MFA optional. A second factor that every password sign-in must pass (an `auth-otp-form` or `webauthn-authenticator` step that is REQUIRED, in the flow or in a sub-flow that is REQUIRED or CONDITIONAL without conditions, or ALTERNATIVE steps that are all second factors) now sets `mfaRequired`, following Keycloak's rules for which steps run. Stock Keycloak's "Browser - Conditional OTP" (`conditional-user-configured`: only users who have set up OTP) and other CONDITIONAL sub-flows leave `mfaRequired` off, with a warning that says so. See [Second factors](docs/docs/migration/keycloak.mdx#second-factors).
 - **Tokens can be signed with ES256 and EdDSA.** Realms signed every token with RS256 only. A realm can now also hold EC P-256 (`ES256`) and Ed25519 (`EdDSA`, RFC 8037) signing keys. Add one with `POST /admin/realms/{realm}/keys/rotate` and `{"algorithm": "ES256"}` (or `"EdDSA"`), or with **Rotate or add key** on the realm's **Signing keys** tab. Each algorithm has its own current key, previous keys and scheduled rotation; keys are encrypted at rest like the RSA keys. Which algorithm signs a token:
   - the realm setting `defaultSigningAlg` (default `RS256`) applies to access tokens, ID tokens, logout tokens and admin console tokens;
   - a client can override it with `idTokenSignedResponseAlg` and `accessTokenSignedResponseAlg` (admin API, admin console). A dynamically registered client sets `id_token_signed_response_alg`, which defaults to `RS256` as OpenID Connect Dynamic Client Registration says;
@@ -18,11 +23,16 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
   - a token is never signed with another algorithm than the one chosen for it. If that algorithm's key is missing anyway (deleted in the database), the token request fails with `server_error` (`500`) and the log names the realm, client and algorithm.
 
   The JWKS publishes each key with `kty`, `crv`, `alg`, `use` and `kid`, and discovery's `id_token_signing_alg_values_supported` lists the realm's algorithms. Introspection, userinfo, refresh, logout's `id_token_hint`, token exchange and the admin console's own login accept every algorithm, each key only with its own algorithm. `at_hash` and `c_hash` use SHA-512 for EdDSA, as OpenID conformance expects. SAML keeps signing with RS256. The Java SDK (core and the Spring starter) now verifies ES256 and EdDSA tokens; the JS, Python and Go SDKs already did. Some client libraries cannot verify EdDSA (Spring Security without the Idenplane starter, Nimbus without Tink, many API gateways): see [Which client libraries support EdDSA](docs/docs/guides/key-rotation.mdx#which-client-libraries-support-eddsa).
+
 - **The Keycloak importer maps signing algorithms.** The realm's `defaultSignatureAlgorithm` and the clients' `id.token.signed.response.alg` and `access.token.signed.response.alg` carry over when they are RS256, ES256 or EdDSA; other algorithms (PS256, ES384, …) are reported in `warnings` and the default is used. A realm the importer creates now gets signing keys: RS256 and every algorithm it carries over. Before, it was created without a key and could not issue tokens until one was added.
 
-### Before you upgrade
+### Fixed
 
-- **A database migration adds the signing algorithm settings.** `realms.default_signing_alg` (`RS256` for every realm), and `clients.id_token_signed_response_alg` and `clients.access_token_signed_response_alg` (empty: the realm's default). Nothing changes until you add an ES256 or EdDSA key and choose it. Realm exports carry the new settings. Signing keys still never leave the instance: importing a realm creates a new key of RS256 and of every algorithm its settings choose.
+- **A sign-in through an identity provider whose email belongs to another user no longer writes to LDAP and then fails with a 500.** With `syncUserProfile` on, a later sign-in saves the provider's email on the linked account; when another user of the realm already had that address, the profile was written to a `WRITABLE` LDAP provider first and the local update then failed on the unique email. The address is now checked first, as the admin API checks it: the sign-in ends on the error page ("This email address is already used by another account.", `409`) and nothing is written, to the directory or locally. Users without LDAP get the same error instead of a failed sign-in.
+
+### Security
+
+- **minimatch 11.0.10 (GHSA-3924-r96c-gp9w, low).** Two copies of `minimatch` 11.0.9 in the lockfiles, under `@eslint/config-array` and `@nestjs/cli` (and under `@eslint/config-array` in the Next.js quickstart), are now 11.0.10. `@nestjs/cli` pins 11.0.9, so an `overrides` entry lifts it. Build and lint tools only: the server's runtime dependencies do not change.
 
 ## [0.28.0] - 2026-12-05
 
