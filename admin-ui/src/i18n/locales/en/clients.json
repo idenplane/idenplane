@@ -300,5 +300,8 @@
   "detail.deleteDialog.message": "Are you sure you want to delete client \"{{clientId}}\"? This action is irreversible.",
   "create.fields.redirectUrisPlaceholder": "https://app.example.com/callback\nhttp://localhost:3000/callback",
   "create.fields.webOriginsPlaceholder": "https://app.example.com\nhttp://localhost:3000",
-  "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials"
+  "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials",
+  "redirectUris.fragment": "\"{{uri}}\" has a fragment (#); redirect URIs must not contain one.",
+  "redirectUris.wildcardChar": "\"{{uri}}\" contains \"*\". Wildcards are not supported; enter the exact URI.",
+  "redirectUris.wildcard": "\"{{uri}}\" is a wildcard. Redirect URIs must match exactly since 0.11.0: enter each exact callback URL."
 }

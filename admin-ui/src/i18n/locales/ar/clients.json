@@ -300,5 +300,8 @@
   "detail.deleteDialog.message": "هل تريد بالتأكيد حذف العميل «{{clientId}}»؟ لا يمكن التراجع عن هذا الإجراء.",
   "create.fields.redirectUrisPlaceholder": "https://app.example.com/callback\nhttp://localhost:3000/callback",
   "create.fields.webOriginsPlaceholder": "https://app.example.com\nhttp://localhost:3000",
-  "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials"
+  "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials",
+  "redirectUris.fragment": "يحتوي «{{uri}}» على جزء (#)، ولا يجوز أن يحتوي عنوان إعادة التوجيه عليه.",
+  "redirectUris.wildcardChar": "يحتوي «{{uri}}» على «*». أحرف البدل غير مدعومة؛ أدخل العنوان كما هو تمامًا.",
+  "redirectUris.wildcard": "«{{uri}}» عنوان بحرف البدل. منذ الإصدار 0.11.0 يجب أن تتطابق عناوين إعادة التوجيه تمامًا: أدخل كل عنوان استدعاء كما هو."
 }

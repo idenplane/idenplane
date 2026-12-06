@@ -449,7 +449,9 @@ export default function ClientDetailPage() {
               className="mt-2 space-y-1 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
             >
               {redirectProblems.map((p) => (
-                <li key={p}>{p}</li>
+                <li key={`${p.reason}:${p.uri}`}>
+                  {rich(`redirectUris.${p.reason}`, { uri: <Ltr>{p.uri}</Ltr> })}
+                </li>
               ))}
             </ul>
           )}
