@@ -111,6 +111,39 @@ describe('TokenSettingsForm', () => {
       ssoSessionIdleTimeout: 1800,
       ssoSessionMaxLifespanRememberMe: 1209600,
       ssoSessionIdleTimeoutRememberMe: 0,
+      requirePushedAuthorizationRequests: false,
+      parRequestUriLifespan: 60,
     });
+  });
+
+  it('shows and submits the pushed authorization request settings', async () => {
+    let capturedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.put('/admin/realms/:name', async ({ request }) => {
+        capturedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(makeRealm(capturedBody));
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TokenSettingsForm realm={makeRealm({ name: 'my-realm' })} />);
+
+    const required = screen.getByLabelText('Require pushed authorization requests');
+    expect(required).not.toBeChecked();
+    const lifespan = screen.getByLabelText('Request URI Lifespan');
+    expect(lifespan).toHaveValue(60);
+
+    await user.click(required);
+    await user.clear(lifespan);
+    await user.type(lifespan, '120');
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+
+    expect(await screen.findByText('Token settings updated successfully.')).toBeInTheDocument();
+    expect(capturedBody).toEqual(
+      expect.objectContaining({
+        requirePushedAuthorizationRequests: true,
+        parRequestUriLifespan: 120,
+      }),
+    );
   });
 });

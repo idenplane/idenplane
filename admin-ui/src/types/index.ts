@@ -121,6 +121,10 @@ export interface Realm {
   clientRegistrationScopes?: string[];
   /** Registration policy: token endpoint auth methods a registered client may use. */
   clientRegistrationAuthMethods?: string[];
+  /** RFC 9126: every client must use pushed authorization requests. */
+  requirePushedAuthorizationRequests?: boolean;
+  /** How long a pushed request_uri is valid, in seconds (10 to 600). */
+  parRequestUriLifespan?: number;
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
   ssoSessionIdleTimeout?: number;
@@ -219,6 +223,8 @@ export interface Client {
   webOrigins: string[];
   grantTypes: string[];
   requireConsent: boolean;
+  /** RFC 9126: the client must use pushed authorization requests. */
+  requirePushedAuthorizationRequests?: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
   /**

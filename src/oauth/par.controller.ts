@@ -1,0 +1,182 @@
+import {
+  Body,
+  Controller,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import {
+  ApiConsumes,
+  ApiOperation,
+  ApiResponse,
+  ApiTags,
+} from '@nestjs/swagger';
+import { SkipThrottle } from '@nestjs/throttler';
+import type { Request, Response } from 'express';
+import type { Client, Realm } from '@prisma/client';
+import { RealmGuard } from '../common/guards/realm.guard.js';
+import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { Public } from '../common/decorators/public.decorator.js';
+import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
+import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
+import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
+import { OAuthTokenError } from '../auth/oauth-token-error.js';
+import type { AuthorizeParams } from '../authn-core/oauth-params.js';
+import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
+import { PushedAuthorizationService } from './par.service.js';
+import { promptProblem, stringParams } from './oauth.controller.js';
+
+/** The client authentication parameters, which are not part of the request. */
+const CLIENT_AUTH_PARAMS = new Set([
+  'client_secret',
+  'client_assertion',
+  'client_assertion_type',
+]);
+
+/**
+ * The pushed authorization request endpoint (RFC 9126), at the path
+ * Keycloak uses so its clients and libraries find it. Also served on the
+ * mTLS listener (RFC 8705 §5 alias).
+ *
+ * The client authenticates exactly as at the token endpoint, with the
+ * method it is registered for; a public client sends its client_id and
+ * must use PKCE (RFC 9126 §2). The parameters are checked exactly as the
+ * authorization endpoint checks them, and an error is the RFC 6749 §5.2
+ * JSON the token endpoint answers with (RFC 9126 §2.3).
+ */
+@ApiTags('OAuth')
+@Controller('realms/:realmName/protocol/openid-connect')
+@UseGuards(RealmGuard)
+@Public()
+export class PushedAuthorizationController {
+  constructor(
+    private readonly oauthService: OAuthService,
+    private readonly par: PushedAuthorizationService,
+    private readonly clientAuthenticator: ClientAuthenticator,
+    private readonly clientCertificates: ClientCertificateSource,
+  ) {}
+
+  @Post('ext/par/request')
+  @HttpCode(HttpStatus.CREATED)
+  @ApiOperation({
+    summary: 'Pushed authorization request endpoint (RFC 9126)',
+    description:
+      'Takes the parameters of an authorization request, authenticated like a token request, and returns a request_uri to send to the authorization endpoint with client_id instead of them. The request_uri is used once and expires after expires_in seconds.',
+  })
+  @ApiConsumes('application/x-www-form-urlencoded')
+  @ApiResponse({
+    status: 201,
+    description: '{ request_uri, expires_in }',
+  })
+  @ApiResponse({
+    status: 400,
+    description:
+      'invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target or request_not_supported',
+  })
+  @ApiResponse({ status: 401, description: 'invalid_client' })
+  @SkipThrottle()
+  @UseGuards(RateLimitGuard)
+  @RateLimitBy('ip', 'client')
+  async push(
+    @CurrentRealm() realm: Realm,
+    @Body() body: Record<string, unknown>,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    res.set('Cache-Control', 'no-store');
+    res.set('Pragma', 'no-cache');
+    try {
+      return await this.pushRequest(realm, body ?? {}, req);
+    } catch (err) {
+      if (err instanceof OAuthTokenError) {
+        if (err.code === 'invalid_client') {
+          // RFC 6749 §5.2, as at the token endpoint.
+          res.set(
+            'WWW-Authenticate',
+            `Basic realm="${realm.name}", error="invalid_client"`,
+          );
+        }
+        if (err.retryAfterSeconds !== undefined) {
+          res.set('Retry-After', String(err.retryAfterSeconds));
+        }
+        if (err.headers) res.set(err.headers);
+        res.status(err.httpStatus).json({
+          error: err.code,
+          ...(err.description ? { error_description: err.description } : {}),
+        });
+        return;
+      }
+      if (err instanceof AuthorizationRequestError) {
+        res.status(HttpStatus.BAD_REQUEST).json({
+          error: err.oauthError,
+          error_description: err.message,
+        });
+        return;
+      }
+      throw err;
+    }
+  }
+
+  private async pushRequest(
+    realm: Realm,
+    body: Record<string, unknown>,
+    req: Request,
+  ): Promise<{ request_uri: string; expires_in: number }> {
+    const auth = await this.clientAuthenticator.authenticate({
+      realm,
+      body,
+      authorization: req.headers['authorization'],
+      clientCert: this.clientCertificates.fromRequest(req),
+      // A client that may not use the authorization code grant has nothing
+      // to push, whatever its credentials.
+      beforeCredentialCheck: (client: Client) => {
+        if (!client.grantTypes.includes('authorization_code')) {
+          throw new OAuthTokenError(
+            'unauthorized_client',
+            'Client does not support authorization_code grant',
+          );
+        }
+      },
+    });
+
+    // RFC 9126 §2.1: request_uri must not be pushed. Request objects
+    // (RFC 9101) are not supported, as at the authorization endpoint.
+    if (body['request_uri'] !== undefined) {
+      throw new OAuthTokenError(
+        'invalid_request',
+        'request_uri must not be sent to the pushed authorization request endpoint',
+      );
+    }
+    if (body['request'] !== undefined) {
+      throw new OAuthTokenError(
+        'request_not_supported',
+        'Request objects are not supported',
+      );
+    }
+
+    const params: Record<string, string> = {};
+    for (const [key, value] of Object.entries(stringParams(body))) {
+      if (!CLIENT_AUTH_PARAMS.has(key)) params[key] = value;
+    }
+    // The authenticated client is the request's client (with Basic or an
+    // assertion the body need not name it).
+    params['client_id'] = auth.clientId;
+
+    // What the authorization endpoint checks before anyone signs in.
+    const client = await this.oauthService.validateAuthRequest(
+      realm,
+      params as unknown as AuthorizeParams,
+    );
+    const badPrompt = promptProblem(params['prompt']);
+    if (badPrompt) throw new OAuthTokenError('invalid_request', badPrompt);
+    const targets = await this.oauthService.checkTargets(realm, client, params);
+    if (targets.error !== undefined) {
+      throw new OAuthTokenError(targets.error, targets.description);
+    }
+
+    return this.par.push(realm, auth.clientId, params);
+  }
+}

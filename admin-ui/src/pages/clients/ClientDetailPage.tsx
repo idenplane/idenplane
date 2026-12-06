@@ -75,6 +75,7 @@ export default function ClientDetailPage() {
     webOrigins: '',
     grantTypes: '',
     requireConsent: false,
+    requirePushedAuthorizationRequests: false,
     enabled: true,
     backchannelLogoutUri: '',
     backchannelLogoutSessionRequired: true,
@@ -96,6 +97,8 @@ export default function ClientDetailPage() {
       webOrigins: (client.webOrigins || []).join('\n'),
       grantTypes: (client.grantTypes || []).join(', '),
       requireConsent: client.requireConsent,
+      requirePushedAuthorizationRequests:
+        client.requirePushedAuthorizationRequests ?? false,
       enabled: client.enabled,
       backchannelLogoutUri: client.backchannelLogoutUri || '',
       backchannelLogoutSessionRequired:
@@ -137,6 +140,8 @@ export default function ClientDetailPage() {
           .map((s) => s.trim())
           .filter(Boolean),
         requireConsent: form.requireConsent,
+        requirePushedAuthorizationRequests:
+          form.requirePushedAuthorizationRequests,
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
@@ -457,6 +462,27 @@ export default function ClientDetailPage() {
               className="text-sm font-medium text-muted"
             >
               Require Consent
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              id="requirePushedAuthorizationRequests"
+              checked={form.requirePushedAuthorizationRequests}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  requirePushedAuthorizationRequests: e.target.checked,
+                })
+              }
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="requirePushedAuthorizationRequests"
+              className="text-sm font-medium text-muted"
+              title="The authorization endpoint serves this client only requests it pushed to the PAR endpoint (RFC 9126)."
+            >
+              Require Pushed Authorization Requests
             </label>
           </div>
           <div className="flex items-center gap-2">

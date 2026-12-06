@@ -17,6 +17,8 @@ function seedFromRealm(realm: Realm) {
     ssoSessionIdleTimeout: realm.ssoSessionIdleTimeout ?? 0,
     ssoSessionMaxLifespanRememberMe: realm.ssoSessionMaxLifespanRememberMe ?? 2592000,
     ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
+    requirePushedAuthorizationRequests: realm.requirePushedAuthorizationRequests ?? false,
+    parRequestUriLifespan: realm.parRequestUriLifespan ?? 60,
   };
 }
 
@@ -43,6 +45,8 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
         ssoSessionIdleTimeout: form.ssoSessionIdleTimeout,
         ssoSessionMaxLifespanRememberMe: form.ssoSessionMaxLifespanRememberMe,
         ssoSessionIdleTimeoutRememberMe: form.ssoSessionIdleTimeoutRememberMe,
+        requirePushedAuthorizationRequests: form.requirePushedAuthorizationRequests,
+        parRequestUriLifespan: form.parRequestUriLifespan,
       }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['realm', realm.name] });
@@ -221,6 +225,53 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
           <p className="mt-1 text-xs text-subtle">
             Signs out a remembered browser session after this long without activity. 0 (the default) uses the SSO
             session idle timeout above; otherwise at least 60 seconds.
+          </p>
+        </div>
+      </div>
+
+      <div className="space-y-4 border-t border-line pt-6">
+        <h3 className="text-base font-semibold text-fg">Pushed Authorization Requests</h3>
+        <p className="text-sm text-subtle">
+          With pushed authorization requests (RFC 9126), a client sends its authorization request to the server
+          first, authenticated, and sends the browser only a short-lived reference to it.
+        </p>
+        <div className="flex items-start gap-2">
+          <input
+            id="require-pushed-authorization-requests"
+            type="checkbox"
+            checked={form.requirePushedAuthorizationRequests}
+            onChange={(e) => setForm({ ...form, requirePushedAuthorizationRequests: e.target.checked })}
+            className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+          />
+          <div>
+            <label htmlFor="require-pushed-authorization-requests" className="text-sm font-medium text-muted">
+              Require pushed authorization requests
+            </label>
+            <p className="mt-1 text-xs text-subtle">
+              Every client of the realm must push its authorization requests; a plain authorization request is
+              refused. A client can also require it for itself. Off by default.
+            </p>
+          </div>
+        </div>
+        <div>
+          <label htmlFor="par-request-uri-lifespan" className="mb-1.5 block text-sm font-medium text-muted">
+            Request URI Lifespan
+          </label>
+          <div className="flex items-center gap-3">
+            <input
+              id="par-request-uri-lifespan"
+              type="number"
+              min={10}
+              max={600}
+              value={form.parRequestUriLifespan}
+              onChange={(e) => setForm({ ...form, parRequestUriLifespan: Number(e.target.value) })}
+              className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
+            />
+            <span className="text-sm text-subtle">seconds</span>
+          </div>
+          <p className="mt-1 text-xs text-subtle">
+            How long a pushed request can be used at the authorization endpoint, once. Default: 60 seconds, at most
+            600.
           </p>
         </div>
       </div>

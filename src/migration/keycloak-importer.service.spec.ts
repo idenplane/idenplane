@@ -482,6 +482,62 @@ describe('KeycloakImporterService', () => {
       );
     });
 
+    it("maps a client's require.pushed.authorization.requests", async () => {
+      await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'par-app',
+              enabled: true,
+              publicClient: true,
+              redirectUris: ['https://par-app.example.com/cb'],
+              attributes: { 'require.pushed.authorization.requests': 'true' },
+            },
+            { clientId: 'plain-app', enabled: true, publicClient: true },
+          ],
+        },
+        { dryRun: false },
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'par-app',
+            requirePushedAuthorizationRequests: true,
+          }),
+        }),
+      );
+      expect(prisma.client.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            clientId: 'plain-app',
+            requirePushedAuthorizationRequests: false,
+          }),
+        }),
+      );
+    });
+
+    it("maps the realm's parRequestUriLifespan, within 10 to 600 seconds", async () => {
+      const imported = async (extra: object) => {
+        await service.importRealm(
+          { ...mockKeycloakExport, ...extra },
+          { dryRun: false },
+        );
+        return (prisma.realm.create.mock.calls.at(-1)![0] as any).data;
+      };
+      expect(
+        (await imported({ attributes: { parRequestUriLifespan: '90' } }))
+          .parRequestUriLifespan,
+      ).toBe(90);
+      expect(
+        (await imported({ parRequestUriLifespan: 3600 })).parRequestUriLifespan,
+      ).toBe(600);
+      expect(await imported({})).not.toHaveProperty('parRequestUriLifespan');
+      expect(
+        await imported({ attributes: { parRequestUriLifespan: 'soon' } }),
+      ).not.toHaveProperty('parRequestUriLifespan');
+    });
+
     it('imports a Signed JWT (client-jwt) client as private_key_jwt, without its secret', async () => {
       await service.importRealm(
         {

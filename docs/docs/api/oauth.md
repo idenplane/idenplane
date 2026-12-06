@@ -31,6 +31,9 @@ The authorization endpoint initiates the OAuth 2.0 authorization code flow. It r
 | `prompt` | No | "none", "login", "consent" or "select_account" |
 | `acr_values` | No | Requested ACR: `urn:idenplane:acr:password`, `urn:idenplane:acr:mfa` or `urn:idenplane:acr:webauthn` |
 | `login_hint` | No | Username hint for pre-filling login form |
+| `request_uri` | No | A `request_uri` from the [pushed authorization request endpoint](#pushed-authorization-request-endpoint), sent with `client_id` instead of the parameters above. Only those are accepted; a `request_uri` pointing anywhere else is refused, never fetched |
+
+A request object (`request`, RFC 9101) is refused with `request_not_supported`.
 
 ### Authorization Code Flow Example
 
@@ -70,6 +73,23 @@ On error, the user is redirected to the `redirect_uri` with error parameters:
 ```
 https://myapp.com/callback?error=access_denied&error_description=The+user+denied+the+request&state=xyz789
 ```
+
+## Pushed Authorization Request Endpoint
+
+```
+POST /realms/:realmName/protocol/openid-connect/ext/par/request
+```
+
+Takes the parameters of an authorization request in the body (`application/x-www-form-urlencoded`), with the client authenticated exactly as at the token endpoint ([RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)). A public client sends its `client_id` and must use PKCE. The parameters are checked as the authorization endpoint checks them, and the answer is `201`:
+
+```json
+{
+  "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c",
+  "expires_in": 60
+}
+```
+
+Send the browser to the authorization endpoint with `client_id` and that `request_uri`. It can be used once, by that client, within `expires_in` seconds. Errors are JSON, as at the token endpoint: `invalid_client` (401), `invalid_request`, `unauthorized_client`, `unsupported_response_type`, `invalid_scope`, `invalid_target`, `request_not_supported`. See [pushed authorization requests](/guides/pushed-authorization-requests).
 
 ## UserInfo Endpoint
 
@@ -170,8 +190,10 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "subject_types_supported": ["public"],
   "id_token_signing_alg_values_supported": ["RS256"],
   "scopes_supported": ["openid", "profile", "email", "roles", "offline_access"],
+  "pushed_authorization_request_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/ext/par/request",
+  "require_pushed_authorization_requests": false,
   "request_parameter_supported": false,
-  "request_uri_parameter_supported": false,
+  "request_uri_parameter_supported": true,
   "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "private_key_jwt", "none"],
   "token_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
   "introspection_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "private_key_jwt", "none"],
@@ -254,6 +276,7 @@ In the other direction, Idenplane `POST`s a logout token to a client's registere
 | `/revoke` | POST | Token revocation |
 | `/token/introspect` | POST | Token introspection |
 | `/auth/device` | POST | Device authorization |
+| `/ext/par/request` | POST | Pushed authorization requests (RFC 9126) |
 | `/certs` | GET | JSON Web Key Set |
 
 Paths are relative to `/realms/:realmName/protocol/openid-connect`. The discovery document is at `/realms/:realmName/.well-known/openid-configuration`.

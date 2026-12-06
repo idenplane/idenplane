@@ -41,6 +41,7 @@ import { checkIdpMapper } from '../identity-providers/idp-mappers.js';
 import { resolveMapperTarget } from '../identity-providers/idp-mapper-targets.js';
 import { keycloakOtp } from './keycloak-credentials.js';
 import { keycloakSecondFactors } from './keycloak-second-factors.js';
+import { parRequestUriLifespan } from '../oauth/par.service.js';
 import { totpSecret } from '../mfa/totp-secret.js';
 import {
   KEYCLOAK_USER_STORAGE,
@@ -113,6 +114,27 @@ function keycloakRememberMe(data: KeycloakRealmExport): {
     };
   }
   return { ssoSessionIdleTimeoutRememberMe: idle };
+}
+
+/**
+ * Keycloak's `parRequestUriLifespan` (a realm attribute, in seconds), held
+ * to the range Idenplane allows. Absent or not a number, the realm keeps the
+ * default.
+ */
+export function keycloakParLifespan(data: KeycloakRealmExport): {
+  parRequestUriLifespan?: number;
+} {
+  const raw =
+    data.parRequestUriLifespan ?? data.attributes?.['parRequestUriLifespan'];
+  const value = typeof raw === 'string' ? Number(raw) : raw;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    return {};
+  }
+  return {
+    parRequestUriLifespan: parRequestUriLifespan({
+      parRequestUriLifespan: value,
+    }),
+  };
 }
 
 /**
@@ -380,6 +402,7 @@ export class KeycloakImporterService {
             ? Math.max(60, data.ssoSessionIdleTimeout)
             : 0,
           ...keycloakRememberMe(data),
+          ...keycloakParLifespan(data),
           ...locales.settings,
           ...(data.smtpServer?.host && {
             smtpHost: data.smtpServer.host,
@@ -889,6 +912,10 @@ export class KeycloakImporterService {
               }),
               grantTypes,
               requireConsent: client.consentRequired ?? false,
+              // Keycloak's "Pushed authorization request required" switch.
+              requirePushedAuthorizationRequests:
+                client.attributes?.['require.pushed.authorization.requests'] ===
+                'true',
               baseUrl: keycloakHomeUrl(client),
               ...(auth.tokenEndpointAuthMethod
                 ? {

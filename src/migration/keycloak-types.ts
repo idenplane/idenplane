@@ -196,6 +196,10 @@ export interface KeycloakRealmExport {
   ssoSessionIdleTimeoutRememberMe?: number;
   refreshTokenMaxReuse?: number;
   offlineSessionMaxLifespan?: number;
+  /** How long a pushed authorization request_uri is valid, in seconds. */
+  parRequestUriLifespan?: number | string;
+  /** Realm attributes, e.g. `parRequestUriLifespan`, as strings. */
+  attributes?: Record<string, string>;
   smtpServer?: KeycloakSmtpServer;
   passwordPolicy?: string;
   bruteForceProtected?: boolean;

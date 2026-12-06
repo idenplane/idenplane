@@ -176,6 +176,11 @@ export class RealmsService {
         clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
         clientRegistrationScopes: dto.clientRegistrationScopes,
         clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
+        // Pushed authorization requests: not required (the column default)
+        // until an admin requires them.
+        requirePushedAuthorizationRequests:
+          dto.requirePushedAuthorizationRequests,
+        parRequestUriLifespan: dto.parRequestUriLifespan,
         // Rate limiting
         rateLimitEnabled: dto.rateLimitEnabled,
         clientRateLimitPerMinute: dto.clientRateLimitPerMinute,
@@ -525,6 +530,10 @@ export class RealmsService {
       clientRegistrationRedirectHosts: dto.clientRegistrationRedirectHosts,
       clientRegistrationScopes: dto.clientRegistrationScopes,
       clientRegistrationAuthMethods: dto.clientRegistrationAuthMethods,
+      // Pushed authorization requests (RFC 9126)
+      requirePushedAuthorizationRequests:
+        dto.requirePushedAuthorizationRequests,
+      parRequestUriLifespan: dto.parRequestUriLifespan,
       // User lifecycle
       deletionGracePeriodDays: dto.deletionGracePeriodDays,
       // RFC 8705 certificate client authentication

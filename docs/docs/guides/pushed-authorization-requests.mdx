@@ -1,0 +1,100 @@
+---
+id: pushed-authorization-requests
+title: Pushed Authorization Requests (RFC 9126)
+description: Send the authorization request to Idenplane first, authenticated, and give the browser only a short-lived request_uri; optionally require it for a client or a whole realm.
+---
+
+# Pushed Authorization Requests (RFC 9126)
+
+With pushed authorization requests (PAR, [RFC 9126](https://www.rfc-editor.org/rfc/rfc9126)) a client sends its authorization request straight to Idenplane, authenticated like a token request, and gets back a `request_uri`. It then sends the browser to the authorization endpoint with only `client_id` and that `request_uri`. The parameters never travel through the browser, so they cannot be read or changed there, and Idenplane knows they came from the client before anyone signs in. FAPI 2.0 requires PAR.
+
+The endpoint is at the path Keycloak uses, so Keycloak clients and libraries find it:
+
+```
+POST /realms/{realm}/protocol/openid-connect/ext/par/request
+```
+
+Discovery advertises it as `pushed_authorization_request_endpoint`, and with [mTLS client authentication](/guides/mtls-client-auth) and `MTLS_BASE_URL` also in `mtls_endpoint_aliases`.
+
+## Push a request
+
+Send every parameter of the authorization request, form-encoded, and authenticate the client as at the token endpoint: `client_secret_basic`, `client_secret_post`, [`private_key_jwt`](/guides/private-key-jwt) or a certificate, whatever the client is registered for. A public client sends only its `client_id`, and must send a PKCE `code_challenge`.
+
+```bash
+curl -X POST https://idp.example.com/realms/acme/protocol/openid-connect/ext/par/request \
+  -u 'billing-web:<client secret>' \
+  -d response_type=code \
+  -d redirect_uri=https://billing.example.com/callback \
+  -d scope='openid profile' \
+  -d state=af0ifjsldkj \
+  -d code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM \
+  -d code_challenge_method=S256
+```
+
+```json
+{
+  "request_uri": "urn:ietf:params:oauth:request_uri:6esc_11ACC5bwc014ltc14eY22c",
+  "expires_in": 60
+}
+```
+
+Idenplane checks the parameters exactly as the authorization endpoint does: the redirect URI must be registered, `response_type` must be `code`, the scopes must be the client's, a `resource` must be a resource server of the realm, and so on. A problem is a JSON error, as at the token endpoint:
+
+| Error | Status | When |
+|---|---|---|
+| `invalid_client` | 401 | The client did not authenticate |
+| `unauthorized_client` | 400 | The client may not use the authorization code grant |
+| `invalid_request` | 400 | A missing or invalid parameter (redirect URI, PKCE, `prompt`), or a `request_uri` in the body |
+| `unsupported_response_type` | 400 | `response_type` is not `code` |
+| `invalid_scope`, `invalid_target` | 400 | A scope or resource the client may not have |
+| `request_not_supported` | 400 | A request object (`request`) was sent |
+
+The endpoint is rate-limited like the token endpoint, per IP address and per client.
+
+## Send the browser
+
+```
+https://idp.example.com/realms/acme/protocol/openid-connect/auth?client_id=billing-web&request_uri=urn%3Aietf%3Aparams%3Aoauth%3Arequest_uri%3A6esc_11ACC5bwc014ltc14eY22c
+```
+
+From here the sign-in is the usual one: login, second factor, consent, and the code at the redirect URI.
+
+- A `request_uri` is used once. Sent again, the authorization endpoint shows an error page.
+- It must come with the `client_id` that pushed it. Another client's `request_uri` is refused (and stays usable by its own client).
+- It expires after `expires_in` seconds: 60 by default, set per realm with `parRequestUriLifespan` (10 to 600 seconds).
+- Parameters sent next to `request_uri` are ignored, except `client_id` ([RFC 9126 §4](https://www.rfc-editor.org/rfc/rfc9126#section-4) allows either). The request is what the client pushed, whatever the browser adds.
+
+### What `request_uri_parameter_supported` means here
+
+Discovery says `request_uri_parameter_supported: true` because the authorization endpoint takes the `request_uri`s the PAR endpoint issues. It does not fetch a `request_uri` that points anywhere else: such a value is refused. Request objects (`request`, signed JWT authorization requests, [RFC 9101](https://www.rfc-editor.org/rfc/rfc9101)) are not supported, at either endpoint, and discovery says `request_parameter_supported: false`.
+
+## Require PAR
+
+PAR is optional by default: a client may push its requests or send them in the browser as before. It can be required:
+
+- **For a client:** turn on **Require Pushed Authorization Requests** on the client's settings page, or set `requirePushedAuthorizationRequests: true` through the admin API. A client registered with [dynamic client registration](/guides/dynamic-client-registration) sets it with the metadata `require_pushed_authorization_requests` ([RFC 9126 §6](https://www.rfc-editor.org/rfc/rfc9126#section-6)).
+- **For the realm:** turn on **Require pushed authorization requests** under the realm's **Tokens** settings, or set the realm's `requirePushedAuthorizationRequests`. Every client of the realm must then push. Discovery says so in `require_pushed_authorization_requests`.
+
+```bash
+curl -X PUT https://idp.example.com/admin/realms/acme \
+  -H "x-admin-api-key: $ADMIN_API_KEY" -H 'Content-Type: application/json' \
+  -d '{ "requirePushedAuthorizationRequests": true, "parRequestUriLifespan": 90 }'
+```
+
+Where PAR is required, a plain authorization request goes back to the redirect URI with `error=invalid_request`. A code is issued only for the parameters of a pushed request, once: a sign-in started on a hand-made login page URL gets no code.
+
+Both settings are off for every realm and client, new or existing, so turning on PAR never breaks a client that does not use it yet.
+
+## Client libraries
+
+- **Idenplane JS SDK** (`idenplane-sdk`): `login()` pushes the request when discovery says the realm requires it. Set `pushedAuthorizationRequests: true` to push whenever the server offers PAR (for a client that requires it on its own). The browser calls the PAR endpoint, so the app's origin must be one of the client's web origins.
+- **Libraries that read discovery**, such as `openid-client` (Node.js), Spring Security and Keycloak adapters, find the endpoint in `pushed_authorization_request_endpoint`.
+
+## Export, import and migration
+
+Realm export and import carry `requirePushedAuthorizationRequests` and `parRequestUriLifespan` for the realm, and `requirePushedAuthorizationRequests` for each client. The [Keycloak importer](/migration/keycloak) maps a client's `require.pushed.authorization.requests` attribute and the realm's `parRequestUriLifespan`.
+
+## Not supported
+
+- Request objects (JAR, RFC 9101), pushed or sent to the authorization endpoint.
+- Fetching a `request_uri` from a URL.

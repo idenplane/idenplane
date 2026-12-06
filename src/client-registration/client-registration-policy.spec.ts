@@ -170,6 +170,34 @@ describe('dynamic client registration policy', () => {
       });
     });
 
+    it('takes require_pushed_authorization_requests (RFC 9126 §6), off by default', () => {
+      const base = {
+        redirect_uris: ['https://app.example.com/cb'],
+        token_endpoint_auth_method: 'client_secret_basic',
+      };
+      const policyWithHost = {
+        ...policy,
+        clientRegistrationRedirectHosts: ['app.example.com'],
+      };
+      expect(
+        validateRegistration(base, policyWithHost, realmScopes)
+          .requirePushedAuthorizationRequests,
+      ).toBe(false);
+      expect(
+        validateRegistration(
+          { ...base, require_pushed_authorization_requests: true },
+          policyWithHost,
+          realmScopes,
+        ).requirePushedAuthorizationRequests,
+      ).toBe(true);
+      expect(
+        refusal(
+          { ...base, require_pushed_authorization_requests: 'yes' },
+          policyWithHost,
+        ).code,
+      ).toBe('invalid_client_metadata');
+    });
+
     it('refuses a body that is not an object', () => {
       expect(refusal([]).code).toBe('invalid_client_metadata');
       expect(refusal(null).code).toBe('invalid_client_metadata');

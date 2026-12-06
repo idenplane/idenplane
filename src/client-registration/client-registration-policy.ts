@@ -110,6 +110,8 @@ export interface ValidatedRegistration {
   jwksUri: string | null;
   /** The realm client scopes (not built-in) the client is given. */
   clientScopes: string[];
+  /** RFC 9126 §6 require_pushed_authorization_requests (default false). */
+  requirePushedAuthorizationRequests: boolean;
   metadata: StoredRegistrationMetadata;
 }
 
@@ -427,6 +429,14 @@ export function validateRegistration(
     clientScopes.push(scope);
   }
 
+  // RFC 9126 §6: the client asks to be served only pushed requests.
+  const requirePar = b['require_pushed_authorization_requests'] ?? false;
+  if (typeof requirePar !== 'boolean') {
+    throw metadataError(
+      'require_pushed_authorization_requests must be a boolean',
+    );
+  }
+
   // What is only kept and shown.
   const metadata: StoredRegistrationMetadata = {};
   for (const name of [
@@ -461,6 +471,7 @@ export function validateRegistration(
     jwks: jwksValue as Record<string, unknown> | null,
     jwksUri: jwksUriValue as string | null,
     clientScopes,
+    requirePushedAuthorizationRequests: requirePar,
     metadata,
   };
 }

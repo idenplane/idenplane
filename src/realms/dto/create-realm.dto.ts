@@ -28,6 +28,11 @@ import { SmsProviderType } from '../../sms/dto/sms-config.dto.js';
 import { RealmSmsProviderConfigDto } from './sms-config.dto.js';
 import { CAPTCHA_PROVIDERS } from '../../captcha/captcha-config.js';
 import {
+  PAR_DEFAULT_LIFESPAN,
+  PAR_MAX_LIFESPAN,
+  PAR_MIN_LIFESPAN,
+} from '../../oauth/par.service.js';
+import {
   MAX_PRE_PUBLISH_HOURS,
   MAX_RETAIN_DAYS,
   MAX_ROTATION_DAYS,
@@ -1013,6 +1018,29 @@ export class CreateRealmDto {
   @ArrayMaxSize(REGISTRATION_AUTH_METHODS.length)
   @IsIn(REGISTRATION_AUTH_METHODS, { each: true })
   clientRegistrationAuthMethods?: string[];
+
+  // Pushed authorization requests (RFC 9126)
+  @ApiPropertyOptional({
+    default: false,
+    description:
+      'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.',
+  })
+  @IsOptional()
+  @IsBoolean()
+  requirePushedAuthorizationRequests?: boolean;
+
+  @ApiPropertyOptional({
+    default: PAR_DEFAULT_LIFESPAN,
+    minimum: PAR_MIN_LIFESPAN,
+    maximum: PAR_MAX_LIFESPAN,
+    description:
+      'How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(PAR_MIN_LIFESPAN)
+  @Max(PAR_MAX_LIFESPAN)
+  parRequestUriLifespan?: number;
 
   // User lifecycle
   @ApiPropertyOptional({

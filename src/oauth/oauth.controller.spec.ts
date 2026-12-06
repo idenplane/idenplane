@@ -78,3 +78,166 @@ describe('OAuthController', () => {
     });
   });
 });
+
+describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
+  const realm = { id: 'realm-1', name: 'test-realm' } as Realm;
+  const pushed = {
+    client_id: 'app',
+    redirect_uri: 'https://app.example/cb',
+    response_type: 'code',
+    scope: 'openid',
+    state: 'pushed-state',
+  };
+  let oauthService: { validateAuthRequest: jest.Mock; checkTargets: jest.Mock };
+  let themeRender: { render: jest.Mock };
+  let par: { consume: jest.Mock; hasGrant: jest.Mock };
+  let controller: OAuthController;
+  let res: { status: jest.Mock; redirect: jest.Mock };
+
+  beforeEach(() => {
+    oauthService = {
+      validateAuthRequest: jest.fn().mockResolvedValue({ clientId: 'app' }),
+      // Stops the request right after the PAR checks, at a redirect.
+      checkTargets: jest
+        .fn()
+        .mockResolvedValue({ error: 'invalid_scope', description: 'stop' }),
+    };
+    themeRender = { render: jest.fn() };
+    par = {
+      consume: jest.fn().mockResolvedValue(pushed),
+      hasGrant: jest.fn().mockResolvedValue(false),
+    };
+    res = { status: jest.fn().mockReturnThis(), redirect: jest.fn() };
+    controller = new OAuthController(
+      oauthService as any,
+      {} as any, // loginService
+      {} as any, // consentService
+      {} as any, // stepUpService
+      themeRender as any,
+      {} as any, // flowRuntime
+      undefined, // i18n
+      par as any,
+    );
+  });
+
+  const redirectedTo = () => new URL(res.redirect.mock.calls[0][1] as string);
+
+  it('serves the pushed parameters, ignoring everything sent next to request_uri', async () => {
+    await controller.authorize(
+      realm,
+      {
+        client_id: 'app',
+        request_uri: 'urn:ietf:params:oauth:request_uri:abc',
+        redirect_uri: 'https://evil.example/cb',
+        scope: 'openid admin',
+        state: 'browser-state',
+      },
+      {} as any,
+      res as any,
+    );
+
+    expect(par.consume).toHaveBeenCalledWith(
+      realm,
+      'app',
+      'urn:ietf:params:oauth:request_uri:abc',
+    );
+    expect(oauthService.validateAuthRequest).toHaveBeenCalledWith(
+      realm,
+      pushed,
+    );
+    expect(redirectedTo().origin).toBe('https://app.example');
+    expect(redirectedTo().searchParams.get('state')).toBe('pushed-state');
+  });
+
+  it('renders an error page for an unknown, used or expired request_uri', async () => {
+    par.consume.mockResolvedValue(null);
+
+    await controller.authorize(
+      realm,
+      { client_id: 'app', request_uri: 'urn:ietf:params:oauth:request_uri:x' },
+      {} as any,
+      res as any,
+    );
+
+    expect(oauthService.validateAuthRequest).not.toHaveBeenCalled();
+    expect(res.redirect).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+    expect(themeRender.render).toHaveBeenCalledWith(
+      res,
+      realm,
+      'login',
+      'error',
+      expect.objectContaining({
+        errorMessage:
+          'This sign-in request has expired or was already used. Please start again from the application.',
+      }),
+      {},
+    );
+  });
+
+  it('refuses a request_uri without client_id', async () => {
+    await controller.authorize(
+      realm,
+      { request_uri: 'urn:ietf:params:oauth:request_uri:x' },
+      {} as any,
+      res as any,
+    );
+
+    expect(par.consume).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
+
+  it('refuses a plain request where PAR is required', async () => {
+    oauthService.validateAuthRequest.mockResolvedValue({
+      clientId: 'app',
+      requirePushedAuthorizationRequests: true,
+    });
+
+    await controller.authorize(realm, pushed, {} as any, res as any);
+
+    expect(redirectedTo().searchParams.get('error')).toBe('invalid_request');
+    expect(redirectedTo().searchParams.get('state')).toBe('pushed-state');
+    expect(oauthService.checkTargets).not.toHaveBeenCalled();
+  });
+
+  it('refuses a plain request where the realm requires PAR', async () => {
+    await controller.authorize(
+      { ...realm, requirePushedAuthorizationRequests: true } as Realm,
+      pushed,
+      {} as any,
+      res as any,
+    );
+
+    expect(redirectedTo().searchParams.get('error')).toBe('invalid_request');
+  });
+
+  it('serves a required-PAR sign-in coming back with the pushed parameters', async () => {
+    oauthService.validateAuthRequest.mockResolvedValue({
+      clientId: 'app',
+      requirePushedAuthorizationRequests: true,
+    });
+    par.hasGrant.mockResolvedValue(true);
+
+    await controller.authorize(realm, pushed, {} as any, res as any);
+
+    expect(par.hasGrant).toHaveBeenCalledWith(realm, pushed);
+    expect(oauthService.checkTargets).toHaveBeenCalled();
+  });
+
+  it('serves a pushed request where PAR is required', async () => {
+    oauthService.validateAuthRequest.mockResolvedValue({
+      clientId: 'app',
+      requirePushedAuthorizationRequests: true,
+    });
+
+    await controller.authorize(
+      realm,
+      { client_id: 'app', request_uri: 'urn:ietf:params:oauth:request_uri:a' },
+      {} as any,
+      res as any,
+    );
+
+    expect(par.hasGrant).not.toHaveBeenCalled();
+    expect(oauthService.checkTargets).toHaveBeenCalled();
+  });
+});

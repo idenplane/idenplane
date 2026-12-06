@@ -54,6 +54,26 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
+    it('advertises the PAR endpoint and request_uri, never request objects', async () => {
+      const result = await controller.discovery(realm);
+
+      expect(result.pushed_authorization_request_endpoint).toBe(
+        'https://auth.example.com/realms/test-realm/protocol/openid-connect/ext/par/request',
+      );
+      expect(result.require_pushed_authorization_requests).toBe(false);
+      expect(result.request_uri_parameter_supported).toBe(true);
+      expect(result.request_parameter_supported).toBe(false);
+    });
+
+    it('says when the realm requires pushed authorization requests', async () => {
+      const result = await controller.discovery({
+        ...realm,
+        requirePushedAuthorizationRequests: true,
+      } as Realm);
+
+      expect(result.require_pushed_authorization_requests).toBe(true);
+    });
+
     it('should return an OIDC discovery document with correct issuer', async () => {
       const result = await controller.discovery(realm);
 
@@ -274,6 +294,8 @@ describe('WellKnownController', () => {
           'https://mtls.example.com/realms/test-realm/protocol/openid-connect/userinfo',
         device_authorization_endpoint:
           'https://mtls.example.com/realms/test-realm/protocol/openid-connect/auth/device',
+        pushed_authorization_request_endpoint:
+          'https://mtls.example.com/realms/test-realm/protocol/openid-connect/ext/par/request',
       });
       expect(result.tls_client_certificate_bound_access_tokens).toBe(true);
     });

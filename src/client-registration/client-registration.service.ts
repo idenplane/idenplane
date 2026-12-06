@@ -63,6 +63,7 @@ const INFO_SELECT = {
   tokenEndpointAuthMethod: true,
   jwks: true,
   jwksUri: true,
+  requirePushedAuthorizationRequests: true,
   serviceAccountUserId: true,
   registrationMetadata: true,
   createdAt: true,
@@ -142,6 +143,8 @@ export class ClientRegistrationService {
         tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
         jwks: registration.jwks,
         jwksUri: registration.jwksUri,
+        requirePushedAuthorizationRequests:
+          registration.requirePushedAuthorizationRequests,
       });
       const rawSecret =
         'clientSecret' in created && typeof created.clientSecret === 'string'
@@ -264,6 +267,8 @@ export class ClientRegistrationService {
         tokenEndpointAuthMethod: registration.tokenEndpointAuthMethod,
         jwks: registration.jwks,
         jwksUri: registration.jwksUri,
+        requirePushedAuthorizationRequests:
+          registration.requirePushedAuthorizationRequests,
       } as UpdateClientDto);
 
       // A secret only while a secret method is registered: a new one when
@@ -530,6 +535,8 @@ export class ClientRegistrationService {
         (client.clientType === 'PUBLIC' ? 'none' : 'client_secret_basic'),
       ...(client.jwks ? { jwks: client.jwks } : {}),
       ...(client.jwksUri ? { jwks_uri: client.jwksUri } : {}),
+      require_pushed_authorization_requests:
+        client.requirePushedAuthorizationRequests,
       ...(metadata.scope ? { scope: metadata.scope } : {}),
       ...(metadata.client_uri ? { client_uri: metadata.client_uri } : {}),
       ...(metadata.logo_uri ? { logo_uri: metadata.logo_uri } : {}),

@@ -326,6 +326,15 @@ export class CreateClientDto {
   tlsClientCertificateBoundAccessTokens?: boolean;
 
   @ApiPropertyOptional({
+    default: false,
+    description:
+      'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requirePushedAuthorizationRequests?: boolean;
+
+  @ApiPropertyOptional({
     nullable: true,
     type: 'object',
     additionalProperties: true,

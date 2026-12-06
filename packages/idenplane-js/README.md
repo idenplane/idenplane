@@ -372,6 +372,14 @@ The named options win over an `extraParams` entry of the same name. `extraParams
 
 In React, `useAuth().login({ uiLocales: 'ar' })` takes the same options, and `<AuthProvider uiLocales="ar">` sets the default.
 
+### Pushed authorization requests
+
+With pushed authorization requests (RFC 9126), `login()` first sends the authorization request to the server's PAR endpoint and then sends the browser to the authorization endpoint with only `client_id` and the `request_uri` it got back, so the request's parameters never appear in the browser's address bar. By default the SDK does this when discovery says the realm requires it (`require_pushed_authorization_requests`). Set `pushedAuthorizationRequests: true` for a client that requires it on its own, or to use it whenever the server offers it; `false` turns it off. The browser calls the PAR endpoint, so the app's origin must be one of the client's web origins.
+
+```typescript
+const idenplane = new IdenplaneClient({ /* ... */ pushedAuthorizationRequests: true });
+```
+
 ## Login transaction and logout behavior
 
 Tokens default to memory. Only the PKCE verifier and state are saved in tab-scoped `sessionStorage` during a login redirect. This transaction is isolated by server, realm, client, and callback URI, expires after ten minutes, and is removed after successful login or logout. Login fails before redirecting if the browser cannot save the transaction. Memory tokens are lost on a full page reload; persistent token storage remains an explicit opt-in.
@@ -423,6 +431,7 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `postLogoutRedirectUri` | `string`                                         | —                                | URL to redirect after logout                                                                    |
 | `uiLocales`             | `string \| string[]`                             | —                                | Language(s) of the hosted login page, sent as `ui_locales` on every `login()`                   |
 | `useBrowserLocale`      | `boolean`                                        | `false`                          | Send the browser's languages (`navigator.languages`) as `ui_locales` when no `uiLocales` is set |
+| `pushedAuthorizationRequests` | `boolean`                              | —                                | Push the authorization request (RFC 9126): `true` whenever offered, `false` never; unset, only when the realm requires it |
 | `onLogin`               | `(tokens: TokenResponse) => void`                | —                                | Called on successful login                                                                      |
 | `onLogout`              | `() => void`                                     | —                                | Called on logout                                                                                |
 | `onError`               | `(error: Error) => void`                         | —                                | Called on error                                                                                 |

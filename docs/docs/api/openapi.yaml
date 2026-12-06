@@ -2960,6 +2960,27 @@ paths:
       summary: Authorization endpoint (code flow, POST)
       tags:
         - OAuth
+  /realms/{realmName}/protocol/openid-connect/ext/par/request:
+    post:
+      description: Takes the parameters of an authorization request, authenticated like a token request, and returns a request_uri to send to the authorization endpoint with client_id instead of them. The request_uri is used once and expires after expires_in seconds.
+      operationId: PushedAuthorizationController_push
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: '{ request_uri, expires_in }'
+        '400':
+          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target or request_not_supported
+        '401':
+          description: invalid_client
+      summary: Pushed authorization request endpoint (RFC 9126)
+      tags:
+        - OAuth
   /admin/realms/{realm}/risk-assessments:
     get:
       operationId: RiskAssessmentController_listAssessments
@@ -6276,6 +6297,10 @@ paths:
                         type: array
                         items:
                           type: string
+                      requirePushedAuthorizationRequests:
+                        type: boolean
+                      parRequestUriLifespan:
+                        type: integer
                       rateLimitEnabled:
                         type: boolean
                       clientRateLimitPerMinute:
@@ -6473,6 +6498,8 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requirePushedAuthorizationRequests:
                           type: boolean
                         jwks:
                           nullable: true
@@ -7601,6 +7628,10 @@ paths:
                         type: array
                         items:
                           type: string
+                      requirePushedAuthorizationRequests:
+                        type: boolean
+                      parRequestUriLifespan:
+                        type: integer
                       rateLimitEnabled:
                         type: boolean
                       clientRateLimitPerMinute:
@@ -7798,6 +7829,8 @@ paths:
                           type: string
                           nullable: true
                         tlsClientCertificateBoundAccessTokens:
+                          type: boolean
+                        requirePushedAuthorizationRequests:
                           type: boolean
                         jwks:
                           nullable: true
@@ -8931,6 +8964,10 @@ paths:
                       type: array
                       items:
                         type: string
+                    requirePushedAuthorizationRequests:
+                      type: boolean
+                    parRequestUriLifespan:
+                      type: integer
                     rateLimitEnabled:
                       type: boolean
                     clientRateLimitPerMinute:
@@ -9128,6 +9165,8 @@ paths:
                         type: string
                         nullable: true
                       tlsClientCertificateBoundAccessTokens:
+                        type: boolean
+                      requirePushedAuthorizationRequests:
                         type: boolean
                       jwks:
                         nullable: true
@@ -17867,6 +17906,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
         jwks:
           type: object
           nullable: true
@@ -18010,6 +18053,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 8705 §3 tls_client_certificate_bound_access_tokens: every access token issued to this client carries cnf.x5t#S256 of the certificate it presented at the token endpoint (any authentication method), and is accepted at userinfo and other resource endpoints only with that certificate. A token request without a certificate is invalid_client. For a PUBLIC client the refresh token is bound too. Needs MTLS_ENABLED and a certificate listener or trusted proxy.'
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
         jwks:
           type: object
           nullable: true
@@ -19459,6 +19506,16 @@ components:
               - client_secret_basic
               - client_secret_post
               - none
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.'
+        parRequestUriLifespan:
+          type: number
+          default: 60
+          minimum: 10
+          maximum: 600
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
         deletionGracePeriodDays:
           type: number
           default: 14
@@ -19929,6 +19986,16 @@ components:
               - client_secret_basic
               - client_secret_post
               - none
+        requirePushedAuthorizationRequests:
+          type: boolean
+          default: false
+          description: 'Require pushed authorization requests (RFC 9126) of every client of the realm: the authorization endpoint then takes only client_id and a request_uri from /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. Published as require_pushed_authorization_requests in discovery. A client can also require it for itself. Off by default.'
+        parRequestUriLifespan:
+          type: number
+          default: 60
+          minimum: 10
+          maximum: 600
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
         deletionGracePeriodDays:
           type: number
           default: 14

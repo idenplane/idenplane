@@ -70,6 +70,7 @@ export class WellKnownController {
               revocation_endpoint: `${protocol}/revoke`,
               userinfo_endpoint: `${protocol}/userinfo`,
               device_authorization_endpoint: `${protocol}/auth/device`,
+              pushed_authorization_request_endpoint: `${protocol}/ext/par/request`,
             },
           }
         : {},
@@ -127,10 +128,16 @@ export class WellKnownController {
       // Only names the admin API accepts today: a name stored before the
       // rule existed is never echoed in this public document.
       scopes_supported: scopesSupported.filter(isValidClientScopeName),
-      // Request objects are not supported; request_uri defaults to true, so
-      // it must be stated.
+      // Pushed authorization requests (RFC 9126 §5), and whether this realm
+      // requires them of every client (a client can require them too).
+      pushed_authorization_request_endpoint: `${protocolUrl}/ext/par/request`,
+      require_pushed_authorization_requests:
+        realm.requirePushedAuthorizationRequests === true,
+      // Request objects (RFC 9101) are not supported. request_uri is, but
+      // only one the PAR endpoint issued (RFC 9126 §4): a request_uri that
+      // points anywhere else is refused, never fetched.
       request_parameter_supported: false,
-      request_uri_parameter_supported: false,
+      request_uri_parameter_supported: true,
       token_endpoint_auth_methods_supported: clientAuthMethods,
       token_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
       introspection_endpoint_auth_methods_supported: clientAuthMethods,

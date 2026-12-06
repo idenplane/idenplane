@@ -53,6 +53,18 @@ export interface IdenplaneConfig {
    */
   useBrowserLocale?: boolean;
   /**
+   * Pushed authorization requests (RFC 9126): `login()` first sends the
+   * authorization request to the server's PAR endpoint, then sends the
+   * browser to the authorization endpoint with only `client_id` and the
+   * `request_uri` it got back, so the parameters never travel in the URL.
+   * - `true`: whenever discovery advertises a PAR endpoint.
+   * - `false`: never.
+   * - not set (default): only when discovery says the realm requires it
+   *   (`require_pushed_authorization_requests`).
+   * Set it to `true` for a client that requires PAR on its own.
+   */
+  pushedAuthorizationRequests?: boolean;
+  /**
    * Called when the user successfully logs in.
    * Receives the token response.
    */
@@ -199,6 +211,10 @@ export interface OpenIDConfiguration {
   token_endpoint_auth_methods_supported: string[];
   claims_supported: string[];
   code_challenge_methods_supported?: string[];
+  /** RFC 9126: where authorization requests can be pushed. */
+  pushed_authorization_request_endpoint?: string;
+  /** RFC 9126: the realm accepts only pushed authorization requests. */
+  require_pushed_authorization_requests?: boolean;
 }
 
 /** Events emitted by IdenplaneClient. */
