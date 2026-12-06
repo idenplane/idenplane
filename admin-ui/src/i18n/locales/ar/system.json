@@ -8,6 +8,9 @@
   "components.title": "حالة المكوّنات",
   "component.up": "يعمل",
   "component.down": "متوقف",
+  "component.name.database": "قاعدة البيانات",
+  "component.name.redis": "Redis",
+  "component.name.memoryHeap": "ذاكرة الكومة",
   "lastChecked": "آخر فحص {{time}}",
   "autoRefresh": "يتحدّث تلقائيًا كل 30 ثانية"
 }

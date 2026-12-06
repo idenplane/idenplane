@@ -1,7 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { getHealthStatus, type HealthStatus } from '../../api/stats';
 import { Card, Badge, Icons } from '../../components/ui';
-import { useFormat, useT } from '../../i18n';
+import { useFormat, useT, type TranslationKey } from '../../i18n';
+
+/** The server's health indicators (src/health), by the key /health reports them under. */
+const COMPONENT_NAME_KEYS: Record<string, TranslationKey<'system'>> = {
+  database: 'component.name.database',
+  redis: 'component.name.redis',
+  memory_heap: 'component.name.memoryHeap',
+};
 
 // ─── Component status row ─────────────────────────────────────────────────────
 
@@ -17,7 +24,9 @@ function ComponentRow({ name, status, message }: ComponentRowProps) {
   return (
     <div className="flex items-center justify-between px-6 py-4">
       <div className="min-w-0">
-        <span className="text-sm font-medium capitalize text-fg">{name.replace(/_/g, ' ')}</span>
+        <span className="text-sm font-medium capitalize text-fg">
+          {Object.hasOwn(COMPONENT_NAME_KEYS, name) ? t(COMPONENT_NAME_KEYS[name]) : name.replace(/_/g, ' ')}
+        </span>
         {message && <p className="mt-0.5 truncate text-xs text-muted">{message}</p>}
       </div>
       <Badge variant={isUp ? 'success' : 'danger'} dot>

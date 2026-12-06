@@ -8,6 +8,9 @@
   "components.title": "Component Status",
   "component.up": "up",
   "component.down": "down",
+  "component.name.database": "Database",
+  "component.name.redis": "Redis",
+  "component.name.memoryHeap": "Memory heap",
   "lastChecked": "Last checked {{time}}",
   "autoRefresh": "Auto-refreshes every 30 seconds"
 }
