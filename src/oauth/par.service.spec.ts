@@ -25,7 +25,10 @@ function fakePrisma() {
         ? row.type === where.type
         : (where.type.in as string[]).includes(row.type))) &&
     (where.expiresAt?.gt === undefined || row.expiresAt > where.expiresAt.gt) &&
-    (where.expiresAt?.lt === undefined || row.expiresAt < where.expiresAt.lt);
+    (where.expiresAt?.lt === undefined || row.expiresAt < where.expiresAt.lt) &&
+    (where.data === undefined ||
+      (row.data as Record<string, unknown>)[where.data.path[0]] ===
+        where.data.equals);
   const pendingAction = {
     create: jest.fn(async ({ data }: { data: Omit<Row, 'id'> }) => {
       const row = { id: `id-${++seq}`, ...data };
@@ -35,6 +38,10 @@ function fakePrisma() {
     findUnique: jest.fn(
       async ({ where }: { where: { tokenHash: string } }) =>
         rows.get(where.tokenHash) ?? null,
+    ),
+    findFirst: jest.fn(
+      async ({ where }: { where: Record<string, any> }) =>
+        [...rows.values()].find((row) => matches(row, where)) ?? null,
     ),
     upsert: jest.fn(
       async ({

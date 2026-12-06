@@ -63,6 +63,11 @@ export function parRequestUriLifespan(
   return Math.min(PAR_MAX_LIFESPAN, Math.max(PAR_MIN_LIFESPAN, value));
 }
 
+/** A grant row's data: the key of the parameters it lets a code be issued for. */
+interface StoredGrant {
+  key: string;
+}
+
 interface StoredPushedRequest {
   realmId: string;
   clientId: string;
@@ -137,12 +142,14 @@ export class PushedAuthorizationService {
     });
     if (count !== 1) return null;
 
-    const grantHash = grantKey(realm.id, stored.params);
-    const expiresAt = new Date(Date.now() + PAR_GRANT_TTL_MS);
-    await this.prisma.pendingAction.upsert({
-      where: { tokenHash: grantHash },
-      create: { tokenHash: grantHash, type: PAR_GRANT, data: {}, expiresAt },
-      update: { expiresAt },
+    const grant: StoredGrant = { key: grantKey(realm.id, stored.params) };
+    await this.prisma.pendingAction.create({
+      data: {
+        tokenHash: `par_grant${randomBytes(16).toString('hex')}`,
+        type: PAR_GRANT,
+        data: grant as unknown as Prisma.InputJsonValue,
+        expiresAt: new Date(Date.now() + PAR_GRANT_TTL_MS),
+      },
     });
     return stored.params;
   }
@@ -156,12 +163,7 @@ export class PushedAuthorizationService {
     realm: Pick<Realm, 'id'>,
     params: BoundParams,
   ): Promise<boolean> {
-    const grant = await this.prisma.pendingAction.findUnique({
-      where: { tokenHash: grantKey(realm.id, params) },
-    });
-    return (
-      grant !== null && grant.type === PAR_GRANT && grant.expiresAt > new Date()
-    );
+    return (await this.findGrant(realm, params)) !== null;
   }
 
   /**
@@ -173,14 +175,28 @@ export class PushedAuthorizationService {
     realm: Pick<Realm, 'id'>,
     params: BoundParams,
   ): Promise<boolean> {
+    const grant = await this.findGrant(realm, params);
+    if (!grant) return false;
+    // Single use: only the caller whose delete removed the row issues a code.
     const { count } = await this.prisma.pendingAction.deleteMany({
-      where: {
-        tokenHash: grantKey(realm.id, params),
-        type: PAR_GRANT,
-        expiresAt: { gt: new Date() },
-      },
+      where: { id: grant.id, expiresAt: { gt: new Date() } },
     });
     return count === 1;
+  }
+
+  /** A live grant for exactly these parameters, if there is one. */
+  private findGrant(
+    realm: Pick<Realm, 'id'>,
+    params: BoundParams,
+  ): Promise<{ id: string } | null> {
+    return this.prisma.pendingAction.findFirst({
+      where: {
+        type: PAR_GRANT,
+        expiresAt: { gt: new Date() },
+        data: { path: ['key'], equals: grantKey(realm.id, params) },
+      },
+      select: { id: true },
+    });
   }
 
   @Interval(120_000)
@@ -208,8 +224,9 @@ function boundValue(value: unknown): string {
 }
 
 /**
- * The grant's key: the realm and the bound parameters, hashed. Only these
- * named parameters are read, never anything else a form carried.
+ * The grant's key: the realm and the bound parameters as JSON text, kept in
+ * the grant row as they are (they are not secrets, so nothing is hashed).
+ * Only these named parameters are read, never anything else a form carried.
  */
 function grantKey(realmId: string, params: BoundParams): string {
   const values = [
@@ -223,5 +240,5 @@ function grantKey(realmId: string, params: BoundParams): string {
     params.code_challenge_method,
     params.resource,
   ].map(boundValue);
-  return `par$${sha256(JSON.stringify([realmId, ...values]))}`;
+  return JSON.stringify([realmId, ...values]);
 }
