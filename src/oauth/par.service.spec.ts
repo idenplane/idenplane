@@ -168,6 +168,20 @@ describe('PushedAuthorizationService', () => {
     expect(await service.redeemGrant(realm, params)).toBe(false);
   });
 
+  it('binds the grant to the pushed dpop_jkt (RFC 9449 §10)', async () => {
+    const jkt = 'k'.repeat(43);
+    const bound = { ...params, dpop_jkt: jkt };
+    const { request_uri } = await service.push(realm, 'app', bound);
+    await service.consume(realm, 'app', request_uri);
+
+    // A sign-in that changed or dropped the key gets no code.
+    expect(
+      await service.hasGrant(realm, { ...bound, dpop_jkt: 'o'.repeat(43) }),
+    ).toBe(false);
+    expect(await service.hasGrant(realm, params)).toBe(false);
+    expect(await service.redeemGrant(realm, bound)).toBe(true);
+  });
+
   it('removes expired requests and grants', async () => {
     await service.cleanupExpired();
     expect(store.prisma.pendingAction.deleteMany).toHaveBeenCalledWith({

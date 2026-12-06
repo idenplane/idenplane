@@ -39,6 +39,8 @@ interface BoundParams {
   code_challenge?: unknown;
   code_challenge_method?: unknown;
   resource?: unknown;
+  /** RFC 9449 §10: the code is bound to this DPoP key. */
+  dpop_jkt?: unknown;
 }
 
 /** Whether the realm or the client requires pushed authorization requests. */
@@ -239,6 +241,7 @@ function grantKey(realmId: string, params: BoundParams): string {
     params.code_challenge,
     params.code_challenge_method,
     params.resource,
+    params.dpop_jkt,
   ].map(boundValue);
   return JSON.stringify([realmId, ...values]);
 }

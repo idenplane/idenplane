@@ -126,13 +126,15 @@ export class OAuthService {
     }
 
     // RFC 9449 §10: dpop_jkt is a JWK SHA-256 thumbprint (RFC 7638),
-    // base64url without padding.
+    // base64url without padding. invalid_request, so the PAR endpoint
+    // answers it as JSON (RFC 9126 §2.3); still a 400 everywhere else.
     if (
       params.dpop_jkt !== undefined &&
       params.dpop_jkt !== '' &&
       !DPOP_JKT_PATTERN.test(params.dpop_jkt)
     ) {
-      throw new BadRequestException(
+      throw new AuthorizationRequestError(
+        'invalid_request',
         'dpop_jkt must be the base64url SHA-256 thumbprint of a JWK',
       );
     }
