@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Security
+
+- **minimatch 11.0.10 (GHSA-3924-r96c-gp9w, low).** Two copies of `minimatch` 11.0.9 in the lockfiles, under `@eslint/config-array` and `@nestjs/cli` (and under `@eslint/config-array` in the Next.js quickstart), are now 11.0.10. `@nestjs/cli` pins 11.0.9, so an `overrides` entry lifts it. Build and lint tools only: the server's runtime dependencies do not change.
+
 ## [0.28.0] - 2026-12-05
 
 Finishes the 0.27.0 second-factor and LDAP work. A user who must enrol a second factor can enrol a security key, the midnight theme's account page manages passkeys, the Keycloak importer maps WebAuthn second factors, and the token API's password grant accepts email codes. Profile values an identity provider sets at sign-in are written to writable LDAP providers; when the directory refuses, the sign-in fails and leaves nothing behind. The Android SDK tests no longer download anything at test time. No database migration: read _Before you upgrade_.
