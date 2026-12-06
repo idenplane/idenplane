@@ -1,20 +1,10 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getWebhookEventTypes, type WebhookEventType } from '../../api/webhooks';
+import { Ltr } from '../ui';
+import { useT } from '../../i18n';
 
-const CATEGORY_LABELS: Record<WebhookEventType['category'], string> = {
-  login: 'Login events',
-  registration: 'Registration events',
-  admin: 'Admin changes',
-  nhi: 'Non-human identities',
-};
-
-const CATEGORY_HELP: Record<WebhookEventType['category'], string> = {
-  login: "Sent while the realm's login events are on.",
-  registration: 'Sent by the registration API.',
-  admin: "Sent while the realm's admin events are on.",
-  nhi: 'Sent by the credential rotation policies.',
-};
+const CATEGORIES: WebhookEventType['category'][] = ['login', 'registration', 'admin', 'nhi'];
 
 /** Whether a subscription entry covers an event type (as the server matches). */
 function eventTypeMatches(pattern: string, eventType: string): boolean {
@@ -37,25 +27,26 @@ interface Props {
  * and keeps entries that are not in the list visible so they can be removed.
  */
 export default function WebhookEventTypePicker({ realmName, value, onChange, disabled }: Props) {
+  const { t, rich } = useT('webhooks');
   const { data: eventTypes, isLoading, isError } = useQuery({
     queryKey: ['webhook-event-types', realmName],
     queryFn: () => getWebhookEventTypes(realmName),
     staleTime: Infinity,
   });
 
-  if (isLoading) return <div className="text-sm text-subtle">Loading event types...</div>;
+  if (isLoading) return <div className="text-sm text-subtle">{t('picker.loading')}</div>;
   if (isError || !eventTypes) {
-    return <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">Failed to load the event types.</div>;
+    return <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">{t('picker.loadFailed')}</div>;
   }
 
   const toggle = (entry: string) =>
-    onChange(value.includes(entry) ? value.filter((t) => t !== entry) : [...value, entry]);
+    onChange(value.includes(entry) ? value.filter((v) => v !== entry) : [...value, entry]);
 
   const prefixes = [...new Set(eventTypes.map((e) => e.type.split('.')[0]))];
   const wildcards = ['*', ...prefixes.map((p) => `${p}.*`)];
   const known = new Set([...eventTypes.map((e) => e.type), ...wildcards]);
-  const others = value.filter((t) => !known.has(t));
-  const categories = Object.keys(CATEGORY_LABELS) as WebhookEventType['category'][];
+  const others = value.filter((v) => !known.has(v));
+  const categories = CATEGORIES;
 
   const checkbox = (entry: string, label: ReactNode, title?: string) => {
     const coveredBy = value.find((p) => p !== entry && p.includes('*') && eventTypeMatches(p, entry));
@@ -72,7 +63,9 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
         <span className="text-sm text-muted">
           {label}
           {coveredBy && !value.includes(entry) && (
-            <span className="ms-1 text-xs text-subtle">(in {coveredBy})</span>
+            <span className="ms-1 text-xs text-subtle">
+              {rich('picker.coveredBy', { pattern: <Ltr>{coveredBy}</Ltr> })}
+            </span>
           )}
         </span>
       </label>
@@ -82,13 +75,16 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
   return (
     <div className="space-y-4">
       <div>
-        <h3 className="mb-2 text-sm font-semibold text-fg">Wildcards</h3>
+        <h3 className="mb-2 text-sm font-semibold text-fg">{t('picker.wildcards')}</h3>
         <div className="grid grid-cols-2 gap-2">
           {wildcards.map((w) =>
             checkbox(
               w,
               <>
-                <code>{w}</code> {w === '*' ? '(all events, including future ones)' : `(every ${w.slice(0, -2)} event)`}
+                <code>{w}</code>{' '}
+                {w === '*'
+                  ? t('picker.allEvents')
+                  : rich('picker.everyPrefix', { prefix: <Ltr>{w.slice(0, -2)}</Ltr> })}
               </>,
             ),
           )}
@@ -100,8 +96,8 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
         if (types.length === 0) return null;
         return (
           <div key={category}>
-            <h3 className="text-sm font-semibold text-fg">{CATEGORY_LABELS[category]}</h3>
-            <p className="mb-2 text-xs text-subtle">{CATEGORY_HELP[category]}</p>
+            <h3 className="text-sm font-semibold text-fg">{t(`category.${category}`)}</h3>
+            <p className="mb-2 text-xs text-subtle">{t(`category.${category}Help`)}</p>
             <div className="grid grid-cols-2 gap-2">
               {types.map((e) => checkbox(e.type, <code>{e.type}</code>, e.description))}
             </div>
@@ -111,19 +107,16 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
 
       {others.length > 0 && (
         <div data-testid="webhook-other-event-types">
-          <h3 className="text-sm font-semibold text-fg">Other subscriptions</h3>
-          <p className="mb-2 text-xs text-subtle">
-            Saved earlier or through the API. One marked "never sent" matches no event type the server sends: uncheck
-            it to remove it.
-          </p>
+          <h3 className="text-sm font-semibold text-fg">{t('picker.others')}</h3>
+          <p className="mb-2 text-xs text-subtle">{t('picker.othersHelp')}</p>
           <div className="grid grid-cols-2 gap-2">
-            {others.map((t) =>
+            {others.map((other) =>
               checkbox(
-                t,
+                other,
                 <>
-                  <code>{t}</code>
-                  {!eventTypes.some((e) => eventTypeMatches(t, e.type)) && (
-                    <span className="ms-1 text-xs text-danger-fg">(never sent)</span>
+                  <code>{other}</code>
+                  {!eventTypes.some((e) => eventTypeMatches(other, e.type)) && (
+                    <span className="ms-1 text-xs text-danger-fg">{t('picker.neverSent')}</span>
                   )}
                 </>,
               ),

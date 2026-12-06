@@ -10,6 +10,8 @@
  */
 
 import { useWizard } from '../../context/WizardContext';
+import { useT } from '../../i18n';
+import { STEP_KEYS } from './steps';
 
 interface StepIndicatorProps {
   stepNumber: number;
@@ -105,29 +107,26 @@ function StepIndicator({
 }
 
 export default function SetupWizardProgress() {
+  const { t } = useT('setup-wizard');
   const { currentStep, getStepInfo, setCurrentStep } = useWizard();
 
-  // Define all wizard steps with their info
-  const steps = [
-    { name: 'Admin Account', description: 'Create your admin account', required: true },
-    { name: 'Realm Settings', description: 'Configure master realm settings', required: true },
-    { name: 'SMTP Configuration', description: 'Set up email notifications (optional)', required: false },
-    { name: 'First Client', description: 'Create your first application', required: true },
-    { name: 'SDK Integration', description: 'Get integration code snippets', required: true },
-    { name: 'Test Authentication', description: 'Test your auth flow', required: true },
-  ];
+  // All wizard steps with their info
+  const steps = STEP_KEYS.map((key) => ({
+    name: t(`steps.${key}.name`),
+    description: key === 'smtp' ? t('steps.smtp.descriptionOptional') : t(`steps.${key}.description`),
+  }));
 
   // Calculate progress percentage
   const progressPercentage = (currentStep / (steps.length - 1)) * 100;
 
   return (
-    <div className="rounded-lg bg-surface p-4 shadow-sm" role="navigation" aria-label="Wizard progress">
+    <div className="rounded-lg bg-surface p-4 shadow-sm" role="navigation" aria-label={t('progress.label')}>
       {/* Progress bar */}
       <div className="mb-4">
         <div className="mb-1 flex items-center justify-between">
-          <span className="text-xs font-medium text-muted">Progress</span>
+          <span className="text-xs font-medium text-muted">{t('page.progress')}</span>
           <span className="text-xs font-medium text-muted">
-            Step {currentStep + 1} of {steps.length}
+            {t('progress.stepOf', { step: currentStep + 1, total: steps.length })}
           </span>
         </div>
         <div
@@ -136,17 +135,17 @@ export default function SetupWizardProgress() {
           aria-valuenow={currentStep + 1}
           aria-valuemin={1}
           aria-valuemax={steps.length}
-          aria-label={`Step ${currentStep + 1} of ${steps.length} completed`}
+          aria-label={t('progress.stepOfCompleted', { step: currentStep + 1, total: steps.length })}
         >
           <div
-            className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-indigo-600 transition-all duration-300 ease-out"
+            className="h-full rounded-full bg-gradient-to-r rtl:bg-gradient-to-l from-indigo-500 to-indigo-600 transition-all duration-300 ease-out"
             style={{ width: `${progressPercentage}%` }}
           />
         </div>
       </div>
 
       {/* Step indicators */}
-      <ol className="space-y-2" aria-label="Wizard steps">
+      <ol className="space-y-2" aria-label={t('progress.stepsLabel')}>
         {steps.map((step, index) => {
           const stepInfo = getStepInfo(index);
           const isCompleted = stepInfo?.completed ?? false;
@@ -170,7 +169,7 @@ export default function SetupWizardProgress() {
 
       {/* Optional label */}
       <p className="mt-4 text-center text-xs text-subtle">
-        Click on completed steps to navigate back
+        {t('progress.clickCompleted')}
       </p>
     </div>
   );

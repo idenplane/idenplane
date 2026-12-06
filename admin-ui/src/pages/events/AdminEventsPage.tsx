@@ -2,14 +2,11 @@ import { useState, Fragment } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { getAdminEvents, verifyAdminEvents, type AdminEventChainVerification } from '../../api/events'
-import { Alert } from '../../components/ui'
+import { Alert, Ltr } from '../../components/ui'
+import { useFormat, useT } from '../../i18n'
 
 const OPERATION_TYPES = ['CREATE', 'UPDATE', 'DELETE'] as const
 const RESOURCE_TYPES = ['USER', 'CLIENT', 'CLIENT_INITIAL_ACCESS', 'REALM', 'ROLE', 'GROUP', 'SCOPE', 'IDP'] as const
-
-function formatDate(date: string) {
-  return new Date(date).toLocaleString()
-}
 
 function operationBadgeClasses(operation: string): string {
   switch (operation) {
@@ -26,27 +23,33 @@ function operationBadgeClasses(operation: string): string {
 
 /** What a walk of the realm's admin event hash chain found. */
 function ChainResult({ result }: { result: AdminEventChainVerification }) {
-  const pending = result.pending > 0 ? ` ${result.pending} recent or older event(s) are not hashed yet and were not checked.` : ''
+  const { t } = useT('events')
+  const format = useFormat()
+  const pending = result.pending > 0 ? ` ${t('admin.chain.pending', { count: result.pending })}` : ''
   if (result.ok) {
     return (
       <Alert variant="success" role="status">
-        Audit trail intact: {result.checked} event(s) verified up to #{result.head.seq}.{pending}{' '}
-        <span className="font-mono text-xs">Head hash {result.head.hash.slice(0, 16)}…</span>
+        {t('admin.chain.intact', { count: result.checked, seq: result.head.seq })}
+        {pending}{' '}
+        <span className="font-mono text-xs">{t('admin.chain.headHash', { hash: result.head.hash.slice(0, 16) })}</span>
       </Alert>
     )
   }
   const b = result.firstBreak!
   return (
     <Alert variant="danger" role="alert">
-      Audit trail broken{b.seq !== null ? ` at event #${b.seq}` : ' at the end'}
-      {b.createdAt ? ` (recorded ${formatDate(b.createdAt)})` : ''}: {b.message}
-      {b.id && <span className="ms-1 font-mono text-xs">{b.id}</span>} ({result.checked} event(s) before it verified.)
+      {b.seq !== null ? t('admin.chain.brokenAt', { seq: b.seq }) : t('admin.chain.brokenAtEnd')}
+      {b.createdAt ? ` ${t('admin.chain.recorded', { time: format.dateTime(b.createdAt) })}` : ''}: {b.message}
+      {b.id && <span className="ms-1 font-mono text-xs">{b.id}</span>}{' '}
+      {t('admin.chain.beforeVerified', { count: result.checked })}
     </Alert>
   )
 }
 
 export default function AdminEventsPage() {
   const { name } = useParams<{ name: string }>()
+  const { t } = useT('events')
+  const format = useFormat()
 
   const [operationType, setOperationType] = useState('')
   const [resourceType, setResourceType] = useState('')
@@ -75,18 +78,18 @@ export default function AdminEventsPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Admin Events</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('admin.title')}</h1>
         <div className="flex items-center gap-4">
           <span className="text-sm text-subtle">
-            {events?.length ?? 0} event{events?.length !== 1 ? 's' : ''}
-            <span className="ms-2 text-subtle">Auto-refreshes every 30s</span>
+            {t('count', { count: events?.length ?? 0 })}
+            <span className="ms-2 text-subtle">{t('admin.autoRefresh')}</span>
           </span>
           <button
             onClick={() => verify.mutate()}
             disabled={!name || verify.isPending}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm hover:bg-hover disabled:opacity-50"
           >
-            {verify.isPending ? 'Verifying...' : 'Verify integrity'}
+            {verify.isPending ? t('admin.verifying') : t('admin.verify')}
           </button>
         </div>
       </div>
@@ -94,7 +97,9 @@ export default function AdminEventsPage() {
       {verify.data && <ChainResult result={verify.data} />}
       {verify.isError && (
         <Alert variant="danger">
-          The audit trail could not be verified: {verify.error instanceof Error ? verify.error.message : 'request failed'}
+          {t('admin.verifyFailed', {
+            message: verify.error instanceof Error ? verify.error.message : t('admin.requestFailed'),
+          })}
         </Alert>
       )}
 
@@ -102,7 +107,7 @@ export default function AdminEventsPage() {
       <div className="flex flex-wrap items-center gap-4 rounded-lg border border-line bg-surface p-4 shadow-sm">
         <div className="flex items-center gap-2">
           <label htmlFor="operationType" className="text-sm font-medium text-muted">
-            Operation
+            {t('admin.filter.operation')}
           </label>
           <select
             id="operationType"
@@ -110,7 +115,7 @@ export default function AdminEventsPage() {
             onChange={(e) => setOperationType(e.target.value)}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           >
-            <option value="">All</option>
+            <option value="">{t('filter.all')}</option>
             {OPERATION_TYPES.map((op) => (
               <option key={op} value={op}>
                 {op}
@@ -121,7 +126,7 @@ export default function AdminEventsPage() {
 
         <div className="flex items-center gap-2">
           <label htmlFor="resourceType" className="text-sm font-medium text-muted">
-            Resource
+            {t('admin.filter.resource')}
           </label>
           <select
             id="resourceType"
@@ -129,7 +134,7 @@ export default function AdminEventsPage() {
             onChange={(e) => setResourceType(e.target.value)}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           >
-            <option value="">All</option>
+            <option value="">{t('filter.all')}</option>
             {RESOURCE_TYPES.map((rt) => (
               <option key={rt} value={rt}>
                 {rt}
@@ -143,7 +148,7 @@ export default function AdminEventsPage() {
             onClick={clearFilters}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm hover:bg-hover"
           >
-            Clear filters
+            {t('filter.clear')}
           </button>
         )}
       </div>
@@ -151,17 +156,17 @@ export default function AdminEventsPage() {
       {/* Content */}
       {isLoading ? (
         <div className="flex items-center justify-center py-12">
-          <div className="text-subtle">Loading admin events...</div>
+          <div className="text-subtle">{t('admin.loading')}</div>
         </div>
       ) : isError ? (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-8 text-center text-danger">
-          Failed to load admin events.{' '}
-          {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+          {t('admin.loadFailed')}{' '}
+          {error instanceof Error ? error.message : t('unexpectedError')}
         </div>
       ) : !events || events.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No admin events found.
-          {hasFilters && ' Try clearing the filters.'}
+          {t('admin.empty')}
+          {hasFilters && ` ${t('filter.tryClearing')}`}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
@@ -169,22 +174,22 @@ export default function AdminEventsPage() {
             <thead className="bg-sunken">
               <tr>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Time
+                  {t('admin.table.time')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Operation
+                  {t('admin.table.operation')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Resource Type
+                  {t('admin.table.resourceType')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Resource Path
+                  {t('admin.table.resourcePath')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  Admin User ID
+                  {t('admin.table.adminUserId')}
                 </th>
                 <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-                  IP Address
+                  {t('admin.table.ipAddress')}
                 </th>
               </tr>
             </thead>
@@ -198,7 +203,7 @@ export default function AdminEventsPage() {
                     className="cursor-pointer hover:bg-hover"
                   >
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {formatDate(event.createdAt)}
+                      {format.dateTime(event.createdAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
@@ -211,13 +216,13 @@ export default function AdminEventsPage() {
                       {event.resourceType}
                     </td>
                     <td className="px-6 py-4 text-sm text-subtle" title={event.resourcePath}>
-                      <span className="block max-w-xs truncate">{event.resourcePath}</span>
+                      <Ltr className="block max-w-xs truncate">{event.resourcePath}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-mono text-subtle">
                       {event.adminUserId}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {event.ipAddress || '-'}
+                      {event.ipAddress ? <Ltr>{event.ipAddress}</Ltr> : '-'}
                     </td>
                   </tr>
                   {expandedRow === event.id && (
@@ -225,12 +230,12 @@ export default function AdminEventsPage() {
                       <td colSpan={6} className="px-6 py-4">
                         <div className="rounded-md border border-line">
                           <div className="px-4 py-2 text-xs font-medium text-subtle bg-sunken rounded-t-md">
-                            Event Representation
+                            {t('admin.representation')}
                           </div>
                           <pre className="overflow-x-auto bg-sunken p-4 text-xs text-fg rounded-b-md">
                             {event.representation
                               ? JSON.stringify(event.representation, null, 2)
-                              : 'No representation data available.'}
+                              : t('admin.noRepresentation')}
                           </pre>
                         </div>
                       </td>

@@ -11,6 +11,8 @@
  * A failure of any kind (wrong password, locked account, server unreachable)
  * is reported as a failure.
  */
+import { translate } from '../../../i18n';
+
 export type TestSignInResult =
   | { ok: true; mfa: boolean }
   | { ok: false; message: string };
@@ -25,7 +27,7 @@ export async function testAdminSignIn(username: string, password: string): Promi
       body: JSON.stringify({ username, password }),
     });
   } catch {
-    return { ok: false, message: 'The server could not be reached. Check that Idenplane is running, then try again.' };
+    return { ok: false, message: translate('setup-wizard', 'test.unreachable') };
   }
   const body = (await res.json().catch(() => ({}))) as {
     access_token?: string;
@@ -44,8 +46,13 @@ export async function testAdminSignIn(username: string, password: string): Promi
     }).catch(() => undefined);
     return { ok: true, mfa: false };
   }
-  if (res.status === 401) return { ok: false, message: 'Sign-in failed: the username or password is wrong.' };
-  if (res.status === 429) return { ok: false, message: 'Too many attempts: wait a moment, then try again.' };
+  if (res.status === 401) return { ok: false, message: translate('setup-wizard', 'test.wrongCredentials') };
+  if (res.status === 429) return { ok: false, message: translate('setup-wizard', 'test.tooManyAttempts') };
   const detail = Array.isArray(body.message) ? body.message.join(', ') : body.message;
-  return { ok: false, message: `Sign-in failed (HTTP ${res.status})${detail ? `: ${detail}` : ''}.` };
+  return {
+    ok: false,
+    message: detail
+      ? translate('setup-wizard', 'test.failedStatusDetail', { status: res.status, detail })
+      : translate('setup-wizard', 'test.failedStatus', { status: res.status }),
+  };
 }

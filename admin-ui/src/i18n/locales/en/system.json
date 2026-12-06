@@ -1,1 +1,13 @@
-{}
+{
+  "title": "System Status",
+  "subtitle": "Health and operational status of the Idenplane server",
+  "checking": "Checking system health…",
+  "unreachable": "Unable to reach the health endpoint. The server may be unavailable.",
+  "overall.healthy": "All Systems Operational",
+  "overall.degraded": "Service Degraded",
+  "components.title": "Component Status",
+  "component.up": "up",
+  "component.down": "down",
+  "lastChecked": "Last checked {{time}}",
+  "autoRefresh": "Auto-refreshes every 30 seconds"
+}

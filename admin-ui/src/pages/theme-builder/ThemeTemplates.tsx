@@ -5,6 +5,7 @@ import type {
   ThemeAssets,
   ThemeSettings,
 } from '../../types/theme';
+import { useT, type TranslationKey } from '../../i18n';
 
 // ─── Template Data ──────────────────────────────────────────────────────────
 
@@ -294,6 +295,27 @@ const minimalTemplate: TemplateDefinition = {
   },
 };
 
+type Key = TranslationKey<'theme-builder'>;
+
+const TEMPLATE_BADGE_KEYS: Record<TemplateDefinition['category'], Key> = {
+  corporate: 'templates.badge.corporate',
+  modern: 'templates.badge.modern',
+  minimal: 'templates.badge.minimal',
+  custom: 'templates.badge.custom',
+};
+
+/** The built-in templates' names and descriptions, translated by id. */
+const TEMPLATE_TEXT_KEYS: Record<string, { name: Key; description: Key }> = {
+  corporate: { name: 'templates.corporate.name', description: 'templates.corporate.description' },
+  modern: { name: 'templates.modern.name', description: 'templates.modern.description' },
+  minimal: { name: 'templates.minimal.name', description: 'templates.minimal.description' },
+};
+
+function templateText(t: (key: Key) => string, template: TemplateDefinition, field: 'name' | 'description'): string {
+  const keys = Object.hasOwn(TEMPLATE_TEXT_KEYS, template.id) ? TEMPLATE_TEXT_KEYS[template.id] : undefined;
+  return keys ? t(keys[field]) : template[field];
+}
+
 // All available templates
 const TEMPLATES: TemplateDefinition[] = [corporateTemplate, modernTemplate, minimalTemplate];
 
@@ -315,12 +337,13 @@ export default function ThemeTemplates({
   onApplyTemplate,
   currentTemplateId,
 }: ThemeTemplatesProps) {
+  const { t } = useT('theme-builder');
   const [selectedCategory, setSelectedCategory] = useState<'all' | 'corporate' | 'modern' | 'minimal'>('all');
   const [applyingTemplateId, setApplyingTemplateId] = useState<string | null>(null);
 
   const filteredTemplates = selectedCategory === 'all'
     ? TEMPLATES
-    : TEMPLATES.filter(t => t.category === selectedCategory);
+    : TEMPLATES.filter((template) => template.category === selectedCategory);
 
   const handleApplyTemplate = (template: TemplateDefinition) => {
     setApplyingTemplateId(template.id);
@@ -338,20 +361,18 @@ export default function ThemeTemplates({
   };
 
   const categories = [
-    { key: 'all' as const, label: 'All' },
-    { key: 'corporate' as const, label: 'Corporate' },
-    { key: 'modern' as const, label: 'Modern' },
-    { key: 'minimal' as const, label: 'Minimal' },
+    { key: 'all' as const, label: t('templates.category.all') },
+    { key: 'corporate' as const, label: t('templates.category.corporate') },
+    { key: 'modern' as const, label: t('templates.category.modern') },
+    { key: 'minimal' as const, label: t('templates.category.minimal') },
   ];
 
   return (
     <div className="flex h-full flex-col bg-surface" data-testid="theme-templates">
       {/* Header */}
       <div className="border-b border-line px-4 py-3">
-        <h2 className="text-base font-semibold text-fg">Theme Templates</h2>
-        <p className="mt-1 text-sm text-subtle">
-          Choose a pre-built template to start with
-        </p>
+        <h2 className="text-base font-semibold text-fg">{t('templates.title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('templates.subtitle')}</p>
       </div>
 
       {/* Category filters */}
@@ -402,15 +423,15 @@ export default function ThemeTemplates({
               {/* Template info */}
               <div className="p-3">
                 <div className="flex items-center justify-between">
-                  <h3 className="font-medium text-fg">{template.name}</h3>
+                  <h3 className="font-medium text-fg">{templateText(t, template, 'name')}</h3>
                   <span
                     className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium text-white"
                     style={{ backgroundColor: template.accentColor }}
                   >
-                    {template.category}
+                    {t(TEMPLATE_BADGE_KEYS[template.category])}
                   </span>
                 </div>
-                <p className="mt-1 text-sm text-subtle">{template.description}</p>
+                <p className="mt-1 text-sm text-subtle">{templateText(t, template, 'description')}</p>
 
                 {/* Color preview dots */}
                 <div className="mt-3 flex items-center gap-1">
@@ -431,7 +452,7 @@ export default function ThemeTemplates({
                     style={{ backgroundColor: template.styles.colors.textColor }}
                   />
                   <span className="ms-1 text-xs text-subtle">
-                    {template.components.length} components
+                    {t('templates.components', { count: template.components.length })}
                   </span>
                 </div>
               </div>
@@ -446,7 +467,7 @@ export default function ThemeTemplates({
               {/* Hover overlay */}
               <div className="absolute inset-0 flex items-center justify-center bg-black/0 transition-colors group-hover:bg-black/5">
                 <span className="rounded-lg bg-surface px-4 py-2 text-sm font-medium text-fg shadow-lg opacity-0 transition-opacity group-hover:opacity-100">
-                  Apply Template
+                  {t('templates.apply')}
                 </span>
               </div>
 
@@ -478,7 +499,7 @@ export default function ThemeTemplates({
                 d="M19 11H5m14 0a2 2 0 012 2v6a2 2 0 01-2 2H5a2 2 0 01-2-2v-6a2 2 0 012-2m14 0V9a2 2 0 00-2-2M5 11V9a2 2 0 012-2m0 0V5a2 2 0 012-2h6a2 2 0 012 2v2M7 7h10"
               />
             </svg>
-            <p className="mt-2 text-sm text-subtle">No templates in this category</p>
+            <p className="mt-2 text-sm text-subtle">{t('templates.empty')}</p>
           </div>
         )}
       </div>
@@ -486,7 +507,7 @@ export default function ThemeTemplates({
       {/* Footer hint */}
       <div className="border-t border-line px-4 py-3">
         <p className="text-xs text-subtle">
-          Tip: You can customize the template after applying it using the Style Editor and Canvas
+          {t('templates.tip')}
         </p>
       </div>
     </div>

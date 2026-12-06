@@ -1,6 +1,7 @@
 import { useState, type ChangeEvent } from 'react';
 import type { ThemeStyles, ThemeColors, ThemeAssets } from '../../types/theme';
 import ImageUploader from './ImageUploader';
+import { useT } from '../../i18n';
 
 interface StyleEditorProps {
   styles: ThemeStyles;
@@ -38,6 +39,7 @@ function ColorField({
         />
         <input
           type="text"
+          dir="ltr"
           value={value}
           onChange={(e: ChangeEvent<HTMLInputElement>) => onChange(e.target.value)}
           className="w-24 rounded-md border border-line-strong px-2 py-1 text-sm uppercase shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -63,6 +65,7 @@ export default function StyleEditor({
   onChange,
   onAssetsChange,
 }: StyleEditorProps) {
+  const { t } = useT('theme-builder');
   const [activeTab, setActiveTab] = useState<'colors' | 'typography' | 'spacing' | 'borders' | 'shadows' | 'logo'>('colors');
 
   const handleColorChange = (key: keyof ThemeColors, value: string) => {
@@ -116,12 +119,12 @@ export default function StyleEditor({
   };
 
   const tabs = [
-    { key: 'colors' as const, label: 'Colors' },
-    { key: 'typography' as const, label: 'Typography' },
-    { key: 'spacing' as const, label: 'Spacing' },
-    { key: 'borders' as const, label: 'Borders' },
-    { key: 'shadows' as const, label: 'Shadows' },
-    { key: 'logo' as const, label: 'Logo' },
+    { key: 'colors' as const, label: t('style.colors') },
+    { key: 'typography' as const, label: t('style.typography') },
+    { key: 'spacing' as const, label: t('style.spacing') },
+    { key: 'borders' as const, label: t('style.borders') },
+    { key: 'shadows' as const, label: t('style.shadows') },
+    { key: 'logo' as const, label: t('style.logo') },
   ];
 
   return (
@@ -149,112 +152,112 @@ export default function StyleEditor({
         {activeTab === 'colors' && (
           <div className="space-y-1">
             <SectionHeader
-              title="Primary Colors"
-              subtitle="Main brand colors for buttons and links"
+              title={t('style.primaryColors')}
+              subtitle={t('style.mainBrandColorsForButtonsAndLinks')}
             />
             <ColorField
-              label="Primary"
+              label={t('style.primary')}
               value={styles.colors.primaryColor}
               onChange={(v) => handleColorChange('primaryColor', v)}
-              description="Main brand color"
+              description={t('style.mainBrandColor')}
             />
             <ColorField
-              label="Primary Hover"
+              label={t('style.primaryHover')}
               value={styles.colors.primaryHoverColor}
               onChange={(v) => handleColorChange('primaryHoverColor', v)}
-              description="Color on button hover"
+              description={t('style.colorOnButtonHover')}
             />
             <ColorField
-              label="Primary Active"
+              label={t('style.primaryActive')}
               value={styles.colors.primaryActiveColor}
               onChange={(v) => handleColorChange('primaryActiveColor', v)}
-              description="Color when button is pressed"
+              description={t('style.colorWhenButtonIsPressed')}
             />
             <ColorField
-              label="Secondary"
+              label={t('style.secondary')}
               value={styles.colors.secondaryColor}
               onChange={(v) => handleColorChange('secondaryColor', v)}
-              description="Secondary actions and accents"
+              description={t('style.secondaryActionsAndAccents')}
             />
 
             <div className="pt-4">
               <SectionHeader
-                title="Background Colors"
-                subtitle="Colors for backgrounds and cards"
+                title={t('style.backgroundColors')}
+                subtitle={t('style.colorsForBackgroundsAndCards')}
               />
               <ColorField
-                label="Background"
+                label={t('style.background')}
                 value={styles.colors.backgroundColor}
                 onChange={(v) => handleColorChange('backgroundColor', v)}
-                description="Page background"
+                description={t('style.pageBackground')}
               />
               <ColorField
-                label="Card"
+                label={t('style.card')}
                 value={styles.colors.cardColor}
                 onChange={(v) => handleColorChange('cardColor', v)}
-                description="Card and form background"
+                description={t('style.cardAndFormBackground')}
               />
               <ColorField
-                label="Surface"
+                label={t('style.surface')}
                 value={styles.colors.surfaceColor}
                 onChange={(v) => handleColorChange('surfaceColor', v)}
-                description="Elevated surfaces"
+                description={t('style.elevatedSurfaces')}
               />
             </div>
 
             <div className="pt-4">
               <SectionHeader
-                title="Text Colors"
-                subtitle="Colors for text content"
+                title={t('style.textColors')}
+                subtitle={t('style.colorsForTextContent')}
               />
               <ColorField
-                label="Primary Text"
+                label={t('style.primaryText')}
                 value={styles.colors.textColor}
                 onChange={(v) => handleColorChange('textColor', v)}
-                description="Main text color"
+                description={t('style.mainTextColor')}
               />
               <ColorField
-                label="Secondary Text"
+                label={t('style.secondaryText')}
                 value={styles.colors.textSecondaryColor}
                 onChange={(v) => handleColorChange('textSecondaryColor', v)}
-                description="Muted and helper text"
+                description={t('style.mutedAndHelperText')}
               />
               <ColorField
-                label="Border"
+                label={t('style.border')}
                 value={styles.colors.borderColor}
                 onChange={(v) => handleColorChange('borderColor', v)}
-                description="Border and divider color"
+                description={t('style.borderAndDividerColor')}
               />
             </div>
 
             <div className="pt-4">
               <SectionHeader
-                title="Status Colors"
-                subtitle="Colors for alerts and status indicators"
+                title={t('style.statusColors')}
+                subtitle={t('style.colorsForAlertsAndStatusIndicators')}
               />
               <ColorField
-                label="Error"
+                label={t('style.error')}
                 value={styles.colors.errorColor}
                 onChange={(v) => handleColorChange('errorColor', v)}
-                description="Error messages and alerts"
+                description={t('style.errorMessagesAndAlerts')}
               />
               <ColorField
-                label="Warning"
+                label={t('style.warning')}
                 value={styles.colors.warningColor}
                 onChange={(v) => handleColorChange('warningColor', v)}
-                description="Warning messages"
+                description={t('style.warningMessages')}
               />
               <ColorField
-                label="Success"
+                label={t('style.success')}
                 value={styles.colors.successColor}
                 onChange={(v) => handleColorChange('successColor', v)}
-                description="Success messages"
+                description={t('style.successMessages')}
               />
               <ColorField
-                label="Info"
+                label={t('style.info')}
                 value={styles.colors.infoColor}
                 onChange={(v) => handleColorChange('infoColor', v)}
-                description="Information messages"
+                description={t('style.informationMessages')}
               />
             </div>
           </div>
@@ -264,164 +267,164 @@ export default function StyleEditor({
         {activeTab === 'typography' && (
           <div className="space-y-4">
             <SectionHeader
-              title="Font Family"
-              subtitle="Primary and fallback fonts"
+              title={t('style.fontFamily')}
+              subtitle={t('style.primaryAndFallbackFonts')}
             />
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Primary Font
+                {t('style.primaryFont')}
               </label>
               <select
                 value={styles.typography.fontFamily}
                 onChange={(e) => handleTypographyChange('fontFamily', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="Inter, system-ui, -apple-system, sans-serif">Inter</option>
-                <option value="Roboto, system-ui, -apple-system, sans-serif">Roboto</option>
-                <option value="Open Sans, system-ui, -apple-system, sans-serif">Open Sans</option>
-                <option value="Poppins, system-ui, -apple-system, sans-serif">Poppins</option>
-                <option value="Montserrat, system-ui, -apple-system, sans-serif">Montserrat</option>
-                <option value="Lato, system-ui, -apple-system, sans-serif">Lato</option>
-                <option value="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">System Default</option>
+                <option value="Inter, system-ui, -apple-system, sans-serif" translate="no">Inter</option>
+                <option value="Roboto, system-ui, -apple-system, sans-serif" translate="no">Roboto</option>
+                <option value="Open Sans, system-ui, -apple-system, sans-serif" translate="no">Open Sans</option>
+                <option value="Poppins, system-ui, -apple-system, sans-serif" translate="no">Poppins</option>
+                <option value="Montserrat, system-ui, -apple-system, sans-serif" translate="no">Montserrat</option>
+                <option value="Lato, system-ui, -apple-system, sans-serif" translate="no">Lato</option>
+                <option value="system-ui, -apple-system, BlinkMacSystemFont, sans-serif">{t('style.systemDefault')}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Font Size Base
+                {t('style.fontSizeBase')}
               </label>
               <select
                 value={styles.typography.fontSizeBase}
                 onChange={(e) => handleTypographyChange('fontSizeBase', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="14px">14px</option>
-                <option value="15px">15px</option>
-                <option value="16px">16px</option>
-                <option value="17px">17px</option>
-                <option value="18px">18px</option>
+                <option value="14px" translate="no">14px</option>
+                <option value="15px" translate="no">15px</option>
+                <option value="16px" translate="no">16px</option>
+                <option value="17px" translate="no">17px</option>
+                <option value="18px" translate="no">18px</option>
               </select>
             </div>
 
-            <SectionHeader title="Font Sizes" subtitle="Text size scale" />
+            <SectionHeader title={t('style.fontSizes')} subtitle={t('style.textSizeScale')} />
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Small</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.small')}</label>
                 <select
                   value={styles.typography.fontSizeSmall}
                   onChange={(e) => handleTypographyChange('fontSizeSmall', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="12px">12px</option>
-                  <option value="13px">13px</option>
-                  <option value="14px">14px</option>
-                  <option value="15px">15px</option>
+                  <option value="12px" translate="no">12px</option>
+                  <option value="13px" translate="no">13px</option>
+                  <option value="14px" translate="no">14px</option>
+                  <option value="15px" translate="no">15px</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Base</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.base')}</label>
                 <select
                   value={styles.typography.fontSizeBase}
                   onChange={(e) => handleTypographyChange('fontSizeBase', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="14px">14px</option>
-                  <option value="15px">15px</option>
-                  <option value="16px">16px</option>
-                  <option value="17px">17px</option>
-                  <option value="18px">18px</option>
+                  <option value="14px" translate="no">14px</option>
+                  <option value="15px" translate="no">15px</option>
+                  <option value="16px" translate="no">16px</option>
+                  <option value="17px" translate="no">17px</option>
+                  <option value="18px" translate="no">18px</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Large</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.large')}</label>
                 <select
                   value={styles.typography.fontSizeLarge}
                   onChange={(e) => handleTypographyChange('fontSizeLarge', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="16px">16px</option>
-                  <option value="17px">17px</option>
-                  <option value="18px">18px</option>
-                  <option value="20px">20px</option>
-                  <option value="22px">22px</option>
+                  <option value="16px" translate="no">16px</option>
+                  <option value="17px" translate="no">17px</option>
+                  <option value="18px" translate="no">18px</option>
+                  <option value="20px" translate="no">20px</option>
+                  <option value="22px" translate="no">22px</option>
                 </select>
               </div>
             </div>
 
-            <SectionHeader title="Font Weights" subtitle="Text weight options" />
+            <SectionHeader title={t('style.fontWeights')} subtitle={t('style.textWeightOptions')} />
             <div className="grid grid-cols-3 gap-3">
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Normal</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.normal')}</label>
                 <select
                   value={styles.typography.fontWeightNormal}
                   onChange={(e) => handleTypographyChange('fontWeightNormal', Number(e.target.value))}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="300">300 Light</option>
-                  <option value="400">400 Regular</option>
-                  <option value="500">500 Medium</option>
+                  <option value="300">{t('style.weightLight', { weight: 300 })}</option>
+                  <option value="400">{t('style.weightRegular', { weight: 400 })}</option>
+                  <option value="500">{t('style.weightMedium', { weight: 500 })}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Medium</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.medium')}</label>
                 <select
                   value={styles.typography.fontWeightMedium}
                   onChange={(e) => handleTypographyChange('fontWeightMedium', Number(e.target.value))}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="400">400 Regular</option>
-                  <option value="500">500 Medium</option>
-                  <option value="600">600 Semi-Bold</option>
+                  <option value="400">{t('style.weightRegular', { weight: 400 })}</option>
+                  <option value="500">{t('style.weightMedium', { weight: 500 })}</option>
+                  <option value="600">{t('style.weightSemiBold', { weight: 600 })}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1.5 block text-xs text-subtle">Bold</label>
+                <label className="mb-1.5 block text-xs text-subtle">{t('style.bold')}</label>
                 <select
                   value={styles.typography.fontWeightBold}
                   onChange={(e) => handleTypographyChange('fontWeightBold', Number(e.target.value))}
                   className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="600">600 Semi-Bold</option>
-                  <option value="700">700 Bold</option>
-                  <option value="800">800 Extra-Bold</option>
+                  <option value="600">{t('style.weightSemiBold', { weight: 600 })}</option>
+                  <option value="700">{t('style.weightBold', { weight: 700 })}</option>
+                  <option value="800">{t('style.weightExtraBold', { weight: 800 })}</option>
                 </select>
               </div>
             </div>
 
-            <SectionHeader title="Line Height & Spacing" />
+            <SectionHeader title={t('style.lineHeightAndSpacing')} />
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Line Height
+                {t('style.lineHeight')}
               </label>
               <select
                 value={styles.typography.lineHeight}
                 onChange={(e) => handleTypographyChange('lineHeight', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="1.25">1.25 (Tight)</option>
-                <option value="1.375">1.375</option>
-                <option value="1.5">1.5 (Normal)</option>
-                <option value="1.625">1.625</option>
-                <option value="1.75">1.75 (Relaxed)</option>
-                <option value="2">2 (Loose)</option>
+                <option value="1.25">{t('style.optionTight', { value: '1.25' })}</option>
+                <option value="1.375" translate="no">1.375</option>
+                <option value="1.5">{t('style.optionNormal', { value: '1.5' })}</option>
+                <option value="1.625" translate="no">1.625</option>
+                <option value="1.75">{t('style.optionRelaxed', { value: '1.75' })}</option>
+                <option value="2">{t('style.optionLoose', { value: '2' })}</option>
               </select>
             </div>
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Letter Spacing
+                {t('style.letterSpacing')}
               </label>
               <select
                 value={styles.typography.letterSpacing}
                 onChange={(e) => handleTypographyChange('letterSpacing', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="-0.02em">-0.02em (Tight)</option>
-                <option value="-0.01em">-0.01em</option>
-                <option value="0">0 (Normal)</option>
-                <option value="0.01em">0.01em</option>
-                <option value="0.02em">0.02em</option>
-                <option value="0.05em">0.05em (Wide)</option>
+                <option value="-0.02em">{t('style.optionTight', { value: '-0.02em' })}</option>
+                <option value="-0.01em" translate="no">-0.01em</option>
+                <option value="0">{t('style.optionNormal', { value: '0' })}</option>
+                <option value="0.01em" translate="no">0.01em</option>
+                <option value="0.02em" translate="no">0.02em</option>
+                <option value="0.05em">{t('style.optionWide', { value: '0.05em' })}</option>
               </select>
             </div>
           </div>
@@ -431,15 +434,15 @@ export default function StyleEditor({
         {activeTab === 'spacing' && (
           <div className="space-y-4">
             <SectionHeader
-              title="Spacing Scale"
-              subtitle="Consistent spacing values"
+              title={t('style.spacingScale')}
+              subtitle={t('style.consistentSpacingValues')}
             />
             <div className="grid grid-cols-2 gap-3">
               {[
                 { key: 'spacingXs', label: 'XS' },
-                { key: 'spacingSm', label: 'Small' },
-                { key: 'spacingMd', label: 'Medium' },
-                { key: 'spacingLg', label: 'Large' },
+                { key: 'spacingSm', label: t('style.small') },
+                { key: 'spacingMd', label: t('style.medium') },
+                { key: 'spacingLg', label: t('style.large') },
                 { key: 'spacingXl', label: 'XL' },
                 { key: 'spacing2xl', label: '2XL' },
               ].map(({ key, label }) => (
@@ -450,84 +453,84 @@ export default function StyleEditor({
                     onChange={(e) => handleSpacingChange(key, e.target.value)}
                     className="w-full rounded-md border border-line-strong px-2 py-1.5 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   >
-                    <option value="2px">2px</option>
-                    <option value="4px">4px</option>
-                    <option value="8px">8px</option>
-                    <option value="12px">12px</option>
-                    <option value="16px">16px</option>
-                    <option value="20px">20px</option>
-                    <option value="24px">24px</option>
-                    <option value="32px">32px</option>
-                    <option value="48px">48px</option>
+                    <option value="2px" translate="no">2px</option>
+                    <option value="4px" translate="no">4px</option>
+                    <option value="8px" translate="no">8px</option>
+                    <option value="12px" translate="no">12px</option>
+                    <option value="16px" translate="no">16px</option>
+                    <option value="20px" translate="no">20px</option>
+                    <option value="24px" translate="no">24px</option>
+                    <option value="32px" translate="no">32px</option>
+                    <option value="48px" translate="no">48px</option>
                   </select>
                 </div>
               ))}
             </div>
 
             <SectionHeader
-              title="Border Radius"
-              subtitle="Corner radius for buttons, cards, and inputs"
+              title={t('style.borderRadius')}
+              subtitle={t('style.cornerRadiusForButtonsCardsAndInputs')}
             />
             <div className="space-y-3">
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-muted">
-                  Small Radius
+                  {t('style.smallRadius')}
                 </label>
                 <select
                   value={styles.spacing.borderRadiusSm}
                   onChange={(e) => handleSpacingChange('borderRadiusSm', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="2px">2px</option>
-                  <option value="4px">4px</option>
-                  <option value="6px">6px</option>
-                  <option value="8px">8px</option>
+                  <option value="2px" translate="no">2px</option>
+                  <option value="4px" translate="no">4px</option>
+                  <option value="6px" translate="no">6px</option>
+                  <option value="8px" translate="no">8px</option>
                 </select>
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-muted">
-                  Default Radius
+                  {t('style.defaultRadius')}
                 </label>
                 <select
                   value={styles.spacing.borderRadius}
                   onChange={(e) => handleSpacingChange('borderRadius', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="4px">4px</option>
-                  <option value="6px">6px</option>
-                  <option value="8px">8px</option>
-                  <option value="10px">10px</option>
-                  <option value="12px">12px</option>
+                  <option value="4px" translate="no">4px</option>
+                  <option value="6px" translate="no">6px</option>
+                  <option value="8px" translate="no">8px</option>
+                  <option value="10px" translate="no">10px</option>
+                  <option value="12px" translate="no">12px</option>
                 </select>
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-muted">
-                  Large Radius
+                  {t('style.largeRadius')}
                 </label>
                 <select
                   value={styles.spacing.borderRadiusLg}
                   onChange={(e) => handleSpacingChange('borderRadiusLg', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="6px">6px</option>
-                  <option value="8px">8px</option>
-                  <option value="10px">10px</option>
-                  <option value="12px">12px</option>
-                  <option value="16px">16px</option>
+                  <option value="6px" translate="no">6px</option>
+                  <option value="8px" translate="no">8px</option>
+                  <option value="10px" translate="no">10px</option>
+                  <option value="12px" translate="no">12px</option>
+                  <option value="16px" translate="no">16px</option>
                 </select>
               </div>
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-muted">
-                  Full Radius (Pills)
+                  {t('style.fullRadiusPills')}
                 </label>
                 <select
                   value={styles.spacing.borderRadiusFull}
                   onChange={(e) => handleSpacingChange('borderRadiusFull', e.target.value)}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="9998px">9998px</option>
-                  <option value="9999px">9999px</option>
-                  <option value="10000px">10000px</option>
+                  <option value="9998px" translate="no">9998px</option>
+                  <option value="9999px" translate="no">9999px</option>
+                  <option value="10000px" translate="no">10000px</option>
                 </select>
               </div>
             </div>
@@ -538,77 +541,77 @@ export default function StyleEditor({
         {activeTab === 'borders' && (
           <div className="space-y-4">
             <SectionHeader
-              title="Border Styles"
-              subtitle="Default border appearance"
+              title={t('style.borderStyles')}
+              subtitle={t('style.defaultBorderAppearance')}
             />
             <ColorField
-              label="Border Color"
+              label={t('style.borderColor')}
               value={styles.borders.borderColor}
               onChange={(v) => handleBorderChange('borderColor', v)}
-              description="Default border color"
+              description={t('style.defaultBorderColor')}
             />
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Border Width
+                {t('style.borderWidth')}
               </label>
               <select
                 value={styles.borders.borderWidth}
                 onChange={(e) => handleBorderChange('borderWidth', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="0">None</option>
-                <option value="1px">1px</option>
-                <option value="2px">2px</option>
+                <option value="0">{t('style.none')}</option>
+                <option value="1px" translate="no">1px</option>
+                <option value="2px" translate="no">2px</option>
               </select>
             </div>
 
             <SectionHeader
-              title="Focus State"
-              subtitle="Border when input is focused"
+              title={t('style.focusState')}
+              subtitle={t('style.borderWhenInputIsFocused')}
             />
             <ColorField
-              label="Focus Border Color"
+              label={t('style.focusBorderColor')}
               value={styles.borders.borderColorFocus}
               onChange={(v) => handleBorderChange('borderColorFocus', v)}
-              description="Border color on focus"
+              description={t('style.borderColorOnFocus')}
             />
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Focus Border Width
+                {t('style.focusBorderWidth')}
               </label>
               <select
                 value={styles.borders.borderWidthFocus}
                 onChange={(e) => handleBorderChange('borderWidthFocus', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="1px">1px</option>
-                <option value="2px">2px</option>
-                <option value="3px">3px</option>
+                <option value="1px" translate="no">1px</option>
+                <option value="2px" translate="no">2px</option>
+                <option value="3px" translate="no">3px</option>
               </select>
             </div>
 
             <SectionHeader
-              title="Error State"
-              subtitle="Border when validation fails"
+              title={t('style.errorState')}
+              subtitle={t('style.borderWhenValidationFails')}
             />
             <ColorField
-              label="Error Border Color"
+              label={t('style.errorBorderColor')}
               value={styles.borders.borderColorError}
               onChange={(v) => handleBorderChange('borderColorError', v)}
-              description="Border color on error"
+              description={t('style.borderColorOnError')}
             />
             <div>
               <label className="mb-1.5 block text-sm font-medium text-muted">
-                Error Border Width
+                {t('style.errorBorderWidth')}
               </label>
               <select
                 value={styles.borders.borderWidthError}
                 onChange={(e) => handleBorderChange('borderWidthError', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="1px">1px</option>
-                <option value="2px">2px</option>
-                <option value="3px">3px</option>
+                <option value="1px" translate="no">1px</option>
+                <option value="2px" translate="no">2px</option>
+                <option value="3px" translate="no">3px</option>
               </select>
             </div>
           </div>
@@ -618,15 +621,15 @@ export default function StyleEditor({
         {activeTab === 'shadows' && (
           <div className="space-y-4">
             <SectionHeader
-              title="Box Shadows"
-              subtitle="Elevation and depth effects"
+              title={t('style.boxShadows')}
+              subtitle={t('style.elevationAndDepthEffects')}
             />
             {[
-              { key: 'shadowSm', label: 'Small', description: 'Subtle elevation' },
-              { key: 'shadow', label: 'Default', description: 'Standard elevation' },
-              { key: 'shadowMd', label: 'Medium', description: 'Card elevation' },
-              { key: 'shadowLg', label: 'Large', description: 'Modal elevation' },
-              { key: 'shadowXl', label: 'Extra Large', description: 'Popover elevation' },
+              { key: 'shadowSm', label: t('style.small'), description: t('style.subtleElevation') },
+              { key: 'shadow', label: t('style.default'), description: t('style.standardElevation') },
+              { key: 'shadowMd', label: t('style.medium'), description: t('style.cardElevation') },
+              { key: 'shadowLg', label: t('style.large'), description: t('style.modalElevation') },
+              { key: 'shadowXl', label: t('style.extraLarge'), description: t('style.popoverElevation') },
             ].map(({ key, label, description }) => (
               <div key={key} className="rounded-lg border border-line p-3">
                 <div className="mb-2 flex items-center justify-between">
@@ -639,6 +642,7 @@ export default function StyleEditor({
                 />
                 <input
                   type="text"
+                  dir="ltr"
                   value={styles.shadows[key as keyof typeof styles.shadows]}
                   onChange={(e) => handleShadowChange(key, e.target.value)}
                   className="mt-2 w-full rounded-md border border-line-strong px-2 py-1 text-xs font-mono text-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -647,13 +651,13 @@ export default function StyleEditor({
             ))}
 
             <SectionHeader
-              title="Special Shadows"
-              subtitle="Shadows for specific use cases"
+              title={t('style.specialShadows')}
+              subtitle={t('style.shadowsForSpecificUseCases')}
             />
             <div className="rounded-lg border border-line p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm font-medium text-muted">Focus Shadow</span>
-                <span className="text-xs text-subtle">Input focus ring</span>
+                <span className="text-sm font-medium text-muted">{t('style.focusShadow')}</span>
+                <span className="text-xs text-subtle">{t('style.inputFocusRing')}</span>
               </div>
               <div
                 className="h-12 w-full rounded border-2 border-accent"
@@ -661,6 +665,7 @@ export default function StyleEditor({
               />
               <input
                 type="text"
+                dir="ltr"
                 value={styles.shadows.shadowFocus}
                 onChange={(e) => handleShadowChange('shadowFocus', e.target.value)}
                 className="mt-2 w-full rounded-md border border-line-strong px-2 py-1 text-xs font-mono text-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -668,8 +673,8 @@ export default function StyleEditor({
             </div>
             <div className="rounded-lg border border-line p-3">
               <div className="mb-2 flex items-center justify-between">
-                <span className="text-sm font-medium text-muted">Card Shadow</span>
-                <span className="text-xs text-subtle">Login card</span>
+                <span className="text-sm font-medium text-muted">{t('style.cardShadow')}</span>
+                <span className="text-xs text-subtle">{t('style.loginCard')}</span>
               </div>
               <div
                 className="h-12 w-full rounded"
@@ -677,6 +682,7 @@ export default function StyleEditor({
               />
               <input
                 type="text"
+                dir="ltr"
                 value={styles.shadows.shadowCard}
                 onChange={(e) => handleShadowChange('shadowCard', e.target.value)}
                 className="mt-2 w-full rounded-md border border-line-strong px-2 py-1 text-xs font-mono text-muted focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
@@ -689,57 +695,57 @@ export default function StyleEditor({
         {activeTab === 'logo' && (
           <div className="space-y-6">
             <SectionHeader
-              title="Logo & Branding"
-              subtitle="Upload and customize your brand logo"
+              title={t('style.logoAndBranding')}
+              subtitle={t('style.uploadAndCustomizeYourBrandLogo')}
             />
             <ImageUploader
               assets={assets}
               onAssetsChange={onAssetsChange}
               uploadType="logo"
-              label="Logo"
-              description="Upload your brand logo (PNG, JPG, SVG)"
+              label={t('style.logo')}
+              description={t('style.uploadYourBrandLogoPngJpgSvg')}
               currentUrl={assets.logoUrl}
             />
             <div className="pt-4">
               <SectionHeader
-                title="Logo Size"
-                subtitle="Adjust the logo display size"
+                title={t('style.logoSize')}
+                subtitle={t('style.adjustTheLogoDisplaySize')}
               />
               <div className="space-y-3">
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted">Small</span>
-                  <span className="text-xs text-subtle">80px max width</span>
+                  <span className="text-sm text-muted">{t('style.small')}</span>
+                  <span className="text-xs text-subtle">{t('style.maxWidth', { width: 80 })}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted">Medium</span>
-                  <span className="text-xs text-subtle">120px max width</span>
+                  <span className="text-sm text-muted">{t('style.medium')}</span>
+                  <span className="text-xs text-subtle">{t('style.maxWidth', { width: 120 })}</span>
                 </div>
                 <div className="flex items-center justify-between">
-                  <span className="text-sm text-muted">Large</span>
-                  <span className="text-xs text-subtle">180px max width</span>
+                  <span className="text-sm text-muted">{t('style.large')}</span>
+                  <span className="text-xs text-subtle">{t('style.maxWidth', { width: 180 })}</span>
                 </div>
               </div>
             </div>
             <div className="pt-4">
               <SectionHeader
-                title="Logo Preview"
-                subtitle="See how your logo appears on the login page"
+                title={t('style.logoPreview')}
+                subtitle={t('style.seeHowYourLogoAppearsOnTheLoginPage')}
               />
               <div className="rounded-lg border border-line bg-sunken p-4">
                 <div className="flex flex-col items-center gap-4">
                   {assets.logoUrl ? (
                     <img
                       src={assets.logoUrl}
-                      alt={assets.logoAlt || 'Logo preview'}
+                      alt={assets.logoAlt || t('style.logoPreviewAlt')}
                       className="max-h-16 max-w-32 rounded object-contain"
                     />
                   ) : (
                     <div className="flex h-16 w-32 items-center justify-center rounded bg-active text-sm text-subtle">
-                      No logo uploaded
+                      {t('style.noLogo')}
                     </div>
                   )}
                   <span className="text-xs text-subtle">
-                    {assets.logoUrl ? 'Logo displayed on login page' : 'Upload a logo to see preview'}
+                    {assets.logoUrl ? t('style.logoShown') : t('style.logoHint')}
                   </span>
                 </div>
               </div>

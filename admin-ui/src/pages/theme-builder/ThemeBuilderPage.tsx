@@ -23,6 +23,8 @@ import ImageUploader from './ImageUploader';
 import ThemeTemplates from './ThemeTemplates';
 import ThemeVersionHistory from './ThemeVersionHistory';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useFormat, useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 // ─── Viewport type ─────────────────────────────────────────────────────────────
 
@@ -39,6 +41,8 @@ type EditorPanel = 'palette' | 'canvas' | 'styles' | 'assets' | 'templates' | 'h
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export default function ThemeBuilderPage() {
+  const { t, rich } = useT('theme-builder');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name: realmName } = useParams<{ name: string }>();
 
@@ -105,7 +109,7 @@ export default function ThemeBuilderPage() {
       setLastSaved(new Date());
       setHasUnsavedChanges(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to save changes';
+      const message = err instanceof Error ? err.message : t('page.saveFailed');
       setSaveError(message);
       // Don't throw - auto-save failures shouldn't break the editor
       if (reason === 'manual') {
@@ -114,7 +118,7 @@ export default function ThemeBuilderPage() {
     } finally {
       setIsSaving(false);
     }
-  }, [realmName, themeId, isSaving, canWrite]);
+  }, [realmName, themeId, isSaving, canWrite, t]);
 
   // Ref to track the latest handleSave for use in effect
   const handleSaveRef = useRef(handleSave);
@@ -179,16 +183,16 @@ export default function ThemeBuilderPage() {
         setCurrentVersion(result.version);
       }
 
-      setPublishSuccess(`Published version ${result.version}`);
+      setPublishSuccess(t('page.published', { version: result.version }));
       setTimeout(() => setPublishSuccess(null), 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to publish theme';
+      const message = err instanceof Error ? err.message : t('page.publishFailed');
       setSaveError(message);
       throw err;
     } finally {
       setIsPublishing(false);
     }
-  }, [realmName, themeId, isPublishing, handleSave]);
+  }, [realmName, themeId, isPublishing, handleSave, t]);
 
   // ── Rollback handler ─────────────────────────────────────────────────────
 
@@ -215,15 +219,15 @@ export default function ThemeBuilderPage() {
       if (updatedTheme.version) {
         setCurrentVersion(updatedTheme.version);
       }
-      setRollbackSuccess(`Successfully restored to version ${version.version}`);
+      setRollbackSuccess(t('page.restored', { version: version.version }));
       // Clear success message after 3 seconds
       setTimeout(() => setRollbackSuccess(null), 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to restore version';
+      const message = err instanceof Error ? err.message : t('page.restoreFailed');
       setRollbackError(message);
       throw err; // Re-throw so ThemeVersionHistory can handle the loading state
     }
-  }, [realmName, themeId]);
+  }, [realmName, themeId, t]);
 
   // ── Handlers ─────────────────────────────────────────────────────────────
 
@@ -301,7 +305,7 @@ export default function ThemeBuilderPage() {
         const parsed = JSON.parse(text);
 
         if (!validateImportData(parsed)) {
-          setImportError('Invalid theme file: missing required fields (styles, components, assets, settings)');
+          setImportError(t('page.importInvalidTheme'));
           return;
         }
 
@@ -310,17 +314,17 @@ export default function ThemeBuilderPage() {
         setAssets(parsed.assets);
         setSettings(parsed.settings);
       } catch {
-        setImportError('Invalid JSON file: could not parse the file');
+        setImportError(t('page.importInvalidJson'));
       }
     };
     reader.onerror = () => {
-      setImportError('Failed to read file');
+      setImportError(t('page.importReadFailed'));
     };
     reader.readAsText(file);
 
     // Reset the input so the same file can be selected again
     event.target.value = '';
-  }, [validateImportData]);
+  }, [validateImportData, t]);
 
   // ── Render ──────────────────────────────────────────────────────────────
 
@@ -329,13 +333,13 @@ export default function ThemeBuilderPage() {
       {/* Header */}
       <div className="flex items-center justify-between border-b border-line bg-surface px-6 py-4">
         <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold text-fg">Theme Builder</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('page.title')}</h1>
           <span className="rounded bg-sunken px-2 py-1 text-sm text-muted">
-            Realm: {realmName}
+            {rich('page.realm', { realm: <Ltr>{realmName}</Ltr> })}
           </span>
           {lastSaved && (
             <span className="text-xs text-subtle">
-              {hasUnsavedChanges ? 'Unsaved changes' : `Saved ${lastSaved.toLocaleTimeString()}`}
+              {hasUnsavedChanges ? t('page.unsaved') : t('page.savedAt', { time: format.time(lastSaved) })}
             </span>
           )}
         </div>
@@ -351,7 +355,7 @@ export default function ThemeBuilderPage() {
             onClick={() => fileInputRef.current?.click()}
             className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
           >
-            Import Theme
+            {t('page.import')}
           </button>
           {importError && (
             <span className="rounded bg-danger-soft px-2 py-1 text-sm text-danger">
@@ -379,7 +383,7 @@ export default function ThemeBuilderPage() {
             }}
             className="rounded-md border border-line-strong px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover"
           >
-            Export Theme
+            {t('page.export')}
           </button>
           {/* Save button */}
           <button
@@ -390,10 +394,10 @@ export default function ThemeBuilderPage() {
             {isSaving ? (
               <span className="flex items-center gap-1.5">
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-line-strong border-t-indigo-600" />
-                Saving...
+                {t('page.saving')}
               </span>
             ) : (
-              'Save'
+              t('common:actions.save')
             )}
           </button>
           {/* Publish button */}
@@ -405,10 +409,10 @@ export default function ThemeBuilderPage() {
             {isPublishing ? (
               <span className="flex items-center gap-1.5">
                 <div className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
-                Publishing...
+                {t('page.publishing')}
               </span>
             ) : (
-              'Publish'
+              t('page.publish')
             )}
           </button>
           {/* Success/Error messages */}
@@ -430,7 +434,7 @@ export default function ThemeBuilderPage() {
                 : 'text-muted hover:bg-hover'
             }`}
           >
-            Editor
+            {t('page.editor')}
           </button>
           <button
             onClick={() => setActiveSection('preview')}
@@ -440,7 +444,7 @@ export default function ThemeBuilderPage() {
                 : 'text-muted hover:bg-hover'
             }`}
           >
-            Preview Only
+            {t('page.previewOnly')}
           </button>
         </div>
       </div>
@@ -476,7 +480,7 @@ export default function ThemeBuilderPage() {
                   : 'border-transparent text-subtle hover:text-fg'
               }`}
             >
-              Canvas
+              {t('page.canvas')}
             </button>
             <button
               onClick={() => setActiveSection('preview')}
@@ -486,7 +490,7 @@ export default function ThemeBuilderPage() {
                   : 'border-transparent text-subtle hover:text-fg'
               }`}
             >
-              Preview
+              {t('page.preview')}
             </button>
           </div>
 
@@ -530,7 +534,7 @@ export default function ThemeBuilderPage() {
                     : 'border-transparent text-subtle hover:text-fg'
                 }`}
               >
-                Preview
+                {t('page.preview')}
               </button>
               <button
                 onClick={() => setEditorPanel('styles')}
@@ -540,7 +544,7 @@ export default function ThemeBuilderPage() {
                     : 'border-transparent text-subtle hover:text-fg'
                 }`}
               >
-                Styles
+                {t('page.styles')}
               </button>
               <button
                 onClick={() => setEditorPanel('assets')}
@@ -550,7 +554,7 @@ export default function ThemeBuilderPage() {
                     : 'border-transparent text-subtle hover:text-fg'
                 }`}
               >
-                Assets
+                {t('page.assets')}
               </button>
               <button
                 onClick={() => setEditorPanel('templates')}
@@ -560,7 +564,7 @@ export default function ThemeBuilderPage() {
                     : 'border-transparent text-subtle hover:text-fg'
                 }`}
               >
-                Templates
+                {t('page.templates')}
               </button>
               <button
                 onClick={() => setEditorPanel('history')}
@@ -570,7 +574,7 @@ export default function ThemeBuilderPage() {
                     : 'border-transparent text-subtle hover:text-fg'
                 }`}
               >
-                History
+                {t('page.history')}
               </button>
             </div>
             {editorPanel === 'canvas' ? (
@@ -620,24 +624,24 @@ export default function ThemeBuilderPage() {
                   assets={assets}
                   onAssetsChange={handleAssetsChange}
                   uploadType="logo"
-                  label="Logo"
-                  description="Upload your brand logo"
+                  label={t('assets.logo')}
+                  description={t('assets.logoHint')}
                   currentUrl={assets.logoUrl}
                 />
                 <ImageUploader
                   assets={assets}
                   onAssetsChange={handleAssetsChange}
                   uploadType="background"
-                  label="Background Image"
-                  description="Upload a background image for the login page"
+                  label={t('assets.background')}
+                  description={t('assets.backgroundHint')}
                   currentUrl={assets.backgroundImageUrl}
                 />
                 <ImageUploader
                   assets={assets}
                   onAssetsChange={handleAssetsChange}
                   uploadType="favicon"
-                  label="Favicon"
-                  description="Upload a favicon (32x32 or 16x16 recommended)"
+                  label={t('assets.favicon')}
+                  description={t('assets.faviconHint')}
                   currentUrl={assets.faviconUrl}
                 />
               </div>

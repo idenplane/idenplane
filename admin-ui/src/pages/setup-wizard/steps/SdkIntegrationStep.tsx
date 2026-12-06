@@ -13,6 +13,7 @@ import { useMutation } from '@tanstack/react-query';
 import { markSdkGenerated } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
+import { useT } from '../../../i18n';
 
 interface CodeSnippet {
   language: string;
@@ -154,6 +155,7 @@ public String callback(@RequestParam String code) {
 }
 
 export default function SdkIntegrationStep() {
+  const { t } = useT('setup-wizard');
   const { client, realmSettings, setSdkGenerated } = useWizard();
   const [copiedLanguage, setCopiedLanguage] = useState<string | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
@@ -166,7 +168,7 @@ export default function SdkIntegrationStep() {
       setSdkMarked(true);
     },
     onError: (error) => {
-      setLocalError(getErrorMessage(error, 'Failed to mark SDK step as complete.'));
+      setLocalError(getErrorMessage(error, t('sdk.markFailed')));
     },
   });
 
@@ -177,23 +179,23 @@ export default function SdkIntegrationStep() {
       // Reset copied state after 2 seconds
       setTimeout(() => setCopiedLanguage(null), 2000);
     } catch {
-      setLocalError('Failed to copy to clipboard. Please copy manually.');
+      setLocalError(t('sdk.copyFailed'));
     }
-  }, []);
+  }, [t]);
 
   // No client data - show error state
   if (!client?.clientId) {
     return (
       <div className="max-w-xl">
         <div className="mb-6">
-          <h2 className="text-xl font-semibold text-fg">SDK Integration</h2>
+          <h2 className="text-xl font-semibold text-fg">{t('sdk.title')}</h2>
           <p className="mt-1 text-sm text-subtle">
-            Get integration code snippets for your application.
+            {t('sdk.noClientSubtitle')}
           </p>
         </div>
 
         <div className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg">
-          No client found. Please complete Step 4 (First Client) before continuing.
+          {t('sdk.noClient')}
         </div>
       </div>
     );
@@ -210,25 +212,24 @@ export default function SdkIntegrationStep() {
   return (
     <div className="max-w-4xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">SDK Integration</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('sdk.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Copy the integration code for your preferred language or framework.
-          All snippets are pre-configured with your client credentials.
+          {t('sdk.subtitle')}
         </p>
       </div>
 
       {/* Client Credentials Summary */}
       <div className="mb-6 rounded-lg border border-line bg-sunken p-4">
-        <h3 className="mb-3 text-sm font-medium text-muted">Your Client Credentials</h3>
+        <h3 className="mb-3 text-sm font-medium text-muted">{t('sdk.credentials')}</h3>
         <div className="grid grid-cols-2 gap-4 text-sm">
           <div>
-            <span className="text-subtle">Client ID:</span>{' '}
+            <span className="text-subtle">{t('sdk.clientId')}</span>{' '}
             <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
               {client.clientId}
             </code>
           </div>
           <div>
-            <span className="text-subtle">Realm:</span>{' '}
+            <span className="text-subtle">{t('sdk.realm')}</span>{' '}
             <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
               {realmName}
             </code>
@@ -236,11 +237,11 @@ export default function SdkIntegrationStep() {
         </div>
         {client.clientSecret && (
           <div className="mt-2 text-sm">
-            <span className="text-subtle">Client Secret:</span>{' '}
+            <span className="text-subtle">{t('sdk.clientSecret')}</span>{' '}
             <code className="rounded bg-surface px-2 py-0.5 font-mono text-fg">
               {'•'.repeat(32)}
             </code>
-            <span className="ms-2 text-xs text-subtle">(hidden for security)</span>
+            <span className="ms-2 text-xs text-subtle">{t('sdk.hidden')}</span>
           </div>
         )}
       </div>
@@ -272,14 +273,14 @@ export default function SdkIntegrationStep() {
                     <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
                     </svg>
-                    Copied!
+                    {t('sdk.copied')}
                   </>
                 ) : (
                   <>
                     <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                       <path strokeLinecap="round" strokeLinejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-4a2 2 0 00-2-2h-8a2 2 0 00-2 2v4a2 2 0 002 2z" />
                     </svg>
-                    Copy Code
+                    {t('sdk.copyCode')}
                   </>
                 )}
               </button>
@@ -313,14 +314,14 @@ export default function SdkIntegrationStep() {
           aria-atomic="true"
           className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
         >
-          {getErrorMessage(mutation.error, 'Failed to mark SDK step as complete.')}
+          {getErrorMessage(mutation.error, t('sdk.markFailed'))}
         </div>
       )}
 
       {/* Success Message */}
       {sdkMarked && (
         <div className="mt-4 rounded-md bg-success-soft p-3 text-sm text-success-fg">
-          SDK integration marked as complete. You can continue to the next step.
+          {t('sdk.marked')}
         </div>
       )}
     </div>

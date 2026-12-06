@@ -3,8 +3,13 @@ import { useMutation } from '@tanstack/react-query';
 import { saveClient, type ClientData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
+import { useT } from '../../../i18n';
+
+/** Sample values (URLs, never translated), one per line. */
+const REDIRECT_URIS_PLACEHOLDER = ['https://app.example.com/callback', 'http://localhost:3000/callback'].join('\n');
 
 export default function FirstClientStep() {
+  const { t } = useT('setup-wizard');
   const { setClient } = useWizard();
   const [form, setForm] = useState<ClientData>({
     clientId: '',
@@ -37,7 +42,7 @@ export default function FirstClientStep() {
 
       // Validate clientId
       if (!form.clientId.trim()) {
-        setLocalError('Client ID is required.');
+        setLocalError(t('client.error.clientIdRequired'));
         return;
       }
 
@@ -48,7 +53,7 @@ export default function FirstClientStep() {
         .filter(Boolean);
 
       if (redirectUris.length === 0) {
-        setLocalError('At least one redirect URI is required.');
+        setLocalError(t('client.error.redirectRequired'));
         return;
       }
 
@@ -57,11 +62,11 @@ export default function FirstClientStep() {
         try {
           const url = new URL(uri);
           if (!['http:', 'https:'].includes(url.protocol)) {
-            setLocalError(`Invalid URI: ${uri}. Only http and https are allowed.`);
+            setLocalError(t('client.error.badScheme', { uri }));
             return;
           }
         } catch {
-          setLocalError(`Invalid URI format: ${uri}. Please include the full URL.`);
+          setLocalError(t('client.error.badFormat', { uri }));
           return;
         }
       }
@@ -71,7 +76,7 @@ export default function FirstClientStep() {
         redirectUris,
       });
     },
-    [form.clientId, redirectUrisText, mutation],
+    [form.clientId, redirectUrisText, mutation, t],
   );
 
   const copyToClipboard = (text: string) => {
@@ -82,9 +87,9 @@ export default function FirstClientStep() {
     return (
       <div className="max-w-xl">
         <div className="mb-6">
-          <h2 className="text-xl font-semibold text-fg">Client Created Successfully</h2>
+          <h2 className="text-xl font-semibold text-fg">{t('client.createdTitle')}</h2>
           <p className="mt-1 text-sm text-subtle">
-            Your first client application has been created. Save the client secret below — it will not be shown again.
+            {t('client.createdSubtitle')}
           </p>
         </div>
 
@@ -92,7 +97,7 @@ export default function FirstClientStep() {
           <div className="space-y-4">
             <div>
               <label className="mb-1.5 block text-sm font-medium text-success-fg">
-                Client ID
+                {t('client.clientId')}
               </label>
               <div className="flex items-center gap-2">
                 <code className="flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg">
@@ -102,14 +107,14 @@ export default function FirstClientStep() {
                   onClick={() => copyToClipboard(createdClient.clientId)}
                   className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
                 >
-                  Copy
+                  {t('common:actions.copy')}
                 </button>
               </div>
             </div>
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-success-fg">
-                Client Secret
+                {t('client.clientSecret')}
               </label>
               <div className="flex items-center gap-2">
                 <code className={`flex-1 rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-mono text-fg ${!showSecret ? 'blur-sm' : ''}`}>
@@ -119,23 +124,23 @@ export default function FirstClientStep() {
                   onClick={() => setShowSecret(!showSecret)}
                   className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
                 >
-                  {showSecret ? 'Hide' : 'Show'}
+                  {showSecret ? t('client.hide') : t('client.show')}
                 </button>
                 <button
                   onClick={() => copyToClipboard(createdClient.clientSecret!)}
                   className="rounded-md border border-success-soft bg-surface px-3 py-2 text-sm font-medium text-success-fg hover:bg-success-soft"
                 >
-                  Copy
+                  {t('common:actions.copy')}
                 </button>
               </div>
               <p className="mt-1.5 text-xs text-success-fg">
-                Store this secret securely. It will not be displayed again.
+                {t('client.secretHint')}
               </p>
             </div>
 
             <div>
               <label className="mb-1.5 block text-sm font-medium text-success-fg">
-                Redirect URIs
+                {t('client.redirectUris')}
               </label>
               <div className="space-y-1">
                 {createdClient.redirectUris.map((uri, index) => (
@@ -153,7 +158,7 @@ export default function FirstClientStep() {
               onClick={() => mutation.reset()}
               className="flex items-center gap-2 rounded-md bg-success px-5 py-2.5 text-sm font-medium text-white hover:bg-green-800"
             >
-              Continue to Next Step
+              {t('client.continue')}
               <svg className="h-4 w-4 rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
               </svg>
@@ -167,48 +172,50 @@ export default function FirstClientStep() {
   return (
     <div className="max-w-xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">Create First Client Application</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('client.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Set up your first client application to enable authentication for your app. Clients are applications that can request authentication.
+          {t('client.subtitle')}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="clientId" className="mb-1.5 block text-sm font-medium text-muted">
-            Client ID
+            {t('client.clientId')}
           </label>
           <input
             id="clientId"
             name="clientId"
             type="text"
+            dir="ltr"
             required
             value={form.clientId}
             onChange={(e) => setForm({ ...form, clientId: e.target.value })}
-            placeholder="e.g. my-web-app"
+            placeholder={t('client.clientIdPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            A unique identifier for your client application. Use lowercase letters, numbers, and hyphens.
+            {t('client.clientIdHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="redirectUris" className="mb-1.5 block text-sm font-medium text-muted">
-            Redirect URIs
+            {t('client.redirectUris')}
           </label>
           <textarea
             id="redirectUris"
             name="redirectUris"
+            dir="ltr"
             required
             value={redirectUrisText}
             onChange={(e) => setRedirectUrisText(e.target.value)}
             rows={4}
-            placeholder={"https://app.example.com/callback\nhttp://localhost:3000/callback"}
+            placeholder={REDIRECT_URIS_PLACEHOLDER}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm font-mono shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            URLs where the authorization server will redirect after successful authentication. Enter one per line.
+            {t('client.redirectUrisHint')}
           </p>
         </div>
 
@@ -230,7 +237,7 @@ export default function FirstClientStep() {
             aria-atomic="true"
             className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
           >
-            {getErrorMessage(mutation.error, 'Failed to create client.')}
+            {getErrorMessage(mutation.error, t('client.createFailed'))}
           </div>
         )}
 
@@ -246,11 +253,11 @@ export default function FirstClientStep() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                <span>Creating...</span>
+                <span>{t('client.creating')}</span>
               </>
             ) : (
               <>
-                <span>Create Client</span>
+                <span>{t('client.create')}</span>
                 <svg className="h-4 w-4 rtl:-scale-x-100" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M9 5l7 7-7 7" />
                 </svg>

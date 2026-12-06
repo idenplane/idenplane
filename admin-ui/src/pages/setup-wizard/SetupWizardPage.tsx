@@ -15,6 +15,8 @@
 import { useWizard } from '../../context/WizardContext';
 import SetupWizardSidebar from '../../components/SetupWizard/SetupWizardSidebar';
 import SetupWizardFooter from '../../components/SetupWizard/SetupWizardFooter';
+import { STEP_KEYS } from '../../components/SetupWizard/steps';
+import { useFormat, useT } from '../../i18n';
 
 // Step components
 import AdminAccountStep from './steps/AdminAccountStep';
@@ -34,16 +36,9 @@ const STEP_COMPONENTS = [
   TestAuthStep,
 ] as const;
 
-const STEP_NAMES = [
-  'Create Admin Account',
-  'Configure Realm Settings',
-  'Setup SMTP (Optional)',
-  'Create First Client',
-  'SDK Integration',
-  'Test Authentication',
-] as const;
-
 export default function SetupWizardPage() {
+  const { t } = useT('setup-wizard');
+  const format = useFormat();
   const {
     currentStep,
     next,
@@ -57,7 +52,7 @@ export default function SetupWizardPage() {
 
   // Get current step component
   const CurrentStepComponent = STEP_COMPONENTS[currentStep];
-  const stepName = STEP_NAMES[currentStep];
+  const stepName = t(`steps.${STEP_KEYS[currentStep]}.title`);
 
   // Handle next step navigation
   function handleNext() {
@@ -101,17 +96,16 @@ export default function SetupWizardPage() {
                   />
                 </svg>
               </div>
-              <h1 className="text-2xl font-bold text-fg">Setup Complete!</h1>
+              <h1 className="text-2xl font-bold text-fg">{t('page.completeTitle')}</h1>
               <p className="mt-2 text-sm text-subtle">
-                Your Idenplane instance is now configured and ready to use.
-                Redirecting you to the admin console...
+                {t('page.completeBody')}
               </p>
             </>
           ) : (
             <>
               <div className="mx-auto mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-sunken">
                 <svg
-                  className="h-8 w-8 text-muted"
+                  className="h-8 w-8 text-muted rtl:-scale-x-100"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"
@@ -124,9 +118,9 @@ export default function SetupWizardPage() {
                   />
                 </svg>
               </div>
-              <h1 className="text-2xl font-bold text-fg">Wizard Skipped</h1>
+              <h1 className="text-2xl font-bold text-fg">{t('page.skippedTitle')}</h1>
               <p className="mt-2 text-sm text-subtle">
-                You can configure Idenplane manually through the admin console.
+                {t('page.skippedBody')}
               </p>
             </>
           )}
@@ -146,9 +140,9 @@ export default function SetupWizardPage() {
         <header className="border-b border-line bg-surface px-8 py-4">
           <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-xl font-semibold text-fg">Idenplane Setup Wizard</h1>
+              <h1 className="text-xl font-semibold text-fg">{t('page.title')}</h1>
               <p className="mt-0.5 text-sm text-subtle">
-                Step {currentStep + 1} of 6: {stepName}
+                {t('page.stepOf', { step: currentStep + 1, total: STEP_KEYS.length, name: stepName })}
               </p>
             </div>
 
@@ -156,8 +150,8 @@ export default function SetupWizardPage() {
             <div className="flex items-center gap-4">
               <div className="w-48">
                 <div className="flex items-center justify-between text-xs text-subtle">
-                  <span>Progress</span>
-                  <span>{Math.round(progress)}%</span>
+                  <span>{t('page.progress')}</span>
+                  <span>{format.percent(Math.round(progress) / 100)}</span>
                 </div>
                 <div className="mt-1 h-2 w-full overflow-hidden rounded-full bg-active">
                   <div
@@ -185,7 +179,7 @@ export default function SetupWizardPage() {
           onNext={handleNext}
           onBack={handleBack}
           onSkip={handleSkip}
-          nextLabel={isLastStep ? 'Finish Setup' : 'Next'}
+          nextLabel={isLastStep ? t('nav.finishSetup') : t('common:actions.next')}
           showSkip={currentStep === 2} // SMTP step is optional
           nextDisabled={false}
           backDisabled={!canGoPrevious}

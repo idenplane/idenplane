@@ -7,10 +7,12 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import { splitLines } from '../../utils/redirectUris';
 import AccessRuleFields from './AccessRuleFields';
 import { suggestCookieDomain } from '../../utils/suggestCookieDomain';
+import { useT } from '../../i18n';
 
 export default function ProxyApplicationCreatePage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('proxy-applications');
   const queryClient = useQueryClient();
 
   const [slug, setSlug] = useState('');
@@ -49,7 +51,7 @@ export default function ProxyApplicationCreatePage() {
       );
     },
     onError: (e) =>
-      setError(getErrorMessage(e, 'Failed to create proxy application.')),
+      setError(getErrorMessage(e, t('create.failed'))),
   });
 
   /** Fill the cookie domain from the first redirect URI until the admin edits it themselves. */
@@ -75,11 +77,8 @@ export default function ProxyApplicationCreatePage() {
   return (
     <div className="max-w-2xl">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-fg">Add Proxy Application</h1>
-        <p className="mt-1 text-sm text-subtle">
-          Protect an application at Traefik, nginx or Caddy without changing its
-          code
-        </p>
+        <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
+        <p className="mt-1 text-sm text-subtle">{t('create.subtitle')}</p>
       </div>
 
       {error && (
@@ -94,7 +93,7 @@ export default function ProxyApplicationCreatePage() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="slug" className={label}>
-            Slug
+            {t('form.slug')}
           </label>
           <input
             id="slug"
@@ -102,35 +101,38 @@ export default function ProxyApplicationCreatePage() {
             onChange={(e) => setSlug(e.target.value)}
             required
             pattern="[a-z0-9][a-z0-9-]*"
-            placeholder="grafana"
+            placeholder={t('create.slugPlaceholder')}
+            dir="ltr"
             className={field}
           />
           <p className={hint}>
-            Used in the proxy endpoints:{' '}
-            <code>
-              /realms/{name}/proxy/{slug || '<slug>'}/verify
-            </code>
-            . Cannot be changed later — it lives in your proxy config.
+            {rich('create.slugHint', {
+              path: (
+                <code>
+                  /realms/{name}/proxy/{slug || '<slug>'}/verify
+                </code>
+              ),
+            })}
           </p>
         </div>
 
         <div>
           <label htmlFor="app-name" className={label}>
-            Name
+            {t('form.name')}
           </label>
           <input
             id="app-name"
             value={appName}
             onChange={(e) => setAppName(e.target.value)}
             required
-            placeholder="Grafana"
+            placeholder={t('create.namePlaceholder')}
             className={field}
           />
         </div>
 
         <div>
           <label htmlFor="client-id" className={label}>
-            OAuth Client
+            {t('form.client')}
           </label>
           <select
             id="client-id"
@@ -139,7 +141,7 @@ export default function ProxyApplicationCreatePage() {
             required
             className={field}
           >
-            <option value="">Select a client...</option>
+            <option value="">{t('create.selectClient')}</option>
             {clients?.map((c) => (
               <option key={c.id} value={c.clientId}>
                 {c.clientId}
@@ -147,16 +149,12 @@ export default function ProxyApplicationCreatePage() {
               </option>
             ))}
           </select>
-          <p className={hint}>
-            Login runs through this client, so MFA, step-up and consent apply
-            exactly as they do anywhere else. Its redirect URIs must include the
-            callback URL shown after you save.
-          </p>
+          <p className={hint}>{t('create.clientHint')}</p>
         </div>
 
         <div>
           <label htmlFor="redirect-uris" className={label}>
-            Allowed Redirect URIs
+            {t('form.redirectUris')}
           </label>
           <textarea
             id="redirect-uris"
@@ -165,17 +163,15 @@ export default function ProxyApplicationCreatePage() {
             required
             rows={3}
             placeholder={'https://grafana.example.com/*'}
+            dir="ltr"
             className={`${field} font-mono`}
           />
-          <p className={hint}>
-            One per line. A user is only ever sent back to a URL matching one of
-            these. Supports a trailing <code>/*</code> wildcard.
-          </p>
+          <p className={hint}>{rich('create.redirectUrisHint', { wildcard: <code>/*</code> })}</p>
         </div>
 
         <div>
           <label htmlFor="cookie-domain" className={label}>
-            Cookie Domain
+            {t('form.cookieDomain')}
           </label>
           <input
             id="cookie-domain"
@@ -186,14 +182,10 @@ export default function ProxyApplicationCreatePage() {
             }}
             required
             placeholder=".example.com"
+            dir="ltr"
             className={field}
           />
-          <p className={hint}>
-            Must be a parent domain of every host above, or the browser will
-            never send the session cookie to the application — which looks like
-            an endless redirect to login. Suggested from your first redirect
-            URI.
-          </p>
+          <p className={hint}>{t('create.cookieDomainHint')}</p>
         </div>
 
         <AccessRuleFields
@@ -201,9 +193,9 @@ export default function ProxyApplicationCreatePage() {
           groups={allowedGroups}
           onRolesChange={setAllowedRoles}
           onGroupsChange={setAllowedGroups}
-          field={field}
-          label={label}
-          hint={hint}
+          fieldClass={field}
+          labelClass={label}
+          hintClass={hint}
         />
 
         <div className="flex gap-3">
@@ -212,7 +204,7 @@ export default function ProxyApplicationCreatePage() {
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create Application'}
+            {mutation.isPending ? t('create.creating') : t('create.submit')}
           </button>
           <button
             type="button"
@@ -221,7 +213,7 @@ export default function ProxyApplicationCreatePage() {
             }
             className="rounded-md border border-line px-4 py-2 text-sm font-medium text-fg hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
         </div>
       </form>

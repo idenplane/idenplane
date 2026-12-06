@@ -13,10 +13,14 @@ import {
   type UpgradeHealthResult,
   type RollbackCapability,
 } from '../../api/upgrade';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
+import { useUpgradeStatusLabel } from './statusLabels';
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
 function StatusBadge({ status }: { status: string }) {
+  const statusLabel = useUpgradeStatusLabel();
   const isSuccess = status === 'SUCCESS' || status === 'COMPLETED';
   const isPending = status === 'IN_PROGRESS' || status === 'PENDING';
   const isFailed = status === 'FAILED' || status === 'ERROR' || status === 'ROLLBACK';
@@ -40,7 +44,7 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${colorClass}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-      {status}
+      {statusLabel(status)}
     </span>
   );
 }
@@ -85,21 +89,20 @@ function CheckRow({ name, status, message }: { name: string; status: string; mes
 // ─── Upgrade History Table ─────────────────────────────────────────────────────
 
 function UpgradeHistoryTable({ entries }: { entries: UpgradeAuditEntry[] }) {
-  const formatDate = (date: Date | string | null) => {
-    if (!date) return '—';
-    return new Date(date).toLocaleString();
-  };
+  const { t } = useT('upgrade');
+  const format = useFormat();
+  const formatDate = (date: Date | string | null) => (date ? format.dateTime(date) : '—');
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-      <table className="min-w-full divide-y divide-line text-sm" aria-label="Upgrade history">
+      <table className="min-w-full divide-y divide-line text-sm" aria-label={t('status.history.tableLabel')}>
         <thead className="bg-sunken">
           <tr>
-            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Started</th>
-            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">From</th>
-            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">To</th>
-            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">Completed</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('status.history.started')}</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('status.history.from')}</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('status.history.to')}</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('status.history.status')}</th>
+            <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('status.history.completed')}</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-line">
@@ -109,10 +112,10 @@ function UpgradeHistoryTable({ entries }: { entries: UpgradeAuditEntry[] }) {
                 {formatDate(entry.startedAt)}
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted">
-                {entry.fromVersion}
+                <Ltr>{entry.fromVersion}</Ltr>
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 font-mono text-muted">
-                {entry.toVersion}
+                <Ltr>{entry.toVersion}</Ltr>
               </td>
               <td className="whitespace-nowrap px-4 py-2.5">
                 <StatusBadge status={entry.status} />
@@ -131,6 +134,7 @@ function UpgradeHistoryTable({ entries }: { entries: UpgradeAuditEntry[] }) {
 // ─── Validation Section ────────────────────────────────────────────────────────
 
 function ValidationSection() {
+  const { t, rich } = useT('upgrade');
   const [hasRunChecks, setHasRunChecks] = useState(false);
   const [hasRunHealth, setHasRunHealth] = useState(false);
 
@@ -157,15 +161,15 @@ function ValidationSection() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <div>
-          <h3 className="text-base font-semibold text-fg">Pre-Upgrade Validation</h3>
-          <p className="text-sm text-subtle">Run checks before starting an upgrade</p>
+          <h3 className="text-base font-semibold text-fg">{t('status.validation.title')}</h3>
+          <p className="text-sm text-subtle">{t('status.validation.subtitle')}</p>
         </div>
         <button
           onClick={handleRunChecks}
           disabled={preLoading || healthLoading}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2 disabled:opacity-50"
         >
-          {preLoading || healthLoading ? 'Running...' : 'Run Checks'}
+          {preLoading || healthLoading ? t('status.validation.running') : t('status.validation.run')}
         </button>
       </div>
 
@@ -174,15 +178,15 @@ function ValidationSection() {
           <div className="rounded-lg border border-line bg-sunken p-4">
             <div className="flex gap-6">
               <div>
-                <p className="text-xs font-medium text-subtle">Passed</p>
+                <p className="text-xs font-medium text-subtle">{t('status.validation.passed')}</p>
                 <p className="text-lg font-bold text-success">{preValidation.summary.passed}</p>
               </div>
               <div>
-                <p className="text-xs font-medium text-subtle">Warnings</p>
+                <p className="text-xs font-medium text-subtle">{t('status.validation.warnings')}</p>
                 <p className="text-lg font-bold text-warning">{preValidation.summary.warnings}</p>
               </div>
               <div>
-                <p className="text-xs font-medium text-subtle">Failures</p>
+                <p className="text-xs font-medium text-subtle">{t('status.validation.failures')}</p>
                 <p className="text-lg font-bold text-danger">{preValidation.summary.failures}</p>
               </div>
             </div>
@@ -196,17 +200,21 @@ function ValidationSection() {
       {hasRunHealth && healthCheck && (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <h4 className="text-sm font-medium text-fg">Post-Upgrade Health Check</h4>
+            <h4 className="text-sm font-medium text-fg">{t('status.validation.healthTitle')}</h4>
             <span
               className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium ${
                 healthCheck.healthy ? 'bg-success-soft text-success-fg' : 'bg-danger-soft text-danger-fg'
               }`}
             >
-              {healthCheck.healthy ? 'Healthy' : 'Unhealthy'}
+              {healthCheck.healthy ? t('status.validation.healthy') : t('status.validation.unhealthy')}
             </span>
           </div>
           {healthCheck.version && (
-            <p className="text-sm text-subtle">Current version: <span className="font-mono">{healthCheck.version}</span></p>
+            <p className="text-sm text-subtle">
+              {rich('status.validation.currentVersion', {
+                version: <span className="font-mono">{healthCheck.version}</span>,
+              })}
+            </p>
           )}
           {healthCheck.checks.map((check) => (
             <CheckRow key={check.name} name={check.name} status={check.status} message={check.message} />
@@ -221,6 +229,8 @@ function ValidationSection() {
 
 function RollbackSection({ onRollbackSuccess }: { onRollbackSuccess: () => void }) {
   const queryClient = useQueryClient();
+  const { t, rich } = useT('upgrade');
+  const format = useFormat();
 
   const { data: rollbackCap, isLoading } = useQuery<RollbackCapability>({
     queryKey: ['rollbackCapability'],
@@ -252,17 +262,24 @@ function RollbackSection({ onRollbackSuccess }: { onRollbackSuccess: () => void 
     <div className="rounded-lg border border-line bg-surface p-5">
       <div className="flex items-start justify-between">
         <div>
-          <h3 className="text-base font-semibold text-fg">Rollback</h3>
+          <h3 className="text-base font-semibold text-fg">{t('status.rollback.title')}</h3>
           <p className="mt-1 text-sm text-subtle">
             {canRollback && rollbackCap?.lastSuccessfulUpgrade
-              ? `Restore from backup to version ${rollbackCap.lastSuccessfulUpgrade.fromVersion}`
-              : rollbackCap?.reason ?? 'Rollback is not available'}
+              ? rich('status.rollback.restoreTo', {
+                  version: <Ltr>{rollbackCap.lastSuccessfulUpgrade.fromVersion}</Ltr>,
+                })
+              : (rollbackCap?.reason ?? t('status.rollback.unavailable'))}
           </p>
           {canRollback && rollbackCap?.lastSuccessfulUpgrade && (
             <p className="mt-2 text-xs text-subtle">
-              Last successful: {rollbackCap.lastSuccessfulUpgrade.fromVersion} →{' '}
-              {rollbackCap.lastSuccessfulUpgrade.toVersion} (
-              {new Date(rollbackCap.lastSuccessfulUpgrade.completedAt).toLocaleString()})
+              {rich('status.rollback.lastSuccessful', {
+                versions: (
+                  <Ltr>
+                    {rollbackCap.lastSuccessfulUpgrade.fromVersion} → {rollbackCap.lastSuccessfulUpgrade.toVersion}
+                  </Ltr>
+                ),
+                date: format.dateTime(rollbackCap.lastSuccessfulUpgrade.completedAt),
+              })}
             </p>
           )}
         </div>
@@ -274,13 +291,13 @@ function RollbackSection({ onRollbackSuccess }: { onRollbackSuccess: () => void 
                 disabled={rollbackMutation.isPending}
                 className="rounded-md bg-danger px-3 py-1.5 text-sm font-medium text-white hover:bg-danger focus:outline-none focus:ring-2 focus:ring-danger focus:ring-offset-2 disabled:opacity-50"
               >
-                {rollbackMutation.isPending ? 'Rolling back...' : 'Confirm Rollback'}
+                {rollbackMutation.isPending ? t('status.rollback.rollingBack') : t('status.rollback.confirm')}
               </button>
               <button
                 onClick={() => setShowConfirm(false)}
                 className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
               >
-                Cancel
+                {t('common:actions.cancel')}
               </button>
             </div>
           ) : (
@@ -288,12 +305,12 @@ function RollbackSection({ onRollbackSuccess }: { onRollbackSuccess: () => void 
               onClick={() => setShowConfirm(true)}
               className="rounded-md border border-danger-soft bg-danger-soft px-3 py-1.5 text-sm font-medium text-danger hover:bg-danger-soft focus:outline-none focus:ring-2 focus:ring-danger focus:ring-offset-2"
             >
-              Initiate Rollback
+              {t('status.rollback.initiate')}
             </button>
           )
         ) : (
           <span className="inline-flex items-center rounded-full bg-sunken px-2.5 py-0.5 text-xs font-medium text-subtle">
-            Not Available
+            {t('status.rollback.notAvailable')}
           </span>
         )}
       </div>
@@ -305,6 +322,8 @@ function RollbackSection({ onRollbackSuccess }: { onRollbackSuccess: () => void 
 
 export default function UpgradeStatusPage() {
   const navigate = useNavigate();
+  const { t } = useT('upgrade');
+  const format = useFormat();
 
   const { data: currentStatus, isLoading: statusLoading } = useQuery<UpgradeAuditEntry | null>({
     queryKey: ['upgradeStatus'],
@@ -317,15 +336,12 @@ export default function UpgradeStatusPage() {
     queryFn: () => getUpgradeHistory(20),
   });
 
-  const formatDate = (date: Date | string | null) => {
-    if (!date) return '—';
-    return new Date(date).toLocaleString();
-  };
+  const formatDate = (date: Date | string | null) => (date ? format.dateTime(date) : '—');
 
   if (statusLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading upgrade status...</div>
+        <div className="text-subtle">{t('status.loading')}</div>
       </div>
     );
   }
@@ -335,14 +351,14 @@ export default function UpgradeStatusPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Upgrade Status</h1>
-          <p className="mt-1 text-sm text-subtle">Monitor upgrades and rollback if needed</p>
+          <h1 className="text-2xl font-bold text-fg">{t('status.title')}</h1>
+          <p className="mt-1 text-sm text-subtle">{t('status.subtitle')}</p>
         </div>
         <button
           onClick={() => navigate('/console/upgrade/new')}
           className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
         >
-          Start New Upgrade
+          {t('status.startNew')}
         </button>
       </div>
 
@@ -352,43 +368,49 @@ export default function UpgradeStatusPage() {
         className="rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
         <h2 id="upgrade-current-status" className="text-base font-semibold text-fg">
-          Current Status
+          {t('status.current.title')}
         </h2>
         {currentStatus ? (
           <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Status</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.current.status')}</p>
               <div className="mt-1">
                 <StatusBadge status={currentStatus.status} />
               </div>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">From Version</p>
-              <p className="mt-1 font-mono text-sm text-fg">{currentStatus.fromVersion}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.current.fromVersion')}</p>
+              <p className="mt-1 font-mono text-sm text-fg">
+                <Ltr>{currentStatus.fromVersion}</Ltr>
+              </p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">To Version</p>
-              <p className="mt-1 font-mono text-sm text-fg">{currentStatus.toVersion}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.current.toVersion')}</p>
+              <p className="mt-1 font-mono text-sm text-fg">
+                <Ltr>{currentStatus.toVersion}</Ltr>
+              </p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Started</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.current.started')}</p>
               <p className="mt-1 text-sm text-muted">{formatDate(currentStatus.startedAt)}</p>
             </div>
             {currentStatus.errorMessage && (
               <div className="sm:col-span-2 lg:col-span-4">
-                <p className="text-xs font-medium uppercase tracking-wider text-danger">Error</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-danger">{t('status.current.error')}</p>
                 <p className="mt-1 text-sm text-danger">{currentStatus.errorMessage}</p>
               </div>
             )}
             {currentStatus.backupId && (
               <div className="sm:col-span-2">
-                <p className="text-xs font-medium uppercase tracking-wider text-subtle">Backup ID</p>
-                <p className="mt-1 font-mono text-xs text-muted">{currentStatus.backupId}</p>
+                <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.current.backupId')}</p>
+                <p className="mt-1 font-mono text-xs text-muted">
+                  <Ltr>{currentStatus.backupId}</Ltr>
+                </p>
               </div>
             )}
           </div>
         ) : (
-          <p className="mt-3 text-sm text-subtle">No active or recent upgrades.</p>
+          <p className="mt-3 text-sm text-subtle">{t('status.current.empty')}</p>
         )}
       </section>
 
@@ -403,14 +425,14 @@ export default function UpgradeStatusPage() {
       {/* Upgrade History */}
       <div>
         <div className="mb-4 flex items-center justify-between">
-          <h2 className="text-base font-semibold text-fg">Upgrade History</h2>
+          <h2 className="text-base font-semibold text-fg">{t('status.history.title')}</h2>
           {/* The table below is a recent-activity preview; the history page is
               the paginated deep dive. Nothing linked forward to it before. */}
           <Link
             to="/console/upgrade/history"
             className="text-sm text-accent hover:underline"
           >
-            View full history
+            {t('status.history.viewFull')}
           </Link>
         </div>
         {historyLoading ? (
@@ -421,7 +443,7 @@ export default function UpgradeStatusPage() {
           <UpgradeHistoryTable entries={history} />
         ) : (
           <div className="rounded-lg border border-line bg-surface p-8 text-center text-sm text-subtle">
-            No upgrade history available.
+            {t('status.history.empty')}
           </div>
         )}
       </div>

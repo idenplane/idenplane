@@ -10,10 +10,21 @@ import {
   type UpgradeResult,
   type PreUpgradeCheck,
 } from '../../api/upgrade';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
+const CHECK_STATUS = {
+  pass: 'checkStatus.pass',
+  warn: 'checkStatus.warn',
+  fail: 'checkStatus.fail',
+} as const;
+
+const STEP_NAMES = ['start.steps.target', 'start.steps.preflight', 'start.steps.review'] as const;
+
 function CheckRow({ check }: { check: PreUpgradeCheck }) {
+  const { t } = useT('upgrade');
   const tone =
     check.status === 'pass'
       ? 'bg-success-soft text-success-fg'
@@ -26,11 +37,13 @@ function CheckRow({ check }: { check: PreUpgradeCheck }) {
       <span
         className={`px-2 py-0.5 rounded text-xs font-medium uppercase ${tone}`}
       >
-        {check.status}
+        {t(CHECK_STATUS[check.status])}
       </span>
       <div className="min-w-0">
         <p className="text-sm text-fg">{check.message}</p>
-        <p className="text-xs text-subtle">{check.name}</p>
+        <p className="text-xs text-subtle">
+          <Ltr>{check.name}</Ltr>
+        </p>
         {check.details && (
           <p className="text-xs text-subtle mt-1 break-words">
             {check.details}
@@ -44,6 +57,7 @@ function CheckRow({ check }: { check: PreUpgradeCheck }) {
 export default function StartUpgradePage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const { t, rich } = useT('upgrade');
 
   const [step, setStep] = useState(0);
   const [toVersion, setToVersion] = useState('');
@@ -117,10 +131,12 @@ export default function StartUpgradePage() {
     return (
       <div className="max-w-3xl">
         <h1 className="text-2xl font-semibold text-fg mb-1">
-          {dryRun ? 'Dry run complete' : 'Upgrade complete'}
+          {dryRun ? t('start.result.dryRunComplete') : t('start.result.upgradeComplete')}
         </h1>
         <p className="text-sm text-subtle mb-6">
-          {result.fromVersion ?? currentVersion} → {result.toVersion}
+          <Ltr>
+            {result.fromVersion ?? currentVersion} → {result.toVersion}
+          </Ltr>
         </p>
 
         {/* A rollback that ran and failed is the state an operator most needs
@@ -131,13 +147,13 @@ export default function StartUpgradePage() {
           <div className="mb-6 rounded border border-danger-soft bg-danger-soft p-4">
             <p className="text-sm font-medium text-danger-fg">
               {result.rollbackSucceeded === false
-                ? 'A rollback was attempted and failed.'
-                : 'A rollback was triggered.'}
+                ? t('start.result.rollbackFailedTitle')
+                : t('start.result.rollbackTitle')}
             </p>
             <p className="text-sm text-danger-fg mt-1">
               {result.rollbackSucceeded === false
-                ? 'The upgrade failed after the database was modified, and the backup could not be restored. The database is still in its post-migration state — restore it manually before using this instance.'
-                : 'The upgrade failed after the database was modified and the backup was restored. Verify the system state before retrying.'}
+                ? t('start.result.rollbackFailedBody')
+                : t('start.result.rollbackBody')}
             </p>
           </div>
         )}
@@ -149,7 +165,7 @@ export default function StartUpgradePage() {
         )}
 
         <div className="bg-surface border border-line rounded-lg p-4 mb-6">
-          <h2 className="text-sm font-semibold text-fg mb-3">Stages</h2>
+          <h2 className="text-sm font-semibold text-fg mb-3">{t('start.result.stages')}</h2>
           <ol className="space-y-2">
             {result.stages.map((s, i) => (
               <li key={`${s.stage}-${i}`} className="flex items-start gap-3">
@@ -160,10 +176,12 @@ export default function StartUpgradePage() {
                       : 'bg-danger-soft text-danger-fg'
                   }`}
                 >
-                  {s.success ? 'OK' : 'FAIL'}
+                  {s.success ? t('start.result.stageOk') : t('start.result.stageFail')}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-sm text-fg">{s.stage}</p>
+                  <p className="text-sm text-fg">
+                    <Ltr>{s.stage}</Ltr>
+                  </p>
                   <p className="text-xs text-muted break-words">
                     {s.message}
                   </p>
@@ -183,7 +201,7 @@ export default function StartUpgradePage() {
             onClick={() => navigate('/console/upgrade')}
             className="px-4 py-2 rounded bg-accent text-white text-sm hover:bg-accent-hover"
           >
-            Back to Upgrade
+            {t('start.result.backToUpgrade')}
           </button>
           {/* Staying put on failure is deliberate: navigating away from a
               failure report is the wrong default. */}
@@ -194,7 +212,7 @@ export default function StartUpgradePage() {
             }}
             className="px-4 py-2 rounded border border-line-strong text-muted text-sm hover:bg-hover"
           >
-            Start another
+            {t('start.result.startAnother')}
           </button>
         </div>
       </div>
@@ -205,21 +223,19 @@ export default function StartUpgradePage() {
   return (
     <div className="max-w-3xl">
       <h1 className="text-2xl font-semibold text-fg mb-1">
-        Start an upgrade
+        {t('start.title')}
       </h1>
       <p className="text-sm text-subtle mb-6">
-        Step {step + 1} of 3 &middot;{' '}
-        {['Target', 'Preflight checks', 'Review'][step]}
+        {t('start.stepOf', { step: step + 1, total: 3 })} &middot; {t(STEP_NAMES[step])}
       </p>
 
       {mutation.isPending && (
         <div className="mb-6 rounded border border-info-soft bg-info-soft p-4">
           <p className="text-sm font-medium text-blue-900">
-            {dryRun ? 'Running dry run…' : 'Applying upgrade…'}
+            {dryRun ? t('start.running.dryRun') : t('start.running.upgrade')}
           </p>
           <p className="text-sm text-info-fg mt-1">
-            Do not close this tab. The request completes only when every stage
-            has finished, which can take several minutes.
+            {t('start.running.hint')}
           </p>
         </div>
       )}
@@ -228,21 +244,19 @@ export default function StartUpgradePage() {
       {step === 0 && (
         <div className="bg-surface border border-line rounded-lg p-4 space-y-4">
           <div>
-            <p className="text-sm text-subtle">Current version</p>
+            <p className="text-sm text-subtle">{t('start.target.current')}</p>
             <p className="text-lg font-medium text-fg">
-              {versionQuery.isLoading
-                ? 'Loading…'
-                : (currentVersion ?? 'unknown')}
+              {versionQuery.isLoading ? t('common:status.loading') : currentVersion ? <Ltr>{currentVersion}</Ltr> : t('unknown')}
             </p>
           </div>
 
           {versionQuery.data?.databaseUpToDate === false && (
             <div className="rounded border border-warning-soft bg-warning-soft p-3">
               <p className="text-sm font-medium text-yellow-900">
-                The database has pending migrations.
+                {t('start.target.pendingMigrations')}
               </p>
               <p className="text-xs text-warning-fg mt-1 break-words">
-                {versionQuery.data.pendingMigrations.join(', ')}
+                <Ltr>{versionQuery.data.pendingMigrations.join(', ')}</Ltr>
               </p>
             </div>
           )}
@@ -252,23 +266,24 @@ export default function StartUpgradePage() {
               htmlFor="toVersion"
               className="block text-sm font-medium text-muted mb-1"
             >
-              Target version
+              {t('start.target.targetVersion')}
             </label>
             <input
               id="toVersion"
               value={toVersion}
               onChange={(e) => setToVersion(e.target.value)}
               placeholder="0.4.0"
+              dir="ltr"
               className="w-full border border-line-strong rounded px-3 py-2 text-sm"
             />
             {toVersion && !SEMVER.test(toVersion) && (
               <p className="text-xs text-danger mt-1">
-                Expected a semantic version, e.g. 0.4.0
+                {t('start.target.invalidVersion')}
               </p>
             )}
             {toVersion && toVersion === currentVersion && (
               <p className="text-xs text-danger mt-1">
-                That is the version already running.
+                {t('start.target.sameVersion')}
               </p>
             )}
           </div>
@@ -281,11 +296,8 @@ export default function StartUpgradePage() {
               className="mt-1"
             />
             <span className="text-sm text-muted">
-              Dry run
-              <span className="block text-xs text-subtle">
-                Simulates the upgrade. No backup is taken and no migration is
-                applied.
-              </span>
+              {t('start.target.dryRun')}
+              <span className="block text-xs text-subtle">{t('start.target.dryRunHint')}</span>
             </span>
           </label>
 
@@ -294,13 +306,13 @@ export default function StartUpgradePage() {
               htmlFor="note"
               className="block text-sm font-medium text-muted mb-1"
             >
-              Note <span className="text-subtle">(optional)</span>
+              {t('start.target.note')} <span className="text-subtle">{t('start.target.optional')}</span>
             </label>
             <input
               id="note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
-              placeholder="Ticket or change reference"
+              placeholder={t('start.target.notePlaceholder')}
               className="w-full border border-line-strong rounded px-3 py-2 text-sm"
             />
           </div>
@@ -311,7 +323,7 @@ export default function StartUpgradePage() {
               onClick={() => setStep(1)}
               className="px-4 py-2 rounded bg-accent text-white text-sm disabled:bg-active hover:bg-accent-hover"
             >
-              Next
+              {t('common:actions.next')}
             </button>
           </div>
         </div>
@@ -322,7 +334,7 @@ export default function StartUpgradePage() {
         <div className="bg-surface border border-line rounded-lg p-4 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-fg">
-              Preflight checks
+              {t('start.preflight.title')}
             </h2>
             <button
               onClick={() => {
@@ -331,16 +343,16 @@ export default function StartUpgradePage() {
               }}
               className="text-sm text-accent hover:underline"
             >
-              Re-run checks
+              {t('start.preflight.rerun')}
             </button>
           </div>
 
           {preValidation.isLoading && (
-            <p className="text-sm text-subtle">Running checks…</p>
+            <p className="text-sm text-subtle">{t('start.preflight.running')}</p>
           )}
           {preValidation.isError && (
             <p className="text-sm text-danger">
-              Could not run pre-upgrade validation.
+              {t('start.preflight.failed')}
             </p>
           )}
 
@@ -355,7 +367,7 @@ export default function StartUpgradePage() {
           {compatibility.data && compatibility.data.issues.length > 0 && (
             <div>
               <h3 className="text-sm font-semibold text-fg mt-4 mb-2">
-                Configuration
+                {t('start.preflight.configuration')}
               </h3>
               <ul className="space-y-1">
                 {compatibility.data.issues.map((issue, i) => (
@@ -367,13 +379,13 @@ export default function StartUpgradePage() {
                           : 'text-warning-fg'
                       }
                     >
-                      {issue.path}
+                      <Ltr>{issue.path}</Ltr>
                     </span>
                     <span className="text-muted"> — {issue.message}</span>
                     {issue.requiredValue && (
                       <span className="text-subtle">
                         {' '}
-                        (expected {issue.requiredValue})
+                        {rich('start.preflight.expected', { value: <Ltr>{issue.requiredValue}</Ltr> })}
                       </span>
                     )}
                   </li>
@@ -385,7 +397,7 @@ export default function StartUpgradePage() {
           {preflightBlocked && (
             <div className="rounded border border-danger-soft bg-danger-soft p-3">
               <p className="text-sm font-medium text-danger-fg">
-                {blockingChecks.length + compatibilityErrors} blocking issue(s).
+                {t('start.preflight.blocking', { count: blockingChecks.length + compatibilityErrors })}
               </p>
               <label className="flex items-start gap-2 mt-3">
                 <input
@@ -395,12 +407,8 @@ export default function StartUpgradePage() {
                   className="mt-1"
                 />
                 <span className="text-sm text-danger-fg">
-                  Proceed anyway (force)
-                  <span className="block text-xs text-danger-fg">
-                    Skips pre-validation entirely — including the checks that
-                    verify a backup can be taken. An upgrade forced past these
-                    may not be recoverable.
-                  </span>
+                  {t('start.preflight.force')}
+                  <span className="block text-xs text-danger-fg">{t('start.preflight.forceHint')}</span>
                 </span>
               </label>
             </div>
@@ -411,14 +419,14 @@ export default function StartUpgradePage() {
               onClick={() => setStep(0)}
               className="px-4 py-2 rounded border border-line-strong text-muted text-sm hover:bg-hover"
             >
-              Back
+              {t('common:actions.back')}
             </button>
             <button
               disabled={!canProceedPastPreflight}
               onClick={() => setStep(2)}
               className="px-4 py-2 rounded bg-accent text-white text-sm disabled:bg-active hover:bg-accent-hover"
             >
-              Next
+              {t('common:actions.next')}
             </button>
           </div>
         </div>
@@ -427,33 +435,35 @@ export default function StartUpgradePage() {
       {/* Step 3 — review */}
       {step === 2 && (
         <div className="bg-surface border border-line rounded-lg p-4 space-y-4">
-          <h2 className="text-sm font-semibold text-fg">Review</h2>
+          <h2 className="text-sm font-semibold text-fg">{t('start.review.title')}</h2>
 
           <dl className="text-sm">
             <div className="flex justify-between py-1 border-b border-line">
-              <dt className="text-subtle">From</dt>
-              <dd className="text-fg">{currentVersion ?? 'unknown'}</dd>
+              <dt className="text-subtle">{t('start.review.from')}</dt>
+              <dd className="text-fg">{currentVersion ? <Ltr>{currentVersion}</Ltr> : t('unknown')}</dd>
             </div>
             <div className="flex justify-between py-1 border-b border-line">
-              <dt className="text-subtle">To</dt>
-              <dd className="text-fg">{toVersion}</dd>
-            </div>
-            <div className="flex justify-between py-1 border-b border-line">
-              <dt className="text-subtle">Mode</dt>
+              <dt className="text-subtle">{t('start.review.to')}</dt>
               <dd className="text-fg">
-                {dryRun ? 'Dry run (nothing is written)' : 'Real upgrade'}
+                <Ltr>{toVersion}</Ltr>
               </dd>
             </div>
             <div className="flex justify-between py-1 border-b border-line">
-              <dt className="text-subtle">Backup</dt>
+              <dt className="text-subtle">{t('start.review.mode')}</dt>
               <dd className="text-fg">
-                {dryRun ? 'Skipped' : 'Taken before migrating'}
+                {dryRun ? t('start.review.modeDryRun') : t('start.review.modeReal')}
+              </dd>
+            </div>
+            <div className="flex justify-between py-1 border-b border-line">
+              <dt className="text-subtle">{t('start.review.backup')}</dt>
+              <dd className="text-fg">
+                {dryRun ? t('start.review.backupSkipped') : t('start.review.backupTaken')}
               </dd>
             </div>
             {force && (
               <div className="flex justify-between py-1 border-b border-line">
-                <dt className="text-subtle">Force</dt>
-                <dd className="text-danger-fg">Pre-validation skipped</dd>
+                <dt className="text-subtle">{t('start.review.force')}</dt>
+                <dd className="text-danger-fg">{t('start.review.forceSkipped')}</dd>
               </div>
             )}
           </dl>
@@ -461,7 +471,7 @@ export default function StartUpgradePage() {
           {mutation.isError && (
             <div className="rounded border border-danger-soft bg-danger-soft p-3">
               <p className="text-sm text-danger-fg">
-                The request failed. Nothing was started.
+                {t('start.review.requestFailed')}
               </p>
             </div>
           )}
@@ -472,7 +482,7 @@ export default function StartUpgradePage() {
               disabled={mutation.isPending}
               className="px-4 py-2 rounded border border-line-strong text-muted text-sm disabled:opacity-50 hover:bg-hover"
             >
-              Back
+              {t('common:actions.back')}
             </button>
             {dryRun ? (
               <button
@@ -480,7 +490,7 @@ export default function StartUpgradePage() {
                 disabled={mutation.isPending}
                 className="px-4 py-2 rounded bg-accent text-white text-sm disabled:bg-active hover:bg-accent-hover"
               >
-                Run dry run
+                {t('start.review.runDryRun')}
               </button>
             ) : (
               <button
@@ -491,7 +501,7 @@ export default function StartUpgradePage() {
                 disabled={mutation.isPending}
                 className="px-4 py-2 rounded bg-danger text-white text-sm disabled:bg-active hover:bg-danger"
               >
-                Start upgrade
+                {t('start.review.startUpgrade')}
               </button>
             )}
           </div>
@@ -500,8 +510,8 @@ export default function StartUpgradePage() {
 
       <ConfirmDialog
         isOpen={confirmOpen}
-        title="Start a real upgrade?"
-        confirmText="Start upgrade"
+        title={t('start.confirm.title')}
+        confirmText={t('start.review.startUpgrade')}
         confirmDisabled={typedConfirm !== toVersion || mutation.isPending}
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => mutation.mutate()}
@@ -510,15 +520,15 @@ export default function StartUpgradePage() {
         message={
           <>
             <span className="block">
-              This applies database migrations to the live database. A backup is
-              taken first, and a failure after that point triggers a rollback.
+              {t('start.confirm.body')}
             </span>
             <label className="block mt-3">
               <span className="block text-sm text-muted mb-1">
-                Type <strong>{toVersion}</strong> to confirm
+                {rich('start.confirm.typeVersion', { version: <strong><Ltr>{toVersion}</Ltr></strong> })}
               </span>
               <input
-                aria-label="Type the target version to confirm"
+                aria-label={t('start.confirm.typeLabel')}
+                dir="ltr"
                 value={typedConfirm}
                 onChange={(e) => setTypedConfirm(e.target.value)}
                 className="w-full border border-line-strong rounded px-3 py-2 text-sm"

@@ -2,6 +2,9 @@ import { useRef, useState } from 'react';
 import type { ComponentType, ThemeComponent } from '../../types/theme';
 import { COMPONENT_DEFINITIONS } from '../../types/theme';
 import ComponentPalette from './ComponentPalette';
+import { useT, type TranslationKey, type Vars } from '../../i18n';
+import { Ltr } from '../../components/ui';
+import { componentLabel } from './componentLabels';
 
 // ─── Unique ID helper ────────────────────────────────────────
 
@@ -35,6 +38,7 @@ export default function ThemeCanvas({
   onSelectComponent,
   selectedComponentId,
 }: ThemeCanvasProps) {
+  const { t } = useT('theme-builder');
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
 
@@ -188,9 +192,7 @@ export default function ThemeCanvas({
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M12 4v16m8-8H4" />
             </svg>
             <p className="text-sm">
-              {isPreview
-                ? 'No components defined.'
-                : 'Drag a component from the palette or click to add it.'}
+              {isPreview ? t('canvas.emptyPreview') : t('canvas.empty')}
             </p>
           </div>
         ) : (
@@ -230,13 +232,11 @@ export default function ThemeCanvas({
                   {/* Component header with actions */}
                   <div className="mb-2 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                      <span className="text-lg" role="img" aria-label={component.label}>
+                      <span className="text-lg" role="img" aria-label={componentLabel(t, component.label)}>
                         {getComponentIcon(component.type)}
                       </span>
-                      <span className="font-medium text-fg">{component.label}</span>
-                      <span className="rounded bg-sunken px-2 py-0.5 text-xs text-muted">
-                        {component.type}
-                      </span>
+                      <span className="font-medium text-fg">{componentLabel(t, component.label)}</span>
+                      <Ltr className="rounded bg-sunken px-2 py-0.5 text-xs text-muted">{component.type}</Ltr>
                     </div>
                     {!isPreview && (
                       <div className="flex items-center gap-1">
@@ -248,7 +248,7 @@ export default function ThemeCanvas({
                           }}
                           disabled={index === 0}
                           className="rounded p-1 text-subtle hover:bg-hover hover:text-muted disabled:cursor-not-allowed disabled:opacity-30"
-                          aria-label="Move component up"
+                          aria-label={t('canvas.moveUp')}
                           data-testid={`move-up-${component.id}`}
                         >
                           <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -267,7 +267,7 @@ export default function ThemeCanvas({
                           }}
                           disabled={index === sorted.length - 1}
                           className="rounded p-1 text-subtle hover:bg-hover hover:text-muted disabled:cursor-not-allowed disabled:opacity-30"
-                          aria-label="Move component down"
+                          aria-label={t('canvas.moveDown')}
                           data-testid={`move-down-${component.id}`}
                         >
                           <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -285,7 +285,7 @@ export default function ThemeCanvas({
                             removeComponent(component.id);
                           }}
                           className="rounded p-1 text-subtle hover:bg-danger-soft hover:text-danger"
-                          aria-label="Remove component"
+                          aria-label={t('canvas.remove')}
                           data-testid={`remove-${component.id}`}
                         >
                           <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
@@ -302,7 +302,7 @@ export default function ThemeCanvas({
 
                   {/* Component preview content */}
                   <div className="text-sm text-subtle">
-                    {renderComponentPreview(component)}
+                    {renderComponentPreview(component, t)}
                   </div>
                 </div>
               ))}
@@ -311,13 +311,13 @@ export default function ThemeCanvas({
               {!isPreview && (
                 <div className="flex items-center justify-center gap-1 rounded-lg border-2 border-dashed border-line-strong py-4 text-sm text-subtle hover:border-accent-soft hover:text-accent"
                   style={{ width: NODE_WIDTH }}
-                  title="Drag a component from the palette or click to add it"
+                  title={t('canvas.addHint')}
                   data-testid="add-component-placeholder"
                 >
                   <svg className="h-4 w-4" viewBox="0 0 20 20" fill="currentColor">
                     <path fillRule="evenodd" d="M10 5a1 1 0 011 1v3h3a1 1 0 110 2h-3v3a1 1 0 11-2 0v-3H6a1 1 0 110-2h3V6a1 1 0 011-1z" clipRule="evenodd" />
                   </svg>
-                  Add component from palette
+                  {t('canvas.add')}
                 </div>
               )}
             </div>
@@ -358,13 +358,16 @@ function getComponentIcon(type: ComponentType): string {
   return icons[type] || '📦';
 }
 
-function renderComponentPreview(component: ThemeComponent): React.ReactNode {
+function renderComponentPreview(
+  component: ThemeComponent,
+  t: (key: TranslationKey<'theme-builder'>, vars?: Vars) => string,
+): React.ReactNode {
   switch (component.type) {
     case 'button':
       return (
         <div className="flex justify-center">
           <button className="rounded bg-accent px-4 py-2 text-sm font-medium text-white">
-            {(component.props as { label?: string }).label ?? 'Button'}
+            {(component.props as { label?: string }).label ?? t('sample.button')}
           </button>
         </div>
       );
@@ -372,11 +375,11 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
       return (
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted">
-            {(component.props as { label?: string }).label ?? 'Input'}
+            {(component.props as { label?: string }).label ?? t('sample.input')}
           </label>
           <input
             type="text"
-            placeholder="Enter value..."
+            placeholder={t('sample.inputPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm"
             disabled
           />
@@ -386,11 +389,11 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
       return (
         <div className="space-y-1">
           <label className="text-xs font-medium text-muted">
-            {(component.props as { label?: string }).label ?? 'Password'}
+            {(component.props as { label?: string }).label ?? t('sample.password')}
           </label>
           <input
             type="password"
-            placeholder="Enter password..."
+            placeholder={t('sample.passwordPlaceholder')}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm"
             disabled
           />
@@ -399,25 +402,25 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
     case 'alert':
       return (
         <div className="rounded border border-danger-soft bg-danger-soft p-2 text-xs text-danger-fg">
-          {(component.props as { message?: string }).message ?? 'Alert message'}
+          {(component.props as { message?: string }).message ?? t('sample.alert')}
         </div>
       );
     case 'heading':
       return (
         <div className="text-center text-lg font-semibold">
-          {(component.props as { content?: string }).content ?? 'Heading'}
+          {(component.props as { content?: string }).content ?? t('sample.heading')}
         </div>
       );
     case 'text':
       return (
         <div className="text-center text-sm">
-          {(component.props as { content?: string }).content ?? 'Text content'}
+          {(component.props as { content?: string }).content ?? t('sample.text')}
         </div>
       );
     case 'link':
       return (
         <div className="text-center text-sm text-accent underline">
-          {(component.props as { text?: string }).text ?? 'Link'}
+          {(component.props as { text?: string }).text ?? t('sample.link')}
         </div>
       );
     case 'divider':
@@ -425,13 +428,13 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
     case 'spacer':
       return (
         <div className="bg-sunken text-center text-xs text-subtle">
-          Spacer: {(component.props as { height?: number }).height ?? 16}px
+          {t('sample.spacer', { height: (component.props as { height?: number }).height ?? 16 })}
         </div>
       );
     case 'card':
       return (
         <div className="rounded-lg border border-line bg-sunken p-3 text-center text-xs text-subtle">
-          Card container
+          {t('sample.card')}
         </div>
       );
     case 'form':
@@ -453,26 +456,26 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
       return (
         <div className="flex items-center gap-2">
           <input type="checkbox" disabled />
-          <span className="text-sm">Remember me</span>
+          <span className="text-sm">{t('sample.rememberMe')}</span>
         </div>
       );
     case 'rememberMe':
       return (
         <div className="flex items-center gap-2">
           <input type="checkbox" disabled />
-          <span className="text-sm">Remember me</span>
+          <span className="text-sm">{t('sample.rememberMe')}</span>
         </div>
       );
     case 'forgotPassword':
       return (
         <div className="text-end text-sm text-accent">
-          Forgot password?
+          {t('sample.forgotPassword')}
         </div>
       );
     case 'registrationLink':
       return (
         <div className="text-center text-sm text-muted">
-          {(component.props as { text?: string }).text ?? "Don't have an account? Sign up"}
+          {(component.props as { text?: string }).text ?? t('sample.registrationLink')}
         </div>
       );
     case 'logo':
@@ -484,13 +487,13 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
     case 'header':
       return (
         <div className="rounded bg-sunken p-2 text-center text-sm font-medium">
-          {(component.props as { title?: string }).title ?? 'Header'}
+          {(component.props as { title?: string }).title ?? t('sample.header')}
         </div>
       );
     case 'footer':
       return (
         <div className="rounded bg-sunken p-2 text-center text-xs text-subtle">
-          Footer content
+          {t('sample.footer')}
         </div>
       );
     case 'image':
@@ -502,7 +505,7 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
     case 'select':
       return (
         <select className="w-full rounded-md border border-line-strong px-3 py-2 text-sm" disabled>
-          <option>Select option</option>
+          <option>{t('sample.select')}</option>
         </select>
       );
     case 'radio':
@@ -510,15 +513,15 @@ function renderComponentPreview(component: ThemeComponent): React.ReactNode {
         <div className="space-y-1">
           <label className="flex items-center gap-2">
             <input type="radio" name="radio-group" disabled />
-            <span className="text-sm">Option 1</span>
+            <span className="text-sm">{t('sample.option', { n: 1 })}</span>
           </label>
           <label className="flex items-center gap-2">
             <input type="radio" name="radio-group" disabled />
-            <span className="text-sm">Option 2</span>
+            <span className="text-sm">{t('sample.option', { n: 2 })}</span>
           </label>
         </div>
       );
     default:
-      return <span className="text-xs text-subtle">No preview available</span>;
+      return <span className="text-xs text-subtle">{t('sample.noPreview')}</span>;
   }
 }

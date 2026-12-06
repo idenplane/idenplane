@@ -4,6 +4,7 @@ import { saveSmtpConfig, testSmtp, type SmtpConfigData } from '../../../api/wiza
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import PasswordInput from '../../../components/PasswordInput';
+import { useT } from '../../../i18n';
 
 /**
  * Validates email address format
@@ -13,6 +14,7 @@ function isValidEmail(email: string): boolean {
 }
 
 export default function SmtpConfigStep() {
+  const { t, rich } = useT('setup-wizard');
   const { setSmtpConfig } = useWizard();
   const [form, setForm] = useState<SmtpConfigData>({
     host: '',
@@ -61,11 +63,11 @@ export default function SmtpConfigStep() {
       // If any SMTP fields are filled, validate required fields
       if (isFormPartiallyFilled) {
         if (!form.host) {
-          setLocalError('SMTP host is required when configuring email settings.');
+          setLocalError(t('smtp.error.hostRequired'));
           return;
         }
         if (!isValidEmail(form.from)) {
-          setLocalError('A valid sender email address is required.');
+          setLocalError(t('smtp.error.fromInvalid'));
           return;
         }
       }
@@ -75,26 +77,26 @@ export default function SmtpConfigStep() {
         mutation.mutate(form);
       }
     },
-    [form, isFormPartiallyFilled, mutation],
+    [form, isFormPartiallyFilled, mutation, t],
   );
 
   const handleTestEmail = useCallback(() => {
     if (!form.host) {
-      setLocalError('SMTP host is required to send a test email.');
+      setLocalError(t('smtp.error.hostRequiredForTest'));
       return;
     }
     if (!isValidEmail(form.from)) {
-      setLocalError('A valid sender email address is required.');
+      setLocalError(t('smtp.error.fromInvalid'));
       return;
     }
     if (!testEmailTo || !isValidEmail(testEmailTo)) {
-      setLocalError('Please enter a valid email address for the test.');
+      setLocalError(t('smtp.error.testToInvalid'));
       return;
     }
     setTestSuccess(false);
     setLocalError(null);
     testEmailMutation.mutate();
-  }, [form.host, form.from, testEmailTo, testEmailMutation]);
+  }, [form.host, form.from, testEmailTo, testEmailMutation, t]);
 
   const handleSkip = useCallback(() => {
     // No SMTP config needed, just proceed
@@ -104,10 +106,9 @@ export default function SmtpConfigStep() {
   return (
     <div className="max-w-xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">Configure Email (Optional)</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('smtp.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Set up SMTP for password resets, email verification, and admin notifications.
-          You can skip this step and configure it later from the realm settings.
+          {t('smtp.subtitle')}
         </p>
         <div className="mt-3 flex items-start gap-2 rounded-md border border-indigo-100 bg-accent-soft px-3 py-2.5">
           <svg className="mt-0.5 h-4 w-4 shrink-0 text-accent" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round">
@@ -116,9 +117,10 @@ export default function SmtpConfigStep() {
             <line x1="12" y1="16" x2="12.01" y2="16" />
           </svg>
           <p className="text-xs text-accent">
-            <span className="font-semibold">More providers available.</span> After setup, go to{' '}
-            <span className="font-medium">Realm Settings › Email</span> to switch to Resend, SendGrid,
-            Mailgun, or Postmark.
+            {rich('smtp.moreProviders', {
+              b: (chunks) => <span className="font-semibold">{chunks}</span>,
+              m: (chunks) => <span className="font-medium">{chunks}</span>,
+            })}
           </p>
         </div>
       </div>
@@ -126,30 +128,32 @@ export default function SmtpConfigStep() {
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="smtpHost" className="mb-1.5 block text-sm font-medium text-muted">
-            SMTP Host
+            {t('smtp.host')}
           </label>
           <input
             id="smtpHost"
             name="host"
             type="text"
+            dir="ltr"
             value={form.host}
             onChange={(e) => setForm({ ...form, host: e.target.value })}
             placeholder="smtp.example.com"
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            The hostname of your SMTP server.
+            {t('smtp.hostHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="smtpPort" className="mb-1.5 block text-sm font-medium text-muted">
-            Port
+            {t('smtp.port')}
           </label>
           <input
             id="smtpPort"
             name="port"
             type="number"
+            dir="ltr"
             min={1}
             max={65535}
             value={form.port}
@@ -157,32 +161,33 @@ export default function SmtpConfigStep() {
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            Common ports: 587 (STARTTLS), 465 (SSL/TLS), 25 (unencrypted)
+            {t('smtp.portHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="smtpFrom" className="mb-1.5 block text-sm font-medium text-muted">
-            Sender Email
+            {t('smtp.from')}
           </label>
           <input
             id="smtpFrom"
             name="from"
             type="email"
+            dir="ltr"
             value={form.from}
             onChange={(e) => setForm({ ...form, from: e.target.value })}
             placeholder="noreply@example.com"
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
           <p className="mt-1 text-xs text-subtle">
-            The email address that appears in the &quot;From&quot; field of sent emails.
+            {t('smtp.fromHint')}
           </p>
         </div>
 
         <div className="grid grid-cols-2 gap-4">
           <div>
             <label htmlFor="smtpUser" className="mb-1.5 block text-sm font-medium text-muted">
-              Username
+              {t('form.username')}
             </label>
             <input
               id="smtpUser"
@@ -190,20 +195,20 @@ export default function SmtpConfigStep() {
               type="text"
               value={form.user || ''}
               onChange={(e) => setForm({ ...form, user: e.target.value || undefined })}
-              placeholder="Optional"
+              placeholder={t('form.optional')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
           <div>
             <label htmlFor="smtpPassword" className="mb-1.5 block text-sm font-medium text-muted">
-              Password
+              {t('form.password')}
             </label>
             <PasswordInput
               id="smtpPassword"
               name="password"
               value={form.password || ''}
               onChange={(e) => setForm({ ...form, password: e.target.value || undefined })}
-              placeholder="Optional"
+              placeholder={t('form.optional')}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
@@ -218,9 +223,9 @@ export default function SmtpConfigStep() {
             className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
           />
           <label htmlFor="smtpSecure" className="text-sm font-medium text-muted">
-            Use SSL/TLS
+            {t('smtp.secure')}
           </label>
-          <span className="text-xs text-subtle">(Enable for port 465, disable for STARTTLS on port 587)</span>
+          <span className="text-xs text-subtle">{t('smtp.secureHint')}</span>
         </div>
 
         {localError && (
@@ -241,7 +246,7 @@ export default function SmtpConfigStep() {
             aria-atomic="true"
             className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
           >
-            {getErrorMessage(mutation.error, 'Failed to save SMTP configuration.')}
+            {getErrorMessage(mutation.error, t('smtp.saveFailed'))}
           </div>
         )}
 
@@ -251,24 +256,25 @@ export default function SmtpConfigStep() {
             aria-live="polite"
             className="rounded-md bg-success-soft p-3 text-sm text-success-fg"
           >
-            SMTP configuration saved successfully.
+            {t('smtp.saved')}
           </div>
         )}
 
         {/* Test Email Section */}
         <div className="rounded-lg border border-line bg-sunken p-4">
-          <h3 className="text-sm font-semibold text-fg">Send Test Email</h3>
+          <h3 className="text-sm font-semibold text-fg">{t('smtp.testTitle')}</h3>
           <p className="mt-1 text-xs text-subtle">
-            After saving your SMTP settings, send a test email to verify the configuration.
+            {t('smtp.testHint')}
           </p>
           <div className="mt-3 flex items-end gap-3">
             <div className="flex-1">
               <label htmlFor="testEmailTo" className="mb-1.5 block text-sm font-medium text-muted">
-                Recipient
+                {t('smtp.recipient')}
               </label>
               <input
                 id="testEmailTo"
                 type="email"
+                dir="ltr"
                 value={testEmailTo}
                 onChange={(e) => setTestEmailTo(e.target.value)}
                 placeholder="test@example.com"
@@ -287,21 +293,21 @@ export default function SmtpConfigStep() {
                     <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                     <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                   </svg>
-                  Sending...
+                  {t('smtp.sending')}
                 </>
               ) : (
-                'Send Test'
+                t('smtp.sendTest')
               )}
             </button>
           </div>
           {testSuccess && (
             <div className="mt-3 rounded-md bg-success-soft p-3 text-sm text-success-fg">
-              Test email sent successfully!
+              {t('smtp.testSent')}
             </div>
           )}
           {testEmailMutation.isError && (
             <div className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(testEmailMutation.error, 'Failed to send test email. Check your SMTP settings.')}
+              {getErrorMessage(testEmailMutation.error, t('smtp.testFailed'))}
             </div>
           )}
         </div>
@@ -312,7 +318,7 @@ export default function SmtpConfigStep() {
             onClick={handleSkip}
             className="rounded-md border border-line-strong bg-surface px-4 py-2.5 text-sm font-medium text-muted hover:bg-hover"
           >
-            Skip for now
+            {t('nav.skipForNow')}
           </button>
           <button
             type="submit"
@@ -325,10 +331,10 @@ export default function SmtpConfigStep() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                <span>Saving...</span>
+                <span>{t('form.saving')}</span>
               </>
             ) : (
-              <span>Save & Continue</span>
+              <span>{t('form.saveContinue')}</span>
             )}
           </button>
         </div>

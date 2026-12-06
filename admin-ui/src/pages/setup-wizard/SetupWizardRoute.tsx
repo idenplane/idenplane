@@ -16,8 +16,10 @@ import { getWizardStatus } from '../../api/wizard';
 import { WizardProvider } from '../../context/WizardContext';
 import PageFallback from '../../components/PageFallback';
 import SetupWizardPage from './SetupWizardPage';
+import { useT } from '../../i18n';
 
 function Notice({ title, children }: { title: string; children: ReactNode }) {
+  const { t } = useT('setup-wizard');
   return (
     <div className="flex min-h-screen items-center justify-center bg-sunken px-4">
       <div className="mx-auto w-full max-w-lg rounded-lg bg-surface p-8 text-center shadow-lg">
@@ -27,7 +29,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
           to="/console"
           className="mt-6 inline-block rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
         >
-          Go to the admin console
+          {t('route.goToConsole')}
         </Link>
       </div>
     </div>
@@ -35,6 +37,7 @@ function Notice({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function SetupWizardRoute() {
+  const { t } = useT('setup-wizard');
   const { data, error, isPending } = useQuery({
     queryKey: ['setup-wizard', 'status'],
     queryFn: getWizardStatus,
@@ -45,21 +48,17 @@ export default function SetupWizardRoute() {
   if (error) {
     const forbidden = isAxiosError(error) && error.response?.status === 403;
     return (
-      <Notice title={forbidden ? 'Super-admin required' : 'Setup wizard unavailable'}>
-        {forbidden
-          ? 'Only a super-admin can run the setup wizard. Sign in with a super-admin account or the admin API key.'
-          : 'The setup wizard status could not be loaded. Try again later.'}
+      <Notice title={forbidden ? t('route.forbiddenTitle') : t('route.unavailableTitle')}>
+        {forbidden ? t('route.forbiddenBody') : t('route.unavailableBody')}
       </Notice>
     );
   }
 
   if (data.wizardCompleted || data.wizardSkipped) {
     return (
-      <Notice title="Setup is already complete">
-        {data.wizardCompleted
-          ? 'The setup wizard has been completed and cannot be run again.'
-          : 'The setup wizard was skipped and cannot be run again.'}{' '}
-        Manage realms, users and clients from the admin console.
+      <Notice title={t('route.completeTitle')}>
+        {data.wizardCompleted ? t('route.completedBody') : t('route.skippedBody')}{' '}
+        {t('route.manageHint')}
       </Notice>
     );
   }

@@ -2,10 +2,14 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getUpgradeAudit, type UpgradeAuditEntry } from '../../api/upgrade';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
+import { useUpgradeStatusLabel } from './statusLabels';
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
 function StatusBadge({ status }: { status: string }) {
+  const statusLabel = useUpgradeStatusLabel();
   const isSuccess = status === 'SUCCESS' || status === 'COMPLETED';
   const isPending = status === 'IN_PROGRESS' || status === 'PENDING';
   const isFailed = status === 'FAILED' || status === 'ERROR' || status === 'ROLLBACK';
@@ -29,7 +33,7 @@ function StatusBadge({ status }: { status: string }) {
   return (
     <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ${colorClass}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${dotClass}`} />
-      {status}
+      {statusLabel(status)}
     </span>
   );
 }
@@ -49,6 +53,7 @@ function PaginationControls({
   hasNext: boolean;
   hasPrev: boolean;
 }) {
+  const { t } = useT('upgrade');
   return (
     <div className="flex items-center justify-between">
       <button
@@ -56,17 +61,17 @@ function PaginationControls({
         disabled={!hasPrev}
         className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50 disabled:hover:bg-surface"
       >
-        Previous
+        {t('common:actions.previous')}
       </button>
       <span className="text-sm text-subtle">
-        Page {page + 1} of {totalPages}
+        {t('history.page', { page: page + 1, pages: totalPages })}
       </span>
       <button
         onClick={() => onPageChange(page + 1)}
         disabled={!hasNext}
         className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm font-medium text-muted hover:bg-hover disabled:opacity-50 disabled:hover:bg-surface"
       >
-        Next
+        {t('common:actions.next')}
       </button>
     </div>
   );
@@ -81,33 +86,32 @@ function MigrationHistoryTable({
   entries: UpgradeAuditEntry[];
   onViewDetails: (entry: UpgradeAuditEntry) => void;
 }) {
-  const formatDate = (date: Date | string | null) => {
-    if (!date) return '—';
-    return new Date(date).toLocaleString();
-  };
+  const { t } = useT('upgrade');
+  const format = useFormat();
+  const formatDate = (date: Date | string | null) => (date ? format.dateTime(date) : '—');
 
   return (
     <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
-      <table className="min-w-full divide-y divide-line text-sm" aria-label="Migration history">
+      <table className="min-w-full divide-y divide-line text-sm" aria-label={t('history.tableLabel')}>
         <thead className="bg-sunken">
           <tr>
             <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-              Started
+              {t('history.started')}
             </th>
             <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-              From Version
+              {t('history.fromVersion')}
             </th>
             <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-              To Version
+              {t('history.toVersion')}
             </th>
             <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-              Status
+              {t('history.status')}
             </th>
             <th scope="col" className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
-              Completed
+              {t('history.completed')}
             </th>
             <th scope="col" className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
-              Actions
+              {t('history.actions')}
             </th>
           </tr>
         </thead>
@@ -118,10 +122,10 @@ function MigrationHistoryTable({
                 {formatDate(entry.startedAt)}
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 font-mono text-sm text-muted">
-                {entry.fromVersion}
+                <Ltr>{entry.fromVersion}</Ltr>
               </td>
               <td className="whitespace-nowrap px-4 py-2.5 font-mono text-sm text-muted">
-                {entry.toVersion}
+                <Ltr>{entry.toVersion}</Ltr>
               </td>
               <td className="whitespace-nowrap px-4 py-2.5">
                 <StatusBadge status={entry.status} />
@@ -134,7 +138,7 @@ function MigrationHistoryTable({
                   onClick={() => onViewDetails(entry)}
                   className="text-sm text-accent hover:text-indigo-800 hover:underline"
                 >
-                  View Details
+                  {t('history.viewDetails')}
                 </button>
               </td>
             </tr>
@@ -154,21 +158,20 @@ function DetailModal({
   entry: UpgradeAuditEntry;
   onClose: () => void;
 }) {
-  const formatDate = (date: Date | string | null) => {
-    if (!date) return '—';
-    return new Date(date).toLocaleString();
-  };
+  const { t } = useT('upgrade');
+  const format = useFormat();
+  const formatDate = (date: Date | string | null) => (date ? format.dateTime(date) : '—');
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
       <div className="w-full max-w-2xl rounded-lg bg-surface shadow-xl">
         <div className="flex items-center justify-between border-b border-line px-6 py-4">
-          <h2 className="text-lg font-semibold text-fg">Migration Details</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('history.details.title')}</h2>
           <button
             onClick={onClose}
             data-testid="modal-close-icon-button"
             className="text-subtle hover:text-muted"
-            aria-label="Close"
+            aria-label={t('common:actions.close')}
           >
             <svg className="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -178,41 +181,49 @@ function DetailModal({
         <div className="space-y-4 px-6 py-4">
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Migration ID</p>
-              <p className="mt-1 font-mono text-sm text-fg">{entry.id}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.details.id')}</p>
+              <p className="mt-1 font-mono text-sm text-fg">
+                <Ltr>{entry.id}</Ltr>
+              </p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Status</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.status')}</p>
               <div className="mt-1">
                 <StatusBadge status={entry.status} />
               </div>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">From Version</p>
-              <p className="mt-1 font-mono text-sm text-fg">{entry.fromVersion}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.fromVersion')}</p>
+              <p className="mt-1 font-mono text-sm text-fg">
+                <Ltr>{entry.fromVersion}</Ltr>
+              </p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">To Version</p>
-              <p className="mt-1 font-mono text-sm text-fg">{entry.toVersion}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.toVersion')}</p>
+              <p className="mt-1 font-mono text-sm text-fg">
+                <Ltr>{entry.toVersion}</Ltr>
+              </p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Started</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.started')}</p>
               <p className="mt-1 text-sm text-muted">{formatDate(entry.startedAt)}</p>
             </div>
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Completed</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.completed')}</p>
               <p className="mt-1 text-sm text-muted">{formatDate(entry.completedAt)}</p>
             </div>
           </div>
           {entry.backupId && (
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-subtle">Backup ID</p>
-              <p className="mt-1 font-mono text-sm text-muted">{entry.backupId}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.details.backupId')}</p>
+              <p className="mt-1 font-mono text-sm text-muted">
+                <Ltr>{entry.backupId}</Ltr>
+              </p>
             </div>
           )}
           {entry.errorMessage && (
             <div className="rounded-md border border-danger-soft bg-danger-soft p-3">
-              <p className="text-xs font-medium uppercase tracking-wider text-danger">Error</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-danger">{t('history.details.error')}</p>
               <p className="mt-1 text-sm text-danger-fg">{entry.errorMessage}</p>
             </div>
           )}
@@ -222,7 +233,7 @@ function DetailModal({
           {entry.checksPassed && (
             <details>
               <summary className="cursor-pointer text-xs font-medium uppercase tracking-wider text-subtle">
-                Check results
+                {t('history.details.checkResults')}
               </summary>
               <pre className="mt-2 max-h-64 overflow-auto rounded-md bg-sunken p-3 text-xs text-muted">
                 {JSON.stringify(entry.checksPassed, null, 2)}
@@ -236,7 +247,7 @@ function DetailModal({
             data-testid="modal-close-button"
             className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Close
+            {t('common:actions.close')}
           </button>
         </div>
       </div>
@@ -247,13 +258,14 @@ function DetailModal({
 // ─── Empty State ──────────────────────────────────────────────────────────────
 
 function EmptyState() {
+  const { t } = useT('upgrade');
   return (
     <div className="rounded-lg border border-line bg-surface p-12 text-center">
       <svg className="mx-auto h-12 w-12 text-subtle" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
         <path strokeLinecap="round" strokeLinejoin="round" d="M12 6v6h4.5m4.5 0a9 9 0 11-18 0 9 9 0 0118 0z" />
       </svg>
-      <h3 className="mt-4 text-sm font-medium text-fg">No migration history</h3>
-      <p className="mt-2 text-sm text-subtle">Migration history will appear here once upgrades are performed.</p>
+      <h3 className="mt-4 text-sm font-medium text-fg">{t('history.empty.title')}</h3>
+      <p className="mt-2 text-sm text-subtle">{t('history.empty.hint')}</p>
     </div>
   );
 }
@@ -264,6 +276,7 @@ const PAGE_SIZE = 10;
 
 export default function MigrationHistoryPage() {
   const navigate = useNavigate();
+  const { t } = useT('upgrade');
   const [page, setPage] = useState(0);
   const [selectedEntry, setSelectedEntry] = useState<UpgradeAuditEntry | null>(null);
 
@@ -302,14 +315,14 @@ export default function MigrationHistoryPage() {
       {/* Header */}
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Migration History</h1>
-          <p className="mt-1 text-sm text-subtle">View past upgrade migrations and their status</p>
+          <h1 className="text-2xl font-bold text-fg">{t('history.title')}</h1>
+          <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
         </div>
         <button
           onClick={() => navigate('/console/upgrade')}
           className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
         >
-          Back to Upgrade
+          {t('start.result.backToUpgrade')}
         </button>
       </div>
 
@@ -317,17 +330,17 @@ export default function MigrationHistoryPage() {
       {!isLoading && !isError && total > 0 && (
         <div className="grid gap-4 sm:grid-cols-3">
           <div className="rounded-lg border border-line bg-surface p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wider text-subtle">Total Migrations</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.stats.total')}</p>
             <p className="mt-1 text-2xl font-bold text-fg">{total}</p>
           </div>
           <div className="rounded-lg border border-line bg-surface p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wider text-subtle">Successful</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.stats.successful')}</p>
             <p className="mt-1 text-2xl font-bold text-success">
               {entries.filter(e => e.status === 'SUCCESS' || e.status === 'COMPLETED').length}
             </p>
           </div>
           <div className="rounded-lg border border-line bg-surface p-4 shadow-sm">
-            <p className="text-xs font-medium uppercase tracking-wider text-subtle">Failed</p>
+            <p className="text-xs font-medium uppercase tracking-wider text-subtle">{t('history.stats.failed')}</p>
             <p className="mt-1 text-2xl font-bold text-danger">
               {entries.filter(e => e.status === 'FAILED' || e.status === 'ERROR').length}
             </p>
@@ -338,12 +351,12 @@ export default function MigrationHistoryPage() {
       {/* Content */}
       {isLoading ? (
         <div className="flex items-center justify-center rounded-lg border border-line bg-surface py-12">
-          <div className="text-subtle">Loading migration history...</div>
+          <div className="text-subtle">{t('history.loading')}</div>
         </div>
       ) : isError ? (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-8 text-center text-danger">
-          Failed to load migration history.{' '}
-          {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+          {t('history.loadFailed')}{' '}
+          {error instanceof Error ? error.message : t('history.unexpectedError')}
         </div>
       ) : total === 0 ? (
         <EmptyState />

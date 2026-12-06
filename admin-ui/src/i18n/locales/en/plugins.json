@@ -1,1 +1,13 @@
-{}
+{
+  "title": "Plugins",
+  "subtitle": "Manage installed plugins across all realms.",
+  "loading": "Loading plugins...",
+  "loadFailed": "Failed to load plugins.",
+  "operationFailed": "Operation failed.",
+  "empty": "No plugins installed.",
+  "card.by": "by {{author}}",
+  "card.homepage": "Homepage",
+  "card.toggle": "Enable {{name}}",
+  "delete.title": "Delete Plugin",
+  "delete.message": "Are you sure you want to uninstall \"{{name}}\"? This action cannot be undone."
+}

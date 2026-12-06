@@ -11,6 +11,7 @@ import {
   type ProviderOption,
 } from '../ui';
 import { usePermissions } from '../../hooks/usePermissions';
+import { useT, type Translator } from '../../i18n';
 
 type EmailProviderFormProps = {
   realm: Realm;
@@ -122,45 +123,47 @@ function StampIcon({ className }: { className?: string }) {
   );
 }
 
-const PROVIDERS: ProviderOption<EmailProviderType>[] = [
+function providerOptions(t: Translator<'email'>['t']): ProviderOption<EmailProviderType>[] {
+  return [
   {
     value: 'none',
-    label: 'Disabled',
-    description: 'Email delivery is turned off for this realm.',
+    label: t('provider.none'),
+    description: t('provider.noneDescription'),
     icon: <Icons.Ban className="h-5 w-5" />,
   },
   {
     value: 'smtp',
     label: 'SMTP',
-    description: 'Connect your own mail server or relay.',
+    description: t('provider.smtpDescription'),
     icon: <ServerIcon className="h-5 w-5" />,
   },
   {
     value: 'resend',
     label: 'Resend',
-    description: 'Modern email API built for developers.',
-    badge: 'Popular',
+    description: t('provider.resendDescription'),
+    badge: t('provider.popular'),
     icon: <Icons.Zap className="h-5 w-5" />,
   },
   {
     value: 'sendgrid',
     label: 'SendGrid',
-    description: 'Reliable transactional email platform.',
+    description: t('provider.sendgridDescription'),
     icon: <GridIcon className="h-5 w-5" />,
   },
   {
     value: 'mailgun',
     label: 'Mailgun',
-    description: 'Powerful API with US & EU regions.',
+    description: t('provider.mailgunDescription'),
     icon: <SendIcon className="h-5 w-5" />,
   },
   {
     value: 'postmark',
     label: 'Postmark',
-    description: 'Fast, reliable transactional email.',
+    description: t('provider.postmarkDescription'),
     icon: <StampIcon className="h-5 w-5" />,
   },
-];
+  ];
+}
 
 // ── Field helpers ──────────────────────────────────────────────────────────
 
@@ -194,19 +197,21 @@ function SmtpFields({
   form: EmailFormState;
   setForm: React.Dispatch<React.SetStateAction<EmailFormState>>;
 }) {
+  const { t } = useT('email');
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-4">
-        <Field label="SMTP Host" hint="e.g. smtp.gmail.com">
+        <Field label={t('smtp.host')} hint={t('smtp.hostHint')}>
           <input
             type="text"
             value={form.smtpHost}
             onChange={(e) => setForm((f) => ({ ...f, smtpHost: e.target.value }))}
             placeholder="smtp.example.com"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="Port" hint="587 STARTTLS · 465 SSL/TLS · 25 unencrypted">
+        <Field label={t('smtp.port')} hint={t('smtp.portHint')}>
           <input
             type="number"
             min={1}
@@ -218,31 +223,34 @@ function SmtpFields({
         </Field>
       </div>
 
-      <Field label="Sender Address" hint="The 'From' address shown to recipients.">
+      <Field label={t('sender.address')} hint={t('sender.addressHint')}>
         <input
           type="email"
           value={form.smtpFrom}
           onChange={(e) => setForm((f) => ({ ...f, smtpFrom: e.target.value }))}
           placeholder="noreply@example.com"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
 
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Username">
+        <Field label={t('smtp.username')}>
           <input
             type="text"
             value={form.smtpUser}
             onChange={(e) => setForm((f) => ({ ...f, smtpUser: e.target.value }))}
-            placeholder="Optional"
+            placeholder={t('optional')}
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="Password">
+        <Field label={t('smtp.password')}>
           <PasswordInput
             value={form.smtpPassword}
             onChange={(e) => setForm((f) => ({ ...f, smtpPassword: e.target.value }))}
-            placeholder="Optional"
+            placeholder={t('optional')}
+            dir="ltr"
             className={inputClass}
           />
         </Field>
@@ -255,8 +263,8 @@ function SmtpFields({
           onChange={(e) => setForm((f) => ({ ...f, smtpSecure: e.target.checked }))}
           className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
         />
-        <span className="text-sm font-medium text-muted">Use SSL/TLS</span>
-        <span className="text-xs text-subtle">(enable for port 465)</span>
+        <span className="text-sm font-medium text-muted">{t('smtp.secure')}</span>
+        <span className="text-xs text-subtle">{t('smtp.secureHint')}</span>
       </label>
     </div>
   );
@@ -277,6 +285,7 @@ function ApiKeyFromFields({
   onApiKeyChange: (v: string) => void;
   onFromChange: (v: string) => void;
 }) {
+  const { t } = useT('email');
   return (
     <div className="space-y-4">
       <Field label={apiKeyLabel} hint={apiKeyHint}>
@@ -284,15 +293,17 @@ function ApiKeyFromFields({
           value={apiKeyValue}
           onChange={(e) => onApiKeyChange(e.target.value)}
           placeholder="••••••••••••••••"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
-      <Field label="Sender Address" hint="Must be verified with your provider.">
+      <Field label={t('sender.address')} hint={t('sender.verifiedHint')}>
         <input
           type="email"
           value={fromValue}
           onChange={(e) => onFromChange(e.target.value)}
           placeholder="noreply@example.com"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
@@ -307,27 +318,30 @@ function MailgunFields({
   form: EmailFormState;
   setForm: React.Dispatch<React.SetStateAction<EmailFormState>>;
 }) {
+  const { t } = useT('email');
   return (
     <div className="space-y-4">
-      <Field label="API Key" hint="Found in Mailgun › Settings › API Keys.">
+      <Field label={t('apiKey')} hint={t('mailgun.apiKeyHint')}>
         <PasswordInput
           value={form.mailgunApiKey}
           onChange={(e) => setForm((f) => ({ ...f, mailgunApiKey: e.target.value }))}
           placeholder="••••••••••••••••"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
       <div className="grid grid-cols-2 gap-4">
-        <Field label="Domain" hint="e.g. mg.example.com">
+        <Field label={t('mailgun.domain')} hint={t('mailgun.domainHint')}>
           <input
             type="text"
             value={form.mailgunDomain}
             onChange={(e) => setForm((f) => ({ ...f, mailgunDomain: e.target.value }))}
             placeholder="mg.example.com"
+            dir="ltr"
             className={inputClass}
           />
         </Field>
-        <Field label="Region">
+        <Field label={t('mailgun.region')}>
           <select
             value={form.mailgunRegion}
             onChange={(e) =>
@@ -335,17 +349,18 @@ function MailgunFields({
             }
             className={inputClass}
           >
-            <option value="us">US (api.mailgun.net)</option>
-            <option value="eu">EU (api.eu.mailgun.net)</option>
+            <option value="us">{t('mailgun.regionUs', { host: 'api.mailgun.net' })}</option>
+            <option value="eu">{t('mailgun.regionEu', { host: 'api.eu.mailgun.net' })}</option>
           </select>
         </Field>
       </div>
-      <Field label="Sender Address" hint="Must match a verified domain in Mailgun.">
+      <Field label={t('sender.address')} hint={t('mailgun.senderHint')}>
         <input
           type="email"
           value={form.mailgunFrom}
           onChange={(e) => setForm((f) => ({ ...f, mailgunFrom: e.target.value }))}
           placeholder="noreply@mg.example.com"
+          dir="ltr"
           className={inputClass}
         />
       </Field>
@@ -360,14 +375,15 @@ function ProviderFields({
   form: EmailFormState;
   setForm: React.Dispatch<React.SetStateAction<EmailFormState>>;
 }) {
+  const { t } = useT('email');
   switch (form.emailProvider) {
     case 'smtp':
       return <SmtpFields form={form} setForm={setForm} />;
     case 'resend':
       return (
         <ApiKeyFromFields
-          apiKeyLabel="API Key"
-          apiKeyHint="Found in Resend › API Keys. Needs 'Send Email' permission."
+          apiKeyLabel={t('apiKey')}
+          apiKeyHint={t('resend.apiKeyHint')}
           apiKeyValue={form.resendApiKey}
           fromValue={form.resendFrom}
           onApiKeyChange={(v) => setForm((f) => ({ ...f, resendApiKey: v }))}
@@ -377,8 +393,8 @@ function ProviderFields({
     case 'sendgrid':
       return (
         <ApiKeyFromFields
-          apiKeyLabel="API Key"
-          apiKeyHint="Found in SendGrid › Settings › API Keys. Needs 'Mail Send' scope."
+          apiKeyLabel={t('apiKey')}
+          apiKeyHint={t('sendgrid.apiKeyHint')}
           apiKeyValue={form.sendgridApiKey}
           fromValue={form.sendgridFrom}
           onApiKeyChange={(v) => setForm((f) => ({ ...f, sendgridApiKey: v }))}
@@ -390,8 +406,8 @@ function ProviderFields({
     case 'postmark':
       return (
         <ApiKeyFromFields
-          apiKeyLabel="Server Token"
-          apiKeyHint="Found in Postmark › Server › API Tokens."
+          apiKeyLabel={t('postmark.serverToken')}
+          apiKeyHint={t('postmark.serverTokenHint')}
           apiKeyValue={form.postmarkServerToken}
           fromValue={form.postmarkFrom}
           onApiKeyChange={(v) => setForm((f) => ({ ...f, postmarkServerToken: v }))}
@@ -406,6 +422,7 @@ function ProviderFields({
 // ── Main component ─────────────────────────────────────────────────────────
 
 export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
+  const { t } = useT('email');
   const { canManageServer, canWriteRealm } = usePermissions();
   const canWrite = canWriteRealm(realm.name);
   const queryClient = useQueryClient();
@@ -449,7 +466,8 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
     updateMutation.mutate();
   }
 
-  const activeProvider = PROVIDERS.find((p) => p.value === form.emailProvider);
+  const providers = providerOptions(t);
+  const activeProvider = providers.find((p) => p.value === form.emailProvider);
   const hasConfig = form.emailProvider !== 'none';
 
   return (
@@ -457,15 +475,13 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
       {/* Provider selector */}
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div>
-          <h2 className="text-lg font-semibold text-fg">Email Provider</h2>
-          <p className="mt-1 text-sm text-subtle">
-            Choose how Idenplane delivers email for this realm — password resets, verification links, and notifications.
-          </p>
+          <h2 className="text-lg font-semibold text-fg">{t('provider.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('provider.subtitle')}</p>
         </div>
 
         {/* Provider grid */}
         <ProviderSelectorGrid
-          options={PROVIDERS}
+          options={providers}
           value={form.emailProvider}
           onChange={(v) => setForm((f) => ({ ...f, emailProvider: v }))}
         />
@@ -474,7 +490,7 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
         {hasConfig && (
           <div className="rounded-lg border border-line bg-sunken p-5">
             <p className="mb-4 text-xs font-semibold uppercase tracking-wide text-subtle">
-              {activeProvider?.label} Configuration
+              {t('provider.configuration', { provider: activeProvider?.label ?? '' })}
             </p>
             <ProviderFields form={form} setForm={setForm} />
           </div>
@@ -483,12 +499,12 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
         {/* Status banner */}
         <MutationStatusBanner
           mutation={updateMutation}
-          successMessage="Email settings saved successfully."
-          errorFallback="Failed to save email settings."
+          successMessage={t('saved')}
+          errorFallback={t('saveFailed')}
         />
 
         {!canManageServer && (
-          <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+          <p className="text-xs text-subtle">{t('readOnly')}</p>
         )}
         <div className="flex justify-end border-t border-line pt-4">
           <button
@@ -496,7 +512,7 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
             disabled={!canManageServer || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving…' : 'Save Changes'}
+            {updateMutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
@@ -504,18 +520,17 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
       {/* Test email */}
       {hasConfig && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h3 className="text-sm font-semibold text-fg">Send a Test Email</h3>
-          <p className="mt-1 text-xs text-subtle">
-            Save your settings above first, then send a test to verify delivery.
-          </p>
+          <h3 className="text-sm font-semibold text-fg">{t('testEmail.title')}</h3>
+          <p className="mt-1 text-xs text-subtle">{t('testEmail.subtitle')}</p>
           <div className="mt-4 flex items-end gap-3">
             <div className="flex-1">
-              <label className="mb-1.5 block text-sm font-medium text-muted">Recipient</label>
+              <label className="mb-1.5 block text-sm font-medium text-muted">{t('testEmail.recipient')}</label>
               <input
                 type="email"
                 value={testEmailTo}
                 onChange={(e) => setTestEmailTo(e.target.value)}
                 placeholder="you@example.com"
+                dir="ltr"
                 className={inputClass}
               />
             </div>
@@ -525,17 +540,17 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
               disabled={!canWrite || testMutation.isPending || !testEmailTo}
               className="rounded-md bg-gray-800 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:opacity-50"
             >
-              {testMutation.isPending ? 'Sending…' : 'Send Test'}
+              {testMutation.isPending ? t('testEmail.sending') : t('testEmail.send')}
             </button>
           </div>
           {testMutation.isSuccess && (
             <p role="status" className="mt-3 text-sm text-success-fg">
-              ✓ Test email sent successfully!
+              ✓ {t('testEmail.sent')}
             </p>
           )}
           {testMutation.isError && (
             <p role="alert" className="mt-3 text-sm text-danger-fg">
-              {getErrorMessage(testMutation.error, 'Failed to send test email. Check your settings.')}
+              {getErrorMessage(testMutation.error, t('testEmail.failed'))}
             </p>
           )}
         </div>
@@ -544,10 +559,8 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
       {/* Test connection */}
       {hasConfig && (
         <div className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h3 className="text-sm font-semibold text-fg">Test Connection</h3>
-          <p className="mt-1 text-xs text-subtle">
-            Verify that the saved email provider settings can connect and send. A test message goes to the realm's own sender address.
-          </p>
+          <h3 className="text-sm font-semibold text-fg">{t('testConnection.title')}</h3>
+          <p className="mt-1 text-xs text-subtle">{t('testConnection.subtitle')}</p>
           <div className="mt-4">
             <button
               type="button"
@@ -555,17 +568,17 @@ export default function EmailProviderForm({ realm }: EmailProviderFormProps) {
               disabled={!canWrite || smtpTestMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {smtpTestMutation.isPending ? 'Testing…' : 'Test Connection'}
+              {smtpTestMutation.isPending ? t('testConnection.testing') : t('testConnection.button')}
             </button>
           </div>
           {smtpTestMutation.isSuccess && (
             <p role="status" className="mt-3 text-sm text-success-fg">
-              ✓ Connection successful — email provider is reachable.
+              ✓ {t('testConnection.success')}
             </p>
           )}
           {smtpTestMutation.isError && (
             <p role="alert" className="mt-3 text-sm text-danger-fg">
-              {getErrorMessage(smtpTestMutation.error, 'Connection test failed. Check your provider settings.')}
+              {getErrorMessage(smtpTestMutation.error, t('testConnection.failed'))}
             </p>
           )}
         </div>

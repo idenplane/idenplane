@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router';
 import { runMigration, type MigrationReport, type MigrationSource } from '../../api/migration';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { Icons } from '../../components/ui';
+import { useT } from '../../i18n';
 import ConfirmDialog from '../../components/ConfirmDialog';
 
 function downloadReport(report: MigrationReport, realmName: string) {
@@ -15,32 +16,25 @@ function downloadReport(report: MigrationReport, realmName: string) {
   URL.revokeObjectURL(url);
 }
 
-const SOURCES: { id: MigrationSource; name: string; description: string }[] = [
-  { id: 'keycloak', name: 'Keycloak', description: 'Import from a Keycloak realm export JSON file.' },
-  { id: 'auth0', name: 'Auth0', description: 'Import from an Auth0 Management API export JSON file.' },
-  {
-    id: 'zitadel',
-    name: 'Zitadel',
-    description: 'Import from a hand-assembled Zitadel Management API export (Users/Projects/Roles/Apps/IDPs).',
-  },
-  {
-    id: 'authentik',
-    name: 'Authentik',
-    description: 'Import Authentik REST API responses (users, groups, OAuth2 providers, OAuth sources) in one JSON file.',
-  },
-];
+const SOURCES = [
+  { id: 'keycloak', name: 'Keycloak', description: 'sources.keycloak' },
+  { id: 'auth0', name: 'Auth0', description: 'sources.auth0' },
+  { id: 'zitadel', name: 'Zitadel', description: 'sources.zitadel' },
+  { id: 'authentik', name: 'Authentik', description: 'sources.authentik' },
+] as const satisfies readonly { id: MigrationSource; name: string; description: string }[];
 
 const STEPS = ['source', 'upload', 'preview', 'done'] as const;
 type Step = (typeof STEPS)[number];
 
-const STEP_LABELS: Record<Step, string> = {
-  source: 'Select Source',
-  upload: 'Upload Export',
-  preview: 'Preview & Confirm',
-  done: 'Summary',
-};
+const STEP_LABELS = {
+  source: 'steps.source',
+  upload: 'steps.upload',
+  preview: 'steps.preview',
+  done: 'steps.done',
+} as const satisfies Record<Step, string>;
 
 function MigrationReportSummary({ report }: { report: MigrationReport }) {
+  const { t } = useT('migration');
   const entities = Object.entries(report.summary).filter(
     ([, stats]) => stats.created > 0 || stats.skipped > 0 || stats.failed > 0,
   );
@@ -49,15 +43,19 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
     <div className="space-y-4">
       <div className="grid grid-cols-3 gap-3">
         {entities.length === 0 && (
-          <p className="col-span-3 text-sm text-subtle">Nothing to import from this file.</p>
+          <p className="col-span-3 text-sm text-subtle">{t('summary.nothing')}</p>
         )}
         {entities.map(([entity, stats]) => (
           <div key={entity} className="rounded-md border border-line bg-sunken p-3">
             <p className="text-xs font-medium uppercase tracking-wide text-subtle">{entity}</p>
             <p className="mt-1 text-sm">
-              <span className="text-success-fg">{stats.created} created</span>
-              {stats.skipped > 0 && <span className="text-subtle">, {stats.skipped} skipped</span>}
-              {stats.failed > 0 && <span className="text-danger-fg">, {stats.failed} failed</span>}
+              <span className="text-success-fg">{t('summary.created', { count: stats.created })}</span>
+              {stats.skipped > 0 && (
+                <span className="text-subtle">{t('summary.skipped', { count: stats.skipped })}</span>
+              )}
+              {stats.failed > 0 && (
+                <span className="text-danger-fg">{t('summary.failed', { count: stats.failed })}</span>
+              )}
             </p>
           </div>
         ))}
@@ -65,7 +63,7 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
 
       {report.warnings.length > 0 && (
         <div className="rounded-md border border-warning-soft bg-warning-soft p-3">
-          <p className="text-sm font-medium text-warning-fg">Warnings ({report.warnings.length})</p>
+          <p className="text-sm font-medium text-warning-fg">{t('summary.warnings', { n: report.warnings.length })}</p>
           <ul className="mt-1 list-disc space-y-1 ps-5 text-sm text-warning-fg">
             {report.warnings.map((w, i) => (
               <li key={i}>
@@ -78,7 +76,7 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
 
       {report.errors.length > 0 && (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-3">
-          <p className="text-sm font-medium text-danger-fg">Errors ({report.errors.length})</p>
+          <p className="text-sm font-medium text-danger-fg">{t('summary.errors', { n: report.errors.length })}</p>
           <ul className="mt-1 list-disc space-y-1 ps-5 text-sm text-danger-fg">
             {report.errors.map((e, i) => (
               <li key={i}>
@@ -98,6 +96,7 @@ function MigrationReportSummary({ report }: { report: MigrationReport }) {
 export default function MigrationWizardPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('migration');
 
   const [step, setStep] = useState<Step>('source');
   const [source, setSource] = useState<MigrationSource | null>(null);
@@ -119,7 +118,7 @@ export default function MigrationWizardPage() {
       setFileName(file.name);
       setFileData(parsed);
     } catch {
-      setError('That file is not valid JSON.');
+      setError(t('errors.invalidJson'));
       setFileData(null);
       setFileName('');
     }
@@ -134,7 +133,7 @@ export default function MigrationWizardPage() {
       setDryRunReport(report);
       setStep('preview');
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to preview the import.'));
+      setError(getErrorMessage(err, t('errors.previewFailed')));
     } finally {
       setIsRunning(false);
     }
@@ -149,7 +148,7 @@ export default function MigrationWizardPage() {
       setFinalReport(report);
       setStep('done');
     } catch (err) {
-      setError(getErrorMessage(err, 'Failed to run the import.'));
+      setError(getErrorMessage(err, t('errors.importFailed')));
     } finally {
       setIsRunning(false);
     }
@@ -170,9 +169,9 @@ export default function MigrationWizardPage() {
   return (
     <div className="mx-auto max-w-3xl">
       <div className="mb-6">
-        <h1 className="text-2xl font-bold text-fg">Migration Wizard</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          Import users, clients, roles, and identity providers into <span className="font-medium">{name}</span>
+          {rich('subtitle', { realm: <span className="font-medium">{name}</span> })}
         </p>
       </div>
 
@@ -191,8 +190,8 @@ export default function MigrationWizardPage() {
             >
               {i + 1}
             </span>
-            <span className={i === stepIndex ? 'font-medium text-fg' : 'text-subtle'}>{STEP_LABELS[s]}</span>
-            {i < STEPS.length - 1 && <span className="mx-1 text-subtle">&rarr;</span>}
+            <span className={i === stepIndex ? 'font-medium text-fg' : 'text-subtle'}>{t(STEP_LABELS[s])}</span>
+            {i < STEPS.length - 1 && <span className="mx-1 text-subtle">{t('steps.arrow')}</span>}
           </li>
         ))}
       </ol>
@@ -202,7 +201,7 @@ export default function MigrationWizardPage() {
 
         {step === 'source' && (
           <div>
-            <h2 className="mb-3 text-lg font-semibold text-fg">Where are you migrating from?</h2>
+            <h2 className="mb-3 text-lg font-semibold text-fg">{t('source.title')}</h2>
             <div className="space-y-2">
               {SOURCES.map((s) => (
                 <button
@@ -216,7 +215,7 @@ export default function MigrationWizardPage() {
                   }`}
                 >
                   <p className="font-medium text-fg">{s.name}</p>
-                  <p className="mt-0.5 text-sm text-subtle">{s.description}</p>
+                  <p className="mt-0.5 text-sm text-subtle">{t(s.description)}</p>
                 </button>
               ))}
             </div>
@@ -227,7 +226,7 @@ export default function MigrationWizardPage() {
                 onClick={() => setStep('upload')}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                Next
+                {t('common:actions.next')}
               </button>
             </div>
           </div>
@@ -236,7 +235,7 @@ export default function MigrationWizardPage() {
         {step === 'upload' && (
           <div>
             <h2 className="mb-3 text-lg font-semibold text-fg">
-              Upload your {SOURCES.find((s) => s.id === source)?.name} export
+              {t('upload.title', { source: SOURCES.find((s) => s.id === source)?.name ?? '' })}
             </h2>
             <input
               type="file"
@@ -247,7 +246,7 @@ export default function MigrationWizardPage() {
             {fileName && (
               <p className="mt-2 text-sm text-success-fg">
                 <Icons.CheckCircle className="me-1 inline h-4 w-4" />
-                {fileName} loaded
+                {t('upload.loaded', { file: fileName })}
               </p>
             )}
             <div className="mt-6 flex justify-between">
@@ -256,7 +255,7 @@ export default function MigrationWizardPage() {
                 onClick={() => setStep('source')}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
-                Back
+                {t('common:actions.back')}
               </button>
               <button
                 type="button"
@@ -264,7 +263,7 @@ export default function MigrationWizardPage() {
                 onClick={handlePreview}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                {isRunning ? 'Previewing...' : 'Preview Import (Dry Run)'}
+                {isRunning ? t('upload.previewing') : t('upload.preview')}
               </button>
             </div>
           </div>
@@ -272,7 +271,7 @@ export default function MigrationWizardPage() {
 
         {step === 'preview' && dryRunReport && (
           <div>
-            <h2 className="mb-3 text-lg font-semibold text-fg">Preview — nothing has been imported yet</h2>
+            <h2 className="mb-3 text-lg font-semibold text-fg">{t('preview.title')}</h2>
             <MigrationReportSummary report={dryRunReport} />
             <div className="mt-6 flex justify-between">
               <button
@@ -280,7 +279,7 @@ export default function MigrationWizardPage() {
                 onClick={() => setStep('upload')}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
-                Back
+                {t('common:actions.back')}
               </button>
               <button
                 type="button"
@@ -288,7 +287,7 @@ export default function MigrationWizardPage() {
                 onClick={() => setShowRunConfirm(true)}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                {isRunning ? 'Importing...' : 'Run Import'}
+                {isRunning ? t('preview.importing') : t('preview.run')}
               </button>
             </div>
           </div>
@@ -296,7 +295,7 @@ export default function MigrationWizardPage() {
 
         {step === 'done' && finalReport && (
           <div>
-            <h2 className="mb-3 text-lg font-semibold text-fg">Import complete</h2>
+            <h2 className="mb-3 text-lg font-semibold text-fg">{t('done.title')}</h2>
             <MigrationReportSummary report={finalReport} />
             <div className="mt-6 flex items-center justify-between">
               <button
@@ -304,7 +303,7 @@ export default function MigrationWizardPage() {
                 onClick={startOver}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
-                Import Another File
+                {t('done.another')}
               </button>
               <div className="flex items-center gap-3">
                 <button
@@ -312,14 +311,14 @@ export default function MigrationWizardPage() {
                   onClick={() => downloadReport(finalReport, name!)}
                   className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
                 >
-                  Download Report
+                  {t('done.download')}
                 </button>
                 <button
                   type="button"
                   onClick={() => navigate(`/console/realms/${name}/users`)}
                   className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
                 >
-                  View Users
+                  {t('done.viewUsers')}
                 </button>
               </div>
             </div>
@@ -329,9 +328,9 @@ export default function MigrationWizardPage() {
 
       <ConfirmDialog
         isOpen={showRunConfirm}
-        title="Run this import for real?"
-        message="This will create the users, clients, roles, and identity providers shown in the preview above. This cannot be undone from here — you would need to remove them individually afterward."
-        confirmText={isRunning ? 'Importing...' : 'Yes, Run Import'}
+        title={t('confirm.title')}
+        message={t('confirm.message')}
+        confirmText={isRunning ? t('preview.importing') : t('confirm.yes')}
         confirmDisabled={isRunning}
         onConfirm={() => {
           setShowRunConfirm(false);
