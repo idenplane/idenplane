@@ -340,6 +340,9 @@ jobs:
       DEMO_MODE: 'true'
       ADMIN_USER: admin
       ADMIN_PASSWORD: e2e-test-admin-password
+      # Every spec signs in once; the default per-IP admin sign-in limit (5 a
+      # minute, src/rate-limit/rate-limit.service.ts) would refuse the sixth.
+      ADMIN_IP_RL_PER_MINUTE: '60'
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
