@@ -15,6 +15,13 @@ import {
   requestedOrganizations,
   type OrganizationClaimSource,
 } from './organization-scope.js';
+import type { GroupClaimSource } from './group-membership-claim.js';
+
+/**
+ * How many parents a group path follows, at most: a deeper tree (or a
+ * cycle, which the admin API does not let anyone make) stops there.
+ */
+const MAX_GROUP_DEPTH = 32;
 
 /**
  * The client scopes a client may be granted, by name: its default scopes
@@ -234,6 +241,60 @@ export class ScopesService {
   }
 
   /**
+   * The groups the user is a direct member of in the realm, for the groups
+   * claim: each with its name and its path from the top group
+   * (`/parent/child`). Parent groups are read level by level, one query
+   * per level. Empty (the claim is left out) when the user is in no group,
+   * or when they cannot be loaded (logged).
+   */
+  async groupsForClaim(
+    realmId: string,
+    userId: string,
+  ): Promise<GroupClaimSource[]> {
+    try {
+      const memberships = await this.prisma.userGroup.findMany({
+        where: { userId, group: { realmId } },
+        select: {
+          group: { select: { id: true, name: true, parentId: true } },
+        },
+      });
+      const groups = new Map<
+        string,
+        { name: string; parentId: string | null }
+      >();
+      for (const { group } of memberships) groups.set(group.id, group);
+
+      let missing = parentsToLoad(groups, [...groups.keys()]);
+      for (let depth = 0; missing.length > 0; depth++) {
+        if (depth >= MAX_GROUP_DEPTH) break;
+        const parents = await this.prisma.group.findMany({
+          where: { id: { in: missing }, realmId },
+          select: { id: true, name: true, parentId: true },
+        });
+        for (const parent of parents) groups.set(parent.id, parent);
+        missing = parentsToLoad(
+          groups,
+          parents.map((p) => p.id),
+        );
+      }
+
+      return memberships
+        .map(({ group }) => ({
+          name: group.name,
+          path: groupPath(groups, group.id),
+        }))
+        .sort((a, b) => a.path.localeCompare(b.path));
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the groups of a user in realm ${realmId}; ` +
+          `the groups claim is left out ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+      return [];
+    }
+  }
+
+  /**
    * The user's organizations the `organization` claim shows for `scopes`:
    * enabled ones, in the realm, narrowed to `organization:<alias>` when
    * asked for. Empty (the claim is left out) when the user is a member of
@@ -275,4 +336,39 @@ export class ScopesService {
       return [];
     }
   }
+}
+
+/** The parents of `ids` that are not in `groups` yet. */
+function parentsToLoad(
+  groups: Map<string, { parentId: string | null }>,
+  ids: string[],
+): string[] {
+  const missing = new Set<string>();
+  for (const id of ids) {
+    const parentId = groups.get(id)?.parentId;
+    if (parentId && !groups.has(parentId)) missing.add(parentId);
+  }
+  return [...missing];
+}
+
+/**
+ * `/top/.../name` for the group `id`, following the parents in `groups`.
+ * A parent that is not there (deeper than {@link MAX_GROUP_DEPTH}, or
+ * deleted meanwhile) ends the path; a cycle is followed only once.
+ */
+function groupPath(
+  groups: Map<string, { name: string; parentId: string | null }>,
+  id: string,
+): string {
+  const names: string[] = [];
+  const seen = new Set<string>();
+  let next: string | null = id;
+  while (next && !seen.has(next) && names.length <= MAX_GROUP_DEPTH) {
+    const group = groups.get(next);
+    if (!group) break;
+    seen.add(next);
+    names.unshift(group.name);
+    next = group.parentId;
+  }
+  return `/${names.join('/')}`;
 }

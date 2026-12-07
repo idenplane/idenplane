@@ -303,5 +303,6 @@
   "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials",
   "redirectUris.fragment": "يحتوي «{{uri}}» على جزء (#)، ولا يجوز أن يحتوي عنوان إعادة التوجيه عليه.",
   "redirectUris.wildcardChar": "يحتوي «{{uri}}» على «*». أحرف البدل غير مدعومة؛ أدخل العنوان كما هو تمامًا.",
-  "redirectUris.wildcard": "«{{uri}}» عنوان بحرف البدل. منذ الإصدار 0.11.0 يجب أن تتطابق عناوين إعادة التوجيه تمامًا: أدخل كل عنوان استدعاء كما هو."
+  "redirectUris.wildcard": "«{{uri}}» عنوان بحرف البدل. منذ الإصدار 0.11.0 يجب أن تتطابق عناوين إعادة التوجيه تمامًا: أدخل كل عنوان استدعاء كما هو.",
+  "passwordGrant.removal": "نوع المنح {{grant}} متقادم وسيُزال في Idenplane 1.0. انقل هذا العميل إلى رمز التفويض مع PKCE، أو رمز الجهاز، أو بيانات اعتماد العميل."
 }

@@ -7,6 +7,12 @@ import {
   organizationClaimValue,
   type OrganizationClaimSource,
 } from './organization-scope.js';
+import {
+  GROUP_MEMBERSHIP_MAPPER_TYPE,
+  groupsClaimName,
+  groupsClaimValue,
+  type GroupClaimSource,
+} from './group-membership-claim.js';
 
 /**
  * Where a mapper's claims go. Keycloak's per-mapper switches, under its
@@ -14,19 +20,25 @@ import {
  *
  * - `access.token.claim`: the access token;
  * - `id.token.claim`: the ID token;
- * - `userinfo.token.claim`: the UserInfo response.
+ * - `userinfo.token.claim`: the UserInfo response;
+ * - `introspection.token.claim`: the token introspection response. Only the
+ *   group membership mapper adds its claim there; introspection otherwise
+ *   reports a fixed set of the access token's claims. As in Keycloak, a
+ *   mapper without the switch goes there.
  */
-export type MapperTarget = 'access' | 'id' | 'userinfo';
+export type MapperTarget = 'access' | 'id' | 'userinfo' | 'introspection';
 
 export const MAPPER_TARGET_CONFIG_KEYS = {
   access: 'access.token.claim',
   id: 'id.token.claim',
   userinfo: 'userinfo.token.claim',
+  introspection: 'introspection.token.claim',
 } as const satisfies Record<MapperTarget, string>;
 
 /**
  * What a mapper created through the admin API gets for a switch it leaves
- * out: all three on, as the Keycloak admin console creates a mapper.
+ * out: all three on, as the Keycloak admin console creates a mapper. A
+ * missing `introspection.token.claim` reads as on (see {@link mapperAppliesTo}).
  */
 export const DEFAULT_MAPPER_TARGETS: Readonly<Record<string, string>> = {
   [MAPPER_TARGET_CONFIG_KEYS.access]: 'true',
@@ -44,7 +56,8 @@ function flag(value: unknown): boolean | undefined {
 /**
  * Whether a mapper's claims go to `target`. A stored mapper without a
  * switch keeps what every mapper did before 0.18.0: the access token only.
- * As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`.
+ * As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`,
+ * and a missing `introspection.token.claim` is on.
  */
 export function mapperAppliesTo(
   mapper: Pick<ProtocolMapper, 'config'>,
@@ -55,6 +68,8 @@ export function mapperAppliesTo(
   switch (target) {
     case 'access':
       return flag(config[MAPPER_TARGET_CONFIG_KEYS.access]) ?? true;
+    case 'introspection':
+      return flag(config[MAPPER_TARGET_CONFIG_KEYS.introspection]) ?? true;
     case 'id':
       return id;
     case 'userinfo':
@@ -154,6 +169,12 @@ export interface MapperContext {
    * when an organization mapper runs (see {@link hasOrganizationMapper}).
    */
   organizations?: OrganizationClaimSource[];
+  /**
+   * The groups the user is a direct member of, for the groups claim,
+   * loaded only when a group membership mapper runs (see
+   * {@link hasGroupMembershipMapper}).
+   */
+  groups?: GroupClaimSource[];
 }
 
 /** Whether any of `mappers` writes the `organization` claim. */
@@ -161,6 +182,13 @@ export function hasOrganizationMapper(
   mappers: Pick<ProtocolMapper, 'mapperType'>[],
 ): boolean {
   return mappers.some((m) => m.mapperType === ORGANIZATION_MAPPER_TYPE);
+}
+
+/** Whether any of `mappers` writes a groups claim. */
+export function hasGroupMembershipMapper(
+  mappers: Pick<ProtocolMapper, 'mapperType'>[],
+): boolean {
+  return mappers.some((m) => m.mapperType === GROUP_MEMBERSHIP_MAPPER_TYPE);
 }
 
 @Injectable()
@@ -226,6 +254,9 @@ export class ProtocolMapperExecutor {
         break;
       case ORGANIZATION_MAPPER_TYPE:
         this.executeOrganizationMembershipMapper(config, context, payload);
+        break;
+      case GROUP_MEMBERSHIP_MAPPER_TYPE:
+        this.executeGroupMembershipMapper(config, context, payload);
         break;
       default:
         break;
@@ -311,6 +342,21 @@ export class ProtocolMapperExecutor {
         ? config['claim.name']
         : ORGANIZATION_CLAIM;
     payload[claimName] = value;
+  }
+
+  /**
+   * Keycloak's group membership mapper: the groups in `context.groups`
+   * (direct memberships only, as in Keycloak), by name or, with
+   * `full.path`, by path. Nothing when there are none.
+   */
+  private executeGroupMembershipMapper(
+    config: Record<string, unknown>,
+    context: MapperContext,
+    payload: Record<string, unknown>,
+  ): void {
+    const value = groupsClaimValue(context.groups ?? [], config);
+    if (value === undefined) return;
+    payload[groupsClaimName(config)] = value;
   }
 
   private executeFullNameMapper(

@@ -28,6 +28,7 @@ import {
   accessTokenAudiences,
   ProtocolMapperExecutor,
   withoutReservedClaims,
+  hasGroupMembershipMapper,
   hasOrganizationMapper,
   type MapperContext,
 } from '../scopes/protocol-mapper.executor.js';
@@ -2427,6 +2428,13 @@ export class AuthService {
               user.id,
               effectiveScopes,
             ),
+          }
+        : {}),
+      // The groups claim's source, likewise: only when a granted scope has
+      // a group membership mapper.
+      ...(hasGroupMembershipMapper(mappers)
+        ? {
+            groups: await this.scopesService.groupsForClaim(realm.id, user.id),
           }
         : {}),
     };

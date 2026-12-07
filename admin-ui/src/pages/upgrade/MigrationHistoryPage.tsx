@@ -5,6 +5,7 @@ import { getUpgradeAudit, type UpgradeAuditEntry } from '../../api/upgrade';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
 import { useUpgradeStatusLabel } from './statusLabels';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 // ─── Status Badge ─────────────────────────────────────────────────────────────
 
@@ -356,7 +357,7 @@ export default function MigrationHistoryPage() {
       ) : isError ? (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-8 text-center text-danger">
           {t('history.loadFailed')}{' '}
-          {error instanceof Error ? error.message : t('history.unexpectedError')}
+          {getErrorMessage(error, t('history.unexpectedError'))}
         </div>
       ) : total === 0 ? (
         <EmptyState />

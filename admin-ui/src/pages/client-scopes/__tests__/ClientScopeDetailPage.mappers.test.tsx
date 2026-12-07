@@ -126,6 +126,47 @@ describe('ClientScopeDetailPage protocol mapper token claims', () => {
     });
   });
 
+  it('offers the group membership mapper, starting it with the groups claim and full paths', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('legacy claim');
+
+    expect(screen.queryByText(/direct memberships only/i)).not.toBeInTheDocument();
+    await user.type(mapperNameInput(), 'groups');
+    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-group-membership-mapper');
+    expect(screen.getByText(/direct memberships only/i)).toBeInTheDocument();
+    expect(JSON.parse((screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement).value)).toEqual({
+      'claim.name': 'groups',
+      'full.path': 'true',
+    });
+    await user.click(screen.getByRole('button', { name: /^add mapper$/i }));
+
+    await waitFor(() => expect(posted).not.toBeNull());
+    expect(posted).toEqual({
+      name: 'groups',
+      mapperType: 'oidc-group-membership-mapper',
+      config: {
+        'claim.name': 'groups',
+        'full.path': 'true',
+        'access.token.claim': 'true',
+        'id.token.claim': 'true',
+        'userinfo.token.claim': 'true',
+      },
+    });
+  });
+
+  it('keeps a config already typed when the group membership mapper is picked', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('legacy claim');
+
+    const config = screen.getByLabelText(/config \(json/i) as HTMLTextAreaElement;
+    await user.clear(config);
+    await user.type(config, '{{"claim.name":"teams"}');
+    await user.selectOptions(screen.getByLabelText('Mapper Type'), 'oidc-group-membership-mapper');
+    expect(JSON.parse(config.value)).toEqual({ 'claim.name': 'teams' });
+  });
+
   it('refuses config JSON that is not an object', async () => {
     const user = userEvent.setup();
     renderPage();

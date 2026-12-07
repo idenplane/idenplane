@@ -198,6 +198,7 @@ export class IdenplaneClient {
       refreshBuffer: this.config.refreshBuffer,
       autoRefresh: this.config.autoRefresh,
       tokenFetch: (url, init) => this.tokenFetch(url, init),
+      codeBindingThumbprint: async () => (await this.dpop?.codeBindingThumbprint()) ?? null,
     });
 
     // Wire up callback-style config options to the event system

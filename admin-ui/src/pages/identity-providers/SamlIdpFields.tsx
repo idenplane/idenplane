@@ -4,6 +4,7 @@ import { readSamlMetadata } from '../../api/identityProviders';
 import type { SamlSpEndpoints } from '../../types';
 import { useT } from '../../i18n';
 import { NAMEID_FORMATS, applyMetadata, type SamlForm } from './samlForm';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 const INPUT =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -147,7 +148,7 @@ export default function SamlIdpFields({
         )}
         {importMutation.isError && (
           <p role="alert" className="text-xs text-danger-fg">
-            {(importMutation.error as Error)?.message || t('saml.import.failed')}
+            {getErrorMessage(importMutation.error, t('saml.import.failed'))}
           </p>
         )}
       </div>

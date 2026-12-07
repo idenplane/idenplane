@@ -4,6 +4,7 @@ import { getWebhooks } from '../../api/webhooks';
 import { CanWrite } from '../../components/PermissionGate';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function WebhookListPage() {
   const { name } = useParams<{ name: string }>();
@@ -32,7 +33,7 @@ export default function WebhookListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: error.message })}
+          {t('list.loadFailed', { message: getErrorMessage(error) })}
         </div>
       )}
 

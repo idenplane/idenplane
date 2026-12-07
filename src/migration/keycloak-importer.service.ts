@@ -15,6 +15,7 @@ import type {
   KeycloakRole,
 } from './keycloak-types.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
+import { GROUP_MEMBERSHIP_MAPPER_TYPE } from '../scopes/group-membership-claim.js';
 import { keycloakPassword } from './password-import.js';
 import type { Prisma } from '@prisma/client';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
@@ -842,6 +843,15 @@ export class KeycloakImporterService {
           report.summary.scopes.skipped++;
           continue;
         }
+        // Its group membership mappers (the groups claim), type and config
+        // as Keycloak has them: the server reads the config's switches and
+        // `claim.name` / `full.path` as Keycloak does. Other mapper types
+        // are not imported.
+        const groupMappers = (scope.protocolMappers ?? []).filter(
+          (m) =>
+            m.protocolMapper === GROUP_MEMBERSHIP_MAPPER_TYPE &&
+            (m.protocol ?? 'openid-connect') === 'openid-connect',
+        );
         if (!dryRun) {
           await db.clientScope.create({
             data: {
@@ -849,6 +859,18 @@ export class KeycloakImporterService {
               name: scope.name,
               description: scope.description,
               protocol: scope.protocol ?? 'openid-connect',
+              ...(groupMappers.length > 0
+                ? {
+                    protocolMappers: {
+                      create: groupMappers.map((m) => ({
+                        name: m.name,
+                        protocol: 'openid-connect',
+                        mapperType: GROUP_MEMBERSHIP_MAPPER_TYPE,
+                        config: { ...(m.config ?? {}) },
+                      })),
+                    },
+                  }
+                : {}),
             },
           });
         }

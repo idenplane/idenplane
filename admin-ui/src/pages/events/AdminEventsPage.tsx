@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { getAdminEvents, verifyAdminEvents, type AdminEventChainVerification } from '../../api/events'
 import { Alert, Ltr } from '../../components/ui'
 import { useFormat, useT } from '../../i18n'
+import { getErrorMessage } from '../../utils/getErrorMessage'
 
 const OPERATION_TYPES = ['CREATE', 'UPDATE', 'DELETE'] as const
 const RESOURCE_TYPES = ['USER', 'CLIENT', 'CLIENT_INITIAL_ACCESS', 'REALM', 'ROLE', 'GROUP', 'SCOPE', 'IDP'] as const
@@ -98,7 +99,7 @@ export default function AdminEventsPage() {
       {verify.isError && (
         <Alert variant="danger">
           {t('admin.verifyFailed', {
-            message: verify.error instanceof Error ? verify.error.message : t('admin.requestFailed'),
+            message: getErrorMessage(verify.error, t('admin.requestFailed')),
           })}
         </Alert>
       )}
@@ -161,7 +162,7 @@ export default function AdminEventsPage() {
       ) : isError ? (
         <div className="rounded-md border border-danger-soft bg-danger-soft p-8 text-center text-danger">
           {t('admin.loadFailed')}{' '}
-          {error instanceof Error ? error.message : t('unexpectedError')}
+          {getErrorMessage(error, t('unexpectedError'))}
         </div>
       ) : !events || events.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">

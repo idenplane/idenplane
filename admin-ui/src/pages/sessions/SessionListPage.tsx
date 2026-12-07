@@ -4,6 +4,7 @@ import { getRealmSessions, revokeSession } from '../../api/sessions';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
 import { Ltr } from '../../components/ui';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 function parseUserAgent(ua: string | null): string {
   if (!ua) return '-';
@@ -45,7 +46,7 @@ export default function SessionListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('loadFailed', { message: error.message })}
+          {t('loadFailed', { message: getErrorMessage(error) })}
         </div>
       )}
 
