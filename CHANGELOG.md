@@ -9,13 +9,22 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Changed
-
-- **The password grant's deprecation headers follow RFC 9745.** A password grant at the token endpoint answered `Deprecation: true`, the syntax of the drafts before RFC 9745, and a `Warning: 299` header, which RFC 9111 made obsolete and clients ignore. Its answers, tokens and errors alike, now carry `Deprecation: @1774483200`, a Structured Field Date for 2026-03-26, when 0.2.0 deprecated the grant, and `Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"`, which explains the deprecation and how to move off the grant (authorization code with PKCE, the device grant or client credentials). `Warning` is no longer sent. No removal release is set, so no `Sunset` header is sent. `Deprecation` and `Link` are added to the CORS exposed headers, so a browser client can read them. Other grants are unchanged. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation headers](docs/docs/project/versioning-and-support.md#deprecation-headers).
-
 ### Before you upgrade
 
 - **The password grant's `Deprecation` header is now a date.** A client or monitor that checks for `Deprecation: true` on password-grant responses no longer finds that value: the header is `@1774483200` (RFC 9745). Check that the header is present, or parse it as a Structured Field Date. A client that read `Warning` for the deprecation message gets the `Link` header instead.
+
+### Changed
+
+- **Dependencies updated.** None of these updates closes a published advisory.
+  - **Server:**
+    - `@opentelemetry/instrumentation-express` 0.73.0 → 0.74.1 and `@opentelemetry/instrumentation-pino` 0.71.0 → 0.72.1. They now use the `@opentelemetry/instrumentation` 0.302 that the server depends on, instead of each bringing its own copy of 0.301. Route spans and the trace ids on log lines are unchanged.
+    - `jose` 6.2.18 → 6.2.19.
+    - `nodemailer` 10.6.1 → 10.6.3. A message option that cannot be turned into text is now reported as a failed send instead of stopping the process.
+    - Dev tools: `globals` 17.15.0, `prettier` 3.10.2.
+  - **Admin console:** `axios` 1.21.1 → 1.22.0, which no longer depends on `proxy-from-env`. Dev tools: `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14, `globals` 17.15.0.
+  - **Examples:** the Next.js quickstart uses `next` and `eslint-config-next` 16.5.0, and the vanilla JS quickstart uses `idenplane-sdk` 2.2.0.
+  - **Java SDK build:** `flatten-maven-plugin` 1.10.0 → 1.10.1. The flattened POM it publishes is unchanged.
+- **The password grant's deprecation headers follow RFC 9745.** A password grant at the token endpoint answered `Deprecation: true`, the syntax of the drafts before RFC 9745, and a `Warning: 299` header, which RFC 9111 made obsolete and clients ignore. Its answers, tokens and errors alike, now carry `Deprecation: @1774483200`, a Structured Field Date for 2026-03-26, when 0.2.0 deprecated the grant, and `Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"`, which explains the deprecation and how to move off the grant (authorization code with PKCE, the device grant or client credentials). `Warning` is no longer sent. No removal release is set, so no `Sunset` header is sent. `Deprecation` and `Link` are added to the CORS exposed headers, so a browser client can read them. Other grants are unchanged. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation headers](docs/docs/project/versioning-and-support.md#deprecation-headers).
 
 ## [0.30.0] - 2026-12-07
 
