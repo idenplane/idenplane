@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **The admin console's demo prefill no longer replaces what you typed.** On a demo deployment (`DEMO_MODE=true`) the login page fills in the demo credentials when `/admin/auth/demo-info` answers. When that answer came after the visitor had started typing, it replaced the typed username or password, so a wrong password could sign in as the demo admin. A field the visitor already filled in now keeps its value; only empty fields are prefilled. The Playwright test "rejects an invalid password", which failed now and then for this reason, now waits for the prefill before typing. Normal installs, which answer `{ demo: false }`, are not affected.
+
 ## [0.31.0] - 2026-12-07
 
 A maintenance release. A DPoP proof sent to the PAR endpoint now binds the authorization code, and the JS SDK binds the code to its DPoP key. The password grant's deprecation headers follow RFC 9745 (`Deprecation` is a date, with a `Link` to the docs; `Warning` is gone). Webhook event descriptions are shown in Arabic in the admin console. The December dependency updates are in. No database migration: read _Before you upgrade_.
