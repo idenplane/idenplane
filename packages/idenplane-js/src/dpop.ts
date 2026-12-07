@@ -18,6 +18,12 @@ export const DPOP_NONCE_HEADER = 'DPoP-Nonce';
 
 /** Where the key pair lives between page loads. */
 export interface DpopKeyStore {
+  /**
+   * True when a saved key outlives the page (a login redirect comes back to
+   * a new page that loads it). Only then is the authorization code bound to
+   * the key (`dpop_jkt`).
+   */
+  readonly persistent?: boolean;
   load(): Promise<CryptoKeyPair | null>;
   save(keys: CryptoKeyPair): Promise<void>;
   clear(): Promise<void>;
@@ -46,6 +52,8 @@ export class MemoryDpopKeyStore implements DpopKeyStore {
  * holds a handle the browser can sign with, never the key's bytes.
  */
 export class IndexedDbDpopKeyStore implements DpopKeyStore {
+  readonly persistent = true;
+
   constructor(
     private readonly name: string,
     private readonly dbName = 'idenplane-dpop',
@@ -130,20 +138,30 @@ async function asksForNonce(response: Response): Promise<boolean> {
 export class DpopSigner {
   private keys: Promise<CryptoKeyPair> | null = null;
   private publicJwk: Promise<JsonWebKey> | null = null;
+  /** Whether the current key is kept in a store that outlives the page. */
+  private persisted = false;
   private readonly nonces = new Map<string, string>();
 
   constructor(private readonly store: DpopKeyStore = new MemoryDpopKeyStore()) {}
 
   private getKeys(): Promise<CryptoKeyPair> {
     this.keys ??= (async () => {
+      const persistent = this.store.persistent === true;
       const stored = await this.store.load().catch(() => null);
-      if (stored) return stored;
+      if (stored) {
+        this.persisted = persistent;
+        return stored;
+      }
       const keys = await globalThis.crypto.subtle.generateKey(
         { name: 'ECDSA', namedCurve: 'P-256' },
         false, // the private key can sign, but is never exported
         ['sign', 'verify'],
       );
-      await this.store.save(keys).catch(() => undefined);
+      const saved = await this.store.save(keys).then(
+        () => true,
+        () => false,
+      );
+      this.persisted = persistent && saved;
       return keys;
     })();
     return this.keys;
@@ -164,6 +182,17 @@ export class DpopSigner {
     const canonical = JSON.stringify({ crv, kty, x, y });
     const digest = await globalThis.crypto.subtle.digest('SHA-256', new TextEncoder().encode(canonical));
     return base64url(new Uint8Array(digest));
+  }
+
+  /**
+   * The thumbprint to bind an authorization code to (`dpop_jkt`, RFC 9449
+   * §10), or null when the key does not outlive the page: the login
+   * redirect comes back to a new page, which must find the same key to
+   * redeem a bound code.
+   */
+  async codeBindingThumbprint(): Promise<string | null> {
+    await this.getKeys();
+    return this.persisted ? this.thumbprint() : null;
   }
 
   /** A proof for one request. Pass the access token when calling a resource. */
@@ -215,6 +244,7 @@ export class DpopSigner {
   async reset(): Promise<void> {
     this.keys = null;
     this.publicJwk = null;
+    this.persisted = false;
     this.nonces.clear();
     await this.store.clear().catch(() => undefined);
   }

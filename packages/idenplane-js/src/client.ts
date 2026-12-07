@@ -328,6 +328,10 @@ export class IdenplaneClient {
         this.config.uiLocales ??
         (this.config.useBrowserLocale ? browserLocales() : undefined),
     });
+    // RFC 9449 §10: with DPoP, the code is bound to the key from the start,
+    // when the key outlives this page (the callback page must find it).
+    const dpopJkt = (await this.dpop?.codeBindingThumbprint()) ?? null;
+    if (dpopJkt) params.set('dpop_jkt', dpopJkt);
 
     const parEndpoint = config.pushed_authorization_request_endpoint;
     const usePar =
@@ -339,6 +343,7 @@ export class IdenplaneClient {
         parEndpoint,
         config.authorization_endpoint,
         params,
+        dpopJkt !== null,
       );
       return;
     }
@@ -349,18 +354,25 @@ export class IdenplaneClient {
   /**
    * RFC 9126: pushes the authorization request (this public client
    * authenticates with its client_id alone) and returns the authorization
-   * URL carrying only client_id and the request_uri it got back.
+   * URL carrying only client_id and the request_uri it got back. With
+   * `withDpopProof`, the request carries a DPoP proof of the key too
+   * (RFC 9449 §10.1), and is sent again once if the server asks for a nonce.
    */
   private async pushAuthorizationRequest(
     parEndpoint: string,
     authorizationEndpoint: string,
     params: URLSearchParams,
+    withDpopProof = false,
   ): Promise<string> {
-    const response = await fetch(parEndpoint, {
+    const init: RequestInit = {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: params.toString(),
-    });
+    };
+    const response =
+      withDpopProof && this.dpop
+        ? await this.dpop.fetch(parEndpoint, init)
+        : await fetch(parEndpoint, init);
     const body = (await response.json().catch(() => ({}))) as {
       request_uri?: unknown;
       error?: unknown;
