@@ -412,6 +412,7 @@ const res = await fetch(url, {
 - The key is kept in IndexedDB when `storage` is `sessionStorage` or `localStorage` (the stored refresh token is bound to it), and in memory with the default `memory` storage. `logout()` discards it.
 - When the server asks for a nonce (`use_dpop_nonce`), the request is retried once with the `DPoP-Nonce` it sent.
 - `login()` binds the authorization code to the key from the start ([RFC 9449 §10](https://www.rfc-editor.org/rfc/rfc9449#section-10)): it sends the key's thumbprint as `dpop_jkt`, and a pushed authorization request also carries a `DPoP` proof (§10.1), so a code intercepted on its way back is useless without the key. This needs a key that survives the login redirect: it is done when the key is kept in IndexedDB (`storage: 'sessionStorage'` or `'localStorage'`). With the default `storage: 'memory'`, or when the browser refuses to store the key, the code is left unbound and the tokens are bound at the code exchange, as before.
+- The silent refresh (`refreshStrategy: 'silent'`, a hidden iframe with `prompt=none`) does the same: its code exchange carries a proof, and its authorization request carries `dpop_jkt` when the key is kept in IndexedDB. Up to `idenplane-sdk` 2.2.0 it exchanged the code without a proof and got unbound tokens.
 - UserInfo uses the `DPoP` scheme only for a token that is actually bound (`cnf.jkt`), so `dpop: true` also works against a server that issues Bearer tokens.
 
 ## SSR Compatibility
