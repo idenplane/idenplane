@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **The password grant's deprecation headers follow RFC 9745.** A password grant at the token endpoint answered `Deprecation: true`, the syntax of the drafts before RFC 9745, and a `Warning: 299` header, which RFC 9111 made obsolete and clients ignore. Its answers, tokens and errors alike, now carry `Deprecation: @1774483200`, a Structured Field Date for 2026-03-26, when 0.2.0 deprecated the grant, and `Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"`, which explains the deprecation and how to move off the grant (authorization code with PKCE, the device grant or client credentials). `Warning` is no longer sent. No removal release is set, so no `Sunset` header is sent. `Deprecation` and `Link` are added to the CORS exposed headers, so a browser client can read them. Other grants are unchanged. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation headers](docs/docs/project/versioning-and-support.md#deprecation-headers).
+
+### Before you upgrade
+
+- **The password grant's `Deprecation` header is now a date.** A client or monitor that checks for `Deprecation: true` on password-grant responses no longer finds that value: the header is `@1774483200` (RFC 9745). Check that the header is present, or parse it as a Structured Field Date. A client that read `Warning` for the deprecation message gets the `Link` header instead.
+
 ## [0.30.0] - 2026-12-07
 
 The admin console can be used in Arabic, right to left, as well as English: a language menu in the header and on the login page switches at once, and every page of the console is translated. The admin API stops sending `Deprecation` and `Sunset` headers: `/admin/...` is the admin API until 1.0. Creating a non-human identity no longer offers a Bot type the server does not have. No database migration: read _Before you upgrade_.
