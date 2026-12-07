@@ -76,6 +76,29 @@ describe('webhook event types', () => {
       const extra = [...documented].filter((t) => !types.includes(t));
       expect({ missing, extra }).toEqual({ missing: [], extra: [] });
     });
+
+    it('is described in the admin console, in the same English words', () => {
+      // The console shows each description in its own language, from the
+      // `webhooks` namespace (`event.<type>`); the admin-ui parity test holds
+      // every other language to the English keys. A new event type needs an
+      // entry there, and a changed description the same change there.
+      const locale = JSON.parse(
+        readFileSync(
+          join(process.cwd(), 'admin-ui/src/i18n/locales/en/webhooks.json'),
+          'utf8',
+        ),
+      ) as Record<string, string>;
+      const described = Object.fromEntries(
+        Object.entries(locale)
+          .filter(([key]) => key.startsWith('event.'))
+          .map(([key, text]) => [key.slice('event.'.length), text]),
+      );
+      expect(described).toEqual(
+        Object.fromEntries(
+          WEBHOOK_EVENT_TYPES.map((e) => [e.type, e.description]),
+        ),
+      );
+    });
   });
 
   describe('matching', () => {

@@ -2975,7 +2975,7 @@ paths:
         '201':
           description: '{ request_uri, expires_in }'
         '400':
-          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target or request_not_supported
+          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, request_not_supported, invalid_dpop_proof or use_dpop_nonce
         '401':
           description: invalid_client
       summary: Pushed authorization request endpoint (RFC 9126)
