@@ -9,9 +9,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
-### Before you upgrade
+## [0.31.0] - 2026-12-07
 
-- **The password grant's `Deprecation` header is now a date.** A client or monitor that checks for `Deprecation: true` on password-grant responses no longer finds that value: the header is `@1774483200` (RFC 9745). Check that the header is present, or parse it as a Structured Field Date. A client that read `Warning` for the deprecation message gets the `Link` header instead.
+A maintenance release. A DPoP proof sent to the PAR endpoint now binds the authorization code, and the JS SDK binds the code to its DPoP key. The password grant's deprecation headers follow RFC 9745 (`Deprecation` is a date, with a `Link` to the docs; `Warning` is gone). Webhook event descriptions are shown in Arabic in the admin console. The December dependency updates are in. No database migration: read _Before you upgrade_.
 
 ### Added
 
@@ -31,6 +31,11 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
   - **Java SDK build:** `flatten-maven-plugin` 1.10.0 → 1.10.1. The flattened POM it publishes is unchanged.
 - **The password grant's deprecation headers follow RFC 9745.** A password grant at the token endpoint answered `Deprecation: true`, the syntax of the drafts before RFC 9745, and a `Warning: 299` header, which RFC 9111 made obsolete and clients ignore. Its answers, tokens and errors alike, now carry `Deprecation: @1774483200`, a Structured Field Date for 2026-03-26, when 0.2.0 deprecated the grant, and `Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"`, which explains the deprecation and how to move off the grant (authorization code with PKCE, the device grant or client credentials). `Warning` is no longer sent. No removal release is set, so no `Sunset` header is sent. `Deprecation` and `Link` are added to the CORS exposed headers, so a browser client can read them. Other grants are unchanged. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation headers](docs/docs/project/versioning-and-support.md#deprecation-headers).
 - **Webhook event descriptions are shown in Arabic too.** The webhook form described each event type in English whatever the console language, because the descriptions come from the server's list (`GET /admin/realms/{realm}/webhooks/event-types`). The console now translates them, keyed by event type, in its `webhooks` namespace; in English it shows the same text as the server. The event types themselves (`user.created`) stay as the server names them, and an event type the console does not know yet shows the server's description rather than nothing. A unit test fails when the server's list gains an event type, or changes a description, without the matching console entry. The server and the admin API do not change.
+
+### Before you upgrade
+
+- **No database migration.** 0.31.0 adds no migration; the schema is the one 0.30.0 left.
+- **The password grant's `Deprecation` header is now a date.** A client or monitor that checks for `Deprecation: true` on password-grant responses no longer finds that value: the header is `@1774483200` (RFC 9745). Check that the header is present, or parse it as a Structured Field Date. A client that read `Warning` for the deprecation message gets the `Link` header instead.
 
 ## [0.30.0] - 2026-12-07
 
@@ -1829,7 +1834,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.30.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.31.0...HEAD
+[0.31.0]: https://github.com/idenplane/idenplane/releases/tag/v0.31.0
 [0.30.0]: https://github.com/idenplane/idenplane/releases/tag/v0.30.0
 [0.29.0]: https://github.com/idenplane/idenplane/releases/tag/v0.29.0
 [0.28.0]: https://github.com/idenplane/idenplane/releases/tag/v0.28.0

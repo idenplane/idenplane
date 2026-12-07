@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 0.30.0
+  version: 0.31.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -20947,7 +20947,7 @@ components:
       properties:
         version:
           type: string
-          example: 0.30.0
+          example: 0.31.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'
