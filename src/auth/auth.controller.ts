@@ -36,6 +36,18 @@ import {
   type VerifiedDpopProof,
 } from '../dpop/dpop-proof.js';
 
+/**
+ * RFC 9745 `Deprecation` value for the password grant: a Structured Field
+ * Date (`@` + Unix seconds). The grant was deprecated, following OAuth 2.1,
+ * in 0.2.0, released 2026-03-26 (00:00:00 UTC). No removal release is set,
+ * so no `Sunset` (RFC 8594) is sent.
+ */
+export const PASSWORD_GRANT_DEPRECATION = '@1774483200';
+
+/** RFC 9745 §3: where the deprecation and the migration path are explained. */
+export const PASSWORD_GRANT_DEPRECATION_LINK =
+  '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"';
+
 @ApiTags('Authentication')
 @Controller('realms/:realmName/protocol/openid-connect')
 @UseGuards(RealmGuard)
@@ -77,11 +89,8 @@ export class AuthController {
     res.set('Pragma', 'no-cache');
 
     if (body['grant_type'] === 'password') {
-      res.set('Deprecation', 'true');
-      res.set(
-        'Warning',
-        '299 - "The OAuth 2.0 password grant is deprecated by OAuth 2.1 and will be removed in a future release. Migrate to authorization_code with PKCE."',
-      );
+      res.set('Deprecation', PASSWORD_GRANT_DEPRECATION);
+      res.set('Link', PASSWORD_GRANT_DEPRECATION_LINK);
     }
 
     // RFC 9449 §8: where the realm requires server nonces, every answer

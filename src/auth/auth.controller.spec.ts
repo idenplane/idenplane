@@ -1,7 +1,11 @@
 jest.mock('../crypto/jwk.service.js', () => ({ JwkService: jest.fn() }));
 
 import { HttpException, HttpStatus } from '@nestjs/common';
-import { AuthController } from './auth.controller.js';
+import {
+  AuthController,
+  PASSWORD_GRANT_DEPRECATION,
+  PASSWORD_GRANT_DEPRECATION_LINK,
+} from './auth.controller.js';
 import { OAuthTokenError } from './oauth-token-error.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { loadMtlsConfig } from '../mtls/mtls-config.js';
@@ -369,5 +373,83 @@ describe('AuthController', () => {
       expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
       expect(res.set).toHaveBeenCalledWith('Pragma', 'no-cache');
     });
+  });
+
+  describe('token - password grant deprecation (RFC 9745)', () => {
+    const headers = () =>
+      Object.fromEntries(
+        res.set.mock.calls.map(([name, value]) => [name, value]),
+      ) as Record<string, string>;
+
+    it('sends Deprecation as a Structured Field Date for the 0.2.0 release date', async () => {
+      mockAuthService.handleTokenRequest.mockResolvedValue({
+        access_token: 'tok',
+      });
+
+      await controller.token(
+        realm,
+        { grant_type: 'password' },
+        req as any,
+        res as any,
+      );
+
+      const value = headers()['Deprecation'];
+      expect(value).toMatch(/^@\d+$/);
+      expect(value).toBe(PASSWORD_GRANT_DEPRECATION);
+      expect(new Date(Number(value.slice(1)) * 1000).toISOString()).toBe(
+        '2026-03-26T00:00:00.000Z',
+      );
+    });
+
+    it('links to the docs that explain the deprecation, and sends no Warning or Sunset', async () => {
+      mockAuthService.handleTokenRequest.mockResolvedValue({
+        access_token: 'tok',
+      });
+
+      await controller.token(
+        realm,
+        { grant_type: 'password' },
+        req as any,
+        res as any,
+      );
+
+      expect(headers()['Link']).toBe(
+        '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"',
+      );
+      expect(headers()).not.toHaveProperty('Warning');
+      expect(headers()).not.toHaveProperty('Sunset');
+    });
+
+    it('announces the deprecation on a refused password grant too', async () => {
+      mockAuthService.handleTokenRequest.mockRejectedValue(
+        new OAuthTokenError('invalid_grant', 'Invalid user credentials'),
+      );
+
+      await controller.token(
+        realm,
+        { grant_type: 'password' },
+        req as any,
+        res as any,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(headers()['Deprecation']).toBe(PASSWORD_GRANT_DEPRECATION);
+      expect(headers()['Link']).toBe(PASSWORD_GRANT_DEPRECATION_LINK);
+    });
+
+    it.each(['client_credentials', 'authorization_code', 'refresh_token'])(
+      'sends no Deprecation or Link for the %s grant',
+      async (grant_type) => {
+        mockAuthService.handleTokenRequest.mockResolvedValue({
+          access_token: 'tok',
+        });
+
+        await controller.token(realm, { grant_type }, req as any, res as any);
+
+        expect(headers()).not.toHaveProperty('Deprecation');
+        expect(headers()).not.toHaveProperty('Link');
+        expect(headers()).not.toHaveProperty('Warning');
+      },
+    );
   });
 });

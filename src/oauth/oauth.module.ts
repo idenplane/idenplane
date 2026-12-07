@@ -7,6 +7,7 @@ import { LoginCoreModule } from '../login/login-core.module.js';
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js';
+import { DpopModule } from '../dpop/dpop.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,8 @@ import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js'
     AuthFlowRuntimeModule,
     // The PAR endpoint authenticates clients as the token endpoint does.
     ClientAuthModule,
+    // ... and checks DPoP proofs as it does (RFC 9449 §10.1).
+    DpopModule,
   ],
   controllers: [OAuthController, PushedAuthorizationController],
 })

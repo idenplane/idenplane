@@ -22,6 +22,7 @@ import {
 } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import { CacheBusService } from '../src/cache/cache-bus.service';
+import { forgetCachedRealm } from './helpers/realm-cache';
 
 /**
  * The three 0.29.0 features on one request: a pushed authorization request
@@ -34,6 +35,7 @@ const REALM = 'e2e-par-dpop-signing';
 const BASE = process.env['BASE_URL'] ?? 'http://localhost:3000';
 const PROTOCOL = `/realms/${REALM}/protocol/openid-connect`;
 const TOKEN_URL = `${BASE}${PROTOCOL}/token`;
+const PAR_URL = `${BASE}${PROTOCOL}/ext/par/request`;
 const USERINFO_URL = `${BASE}${PROTOCOL}/userinfo`;
 const REDIRECT_URI = 'http://localhost:3000/callback';
 const CLIENT = 'par-dpop-spa';
@@ -94,24 +96,24 @@ describe('PAR, DPoP and ES256/EdDSA signing together (e2e)', () => {
     }
   };
 
-  /** Pushes a request of the public client, with PKCE; returns the verifier. */
-  async function push(extra: Record<string, string> = {}) {
+  /**
+   * Pushes a request of the public client, with PKCE (and a DPoP proof when
+   * given); returns the verifier.
+   */
+  async function push(extra: Record<string, string> = {}, dpop?: string) {
     const verifier = randomBytes(32).toString('base64url');
-    const res = await http()
-      .post(`${PROTOCOL}/ext/par/request`)
-      .type('form')
-      .send({
-        client_id: CLIENT,
-        response_type: 'code',
-        redirect_uri: REDIRECT_URI,
-        scope: 'openid',
-        state: 'par-dpop-state',
-        code_challenge: createHash('sha256')
-          .update(verifier)
-          .digest('base64url'),
-        code_challenge_method: 'S256',
-        ...extra,
-      });
+    const req = http().post(`${PROTOCOL}/ext/par/request`).type('form');
+    if (dpop !== undefined) req.set('DPoP', dpop);
+    const res = await req.send({
+      client_id: CLIENT,
+      response_type: 'code',
+      redirect_uri: REDIRECT_URI,
+      scope: 'openid',
+      state: 'par-dpop-state',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'),
+      code_challenge_method: 'S256',
+      ...extra,
+    });
     return { res, verifier };
   }
 
@@ -146,7 +148,17 @@ describe('PAR, DPoP and ES256/EdDSA signing together (e2e)', () => {
 
   /** PAR with dpop_jkt, then the sign-in; the code and its PKCE verifier. */
   async function pushedCode(dpopJkt: string) {
-    const { res, verifier } = await push({ dpop_jkt: dpopJkt });
+    return codeFor(await push({ dpop_jkt: dpopJkt }));
+  }
+
+  /** The sign-in for a pushed request; the code and its PKCE verifier. */
+  async function codeFor({
+    res,
+    verifier,
+  }: {
+    res: request.Response;
+    verifier: string;
+  }) {
     expect(res.status).toBe(201);
     const location = await signIn(res.body.request_uri as string);
     const code = new URL(location).searchParams.get('code');
@@ -299,6 +311,122 @@ describe('PAR, DPoP and ES256/EdDSA signing together (e2e)', () => {
     expect(res.status).toBe(400);
     expect(res.headers['content-type']).toContain('application/json');
     expect(res.body.error).toBe('invalid_request');
+  });
+
+  describe('a DPoP proof at the PAR endpoint (RFC 9449 §10.1)', () => {
+    it('binds the code to the key of the proof: redeemed with a proof of that key only', async () => {
+      const key = await newKey();
+      const other = await newKey();
+
+      // Without dpop_jkt: the proof alone binds the code.
+      const bound = await codeFor(
+        await push({}, await proof(key, 'POST', PAR_URL)),
+      );
+      const res = await token(bound, await proof(key, 'POST', TOKEN_URL));
+      expect(res.status).toBe(200);
+      expect(res.body.token_type).toBe('DPoP');
+      expect(decodeJwt(res.body.access_token)['cnf']).toEqual({
+        jkt: key.jkt,
+      });
+
+      // A refused code is used up, so each case gets its own.
+      const wrongKey = await token(
+        await codeFor(await push({}, await proof(key, 'POST', PAR_URL))),
+        await proof(other, 'POST', TOKEN_URL),
+      );
+      expect(wrongKey.status).toBe(400);
+      expect(wrongKey.body.error).toBe('invalid_grant');
+
+      const noProof = await token(
+        await codeFor(await push({}, await proof(key, 'POST', PAR_URL))),
+      );
+      expect(noProof.status).toBe(400);
+      expect(noProof.body.error).toBe('invalid_grant');
+    });
+
+    it('takes dpop_jkt and a proof of the same key, and refuses them for different keys', async () => {
+      const key = await newKey();
+      const other = await newKey();
+
+      const both = await codeFor(
+        await push({ dpop_jkt: key.jkt }, await proof(key, 'POST', PAR_URL)),
+      );
+      const res = await token(both, await proof(key, 'POST', TOKEN_URL));
+      expect(res.status).toBe(200);
+      expect(res.body.token_type).toBe('DPoP');
+
+      const { res: mismatch } = await push(
+        { dpop_jkt: other.jkt },
+        await proof(key, 'POST', PAR_URL),
+      );
+      expect(mismatch.status).toBe(400);
+      expect(mismatch.headers['content-type']).toContain('application/json');
+      expect(mismatch.body.error).toBe('invalid_dpop_proof');
+    });
+
+    it('refuses a proof for another URL, and a replayed proof', async () => {
+      const key = await newKey();
+
+      const { res: wrongHtu } = await push(
+        {},
+        await proof(key, 'POST', TOKEN_URL),
+      );
+      expect(wrongHtu.status).toBe(400);
+      expect(wrongHtu.body.error).toBe('invalid_dpop_proof');
+
+      const once = await proof(key, 'POST', PAR_URL);
+      const { res: first } = await push({}, once);
+      expect(first.status).toBe(201);
+      const { res: replayed } = await push({}, once);
+      expect(replayed.status).toBe(400);
+      expect(replayed.body.error).toBe('invalid_dpop_proof');
+    });
+
+    it('asks for a nonce where the realm requires one, then accepts a proof carrying it', async () => {
+      await forgetCachedRealm(
+        await ctx.prisma.realm.update({
+          where: { id: seeded.realm.id },
+          data: { dpopNonceRequired: true },
+        }),
+      );
+      try {
+        const key = await newKey();
+        const { res: first } = await push(
+          {},
+          await proof(key, 'POST', PAR_URL),
+        );
+        expect(first.status).toBe(400);
+        expect(first.body.error).toBe('use_dpop_nonce');
+        const nonce = first.headers['dpop-nonce'] as string;
+        expect(nonce).toEqual(expect.any(String));
+
+        const second = await push(
+          {},
+          await proof(key, 'POST', PAR_URL, { nonce }),
+        );
+        expect(second.res.status).toBe(201);
+        expect(second.res.headers['dpop-nonce']).toEqual(expect.any(String));
+        const form = await codeFor(second);
+
+        const tokenRes = await token(
+          form,
+          await proof(key, 'POST', TOKEN_URL, {
+            nonce: second.res.headers['dpop-nonce'] as string,
+          }),
+        );
+        expect(tokenRes.status).toBe(200);
+        expect(decodeJwt(tokenRes.body.access_token)['cnf']).toEqual({
+          jkt: key.jkt,
+        });
+      } finally {
+        await forgetCachedRealm(
+          await ctx.prisma.realm.update({
+            where: { id: seeded.realm.id },
+            data: { dpopNonceRequired: false },
+          }),
+        );
+      }
+    });
   });
 
   it('fails closed with a DPoP proof too: server_error when the chosen key is missing', async () => {

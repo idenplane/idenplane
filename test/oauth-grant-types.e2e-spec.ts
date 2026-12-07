@@ -446,6 +446,57 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
     });
   });
 
+  // ─── 3b. PASSWORD GRANT (DEPRECATED) ──────────────────────────────────────
+
+  describe('Password Grant deprecation headers (RFC 9745)', () => {
+    const passwordGrant = (password: string) =>
+      request(app.getHttpServer()).post(TOKEN_URL).type('form').send({
+        grant_type: 'password',
+        client_id: 'test-client',
+        client_secret: 'test-client-secret',
+        username: 'testuser',
+        password,
+        scope: 'openid',
+      });
+
+    const expectDeprecated = (res: request.Response) => {
+      // A Structured Field Date: `@` + Unix seconds (the 0.2.0 release date).
+      expect(res.headers['deprecation']).toMatch(/^@\d+$/);
+      expect(res.headers['deprecation']).toBe('@1774483200');
+      expect(res.headers['link']).toBe(
+        '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"',
+      );
+      expect(res.headers).not.toHaveProperty('warning');
+      expect(res.headers).not.toHaveProperty('sunset');
+    };
+
+    it('announces the deprecation on tokens issued by the password grant', async () => {
+      const res = await passwordGrant('TestPassword123!').expect(200);
+      expect(res.body).toHaveProperty('access_token');
+      expectDeprecated(res);
+    });
+
+    it('announces the deprecation on a refused password grant', async () => {
+      const res = await passwordGrant('wrong-password').expect(400);
+      expectDeprecated(res);
+    });
+
+    it('sends no deprecation for the client_credentials grant', async () => {
+      const res = await request(app.getHttpServer())
+        .post(TOKEN_URL)
+        .type('form')
+        .send({
+          grant_type: 'client_credentials',
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+        })
+        .expect(200);
+      expect(res.headers).not.toHaveProperty('deprecation');
+      expect(res.headers).not.toHaveProperty('link');
+      expect(res.headers).not.toHaveProperty('warning');
+    });
+  });
+
   // ─── 4. REFRESH TOKEN GRANT ───────────────────────────────────────────────
 
   describe('Refresh Token Grant', () => {

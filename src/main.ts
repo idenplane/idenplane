@@ -23,6 +23,7 @@ import { registerHandlebarsHelpers } from './theme/handlebars-helpers.js';
 import { createThemeViewEngine } from './theme/theme-view-engine.js';
 import { pluginThemesRoot } from './theme/plugin-themes-dir.js';
 import { CorsOriginService } from './cors/cors-origin.service.js';
+import { CORS_EXPOSED_HEADERS } from './cors/cors-headers.js';
 import { NormalizeRoleBodyPipe } from './roles/pipes/normalize-role-body.pipe.js';
 import { SessionEventsGateway } from './realtime/session-events.gateway.js';
 import {
@@ -263,7 +264,8 @@ async function bootstrap() {
       'x-admin-api-key',
       'DPoP',
     ],
-    exposedHeaders: ['DPoP-Nonce', 'WWW-Authenticate'],
+    // and reads a deprecation (RFC 9745) and its docs link.
+    exposedHeaders: [...CORS_EXPOSED_HEADERS],
     preflightContinue: false,
     optionsSuccessStatus: 204,
   });

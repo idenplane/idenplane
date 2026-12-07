@@ -1,8 +1,39 @@
+import { createHmac } from 'node:crypto';
+import {
+  calculateJwkThumbprint,
+  exportJWK,
+  generateKeyPair,
+  SignJWT,
+  type JWK,
+} from 'jose';
 import type { Realm } from '@prisma/client';
 import { PushedAuthorizationController } from './par.controller.js';
 import { AuthorizationRequestError } from './oauth.service.js';
 import { ClientAuthError } from '../client-auth/client-authenticator.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
+import { DpopService } from '../dpop/dpop.service.js';
+
+const PAR_URL =
+  'https://id.example.com/realms/acme/protocol/openid-connect/ext/par/request';
+
+/** A DPoP key and a function signing proofs with it. */
+async function dpopKey() {
+  const { publicKey, privateKey } = await generateKeyPair('ES256');
+  const jwk: JWK = await exportJWK(publicKey);
+  return {
+    jkt: await calculateJwkThumbprint(jwk),
+    proof: (claims: Record<string, unknown> = {}) =>
+      new SignJWT({
+        jti: `jti-${Math.random()}`,
+        htm: 'POST',
+        htu: PAR_URL,
+        iat: Math.floor(Date.now() / 1000),
+        ...claims,
+      })
+        .setProtectedHeader({ alg: 'ES256', typ: 'dpop+jwt', jwk })
+        .sign(privateKey),
+  };
+}
 
 describe('PushedAuthorizationController', () => {
   const realm = { id: 'realm-1', name: 'acme' } as Realm;
@@ -17,6 +48,17 @@ describe('PushedAuthorizationController', () => {
   let authenticator: { authenticate: jest.Mock };
   let controller: PushedAuthorizationController;
   let res: { set: jest.Mock; status: jest.Mock; json: jest.Mock };
+  let replay: { claimDpopProof: jest.Mock };
+  let dpop: DpopService;
+  const savedBaseUrl = process.env['BASE_URL'];
+
+  beforeAll(() => {
+    process.env['BASE_URL'] = 'https://id.example.com';
+  });
+  afterAll(() => {
+    if (savedBaseUrl === undefined) delete process.env['BASE_URL'];
+    else process.env['BASE_URL'] = savedBaseUrl;
+  });
 
   const body = {
     client_id: 'app',
@@ -26,8 +68,12 @@ describe('PushedAuthorizationController', () => {
     scope: 'openid',
     state: 's1',
   };
-  const push = (b: Record<string, unknown>, headers = {}) =>
-    controller.push(realm, b, { headers } as never, res as never);
+  const push = (
+    b: Record<string, unknown>,
+    headers: Record<string, string> = {},
+    r: Realm = realm,
+  ) =>
+    controller.push(r, b, { method: 'POST', headers } as never, res as never);
 
   beforeEach(() => {
     oauth = {
@@ -48,11 +94,20 @@ describe('PushedAuthorizationController', () => {
       status: jest.fn().mockReturnThis(),
       json: jest.fn(),
     };
+    replay = { claimDpopProof: jest.fn().mockResolvedValue(true) };
+    dpop = new DpopService(
+      replay as never,
+      {
+        hmac: (purpose: string, data: string) =>
+          createHmac('sha256', `key:${purpose}`).update(data).digest('hex'),
+      } as never,
+    );
     controller = new PushedAuthorizationController(
       oauth as never,
       par as never,
       authenticator as never,
       { fromRequest: () => null } as never,
+      dpop,
     );
   });
 
@@ -189,6 +244,155 @@ describe('PushedAuthorizationController', () => {
       expect.objectContaining({ error: code }),
     );
     expect(par.push).not.toHaveBeenCalled();
+  });
+
+  describe('with a DPoP proof (RFC 9449 §10.1)', () => {
+    it('binds the request to the key of a valid proof', async () => {
+      const key = await dpopKey();
+
+      const result = await push(body, { dpop: await key.proof() });
+
+      expect(result).toEqual(
+        expect.objectContaining({ request_uri: expect.any(String) }),
+      );
+      expect(par.push).toHaveBeenCalledWith(
+        realm,
+        'app',
+        expect.objectContaining({ dpop_jkt: key.jkt }),
+      );
+      expect(replay.claimDpopProof).toHaveBeenCalledWith(
+        key.jkt,
+        expect.any(String),
+        expect.any(Date),
+      );
+      // No nonce asked for, none sent.
+      expect(res.set).not.toHaveBeenCalledWith('DPoP-Nonce', expect.anything());
+    });
+
+    it('accepts dpop_jkt naming the key of the proof', async () => {
+      const key = await dpopKey();
+
+      await push({ ...body, dpop_jkt: key.jkt }, { dpop: await key.proof() });
+
+      expect(par.push).toHaveBeenCalledWith(
+        realm,
+        'app',
+        expect.objectContaining({ dpop_jkt: key.jkt }),
+      );
+    });
+
+    it('refuses dpop_jkt naming another key than the proof', async () => {
+      const key = await dpopKey();
+      const other = await dpopKey();
+
+      await push({ ...body, dpop_jkt: other.jkt }, { dpop: await key.proof() });
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'invalid_dpop_proof',
+        error_description: 'dpop_jkt does not match the key of the DPoP proof',
+      });
+      expect(par.push).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'another endpoint',
+        { htu: PAR_URL.replace('ext/par/request', 'token') },
+      ],
+      ['another method', { htm: 'GET' }],
+      ['an old iat', { iat: Math.floor(Date.now() / 1000) - 3600 }],
+    ])('refuses a proof for %s', async (_case, claims) => {
+      const key = await dpopKey();
+
+      await push(body, { dpop: await key.proof(claims) });
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: 'invalid_dpop_proof' }),
+      );
+      expect(authenticator.authenticate).not.toHaveBeenCalled();
+      expect(par.push).not.toHaveBeenCalled();
+    });
+
+    it('accepts the PAR endpoint on the mTLS port', async () => {
+      dpop = new DpopService(replay as never, { hmac: () => 'mac' } as never, {
+        baseUrl: 'https://mtls.example.com',
+      });
+      controller = new PushedAuthorizationController(
+        oauth as never,
+        par as never,
+        authenticator as never,
+        { fromRequest: () => null } as never,
+        dpop,
+      );
+      const key = await dpopKey();
+      const htu = PAR_URL.replace('id.example.com', 'mtls.example.com');
+
+      await push(body, { dpop: await key.proof({ htu }) });
+
+      expect(par.push).toHaveBeenCalledWith(
+        realm,
+        'app',
+        expect.objectContaining({ dpop_jkt: key.jkt }),
+      );
+    });
+
+    it('refuses a replayed proof', async () => {
+      replay.claimDpopProof.mockResolvedValue(false);
+      const key = await dpopKey();
+
+      await push(body, { dpop: await key.proof() });
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'invalid_dpop_proof',
+        error_description: 'The DPoP proof has already been used',
+      });
+      expect(par.push).not.toHaveBeenCalled();
+    });
+
+    it('asks for a nonce where the realm requires one, and takes the proof that carries it', async () => {
+      const nonceRealm = { ...realm, dpopNonceRequired: true } as Realm;
+      const key = await dpopKey();
+
+      await push(body, { dpop: await key.proof() }, nonceRealm);
+
+      expect(res.status).toHaveBeenCalledWith(400);
+      expect(res.json).toHaveBeenCalledWith(
+        expect.objectContaining({ error: 'use_dpop_nonce' }),
+      );
+      const nonceCall = res.set.mock.calls.find(([h]) => h === 'DPoP-Nonce');
+      expect(nonceCall).toBeDefined();
+      expect(replay.claimDpopProof).not.toHaveBeenCalled();
+      expect(par.push).not.toHaveBeenCalled();
+
+      res.status.mockClear();
+      await push(
+        body,
+        { dpop: await key.proof({ nonce: nonceCall![1] as string }) },
+        nonceRealm,
+      );
+
+      expect(res.status).not.toHaveBeenCalled();
+      expect(par.push).toHaveBeenCalledWith(
+        nonceRealm,
+        'app',
+        expect.objectContaining({ dpop_jkt: key.jkt }),
+      );
+    });
+
+    it('needs no proof where the realm requires nonces', async () => {
+      const nonceRealm = { ...realm, dpopNonceRequired: true } as Realm;
+
+      await push(body, {}, nonceRealm);
+
+      expect(par.push).toHaveBeenCalledWith(
+        nonceRealm,
+        'app',
+        expect.not.objectContaining({ dpop_jkt: expect.anything() }),
+      );
+    });
   });
 
   it('lets unexpected errors through', async () => {
