@@ -150,7 +150,7 @@
     "@opentelemetry/instrumentation-http": "^0.302.0",
     "@opentelemetry/instrumentation-ioredis": "^0.73.0",
     "@opentelemetry/instrumentation-pg": "^0.78.0",
-    "@opentelemetry/instrumentation-pino": "^0.71.0",
+    "@opentelemetry/instrumentation-pino": "^0.72.1",
     "@opentelemetry/instrumentation-undici": "^0.35.1",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
