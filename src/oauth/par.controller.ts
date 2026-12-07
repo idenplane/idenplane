@@ -24,6 +24,13 @@ import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { OAuthTokenError } from '../auth/oauth-token-error.js';
+import { DpopService } from '../dpop/dpop.service.js';
+import {
+  DPOP_HEADER,
+  DPOP_NONCE_HEADER,
+  DpopProofError,
+  type VerifiedDpopProof,
+} from '../dpop/dpop-proof.js';
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
 import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
 import { PushedAuthorizationService } from './par.service.js';
@@ -46,6 +53,10 @@ const CLIENT_AUTH_PARAMS = new Set([
  * must use PKCE (RFC 9126 §2). The parameters are checked exactly as the
  * authorization endpoint checks them, and an error is the RFC 6749 §5.2
  * JSON the token endpoint answers with (RFC 9126 §2.3).
+ *
+ * A `DPoP` proof sent with the request (RFC 9449 §10.1) is checked as at
+ * the token endpoint and binds the code to its key, as `dpop_jkt` does; a
+ * request with both must name the same key.
  */
 @ApiTags('OAuth')
 @Controller('realms/:realmName/protocol/openid-connect')
@@ -57,6 +68,7 @@ export class PushedAuthorizationController {
     private readonly par: PushedAuthorizationService,
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
+    private readonly dpop: DpopService,
   ) {}
 
   @Post('ext/par/request')
@@ -74,7 +86,7 @@ export class PushedAuthorizationController {
   @ApiResponse({
     status: 400,
     description:
-      'invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target or request_not_supported',
+      'invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, request_not_supported, invalid_dpop_proof or use_dpop_nonce',
   })
   @ApiResponse({ status: 401, description: 'invalid_client' })
   @SkipThrottle()
@@ -88,9 +100,24 @@ export class PushedAuthorizationController {
   ) {
     res.set('Cache-Control', 'no-store');
     res.set('Pragma', 'no-cache');
+    // RFC 9449 §8: where the realm requires server nonces, every answer
+    // carries a fresh one for the client's next proof, as at the token
+    // endpoint.
+    if (realm.dpopNonceRequired) {
+      res.set(DPOP_NONCE_HEADER, this.dpop.issueNonce(realm));
+    }
     try {
       return await this.pushRequest(realm, body ?? {}, req);
     } catch (err) {
+      // RFC 9449 §5 and §8: a refused proof is 400 `invalid_dpop_proof`, or
+      // `use_dpop_nonce` when it lacks the server's current nonce.
+      if (err instanceof DpopProofError) {
+        res.status(HttpStatus.BAD_REQUEST).json({
+          error: err.code,
+          error_description: err.message,
+        });
+        return;
+      }
       if (err instanceof OAuthTokenError) {
         if (err.code === 'invalid_client' && usedBasicAuth(req)) {
           // RFC 6749 §5.2: the challenge answers a client that sent its
@@ -127,6 +154,14 @@ export class PushedAuthorizationController {
     body: Record<string, unknown>,
     req: Request,
   ): Promise<{ request_uri: string; expires_in: number }> {
+    // RFC 9449 §10.1: a proof is checked as at the token endpoint, before
+    // the client is authenticated.
+    const proofHeader = req.headers[DPOP_HEADER];
+    const proof =
+      proofHeader === undefined
+        ? null
+        : await this.verifyDpopProof(realm, req, proofHeader);
+
     const auth = await this.clientAuthenticator.authenticate({
       realm,
       body,
@@ -167,6 +202,23 @@ export class PushedAuthorizationController {
     // assertion the body need not name it).
     params['client_id'] = auth.clientId;
 
+    // RFC 9449 §10.1: the proof's key binds the code as if its thumbprint
+    // had been sent as dpop_jkt. Both sent: they must be the same key.
+    if (proof) {
+      const pushedJkt = params['dpop_jkt'];
+      if (
+        pushedJkt !== undefined &&
+        pushedJkt !== '' &&
+        pushedJkt !== proof.jkt
+      ) {
+        throw new OAuthTokenError(
+          'invalid_dpop_proof',
+          'dpop_jkt does not match the key of the DPoP proof',
+        );
+      }
+      params['dpop_jkt'] = proof.jkt;
+    }
+
     // What the authorization endpoint checks before anyone signs in.
     const client = await this.oauthService.validateAuthRequest(
       realm,
@@ -180,6 +232,26 @@ export class PushedAuthorizationController {
     }
 
     return this.par.push(realm, auth.clientId, params);
+  }
+
+  /**
+   * The request's DPoP proof (RFC 9449 §4.3), checked for this endpoint
+   * (`htu` is the PAR endpoint, under BASE_URL or MTLS_BASE_URL), with the
+   * realm's nonce requirement. Throws DpopProofError.
+   */
+  private verifyDpopProof(
+    realm: Realm,
+    req: Request,
+    proof: string | string[],
+  ): Promise<VerifiedDpopProof> {
+    return this.dpop.verify(
+      realm,
+      { proof, method: req.method },
+      {
+        path: DpopService.protocolPath(realm, 'ext/par/request'),
+        requireNonce: realm.dpopNonceRequired === true,
+      },
+    );
   }
 }
 

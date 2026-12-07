@@ -1,9 +1,11 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { render } from '../../../test/utils';
+import { setLanguage } from '../../../i18n';
+import { resetI18nForTests } from '../../../i18n/core';
 import WebhookCreatePage from '../WebhookCreatePage';
 import WebhookDetailPage from '../WebhookDetailPage';
 
@@ -100,5 +102,45 @@ describe('webhook pages', () => {
     expect(checkbox('user.login')).toBeChecked();
     expect(checkbox('user.login.failed')).toBeChecked();
     expect(checkbox('nhi.credential.rotation_due')).toBeChecked();
+  });
+});
+
+describe('webhook event descriptions', () => {
+  afterEach(() => resetI18nForTests());
+
+  const renderCreate = () =>
+    render(<WebhookCreatePage />, {
+      initialUrl: '/console/realms/test-realm/webhooks/new',
+      routePattern: '/console/realms/:name/webhooks/new',
+    });
+  const description = async (name: string) =>
+    (await screen.findByRole('checkbox', { name })).closest('label')?.getAttribute('title');
+
+  it("describes each event type in the console's language, and a type it does not know with the server's text", async () => {
+    server.use(
+      http.get('/admin/realms/:name/webhooks/event-types', () =>
+        HttpResponse.json([
+          ...EVENT_TYPES,
+          { type: 'user.something_new', category: 'login', description: 'Something new happened' },
+        ]),
+      ),
+    );
+    await setLanguage('ar');
+    renderCreate();
+
+    expect(await description('user.created')).toBe('أنشأ مسؤول (أو SCIM) مستخدمًا');
+    expect(await description('nhi.credential.rotation_due')).toBe('بلغت بيانات اعتماد هوية غير بشرية حد التدوير');
+    // The event type itself stays as the server names it.
+    expect(checkbox('user.created').closest('label')).toHaveTextContent('user.created');
+    // A type added on the server before the console knows it is never blank.
+    expect(await description('user.something_new')).toBe('Something new happened');
+  });
+
+  it('describes each event type in English with the text the server uses', async () => {
+    server.use(http.get('/admin/realms/:name/webhooks/event-types', () => HttpResponse.json(EVENT_TYPES)));
+    renderCreate();
+
+    expect(await description('user.login')).toBe('A user signed in (also through an external identity provider)');
+    expect(await description('role.assigned')).toBe('An admin granted roles to a user or a group');
   });
 });

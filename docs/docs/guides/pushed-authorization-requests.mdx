@@ -40,16 +40,20 @@ curl -X POST https://idp.example.com/realms/acme/protocol/openid-connect/ext/par
 
 Idenplane checks the parameters exactly as the authorization endpoint does: the redirect URI must be registered, `response_type` must be `code`, the scopes must be the client's, a `resource` must be a resource server of the realm, and so on. A problem is a JSON error, as at the token endpoint:
 
-| Error | Status | When |
-|---|---|---|
-| `invalid_client` | 401 | The client did not authenticate |
-| `unauthorized_client` | 400 | The client may not use the authorization code grant |
-| `invalid_request` | 400 | A missing or invalid parameter (redirect URI, PKCE, `prompt`), or a `request_uri` in the body |
-| `unsupported_response_type` | 400 | `response_type` is not `code` |
-| `invalid_scope`, `invalid_target` | 400 | A scope or resource the client may not have |
-| `request_not_supported` | 400 | A request object (`request`) was sent |
+| Error                             | Status | When                                                                                                   |
+| --------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
+| `invalid_client`                  | 401    | The client did not authenticate                                                                        |
+| `unauthorized_client`             | 400    | The client may not use the authorization code grant                                                    |
+| `invalid_request`                 | 400    | A missing or invalid parameter (redirect URI, PKCE, `prompt`), or a `request_uri` in the body          |
+| `unsupported_response_type`       | 400    | `response_type` is not `code`                                                                          |
+| `invalid_scope`, `invalid_target` | 400    | A scope or resource the client may not have                                                            |
+| `request_not_supported`           | 400    | A request object (`request`) was sent                                                                  |
+| `invalid_dpop_proof`              | 400    | A `DPoP` proof was sent and refused, or it is for another key than `dpop_jkt`                          |
+| `use_dpop_nonce`                  | 400    | A `DPoP` proof without the server nonce the realm requires; retry with the `DPoP-Nonce` header's value |
 
 The endpoint is rate-limited like the token endpoint, per IP address and per client.
+
+To bind the authorization code to a [DPoP](/guides/dpop) key, send `dpop_jkt` with the parameters, or a `DPoP` proof for the PAR endpoint with the request, or both for the same key ([RFC 9449 §10.1](https://www.rfc-editor.org/rfc/rfc9449#section-10.1)). See [With pushed authorization requests](/guides/dpop#with-pushed-authorization-requests).
 
 ## Send the browser
 
@@ -87,7 +91,7 @@ Both settings are off for every realm and client, new or existing, so turning on
 
 ## Client libraries
 
-- **Idenplane JS SDK** (`idenplane-sdk`): `login()` pushes the request when discovery says the realm requires it. Set `pushedAuthorizationRequests: true` to push whenever the server offers PAR (for a client that requires it on its own). The browser calls the PAR endpoint, so the app's origin must be one of the client's web origins.
+- **Idenplane JS SDK** (`idenplane-sdk`): `login()` pushes the request when discovery says the realm requires it. Set `pushedAuthorizationRequests: true` to push whenever the server offers PAR (for a client that requires it on its own). The browser calls the PAR endpoint, so the app's origin must be one of the client's web origins. With `dpop: true` and a key kept in IndexedDB, the pushed request carries a DPoP proof and `dpop_jkt`, so the code is bound to the key.
 - **Libraries that read discovery**, such as `openid-client` (Node.js), Spring Security and Keycloak adapters, find the endpoint in `pushed_authorization_request_endpoint`.
 
 ## Export, import and migration

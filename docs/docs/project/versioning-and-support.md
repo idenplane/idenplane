@@ -37,7 +37,7 @@ The chart in `helm/idenplane` has its own SemVer `version`. Its `appVersion` is 
 
 | Version | Security fixes |
 |---|---|
-| The latest release (today 0.30.0) | Yes |
+| The latest release (today 0.31.0) | Yes |
 | Every earlier release, including earlier patches of the same minor | No. Upgrade to the latest release. |
 
 Fixes are released as a new version cut from `main`. There are no maintenance branches and no backports to older minors. With one maintainer and minor releases that have come days or weeks apart, a support window for older lines is not something the project can honestly offer yet. If that changes, this page will say so before it applies.
@@ -62,9 +62,19 @@ To report a vulnerability, see [`SECURITY.md`](https://github.com/idenplane/iden
 
 Deprecated today, with no removal release set:
 
-- the OAuth 2.0 password grant (deprecated by OAuth 2.1; see [Authentication](/guides/authentication));
+- the OAuth 2.0 password grant (deprecated by OAuth 2.1 in 0.2.0; see [Password Grant (Deprecated)](/guides/authentication#password-grant-deprecated));
 - the implicit flow setting on clients;
 - `isDefault` on authentication flows, which is informational only (see [Custom Auth Flows](/guides/auth-flows)).
+
+### Deprecation headers
+
+Where a deprecated feature is an HTTP request, its responses say so in headers that a client can log or alert on:
+
+- `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)), a Structured Field Date: `@` and the Unix time the feature was deprecated, e.g. `Deprecation: @1774483200` (2026-03-26).
+- `Link` with `rel="deprecation"` and `type="text/html"`, pointing to the docs that explain the deprecation and what to use instead.
+- `Sunset` ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)), an HTTP date, only once a release sets the removal date.
+
+Browser clients of an allowed origin can read them (they are CORS-exposed). Today only the token endpoint's password grant sends them, with no `Sunset`. The obsolete `Warning` header ([RFC 9111 §5.5](https://www.rfc-editor.org/rfc/rfc9111#section-5.5)) is not used; up to 0.30.0 the password grant sent `Warning: 299` and `Deprecation: true`.
 
 ### The admin API is not versioned before 1.0
 
@@ -78,6 +88,7 @@ Each value below comes from the release's tag in the repository or from its CI r
 
 | Server | Helm chart | `idenplane-sdk` tested in CI | Node.js | PostgreSQL | Redis | Kubernetes (CI) |
 |---|---|---|---|---|---|---|
+| 0.31.0 | 0.27.0 | 2.0.1 (Next.js example), 2.2.0 (vanilla JS example) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.30.0 | 0.26.0 | 2.0.1 | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.29.0 | 0.25.0 | 2.0.1 | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.28.0 | 0.24.0 | 2.0.1 | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getWebhookEventTypes, type WebhookEventType } from '../../api/webhooks';
 import { Ltr } from '../ui';
-import { useT } from '../../i18n';
+import { hasTranslation, useT, type TranslationKey } from '../../i18n';
 
 const CATEGORIES: WebhookEventType['category'][] = ['login', 'registration', 'admin', 'nhi'];
 
@@ -25,9 +25,15 @@ interface Props {
  * (GET .../webhooks/event-types), so the form never offers a type the
  * server does not send. Offers `*` and a `prefix.*` wildcard per prefix,
  * and keeps entries that are not in the list visible so they can be removed.
+ * Each type's description comes from the `webhooks` namespace (`event.<type>`),
+ * or is the server's English text for a type the console does not know yet.
  */
 export default function WebhookEventTypePicker({ realmName, value, onChange, disabled }: Props) {
   const { t, rich } = useT('webhooks');
+  const describe = (e: WebhookEventType) => {
+    const key = `event.${e.type}`;
+    return hasTranslation('webhooks', key) ? t(key as TranslationKey<'webhooks'>) : e.description;
+  };
   const { data: eventTypes, isLoading, isError } = useQuery({
     queryKey: ['webhook-event-types', realmName],
     queryFn: () => getWebhookEventTypes(realmName),
@@ -99,7 +105,7 @@ export default function WebhookEventTypePicker({ realmName, value, onChange, dis
             <h3 className="text-sm font-semibold text-fg">{t(`category.${category}`)}</h3>
             <p className="mb-2 text-xs text-subtle">{t(`category.${category}Help`)}</p>
             <div className="grid grid-cols-2 gap-2">
-              {types.map((e) => checkbox(e.type, <code>{e.type}</code>, e.description))}
+              {types.map((e) => checkbox(e.type, <code>{e.type}</code>, describe(e)))}
             </div>
           </div>
         );

@@ -319,6 +319,16 @@ export function translate<NS extends Namespace>(
   return interpolate(resolve(lang, ns, key, vars?.count), vars);
 }
 
+/**
+ * Whether a namespace has a key (in English, the source). For a key built at
+ * run time from a value the server sends, such as a webhook event type, so
+ * the caller can show the server's own text for a value the console does not
+ * know yet instead of the key.
+ */
+export function hasTranslation(ns: Namespace, key: string): boolean {
+  return lookup(SOURCE_LANGUAGE, ns, key, undefined) !== undefined;
+}
+
 // Rich text: `<b>…</b>` / `<br/>` tags and `{{name}}` placeholders whose values
 // may be React nodes. Tags do not nest.
 const RICH_TOKEN = /<(\w+)>([\s\S]*?)<\/\1>|<(\w+)\s*\/>|\{\{\s*(\w+)\s*\}\}/g;
