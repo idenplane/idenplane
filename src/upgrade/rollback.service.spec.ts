@@ -522,7 +522,20 @@ describe('RollbackService', () => {
       expect(history[1].id).toBe('upg-456');
       expect(mockPrisma.upgradeAuditLog.findMany).toHaveBeenCalledWith({
         orderBy: { startedAt: 'desc' },
+        skip: 0,
         take: 10,
+      });
+    });
+
+    it('skips the first entries when asked', async () => {
+      mockPrisma.upgradeAuditLog.findMany.mockResolvedValue([]);
+
+      await rollbackService.getUpgradeHistory(5, 20);
+
+      expect(mockPrisma.upgradeAuditLog.findMany).toHaveBeenCalledWith({
+        orderBy: { startedAt: 'desc' },
+        skip: 20,
+        take: 5,
       });
     });
 

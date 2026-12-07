@@ -1,8 +1,13 @@
-import { IsOptional, IsString, IsIn, IsInt, Min, Max } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsOptional, IsString, IsIn } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import { PaginationQuery } from '../../common/dto/pagination.dto.js';
+import { EVENTS_EXPORT_PAGE } from '../events-pagination.js';
 
-export class ExportEventsQueryDto {
+/**
+ * Query of the event exports. Pagination is `first`/`max` (1000 by
+ * default, up to 10000); `offset`/`limit` are deprecated aliases.
+ */
+export class ExportEventsQueryDto extends PaginationQuery(EVENTS_EXPORT_PAGE) {
   @ApiPropertyOptional({
     enum: ['json', 'csv'],
     default: 'json',
@@ -41,22 +46,4 @@ export class ExportEventsQueryDto {
   @IsOptional()
   @IsString()
   ipAddress?: string;
-
-  @ApiPropertyOptional({ description: 'Number of records to skip', default: 0 })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(0)
-  offset: number = 0;
-
-  @ApiPropertyOptional({
-    description: 'Maximum number of records to return',
-    default: 1000,
-  })
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  @Max(10000)
-  limit: number = 1000;
 }

@@ -34,7 +34,7 @@ export async function getPendingRegistrations(
 ): Promise<{ users: PendingRegistration[]; total: number }> {
   const { data } = await rootClient.get<{ users: PendingRegistration[]; total: number }>(
     `/realms/${realmName}/registration/pending`,
-    { params: { skip, take } },
+    { params: { first: skip, max: take } },
   );
   return data;
 }

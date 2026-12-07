@@ -487,7 +487,7 @@ curl -X POST "http://localhost:3000/admin/migration/auth0" \
 ### 1. Verify User Count
 
 ```bash
-curl -X GET "http://localhost:3000/admin/realms/my-realm/users?limit=1" \
+curl -X GET "http://localhost:3000/admin/realms/my-realm/users?max=1" \
   -H "x-admin-api-key: ${ADMIN_API_KEY}"
 ```
 

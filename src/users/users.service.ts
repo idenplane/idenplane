@@ -686,18 +686,21 @@ export class UsersService {
   }
 
   /**
-   * Get consent history for a user.
+   * Get consent history for a user, newest first: skip `first` entries and
+   * return at most `max` (the controller validates both). The response keeps
+   * its `page` and `pageSize` fields: the 1-based page `first` falls on
+   * and `max`.
    */
   async getUserConsentHistory(
     realm: Realm,
     userId: string,
-    options?: { page?: number; limit?: number },
+    options?: { first?: number; max?: number },
   ) {
     await this.findById(realm, userId);
 
-    const limit = Math.min(Math.max(options?.limit ?? 20, 1), 100);
-    const page = Math.max(options?.page ?? 1, 1);
-    const skip = (page - 1) * limit;
+    const limit = Math.min(Math.max(options?.max ?? 20, 1), 100);
+    const skip = Math.max(options?.first ?? 0, 0);
+    const page = Math.floor(skip / limit) + 1;
 
     const [rows, total] = await Promise.all([
       this.prisma.userConsentHistory.findMany({

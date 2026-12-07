@@ -6,7 +6,6 @@ import {
   Delete,
   Body,
   Param,
-  Query,
   Req,
   UseGuards,
   HttpCode,
@@ -18,7 +17,6 @@ import {
   ApiOperation,
   ApiResponse,
   ApiBearerAuth,
-  ApiQuery,
 } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import {
@@ -34,6 +32,12 @@ import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { Public } from '../common/decorators/public.decorator.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
+import {
   RegisterDto,
   VerifyEmailDto,
   ResendVerificationDto,
@@ -44,6 +48,16 @@ import {
   CreateRegistrationFieldDto,
   UpdateRegistrationFieldDto,
 } from './dto/registration-field.dto.js';
+
+/**
+ * GET /registration/pending: 20 by default, up to 1000; `skip`/`take` are
+ * deprecated aliases.
+ */
+const PENDING_PAGE: PaginationOptions = {
+  defaultMax: 20,
+  maxCap: 1000,
+  aliases: 'skip',
+};
 
 @ApiTags('Registration')
 @Controller('realms/:realmName/registration')
@@ -172,20 +186,18 @@ export class RegistrationController {
   @UseGuards(AdminApiKeyGuard)
   @ApiOperation({ summary: 'Get pending registrations' })
   @ApiBearerAuth()
-  @ApiQuery({ name: 'skip', required: false, type: Number })
-  @ApiQuery({ name: 'take', required: false, type: Number })
+  @ApiPagination(PENDING_PAGE)
   @ApiResponse({ status: 200, description: 'List of pending registrations' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   async getPendingRegistrations(
     @CurrentRealm() realm: Realm,
-    @Query('skip') skip?: string,
-    @Query('take') take?: string,
+    @Pagination(PENDING_PAGE) page: PageRequest = { first: 0, max: 20 },
   ) {
-    const result = await this.registrationService.getPendingRegistrations(
+    return this.registrationService.getPendingRegistrations(
       realm,
-      skip ? parseInt(skip, 10) : 0,
-      take ? parseInt(take, 10) : 20,
+      page.first,
+      page.max,
     );
-    return result;
   }
 
   @Post('approve/:userId')

@@ -9,6 +9,15 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **The admin API pages every list with `first` and `max`.** Paged lists used four conventions: `first`/`max` (events, admin events, NHI audit logs, risk assessments, continuous verification, session risk), `page`/`limit` (users, a user's consent history), `offset`/`limit` (the event exports), `skip`/`take` (pending registrations) and `limit` alone (upgrade history and audit). They now all take Keycloak's `first` (items to skip, default 0) and `max` (default and largest value per endpoint), checked the same way: a value that is not a non-negative whole number, `max=0`, or a `max` over the endpoint's limit is a `400` listing every bad value, where some endpoints answered `500` or quietly used another number. Webhook deliveries (`GET .../webhooks/{id}/deliveries`), which always returned the newest 100, take `first`/`max` too. Responses keep their shape. The old names still work as deprecated aliases mapped onto `first`/`max` (`first` = (`page` - 1) × `limit` for `page`), and are documented as deprecated in `/api`; they will be removed in 1.0 with `/api/v1`. When both are sent, `first`/`max` win. Keycloak clients can now page the users list with `first`/`max`, which it refused before. The admin console, the CLI (`idenplane user list --first --max`; `--skip`/`--limit` are deprecated) and the MCP server send `first`/`max`; `idenplane user list` and the MCP `list_users` tool sent `skip`, which the users list refused with `400`, and work again. See [Pagination](docs/docs/api/index.mdx#pagination).
+
+### Before you upgrade
+
+- **New limits on page sizes.** A `max` (or alias) over the endpoint's limit is now refused with `400` instead of being served or clamped: users 1000 (no limit before), login and admin events 1000 (none before), NHI audit logs 1000 (none before), pending registrations 1000 (none before), a user's consent history 100 and upgrade history and audit 100 (clamped before), risk assessments, continuous verification and session risk 200 (clamped before, while the response echoed the larger `max` asked for). The event exports keep their 10000. A client that asks for more must page. Invalid values that were quietly replaced (`?limit=abc` on upgrade history, `?limit=0`) are a `400` too.
+- **Move off the deprecated paging names before 1.0.** `page`, `limit`, `offset`, `skip` and `take` keep working in 0.32.x and go away in 1.0. The Go and Python SDKs still send `page`/`limit` for the users list; they keep working until then.
+
 ## [0.31.0] - 2026-12-07
 
 A maintenance release. A DPoP proof sent to the PAR endpoint now binds the authorization code, and the JS SDK binds the code to its DPoP key. The password grant's deprecation headers follow RFC 9745 (`Deprecation` is a date, with a `Link` to the docs; `Warning` is gone). Webhook event descriptions are shown in Arabic in the admin console. The December dependency updates are in. No database migration: read _Before you upgrade_.

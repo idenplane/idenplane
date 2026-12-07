@@ -20,15 +20,7 @@ import {
   ApiQuery,
 } from '@nestjs/swagger';
 import type { Realm } from '@prisma/client';
-import {
-  IsOptional,
-  IsString,
-  IsInt,
-  Min,
-  IsIn,
-  MaxLength,
-} from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsOptional, IsString, IsIn, MaxLength } from 'class-validator';
 import { UsersService } from './users.service.js';
 import { CreateUserDto } from './dto/create-user.dto.js';
 import { UpdateUserDto } from './dto/update-user.dto.js';
@@ -38,25 +30,29 @@ import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import {
+  ApiPagination,
+  Pagination,
+  PaginationQuery,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
 
-class ListUsersQueryDto {
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  page?: number;
+/** GET /users: 20 by default, up to 1000; `page`/`limit` are deprecated. */
+export const USERS_PAGE: PaginationOptions = {
+  defaultMax: 20,
+  maxCap: 1000,
+  aliases: 'page',
+};
 
-  @IsOptional()
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  limit?: number = 20;
+/** GET /users/:id/consents/history: 20 by default, up to 100. */
+export const CONSENT_HISTORY_PAGE: PaginationOptions = {
+  defaultMax: 20,
+  maxCap: 100,
+  aliases: 'page',
+};
 
-  get skip(): number {
-    const page = this.page ?? 1;
-    return (page - 1) * (this.limit ?? 20);
-  }
-
+class ListUsersQueryDto extends PaginationQuery(USERS_PAGE) {
   @IsOptional()
   @IsString()
   search?: string;
@@ -118,6 +114,7 @@ export class UsersController {
   @Get()
   @ApiOperation({ summary: 'List users in a realm' })
   @ApiResponse({ status: 200, description: 'List of users' })
+  @ApiResponse({ status: 400, description: 'Invalid filter, first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiQuery({
     name: 'search',
@@ -175,24 +172,23 @@ export class UsersController {
     description:
       'true: search, username, email, firstName, lastName and q values must match the whole value (still ignoring case). Default false: a part of it.',
   })
-  findAll(@CurrentRealm() realm: Realm, @Query() query: ListUsersQueryDto) {
-    return this.usersService.findAll(
-      realm,
-      query.skip ?? 0,
-      query.limit ?? 20,
-      {
-        search: query.search,
-        username: query.username,
-        email: query.email,
-        firstName: query.firstName,
-        lastName: query.lastName,
-        q: query.q,
-        role: query.role,
-        roleClient: query.roleClient,
-        group: query.group,
-        exact: query.exact === 'true',
-      },
-    );
+  findAll(
+    @CurrentRealm() realm: Realm,
+    @Query() query: ListUsersQueryDto,
+    @Pagination(USERS_PAGE) page: PageRequest,
+  ) {
+    return this.usersService.findAll(realm, page.first, page.max, {
+      search: query.search,
+      username: query.username,
+      email: query.email,
+      firstName: query.firstName,
+      lastName: query.lastName,
+      q: query.q,
+      role: query.role,
+      roleClient: query.roleClient,
+      group: query.group,
+      exact: query.exact === 'true',
+    });
   }
 
   @Get(':userId')
@@ -329,19 +325,17 @@ export class UsersController {
 
   @Get(':userId/consents/history')
   @ApiOperation({ summary: 'Get consent history for a user' })
+  @ApiPagination(CONSENT_HISTORY_PAGE)
   @ApiResponse({ status: 200, description: 'User consent history' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'User not found' })
   getUserConsentHistory(
     @CurrentRealm() realm: Realm,
     @Param('userId') userId: string,
-    @Query('page') page?: string,
-    @Query('limit') limit?: string,
+    @Pagination(CONSENT_HISTORY_PAGE) page: PageRequest,
   ) {
-    return this.usersService.getUserConsentHistory(realm, userId, {
-      page: page ? Number(page) : undefined,
-      limit: limit ? Number(limit) : undefined,
-    });
+    return this.usersService.getUserConsentHistory(realm, userId, page);
   }
 
   @Delete(':userId/consents')

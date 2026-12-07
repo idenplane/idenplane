@@ -24,9 +24,18 @@ import { RealmGuard } from '../common/guards/realm.guard.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
+import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+
+/** GET /webhooks/:id/deliveries, newest first: 100 by default, up to 1000. */
+const DELIVERIES_PAGE: PaginationOptions = { defaultMax: 100, maxCap: 1000 };
 
 @ApiTags('Webhooks')
 @Controller('admin/realms/:realmName/webhooks')
@@ -125,10 +134,16 @@ export class WebhooksController {
 
   @Get(':id/deliveries')
   @ApiOperation({ summary: 'List delivery logs for a webhook' })
+  @ApiPagination(DELIVERIES_PAGE)
   @ApiResponse({ status: 200, description: 'List of webhook delivery logs' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Webhook not found' })
-  deliveries(@CurrentRealm() realm: Realm, @Param('id') id: string) {
-    return this.webhooksService.findDeliveries(realm, id);
+  deliveries(
+    @CurrentRealm() realm: Realm,
+    @Param('id') id: string,
+    @Pagination(DELIVERIES_PAGE) page: PageRequest,
+  ) {
+    return this.webhooksService.findDeliveries(realm, id, page);
   }
 }

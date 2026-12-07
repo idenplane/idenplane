@@ -186,7 +186,7 @@ export async function getUpgradeHistory(
   const { data } = await apiClient.get<UpgradeAuditEntry[]>(
     '/upgrade/history',
     {
-      params: { limit },
+      params: { max: limit },
     },
   );
   return data;
@@ -268,7 +268,7 @@ export async function executeRollback(
 /**
  * Paginated audit entries. Prefer this over `getUpgradeHistory` when a caller
  * needs more than a handful of rows: `/upgrade/audit` returns `{entries, total}`
- * and clamps `limit` to 1..100 server-side.
+ * and accepts up to 100 (`max`).
  */
 export async function getUpgradeAudit(
   limit = 100,
@@ -276,7 +276,7 @@ export async function getUpgradeAudit(
   const { data } = await apiClient.get<{
     entries: UpgradeAuditEntry[];
     total: number;
-  }>('/upgrade/audit', { params: { limit } });
+  }>('/upgrade/audit', { params: { max: limit } });
   return data;
 }
 

@@ -20,14 +20,16 @@ The Users API provides endpoints for managing users within a realm. All endpoint
 GET /admin/realms/:realmName/users
 ```
 
-Returns a paginated list of users in the realm.
+Returns a paginated list of users in the realm, oldest first. Paging is `first`/`max`, like every admin list (see [Pagination](./index.mdx#pagination)).
 
 ### Query Parameters
 
 | Parameter | Type | Default | Description |
 |-----------|------|---------|-------------|
-| `page` | integer | 1 | Page number |
-| `limit` | integer | 20 | Users per page |
+| `first` | integer | 0 | Users to skip |
+| `max` | integer | 20 | Users to return, at most 1000 |
+| `page` | integer | 1 | Deprecated (removed in 1.0): page number, `first` = (`page` - 1) × `max` |
+| `limit` | integer | 20 | Deprecated (removed in 1.0): same as `max` |
 | `search` | string | - | Free-text search across username, email, firstName, lastName |
 | `username` | string | - | Filter by username (case-insensitive contains) |
 | `email` | string | - | Filter by email (case-insensitive contains) |
@@ -44,7 +46,7 @@ Text filters match a part of the value, ignoring case, unless `exact=true`. An u
 ### Request Example
 
 ```bash
-curl -X GET "http://localhost:3000/admin/realms/master/users?page=1&limit=20&search=john" \
+curl -X GET "http://localhost:3000/admin/realms/master/users?first=0&max=20&search=john" \
   -H "x-admin-api-key: your-api-key-here"
 ```
 
