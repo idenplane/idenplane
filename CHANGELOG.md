@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **Webhook event descriptions are shown in Arabic too.** The webhook form described each event type in English whatever the console language, because the descriptions come from the server's list (`GET /admin/realms/{realm}/webhooks/event-types`). The console now translates them, keyed by event type, in its `webhooks` namespace; in English it shows the same text as the server. The event types themselves (`user.created`) stay as the server names them, and an event type the console does not know yet shows the server's description rather than nothing. A unit test fails when the server's list gains an event type, or changes a description, without the matching console entry. The server and the admin API do not change.
+
 ## [0.30.0] - 2026-12-07
 
 The admin console can be used in Arabic, right to left, as well as English: a language menu in the header and on the login page switches at once, and every page of the console is translated. The admin API stops sending `Deprecation` and `Sunset` headers: `/admin/...` is the admin API until 1.0. Creating a non-human identity no longer offers a Bot type the server does not have. No database migration: read _Before you upgrade_.

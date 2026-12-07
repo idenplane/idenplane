@@ -16,6 +16,7 @@ import type { Language } from './languages';
 export {
   detectLanguage,
   getLanguage,
+  hasTranslation,
   initI18n,
   isLanguageLoaded,
   isNamespaceLoaded,
