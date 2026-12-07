@@ -20,7 +20,7 @@ The Users API provides endpoints for managing users within a realm. All endpoint
 GET /admin/realms/:realmName/users
 ```
 
-Returns a paginated list of users in the realm, oldest first. Paging is `first`/`max`, like every admin list (see [Pagination](./index.mdx#pagination)).
+Returns a paginated list of users in the realm, oldest first. Paging is `first`/`max`, like every admin list (see Pagination in the [API Reference](/api)).
 
 ### Query Parameters
 
