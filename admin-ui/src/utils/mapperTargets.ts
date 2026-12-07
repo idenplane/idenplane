@@ -3,16 +3,22 @@
  * in the mapper's `config` under Keycloak's names (see the server's
  * protocol-mapper.executor.ts).
  */
+import type { TranslationKey } from '../i18n';
+
+/** A key of the `client-scopes` namespace (the only area that shows mappers). */
+export type ScopeKey = TranslationKey<'client-scopes'>;
+
 export type MapperTarget = 'access' | 'id' | 'userinfo';
 
 export const MAPPER_TARGETS: ReadonlyArray<{
   target: MapperTarget;
   key: string;
-  label: string;
+  /** The checkbox label, translated by the component. */
+  labelKey: ScopeKey;
 }> = [
-  { target: 'access', key: 'access.token.claim', label: 'Add to access token' },
-  { target: 'id', key: 'id.token.claim', label: 'Add to ID token' },
-  { target: 'userinfo', key: 'userinfo.token.claim', label: 'Add to userinfo' },
+  { target: 'access', key: 'access.token.claim', labelKey: 'mappers.targets.access' },
+  { target: 'id', key: 'id.token.claim', labelKey: 'mappers.targets.id' },
+  { target: 'userinfo', key: 'userinfo.token.claim', labelKey: 'mappers.targets.userinfo' },
 ];
 
 export type MapperTargets = Record<MapperTarget, boolean>;
@@ -70,11 +76,18 @@ export function configWithTargets(
   return config;
 }
 
-/** "Access, ID, UserInfo" for the targets that are on, or "None". */
-export function describeTargets(targets: MapperTargets): string {
+/**
+ * "Access, ID, UserInfo" for the targets that are on, or "None", in the
+ * language of `t` (the `client-scopes` translator); `list` joins the names.
+ */
+export function describeTargets(
+  targets: MapperTargets,
+  t: (key: ScopeKey) => string,
+  list: (items: string[]) => string = (items) => items.join(', '),
+): string {
   const names: string[] = [];
-  if (targets.access) names.push('Access');
-  if (targets.id) names.push('ID');
-  if (targets.userinfo) names.push('UserInfo');
-  return names.length ? names.join(', ') : 'None';
+  if (targets.access) names.push(t('mappers.targetNames.access'));
+  if (targets.id) names.push(t('mappers.targetNames.id'));
+  if (targets.userinfo) names.push(t('mappers.targetNames.userinfo'));
+  return names.length ? list(names) : t('mappers.targetNames.none');
 }

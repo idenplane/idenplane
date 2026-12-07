@@ -3,6 +3,7 @@ import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createIdentityProvider } from '../../api/identityProviders';
 import PasswordInput from '../../components/PasswordInput';
+import { useT } from '../../i18n';
 import SamlIdpFields from './SamlIdpFields';
 import {
   emptySamlForm,
@@ -11,6 +12,7 @@ import {
 } from './samlForm';
 
 export default function IdpCreatePage() {
+  const { t } = useT('identity-providers');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -90,29 +92,30 @@ export default function IdpCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Add Identity Provider</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         {/* General */}
         <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-fg">General</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.general')}</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-idp-alias" className="mb-1.5 block text-sm font-medium text-muted">Alias *</label>
+              <label htmlFor="field-idp-alias" className="mb-1.5 block text-sm font-medium text-muted">{t('form.alias')} *</label>
               <input
                 id="field-idp-alias"
+                dir="ltr"
                 type="text"
                 required
                 pattern="^[a-z0-9-]+$"
-                title="Lowercase alphanumeric with hyphens"
+                title={t('form.aliasPattern')}
                 value={form.alias}
                 onChange={(e) => set('alias', e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
             <div>
-              <label htmlFor="field-idp-displayName" className="mb-1.5 block text-sm font-medium text-muted">Display Name</label>
+              <label htmlFor="field-idp-displayName" className="mb-1.5 block text-sm font-medium text-muted">{t('form.displayName')}</label>
               <input
                 id="field-idp-displayName"
                 type="text"
@@ -125,7 +128,7 @@ export default function IdpCreatePage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-idp-providerType" className="mb-1.5 block text-sm font-medium text-muted">Provider Type</label>
+              <label htmlFor="field-idp-providerType" className="mb-1.5 block text-sm font-medium text-muted">{t('form.providerType')}</label>
               <select
                 id="field-idp-providerType"
                 value={form.providerType}
@@ -146,7 +149,7 @@ export default function IdpCreatePage() {
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
               <label htmlFor="enabled" className="text-sm font-medium text-muted">
-                Enabled
+                {t('common:status.enabled')}
               </label>
             </div>
           </div>
@@ -154,7 +157,7 @@ export default function IdpCreatePage() {
 
         {isSaml ? (
           <div className="space-y-4 border-t border-line pt-4">
-            <h2 className="text-lg font-semibold text-fg">SAML 2.0 Configuration</h2>
+            <h2 className="text-lg font-semibold text-fg">{t('form.samlConfig')}</h2>
             <SamlIdpFields
               realmName={name!}
               form={samlForm}
@@ -165,13 +168,14 @@ export default function IdpCreatePage() {
           </div>
         ) : (
         <div className="space-y-4 border-t border-line pt-4">
-          <h2 className="text-lg font-semibold text-fg">OIDC Configuration</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.oidcConfig')}</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-idp-clientId" className="mb-1.5 block text-sm font-medium text-muted">Client ID *</label>
+              <label htmlFor="field-idp-clientId" className="mb-1.5 block text-sm font-medium text-muted">{t('form.clientId')} *</label>
               <input
                 id="field-idp-clientId"
+                dir="ltr"
                 type="text"
                 required
                 value={form.clientId}
@@ -180,7 +184,7 @@ export default function IdpCreatePage() {
               />
             </div>
             <div>
-              <label htmlFor="field-idp-clientSecret" className="mb-1.5 block text-sm font-medium text-muted">Client Secret *</label>
+              <label htmlFor="field-idp-clientSecret" className="mb-1.5 block text-sm font-medium text-muted">{t('form.clientSecret')} *</label>
               <PasswordInput
                 id="field-idp-clientSecret"
                 required
@@ -192,9 +196,10 @@ export default function IdpCreatePage() {
           </div>
 
           <div>
-            <label htmlFor="field-idp-authorizationUrl" className="mb-1.5 block text-sm font-medium text-muted">Authorization URL *</label>
+            <label htmlFor="field-idp-authorizationUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.authorizationUrl')} *</label>
             <input
               id="field-idp-authorizationUrl"
+              dir="ltr"
               type="url"
               required
               value={form.authorizationUrl}
@@ -205,9 +210,10 @@ export default function IdpCreatePage() {
           </div>
 
           <div>
-            <label htmlFor="field-idp-tokenUrl" className="mb-1.5 block text-sm font-medium text-muted">Token URL *</label>
+            <label htmlFor="field-idp-tokenUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.tokenUrl')} *</label>
             <input
               id="field-idp-tokenUrl"
+              dir="ltr"
               type="url"
               required
               value={form.tokenUrl}
@@ -219,9 +225,10 @@ export default function IdpCreatePage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-idp-userinfoUrl" className="mb-1.5 block text-sm font-medium text-muted">Userinfo URL</label>
+              <label htmlFor="field-idp-userinfoUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.userinfoUrl')}</label>
               <input
                 id="field-idp-userinfoUrl"
+                dir="ltr"
                 type="url"
                 value={form.userinfoUrl}
                 onChange={(e) => set('userinfoUrl', e.target.value)}
@@ -229,9 +236,10 @@ export default function IdpCreatePage() {
               />
             </div>
             <div>
-              <label htmlFor="field-idp-jwksUrl" className="mb-1.5 block text-sm font-medium text-muted">JWKS URL</label>
+              <label htmlFor="field-idp-jwksUrl" className="mb-1.5 block text-sm font-medium text-muted">{t('form.jwksUrl')}</label>
               <input
                 id="field-idp-jwksUrl"
+                dir="ltr"
                 type="url"
                 value={form.jwksUrl}
                 onChange={(e) => set('jwksUrl', e.target.value)}
@@ -242,9 +250,10 @@ export default function IdpCreatePage() {
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-idp-issuer" className="mb-1.5 block text-sm font-medium text-muted">Issuer</label>
+              <label htmlFor="field-idp-issuer" className="mb-1.5 block text-sm font-medium text-muted">{t('form.issuer')}</label>
               <input
                 id="field-idp-issuer"
+                dir="ltr"
                 type="text"
                 value={form.issuer}
                 onChange={(e) => set('issuer', e.target.value)}
@@ -252,9 +261,10 @@ export default function IdpCreatePage() {
               />
             </div>
             <div>
-              <label htmlFor="field-idp-defaultScopes" className="mb-1.5 block text-sm font-medium text-muted">Default Scopes</label>
+              <label htmlFor="field-idp-defaultScopes" className="mb-1.5 block text-sm font-medium text-muted">{t('form.defaultScopes')}</label>
               <input
                 id="field-idp-defaultScopes"
+                dir="ltr"
                 type="text"
                 value={form.defaultScopes}
                 onChange={(e) => set('defaultScopes', e.target.value)}
@@ -267,7 +277,7 @@ export default function IdpCreatePage() {
 
         {/* Behavior */}
         <div className="space-y-3 border-t border-line pt-4">
-          <h2 className="text-lg font-semibold text-fg">Behavior</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.behavior')}</h2>
 
           <div className="space-y-2">
             <label className="flex items-center gap-2">
@@ -277,7 +287,7 @@ export default function IdpCreatePage() {
                 onChange={(e) => set('trustEmail', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm text-muted">Trust email from provider</span>
+              <span className="text-sm text-muted">{t('form.trustEmail')}</span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -286,7 +296,7 @@ export default function IdpCreatePage() {
                 onChange={(e) => set('syncUserProfile', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm text-muted">Sync user profile on login</span>
+              <span className="text-sm text-muted">{t('form.syncUserProfile')}</span>
             </label>
             <label className="flex items-center gap-2">
               <input
@@ -295,14 +305,14 @@ export default function IdpCreatePage() {
                 onChange={(e) => set('linkOnly', e.target.checked)}
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
-              <span className="text-sm text-muted">Link only (don&apos;t create new users)</span>
+              <span className="text-sm text-muted">{t('form.linkOnly')}</span>
             </label>
           </div>
         </div>
 
         {mutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || 'Failed to create identity provider.'}
+            {(mutation.error as Error)?.message || t('create.failed')}
           </div>
         )}
 
@@ -312,14 +322,14 @@ export default function IdpCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/identity-providers`)}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create'}
+            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
           </button>
         </div>
       </form>

@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import type { ThemeVersion } from '../../types/theme';
 import { getThemeVersions } from '../../api/themes';
+import { useFormat, useT } from '../../i18n';
 
 interface ThemeVersionHistoryProps {
   themeId: string;
@@ -17,6 +18,8 @@ export default function ThemeVersionHistory({
   currentVersion,
   loading: externalLoading,
 }: ThemeVersionHistoryProps) {
+  const { t } = useT('theme-builder');
+  const format = useFormat();
   const [versions, setVersions] = useState<ThemeVersion[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -32,13 +35,13 @@ export default function ThemeVersionHistory({
       const data = await getThemeVersions(realmName, themeId);
       setVersions(data || []);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to load version history';
+      const message = err instanceof Error ? err.message : t('history.loadFailed');
       setError(message);
       console.error('Error fetching theme versions:', err);
     } finally {
       setLoading(false);
     }
-  }, [themeId, realmName]);
+  }, [themeId, realmName, t]);
 
   // Fetch the version history on mount and whenever the target theme changes.
   // This is a genuine "synchronize with an external system" effect; the
@@ -67,19 +70,14 @@ export default function ThemeVersionHistory({
     const now = new Date();
     const diffMs = now.getTime() - date.getTime();
     const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
     const diffDays = Math.floor(diffMs / 86400000);
 
     if (diffMins < 1) {
-      return 'Just now';
-    } else if (diffMins < 60) {
-      return `${diffMins} minute${diffMins === 1 ? '' : 's'} ago`;
-    } else if (diffHours < 24) {
-      return `${diffHours} hour${diffHours === 1 ? '' : 's'} ago`;
+      return t('history.justNow');
     } else if (diffDays < 7) {
-      return `${diffDays} day${diffDays === 1 ? '' : 's'} ago`;
+      return format.relative(date, now);
     } else {
-      return date.toLocaleDateString('en-US', {
+      return format.date(date, {
         month: 'short',
         day: 'numeric',
         year: date.getFullYear() !== now.getFullYear() ? 'numeric' : undefined,
@@ -90,7 +88,7 @@ export default function ThemeVersionHistory({
   };
 
   const formatFullDate = (timestamp: string): string => {
-    return new Date(timestamp).toLocaleString('en-US', {
+    return format.dateTime(timestamp, {
       weekday: 'short',
       month: 'short',
       day: 'numeric',
@@ -108,10 +106,8 @@ export default function ThemeVersionHistory({
       <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
         {/* Header */}
         <div className="border-b border-line px-4 py-3">
-          <h2 className="text-base font-semibold text-fg">Version History</h2>
-          <p className="mt-1 text-sm text-subtle">
-            View and restore previous versions
-          </p>
+          <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
         </div>
 
         {/* Loading state */}
@@ -127,10 +123,8 @@ export default function ThemeVersionHistory({
       <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
         {/* Header */}
         <div className="border-b border-line px-4 py-3">
-          <h2 className="text-base font-semibold text-fg">Version History</h2>
-          <p className="mt-1 text-sm text-subtle">
-            View and restore previous versions
-          </p>
+          <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
+          <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
         </div>
 
         {/* Error state */}
@@ -154,7 +148,7 @@ export default function ThemeVersionHistory({
               onClick={fetchVersions}
               className="mt-3 rounded-md bg-danger-soft px-3 py-1.5 text-sm font-medium text-danger-fg hover:bg-red-200"
             >
-              Try Again
+              {t('history.tryAgain')}
             </button>
           </div>
         </div>
@@ -166,10 +160,8 @@ export default function ThemeVersionHistory({
     <div className="flex h-full flex-col bg-surface" data-testid="theme-version-history">
       {/* Header */}
       <div className="border-b border-line px-4 py-3">
-        <h2 className="text-base font-semibold text-fg">Version History</h2>
-        <p className="mt-1 text-sm text-subtle">
-          View and restore previous versions
-        </p>
+        <h2 className="text-base font-semibold text-fg">{t('history.title')}</h2>
+        <p className="mt-1 text-sm text-subtle">{t('history.subtitle')}</p>
       </div>
 
       {/* Version list */}
@@ -189,10 +181,8 @@ export default function ThemeVersionHistory({
                 d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
               />
             </svg>
-            <p className="mt-2 text-sm text-subtle">No version history yet</p>
-            <p className="mt-1 text-xs text-subtle">
-              Versions are created when you publish changes
-            </p>
+            <p className="mt-2 text-sm text-subtle">{t('history.empty')}</p>
+            <p className="mt-1 text-xs text-subtle">{t('history.emptyHint')}</p>
           </div>
         ) : (
           <div className="divide-y divide-line">
@@ -220,7 +210,7 @@ export default function ThemeVersionHistory({
                           }`}
                         >
                           <span className="text-sm font-semibold">
-                            v{version.version}
+                            {t('history.versionBadge', { version: version.version })}
                           </span>
                         </div>
                         {index < versions.length - 1 && (
@@ -232,11 +222,11 @@ export default function ThemeVersionHistory({
                       <div>
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-medium text-fg">
-                            Version {version.version}
+                            {t('history.version', { version: version.version })}
                           </h3>
                           {isCurrent && (
                             <span className="inline-flex items-center rounded-full bg-accent-soft px-2 py-0.5 text-xs font-medium text-accent">
-                              Current
+                              {t('history.current')}
                             </span>
                           )}
                         </div>
@@ -292,10 +282,10 @@ export default function ThemeVersionHistory({
                         <div className="mt-2 flex flex-wrap gap-2">
                           <span
                             className="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-xs text-muted"
-                            title="Styles changed"
+                            title={t('history.stylesChanged')}
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -307,14 +297,14 @@ export default function ThemeVersionHistory({
                                 d="M7 21a4 4 0 01-4-4V5a2 2 0 012-2h4a2 2 0 012 2v12a4 4 0 01-4 4zm0 0h12a2 2 0 002-2v-4a2 2 0 00-2-2h-2.343M11 7.343l1.657-1.657a2 2 0 012.828 0l2.829 2.829a2 2 0 010 2.828l-8.486 8.485M7 17h.01"
                               />
                             </svg>
-                            Styles
+                            {t('history.styles')}
                           </span>
                           <span
                             className="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-xs text-muted"
-                            title="Components changed"
+                            title={t('history.componentsChanged')}
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -326,14 +316,14 @@ export default function ThemeVersionHistory({
                                 d="M4 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2V6zM14 6a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2V6zM4 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2H6a2 2 0 01-2-2v-2zM14 16a2 2 0 012-2h2a2 2 0 012 2v2a2 2 0 01-2 2h-2a2 2 0 01-2-2v-2z"
                               />
                             </svg>
-                            {version.components?.length || 0} components
+                            {t('history.components', { count: version.components?.length || 0 })}
                           </span>
                           <span
                             className="inline-flex items-center rounded-full bg-sunken px-2 py-0.5 text-xs text-muted"
-                            title="Settings changed"
+                            title={t('history.settingsChanged')}
                           >
                             <svg
-                              className="mr-1 h-3 w-3"
+                              className="me-1 h-3 w-3"
                               fill="none"
                               viewBox="0 0 24 24"
                               stroke="currentColor"
@@ -351,7 +341,7 @@ export default function ThemeVersionHistory({
                                 d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
                               />
                             </svg>
-                            Settings
+                            {t('history.settings')}
                           </span>
                         </div>
                       </div>
@@ -372,10 +362,10 @@ export default function ThemeVersionHistory({
                         {isRollingBack ? (
                           <span className="flex items-center gap-1.5">
                             <div className="h-3.5 w-3.5 animate-spin rounded-full border border-white border-t-transparent" />
-                            Restoring...
+                            {t('history.restoring')}
                           </span>
                         ) : (
-                          'Restore'
+                          t('history.restore')
                         )}
                       </button>
                     )}
@@ -391,7 +381,7 @@ export default function ThemeVersionHistory({
       <div className="border-t border-line px-4 py-3">
         <div className="flex items-center justify-between">
           <p className="text-xs text-subtle">
-            {versions.length} version{versions.length === 1 ? '' : 's'} saved
+            {t('history.saved', { count: versions.length })}
           </p>
           <button
             onClick={fetchVersions}
@@ -412,7 +402,7 @@ export default function ThemeVersionHistory({
                 d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"
               />
             </svg>
-            Refresh
+            {t('common:actions.refresh')}
           </button>
         </div>
       </div>

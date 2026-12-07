@@ -1,12 +1,18 @@
+import { useT } from '../../i18n';
+
+// Sample role and group names, not translated.
+const SAMPLE_ROLES = 'admin\ngrafana-proxy:editor';
+const SAMPLE_GROUPS = '/engineering\noperators';
+
 interface Props {
   roles: string;
   groups: string;
   onRolesChange: (value: string) => void;
   onGroupsChange: (value: string) => void;
   disabled?: boolean;
-  field: string;
-  label: string;
-  hint: string;
+  fieldClass: string;
+  labelClass: string;
+  hintClass: string;
 }
 
 /**
@@ -19,15 +25,16 @@ export default function AccessRuleFields({
   onRolesChange,
   onGroupsChange,
   disabled,
-  field,
-  label,
-  hint,
+  fieldClass,
+  labelClass,
+  hintClass,
 }: Props) {
+  const { t, rich } = useT('proxy-applications');
   return (
     <>
       <div>
-        <label htmlFor="allowed-roles" className={label}>
-          Allowed Roles
+        <label htmlFor="allowed-roles" className={labelClass}>
+          {t('access.roles')}
         </label>
         <textarea
           id="allowed-roles"
@@ -35,19 +42,16 @@ export default function AccessRuleFields({
           onChange={(e) => onRolesChange(e.target.value)}
           disabled={disabled}
           rows={3}
-          placeholder={'admin\ngrafana-proxy:editor'}
-          className={`${field} font-mono`}
+          placeholder={SAMPLE_ROLES}
+          dir="ltr"
+          className={`${fieldClass} font-mono`}
         />
-        <p className={hint}>
-          One per line: a realm role name, or <code>clientId:role</code> for a
-          client role. Roles a user has through a group or a composite role
-          count.
-        </p>
+        <p className={hintClass}>{rich('access.rolesHint', { example: <code>clientId:role</code> })}</p>
       </div>
 
       <div>
-        <label htmlFor="allowed-groups" className={label}>
-          Allowed Groups
+        <label htmlFor="allowed-groups" className={labelClass}>
+          {t('access.groups')}
         </label>
         <textarea
           id="allowed-groups"
@@ -55,15 +59,11 @@ export default function AccessRuleFields({
           onChange={(e) => onGroupsChange(e.target.value)}
           disabled={disabled}
           rows={3}
-          placeholder={'/engineering\noperators'}
-          className={`${field} font-mono`}
+          placeholder={SAMPLE_GROUPS}
+          dir="ltr"
+          className={`${fieldClass} font-mono`}
         />
-        <p className={hint}>
-          One per line: a group name, or a path such as{' '}
-          <code>/engineering/backend</code>. Members of subgroups count. A user
-          needs one of the roles or one of the groups; leave both empty to let
-          in any signed-in user of the realm.
-        </p>
+        <p className={hintClass}>{rich('access.groupsHint', { example: <code>/engineering/backend</code> })}</p>
       </div>
     </>
   );

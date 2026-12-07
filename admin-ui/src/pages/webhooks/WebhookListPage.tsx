@@ -2,9 +2,13 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getWebhooks } from '../../api/webhooks';
 import { CanWrite } from '../../components/PermissionGate';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 export default function WebhookListPage() {
   const { name } = useParams<{ name: string }>();
+  const { t } = useT('webhooks');
+  const format = useFormat();
 
   const { data: webhooks, isLoading, error } = useQuery({
     queryKey: ['webhooks', name],
@@ -15,39 +19,39 @@ export default function WebhookListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Webhooks</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/webhooks/new`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Add Webhook
+            {t('list.add')}
           </Link>
         </CanWrite>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('list.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading webhooks...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !webhooks || webhooks.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No webhooks configured.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">URL</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Description</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Events</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.url')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.description')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.events')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.status')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.created')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -58,7 +62,7 @@ export default function WebhookListPage() {
                       to={`/console/realms/${name}/webhooks/${webhook.id}`}
                       className="font-medium text-accent hover:text-accent"
                     >
-                      {webhook.url}
+                      <Ltr>{webhook.url}</Ltr>
                     </Link>
                   </td>
                   <td className="px-6 py-4 text-sm text-subtle">
@@ -66,7 +70,7 @@ export default function WebhookListPage() {
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
-                      {webhook.eventTypes.length} event{webhook.eventTypes.length !== 1 ? 's' : ''}
+                      {t('list.eventCount', { count: webhook.eventTypes.length })}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
@@ -77,11 +81,11 @@ export default function WebhookListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {webhook.enabled ? 'Enabled' : 'Disabled'}
+                      {webhook.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </span>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(webhook.createdAt).toLocaleDateString()}
+                    {format.date(webhook.createdAt)}
                   </td>
                 </tr>
               ))}

@@ -8,6 +8,7 @@
  */
 
 import axios from 'axios';
+import { translate } from '../i18n/core';
 
 // ---------------------------------------------------------------------------
 // In-memory credential store — module-level, never written to Web Storage.
@@ -73,7 +74,7 @@ export function announceForbidden(body: unknown) {
       ? raw
       : Array.isArray(raw) && typeof raw[0] === 'string'
         ? raw[0]
-        : 'Your admin role does not allow this action';
+        : translate('layout', 'forbidden.fallback');
   window.dispatchEvent(
     new CustomEvent<ForbiddenDetail>(FORBIDDEN_EVENT, { detail: { message } }),
   );

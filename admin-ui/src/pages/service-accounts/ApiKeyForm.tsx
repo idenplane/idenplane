@@ -1,6 +1,11 @@
 import { useState, type FormEvent } from 'react';
 import type { ApiKeyFormValues } from './apiKeyFormValues';
 import { parseIpRanges } from './ipRanges';
+import { useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
+
+/** Documentation ranges only (RFC 5737 / RFC 3849). */
+const IP_RANGES_EXAMPLE = '198.51.100.0/24\n203.0.113.7\n2001:db8::/32';
 
 const INPUT =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -31,6 +36,7 @@ export default function ApiKeyForm({
   onSubmit,
   onCancel,
 }: Props) {
+  const { t, rich } = useT('service-accounts');
   const [form, setForm] = useState(initial);
   const set = <K extends keyof ApiKeyFormValues>(
     field: K,
@@ -55,7 +61,7 @@ export default function ApiKeyForm({
       <div className="grid grid-cols-2 gap-4">
         <div>
           <label htmlFor="field-key-name" className={LABEL}>
-            Name
+            {t('keyForm.name')}
           </label>
           <input
             id="field-key-name"
@@ -67,14 +73,15 @@ export default function ApiKeyForm({
         </div>
         <div>
           <label htmlFor="field-key-scopes" className={LABEL}>
-            Scopes
+            {t('keyForm.scopes')}
           </label>
           <input
             id="field-key-scopes"
             type="text"
             value={form.scopes}
             onChange={(e) => set('scopes', e.target.value)}
-            placeholder="Comma-separated"
+            placeholder={t('keyForm.scopesPlaceholder')}
+            dir="ltr"
             className={INPUT}
           />
         </div>
@@ -82,7 +89,7 @@ export default function ApiKeyForm({
 
       <div>
         <label htmlFor="field-key-expiresAt" className={LABEL}>
-          Expires At
+          {t('keyForm.expiresAt')}
         </label>
         <input
           id="field-key-expiresAt"
@@ -96,7 +103,7 @@ export default function ApiKeyForm({
       <div className="grid grid-cols-3 gap-4">
         <div>
           <label htmlFor="field-key-rpm" className={LABEL}>
-            Rate limit / min
+            {t('keyForm.rateLimitPerMinute')}
           </label>
           <input
             id="field-key-rpm"
@@ -109,7 +116,7 @@ export default function ApiKeyForm({
         </div>
         <div>
           <label htmlFor="field-key-rpd" className={LABEL}>
-            Max req / day
+            {t('keyForm.maxPerDay')}
           </label>
           <input
             id="field-key-rpd"
@@ -122,7 +129,7 @@ export default function ApiKeyForm({
         </div>
         <div>
           <label htmlFor="field-key-rpm2" className={LABEL}>
-            Max req / month
+            {t('keyForm.maxPerMonth')}
           </label>
           <input
             id="field-key-rpm2"
@@ -148,19 +155,20 @@ export default function ApiKeyForm({
             htmlFor="field-key-requireIp"
             className="text-sm font-medium text-muted"
           >
-            Restrict by IP address
+            {t('keyForm.requireIp')}
           </label>
         </div>
         <div>
           <label htmlFor="field-key-allowedIpRanges" className={LABEL}>
-            Allowed IP ranges
+            {t('keyForm.allowedIpRanges')}
           </label>
           <textarea
             id="field-key-allowedIpRanges"
             rows={4}
             value={form.allowedIpRanges}
             onChange={(e) => set('allowedIpRanges', e.target.value)}
-            placeholder={'10.0.0.0/8\n203.0.113.7\n2001:db8::/32'}
+            placeholder={IP_RANGES_EXAMPLE}
+            dir="ltr"
             aria-describedby="field-key-allowedIpRanges-hint"
             aria-invalid={invalid.length > 0}
             className={`${INPUT} font-mono`}
@@ -169,28 +177,27 @@ export default function ApiKeyForm({
             id="field-key-allowedIpRanges-hint"
             className="mt-1 text-xs text-subtle"
           >
-            One IPv4 or IPv6 address or CIDR block per line. Only clients in
-            these ranges may exchange the key for a token, when &quot;Restrict
-            by IP address&quot; is on.
+            {t('keyForm.allowedIpRangesHint')}
           </p>
           {invalid.length > 0 && (
             <p role="alert" className="mt-1 text-xs text-danger-fg">
-              Not an IP address or CIDR block: {invalid.join(', ')}
+              {rich('keyForm.invalidRanges', {
+                ranges: <Ltr>{invalid.join(', ')}</Ltr>,
+              })}
             </p>
           )}
           {invalid.length === 0 &&
             form.requireIpRestriction &&
             ranges.length === 0 && (
               <p className="mt-1 text-xs text-warning-fg">
-                With no ranges, no client can use this key.
+                {t('keyForm.noRanges')}
               </p>
             )}
           {invalid.length === 0 &&
             !form.requireIpRestriction &&
             ranges.length > 0 && (
               <p className="mt-1 text-xs text-warning-fg">
-                These ranges are not enforced until &quot;Restrict by IP
-                address&quot; is on.
+                {t('keyForm.notEnforced')}
               </p>
             )}
         </div>
@@ -208,7 +215,7 @@ export default function ApiKeyForm({
           onClick={onCancel}
           className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
         >
-          Cancel
+          {t('common:actions.cancel')}
         </button>
         <button
           type="submit"

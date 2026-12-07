@@ -25,8 +25,8 @@ export function Switch({ checked, onChange, label, hint, disabled }: SwitchProps
       >
         <span
           className={cn(
-            'absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-[left] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
-            checked ? 'left-[18px]' : 'left-0.5',
+            'absolute top-0.5 h-4 w-4 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,0.3)] transition-[inset-inline-start] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
+            checked ? 'start-[18px]' : 'start-0.5',
           )}
         />
       </button>

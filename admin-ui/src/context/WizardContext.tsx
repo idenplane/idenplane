@@ -291,6 +291,7 @@ export function WizardProvider({
 export function useWizardContext(): WizardContextValue {
   const ctx = useContext(WizardContext);
   if (!ctx) {
+    // eslint-disable-next-line idenplane-i18n/no-literal-ui-text -- a developer error, never shown to an admin
     throw new Error('useWizardContext must be used inside <WizardProvider>');
   }
   return ctx;

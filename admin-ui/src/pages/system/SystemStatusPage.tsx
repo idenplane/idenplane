@@ -1,6 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { getHealthStatus, type HealthStatus } from '../../api/stats';
 import { Card, Badge, Icons } from '../../components/ui';
+import { useFormat, useT, type TranslationKey } from '../../i18n';
+
+/** The server's health indicators (src/health), by the key /health reports them under. */
+const COMPONENT_NAME_KEYS: Record<string, TranslationKey<'system'>> = {
+  database: 'component.name.database',
+  redis: 'component.name.redis',
+  memory_heap: 'component.name.memoryHeap',
+};
 
 // ─── Component status row ─────────────────────────────────────────────────────
 
@@ -11,15 +19,18 @@ interface ComponentRowProps {
 }
 
 function ComponentRow({ name, status, message }: ComponentRowProps) {
+  const { t } = useT('system');
   const isUp = status === 'up' || status === 'ok';
   return (
     <div className="flex items-center justify-between px-6 py-4">
       <div className="min-w-0">
-        <span className="text-sm font-medium capitalize text-fg">{name.replace(/_/g, ' ')}</span>
+        <span className="text-sm font-medium capitalize text-fg">
+          {Object.hasOwn(COMPONENT_NAME_KEYS, name) ? t(COMPONENT_NAME_KEYS[name]) : name.replace(/_/g, ' ')}
+        </span>
         {message && <p className="mt-0.5 truncate text-xs text-muted">{message}</p>}
       </div>
       <Badge variant={isUp ? 'success' : 'danger'} dot>
-        {status}
+        {status === 'up' ? t('component.up') : status === 'down' ? t('component.down') : status}
       </Badge>
     </div>
   );
@@ -28,6 +39,7 @@ function ComponentRow({ name, status, message }: ComponentRowProps) {
 // ─── Overall status banner ────────────────────────────────────────────────────
 
 function OverallStatusBanner({ health }: { health: HealthStatus }) {
+  const { t } = useT('system');
   const isHealthy = health.status === 'ok';
   return (
     <Card padding="sm" className={isHealthy ? 'border-success-soft bg-success-soft' : 'border-danger-soft bg-danger-soft'}>
@@ -37,7 +49,7 @@ function OverallStatusBanner({ health }: { health: HealthStatus }) {
           className={`h-5 w-5 ${isHealthy ? 'text-success-fg' : 'text-danger-fg'}`}
         />
         <h2 className={`text-base font-semibold ${isHealthy ? 'text-success-fg' : 'text-danger-fg'}`}>
-          {isHealthy ? 'All Systems Operational' : 'Service Degraded'}
+          {isHealthy ? t('overall.healthy') : t('overall.degraded')}
         </h2>
       </div>
     </Card>
@@ -47,6 +59,7 @@ function OverallStatusBanner({ health }: { health: HealthStatus }) {
 // ─── Component details panel ──────────────────────────────────────────────────
 
 function ComponentDetails({ health }: { health: HealthStatus }) {
+  const { t } = useT('system');
   // Terminus merges healthy indicators into `info` and unhealthy ones into `error`.
   // We want to show all of them together.
   const components: Record<string, { status: string; message?: string }> = {
@@ -60,7 +73,7 @@ function ComponentDetails({ health }: { health: HealthStatus }) {
   return (
     <Card padding="none" className="overflow-hidden">
       <div className="border-b border-line px-6 py-4">
-        <h3 className="text-sm font-semibold text-fg">Component Status</h3>
+        <h3 className="text-sm font-semibold text-fg">{t('components.title')}</h3>
       </div>
       <div className="divide-y divide-line">
         {entries.map(([name, detail]) => (
@@ -79,6 +92,8 @@ function ComponentDetails({ health }: { health: HealthStatus }) {
 // ─── Main page ────────────────────────────────────────────────────────────────
 
 export default function SystemStatusPage() {
+  const { t } = useT('system');
+  const format = useFormat();
   const {
     data: health,
     isLoading,
@@ -97,9 +112,9 @@ export default function SystemStatusPage() {
       {/* Page header */}
       <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">System Status</h1>
+          <h1 className="text-2xl font-bold tracking-[-0.02em] text-fg">{t('title')}</h1>
           <p className="mt-1 text-sm text-muted">
-            Health and operational status of the Idenplane server
+            {t('subtitle')}
           </p>
         </div>
         <button
@@ -107,14 +122,14 @@ export default function SystemStatusPage() {
           className="inline-flex h-9 items-center gap-2 rounded-lg border border-line-strong bg-surface px-3.5 text-[13.5px] font-medium text-fg shadow-soft transition-all duration-150 hover:border-subtle hover:bg-hover focus-visible:outline-none focus-visible:shadow-[var(--shadow-focus)]"
         >
           <Icons.Refresh className="h-4 w-4" />
-          Refresh
+          {t('common:actions.refresh')}
         </button>
       </div>
 
       {/* Loading */}
       {isLoading && (
         <div className="flex items-center justify-center py-12">
-          <div className="text-muted">Checking system health&hellip;</div>
+          <div className="text-muted">{t('checking')}</div>
         </div>
       )}
 
@@ -124,7 +139,7 @@ export default function SystemStatusPage() {
           <div className="flex items-start gap-3">
             <Icons.Alert className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
             <p className="text-sm text-danger-fg">
-              Unable to reach the health endpoint. The server may be unavailable.
+              {t('unreachable')}
             </p>
           </div>
         </Card>
@@ -137,10 +152,8 @@ export default function SystemStatusPage() {
           <ComponentDetails health={health} />
 
           {dataUpdatedAt > 0 && (
-            <p className="text-right text-xs text-subtle" aria-live="polite">
-              Last checked{' '}
-              {new Date(dataUpdatedAt).toLocaleTimeString()}&nbsp;&middot;&nbsp;Auto-refreshes
-              every 30 seconds
+            <p className="text-end text-xs text-subtle" aria-live="polite">
+              {t('lastChecked', { time: format.time(dataUpdatedAt) })}&nbsp;&middot;&nbsp;{t('autoRefresh')}
             </p>
           )}
         </div>

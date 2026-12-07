@@ -201,10 +201,10 @@ jobs:
           if [ "${BREAKING_FOUND}" -eq "1" ]; then
             echo ""
             echo "Breaking API changes were detected."
-            echo "Instead of modifying existing v1 endpoints, please:"
-            echo "  1. Create new v2 endpoints under /api/v2/..."
-            echo "  2. Mark the old v1 endpoints as deprecated (add @Deprecated decorator)"
-            echo "  3. Update CHANGELOG.md with the breaking change notice"
+            echo "The admin API (/admin/...) is not versioned before 1.0. Please:"
+            echo "  1. Follow the deprecation policy in docs/docs/project/versioning-and-support.md"
+            echo "     (keep the old behaviour for at least one more minor release where you can)"
+            echo "  2. Announce the change in CHANGELOG.md, and under 'Before you upgrade'"
             exit 1
           fi
 

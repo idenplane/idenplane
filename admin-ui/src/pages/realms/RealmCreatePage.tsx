@@ -4,8 +4,10 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createRealm } from '../../api/realms';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { SectionHeader, Card, Input, Switch, Button, Alert } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function RealmCreatePage() {
+  const { t } = useT('realms');
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -32,7 +34,7 @@ export default function RealmCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl">
-      <SectionHeader title="Create Realm" hint="Set up a new identity realm" />
+      <SectionHeader title={t('create.title')} hint={t('create.hint')} />
 
       <Card padding="lg">
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -40,31 +42,32 @@ export default function RealmCreatePage() {
             <Input
               id="realmName"
               name="name"
-              label="Name"
+              label={t('create.name')}
               type="text"
               required
               value={form.name}
               onChange={(e) => setForm({ ...form, name: e.target.value })}
-              placeholder="e.g. my-realm"
-              hint="Unique identifier, lowercase letters, numbers, and hyphens only"
+              placeholder={t('create.namePlaceholder')}
+              hint={t('create.nameHint')}
+              dir="ltr"
             />
           </div>
 
           <Input
             id="displayName"
             name="displayName"
-            label="Display Name"
+            label={t('create.displayName')}
             type="text"
             value={form.displayName}
             onChange={(e) => setForm({ ...form, displayName: e.target.value })}
-            placeholder="e.g. My Realm"
+            placeholder={t('create.displayNamePlaceholder')}
           />
 
           <div className="grid grid-cols-2 gap-4">
             <Input
               id="accessTokenLifespan"
               name="accessTokenLifespan"
-              label="Access Token Lifespan (seconds)"
+              label={t('create.accessTokenLifespan')}
               type="number"
               min={1}
               value={form.accessTokenLifespan}
@@ -75,7 +78,7 @@ export default function RealmCreatePage() {
             <Input
               id="refreshTokenLifespan"
               name="refreshTokenLifespan"
-              label="Refresh Token Lifespan (seconds)"
+              label={t('create.refreshTokenLifespan')}
               type="number"
               min={1}
               value={form.refreshTokenLifespan}
@@ -88,12 +91,12 @@ export default function RealmCreatePage() {
           <Switch
             checked={form.enabled}
             onChange={(enabled) => setForm({ ...form, enabled })}
-            label="Enabled"
+            label={t('common:status.enabled')}
           />
 
           {mutation.isError && (
             <Alert variant="danger">
-              {getErrorMessage(mutation.error, 'Failed to create realm.')}
+              {getErrorMessage(mutation.error, t('create.failed'))}
             </Alert>
           )}
 
@@ -103,10 +106,10 @@ export default function RealmCreatePage() {
               variant="secondary"
               onClick={() => navigate('/console/realms')}
             >
-              Cancel
+              {t('common:actions.cancel')}
             </Button>
             <Button type="submit" disabled={mutation.isPending}>
-              {mutation.isPending ? 'Creating...' : 'Create Realm'}
+              {mutation.isPending ? t('create.creating') : t('create.submit')}
             </Button>
           </div>
         </form>

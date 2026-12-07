@@ -19,8 +19,11 @@ import { getRealmRoles, getClientRoles } from '../../api/roles';
 import { getClients } from '../../api/clients';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useT } from '../../i18n';
+import { Ltr } from '../../components/ui';
 
 export default function GroupDetailPage() {
+  const { t, rich } = useT('groups');
   const canWrite = useCanWriteRealm();
   const { name, groupId } = useParams<{ name: string; groupId: string }>();
   const navigate = useNavigate();
@@ -151,11 +154,11 @@ export default function GroupDetailPage() {
   }
 
   if (isLoading) {
-    return <div className="text-subtle">Loading group...</div>;
+    return <div className="text-subtle">{t('detail.loading')}</div>;
   }
 
   if (!group) {
-    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">Group not found.</div>;
+    return <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">{t('detail.notFound')}</div>;
   }
 
   // Filter out self and descendants for parent selector
@@ -166,10 +169,10 @@ export default function GroupDetailPage() {
   const availableClientRoles = clientRoles?.filter((r) => !assignedClientRoleNames.has(r.name)) ?? [];
 
   const tabs = [
-    { key: 'settings' as const, label: 'Settings' },
-    { key: 'members' as const, label: 'Members' },
-    { key: 'roles' as const, label: 'Role Mappings' },
-    { key: 'clientRoles' as const, label: 'Client Roles' },
+    { key: 'settings' as const, label: t('detail.tabs.settings') },
+    { key: 'members' as const, label: t('detail.tabs.members') },
+    { key: 'roles' as const, label: t('detail.tabs.roles') },
+    { key: 'clientRoles' as const, label: t('detail.tabs.clientRoles') },
   ];
 
   return (
@@ -187,7 +190,7 @@ export default function GroupDetailPage() {
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft px-4 py-2 text-sm font-medium text-danger-fg hover:bg-danger-soft"
           >
-            Delete Group
+            {t('detail.delete')}
           </button>
         )}
       </div>
@@ -215,7 +218,7 @@ export default function GroupDetailPage() {
       {activeTab === 'settings' && (
         <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
           <div>
-            <label htmlFor="field-group-name" className="mb-1.5 block text-sm font-medium text-muted">Group Name</label>
+            <label htmlFor="field-group-name" className="mb-1.5 block text-sm font-medium text-muted">{t('form.name')}</label>
             <input
               id="field-group-name"
               type="text"
@@ -227,7 +230,7 @@ export default function GroupDetailPage() {
           </div>
 
           <div>
-            <label htmlFor="field-group-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+            <label htmlFor="field-group-description" className="mb-1.5 block text-sm font-medium text-muted">{t('form.description')}</label>
             <textarea
               id="field-group-description"
               value={form.description}
@@ -238,14 +241,14 @@ export default function GroupDetailPage() {
           </div>
 
           <div>
-            <label htmlFor="field-group-parentId" className="mb-1.5 block text-sm font-medium text-muted">Parent Group</label>
+            <label htmlFor="field-group-parentId" className="mb-1.5 block text-sm font-medium text-muted">{t('form.parent')}</label>
             <select
               id="field-group-parentId"
               value={form.parentId}
               onChange={(e) => setForm({ ...form, parentId: e.target.value })}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="">None (top-level)</option>
+              <option value="">{t('form.noParent')}</option>
               {availableParents.map((g) => (
                 <option key={g.id} value={g.id}>
                   {g.name}
@@ -255,14 +258,14 @@ export default function GroupDetailPage() {
           </div>
 
           {updateMutation.isSuccess && (
-            <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">Group updated successfully.</div>
+            <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">{t('detail.updated')}</div>
           )}
           {updateMutation.isError && (
-            <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">Failed to update group.</div>
+            <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">{t('detail.updateFailed')}</div>
           )}
 
           {!canWrite && (
-            <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+            <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
           )}
           <div className="flex justify-end border-t border-line pt-4">
             <button
@@ -270,7 +273,7 @@ export default function GroupDetailPage() {
               disabled={!canWrite || updateMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+              {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
             </button>
           </div>
         </form>
@@ -279,15 +282,15 @@ export default function GroupDetailPage() {
       {/* Members Tab */}
       {activeTab === 'members' && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Members</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('members.title')}</h2>
           {members && members.length > 0 ? (
             <div className="overflow-hidden rounded-md border border-line">
               <table className="min-w-full divide-y divide-line">
                 <thead className="bg-sunken">
                   <tr>
-                    <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Username</th>
-                    <th className="px-4 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Email</th>
-                    <th className="px-4 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                    <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.username')}</th>
+                    <th className="px-4 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.email')}</th>
+                    <th className="px-4 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.actions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line">
@@ -301,14 +304,14 @@ export default function GroupDetailPage() {
                           {user.username}
                         </Link>
                       </td>
-                      <td className="px-4 py-3 text-sm text-subtle">{user.email || '-'}</td>
-                      <td className="px-4 py-3 text-right">
+                      <td className="px-4 py-3 text-sm text-subtle">{user.email ? <Ltr>{user.email}</Ltr> : '-'}</td>
+                      <td className="px-4 py-3 text-end">
                         {canWrite && (
                           <button
                             onClick={() => removeMemberMutation.mutate(user.id)}
                             className="text-sm text-danger hover:text-danger-fg"
                           >
-                            Remove
+                            {t('common:actions.remove')}
                           </button>
                         )}
                       </td>
@@ -318,10 +321,10 @@ export default function GroupDetailPage() {
               </table>
             </div>
           ) : (
-            <p className="text-sm text-subtle">No members in this group.</p>
+            <p className="text-sm text-subtle">{t('members.empty')}</p>
           )}
           <p className="text-xs text-subtle">
-            To add users to this group, go to a user's detail page.
+            {t('members.hint')}
           </p>
         </div>
       )}
@@ -329,14 +332,14 @@ export default function GroupDetailPage() {
       {/* Roles Tab */}
       {activeTab === 'roles' && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Role Mappings</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('roles.title')}</h2>
           <p className="text-sm text-subtle">
-            Roles assigned to this group are inherited by all members.
+            {t('roles.description')}
           </p>
 
           {/* Assigned roles */}
           <div>
-            <h3 className="mb-2 text-sm font-medium text-muted">Assigned Roles</h3>
+            <h3 className="mb-2 text-sm font-medium text-muted">{t('roles.assigned')}</h3>
             {groupRoles && groupRoles.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {groupRoles.map((role) => (
@@ -349,7 +352,7 @@ export default function GroupDetailPage() {
                       <button
                         type="button"
                         onClick={() => removeRoleMutation.mutate(role.name)}
-                        className="ml-1 text-accent hover:text-accent"
+                        className="ms-1 text-accent hover:text-accent"
                       >
                         <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                           <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -360,7 +363,7 @@ export default function GroupDetailPage() {
                 ))}
               </div>
             ) : (
-              <p className="text-sm text-subtle">No roles assigned.</p>
+              <p className="text-sm text-subtle">{t('roles.empty')}</p>
             )}
           </div>
 
@@ -368,14 +371,14 @@ export default function GroupDetailPage() {
           {availableRoles.length > 0 && (
             <div className="flex items-end gap-3 border-t border-line pt-4">
               <div className="flex-1">
-                <label htmlFor="field-group-addRole" className="mb-1.5 block text-sm font-medium text-muted">Add Role</label>
+                <label htmlFor="field-group-addRole" className="mb-1.5 block text-sm font-medium text-muted">{t('roles.add')}</label>
                 <select
                   id="field-group-addRole"
                   value={selectedRole}
                   onChange={(e) => setSelectedRole(e.target.value)}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 >
-                  <option value="">Select a role...</option>
+                  <option value="">{t('roles.selectRole')}</option>
                   {availableRoles.map((role) => (
                     <option key={role.id} value={role.name}>
                       {role.name}
@@ -389,7 +392,7 @@ export default function GroupDetailPage() {
                 disabled={!canWrite || !selectedRole || assignRoleMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                Assign
+                {t('roles.assign')}
               </button>
             </div>
           )}
@@ -399,14 +402,13 @@ export default function GroupDetailPage() {
       {/* Client Roles Tab */}
       {activeTab === 'clientRoles' && (
         <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Client Role Mappings</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('clientRoles.title')}</h2>
           <p className="text-sm text-subtle">
-            Client roles assigned to this group are inherited by all members, in the client&apos;s{' '}
-            <code>resource_access</code> entry of their tokens.
+            {rich('clientRoles.description', { claim: <code>resource_access</code> })}
           </p>
 
           <div>
-            <label htmlFor="field-group-client" className="mb-1.5 block text-sm font-medium text-muted">Client</label>
+            <label htmlFor="field-group-client" className="mb-1.5 block text-sm font-medium text-muted">{t('clientRoles.client')}</label>
             <select
               id="field-group-client"
               value={selectedClientId}
@@ -416,7 +418,7 @@ export default function GroupDetailPage() {
               }}
               className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="">Select a client...</option>
+              <option value="">{t('clientRoles.selectClient')}</option>
               {clients?.map((client) => (
                 <option key={client.id} value={client.clientId}>
                   {client.clientId}
@@ -429,7 +431,9 @@ export default function GroupDetailPage() {
             <>
               <div>
                 <h3 className="mb-2 text-sm font-medium text-muted">
-                  Assigned Roles for <span className="font-semibold text-fg">{selectedClientId}</span>
+                  {rich('clientRoles.assignedFor', {
+                    client: <Ltr className="font-semibold text-fg">{selectedClientId}</Ltr>,
+                  })}
                 </h3>
                 {groupClientRoles && groupClientRoles.length > 0 ? (
                   <div className="flex flex-wrap gap-2">
@@ -442,9 +446,9 @@ export default function GroupDetailPage() {
                         {canWrite && (
                           <button
                             type="button"
-                            aria-label={`Remove ${role.name}`}
+                            aria-label={t('roles.removeAria', { name: role.name })}
                             onClick={() => removeClientRoleMutation.mutate(role.name)}
-                            className="ml-1 text-violet-400 hover:text-violet-600"
+                            className="ms-1 text-violet-400 hover:text-violet-600"
                           >
                             <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                               <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -455,7 +459,7 @@ export default function GroupDetailPage() {
                     ))}
                   </div>
                 ) : (
-                  <p className="text-sm text-subtle">No client roles assigned.</p>
+                  <p className="text-sm text-subtle">{t('clientRoles.empty')}</p>
                 )}
               </div>
 
@@ -463,7 +467,7 @@ export default function GroupDetailPage() {
                 <div className="flex items-end gap-3 border-t border-line pt-4">
                   <div className="flex-1">
                     <label htmlFor="field-group-addClientRole" className="mb-1.5 block text-sm font-medium text-muted">
-                      Add Client Role
+                      {t('clientRoles.add')}
                     </label>
                     <select
                       id="field-group-addClientRole"
@@ -471,7 +475,7 @@ export default function GroupDetailPage() {
                       onChange={(e) => setSelectedClientRole(e.target.value)}
                       className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                     >
-                      <option value="">Select a role...</option>
+                      <option value="">{t('roles.selectRole')}</option>
                       {availableClientRoles.map((role) => (
                         <option key={role.id} value={role.name}>
                           {role.name}
@@ -485,7 +489,7 @@ export default function GroupDetailPage() {
                     disabled={!selectedClientRole || assignClientRoleMutation.isPending}
                     className="rounded-md bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
                   >
-                    Assign
+                    {t('roles.assign')}
                   </button>
                 </div>
               )}
@@ -497,7 +501,7 @@ export default function GroupDetailPage() {
       {/* Children */}
       {group.children && group.children.length > 0 && (
         <div className="space-y-3 rounded-lg border border-line bg-surface p-6 shadow-sm">
-          <h2 className="text-lg font-semibold text-fg">Sub-Groups</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('detail.subGroups')}</h2>
           <div className="space-y-1">
             {group.children.map((child) => (
               <Link
@@ -514,8 +518,8 @@ export default function GroupDetailPage() {
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Group"
-        message={`Are you sure you want to delete group "${group.name}"? This will also remove all sub-groups.`}
+        title={t('detail.deleteTitle')}
+        message={t('detail.deleteMessage', { name: group.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

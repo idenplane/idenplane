@@ -376,10 +376,11 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
       });
 
       it('renders the widget in the midnight theme too', async () => {
-        await ctx.prisma.realm.update({
+        const realm = await ctx.prisma.realm.update({
           where: { name: REALM },
           data: { loginTheme: 'midnight' },
         });
+        await ctx.app.get(CacheService).invalidateRealmCache(realm.id, REALM);
         try {
           const res = await new Browser(ctx.app).get(
             `/realms/${REALM}/register`,
@@ -392,6 +393,7 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
             where: { name: REALM },
             data: { loginTheme: 'idenplane' },
           });
+          await ctx.app.get(CacheService).invalidateRealmCache(realm.id, REALM);
         }
       });
 

@@ -1,6 +1,54 @@
 import { Link, useLocation, useParams } from 'react-router';
 import { useEffect, useState } from 'react';
 import { getAuthFlowById } from '../api/authFlows';
+import { useT, type TranslationKey } from '../i18n';
+
+// Known static segments → their label key.
+const STATIC_LABELS: Record<string, TranslationKey<'layout'>> = {
+  realms: 'breadcrumbs.realms',
+  upgrade: 'breadcrumbs.upgrade',
+  history: 'breadcrumbs.history',
+  create: 'breadcrumbs.create',
+  users: 'breadcrumbs.users',
+  clients: 'breadcrumbs.clients',
+  roles: 'breadcrumbs.roles',
+  groups: 'breadcrumbs.groups',
+  sessions: 'breadcrumbs.sessions',
+  events: 'breadcrumbs.events',
+  'admin-events': 'breadcrumbs.adminEvents',
+  'client-scopes': 'breadcrumbs.clientScopes',
+  'user-federation': 'breadcrumbs.userFederation',
+  'identity-providers': 'breadcrumbs.identityProviders',
+  'saml-providers': 'breadcrumbs.samlProviders',
+  'auth-flows': 'breadcrumbs.authFlows',
+  new: 'breadcrumbs.new',
+  // The other areas, under the names the navigation gives them.
+  'initial-access-tokens': 'nav.initialAccessTokens',
+  'proxy-applications': 'nav.proxyApplications',
+  migration: 'nav.migration',
+  'consent-categories': 'nav.consentCategories',
+  'consent-statistics': 'nav.consentStatistics',
+  'registration-approvals': 'nav.registrationApprovals',
+  'registration-fields': 'nav.registrationFields',
+  'registration-settings': 'nav.registrationSettings',
+  'risk-dashboard': 'nav.riskDashboard',
+  'risk-policies': 'nav.riskPolicies',
+  'risk-sessions': 'breadcrumbs.riskSessions',
+  organizations: 'nav.organizations',
+  webhooks: 'nav.webhooks',
+  'service-accounts': 'nav.serviceAccounts',
+  'custom-attributes': 'nav.customAttributes',
+  scim: 'nav.scim',
+  'authorization-policies': 'nav.authorization',
+  'theme-builder': 'nav.themeBuilder',
+  nhi: 'nav.nhi',
+  'nhi-analytics': 'breadcrumbs.nhiAnalytics',
+  'admin-accounts': 'nav.adminAccounts',
+  'admin-api-keys': 'nav.adminApiKeys',
+  plugins: 'nav.plugins',
+  'system-status': 'nav.systemStatus',
+  mfa: 'breadcrumbs.mfa',
+};
 
 interface Crumb {
   label: string;
@@ -8,6 +56,7 @@ interface Crumb {
 }
 
 function useBreadcrumbs(): Crumb[] {
+  const { t } = useT('layout');
   const location = useLocation();
   const params = useParams<Record<string, string>>();
   const pathname = location.pathname;
@@ -51,7 +100,7 @@ function useBreadcrumbs(): Crumb[] {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pathname]);
 
-  const crumbs: Crumb[] = [{ label: 'Home', to: '/console' }];
+  const crumbs: Crumb[] = [{ label: t('breadcrumbs.home'), to: '/console' }];
 
   if (segments.length === 0) {
     // Dashboard root — just "Home"
@@ -68,29 +117,8 @@ function useBreadcrumbs(): Crumb[] {
     // Determine a human-readable label
     let label = seg;
 
-    // Known static segments
-    const staticLabels: Record<string, string> = {
-      realms: 'Realms',
-      upgrade: 'Upgrade',
-      history: 'History',
-      create: 'Create',
-      users: 'Users',
-      clients: 'Clients',
-      roles: 'Roles',
-      groups: 'Groups',
-      sessions: 'Sessions',
-      events: 'Events',
-      'admin-events': 'Admin Events',
-      'client-scopes': 'Client Scopes',
-      'user-federation': 'User Federation',
-      'identity-providers': 'Identity Providers',
-      'saml-providers': 'SAML Providers',
-      'auth-flows': 'Authentication Flows',
-      new: 'New',
-    };
-
-    if (staticLabels[seg]) {
-      label = staticLabels[seg];
+    if (Object.hasOwn(STATIC_LABELS, seg)) {
+      label = t(STATIC_LABELS[seg]);
     } else {
       // Dynamic segment — check if it matches a known param pattern
       // Position 1 (after realms): realm name
@@ -140,6 +168,7 @@ function useBreadcrumbs(): Crumb[] {
 }
 
 export default function Breadcrumbs() {
+  const { t } = useT('layout');
   const crumbs = useBreadcrumbs();
 
   // Don't render breadcrumbs on the dashboard root (only has "Home")
@@ -148,7 +177,7 @@ export default function Breadcrumbs() {
   }
 
   return (
-    <nav aria-label="Breadcrumb" className="mb-4 flex items-center gap-1 text-sm text-subtle">
+    <nav aria-label={t('breadcrumbs.label')} className="mb-4 flex items-center gap-1 text-sm text-subtle">
       <ol className="flex items-center gap-1 list-none p-0 m-0">
         {crumbs.map((crumb, index) => {
           const isLast = index === crumbs.length - 1;
@@ -156,7 +185,7 @@ export default function Breadcrumbs() {
             <li key={index} className="flex items-center gap-1">
               {index > 0 && (
                 <svg
-                  className="h-4 w-4 flex-shrink-0 text-subtle"
+                  className="h-4 w-4 flex-shrink-0 text-subtle rtl:-scale-x-100"
                   fill="none"
                   viewBox="0 0 24 24"
                   stroke="currentColor"

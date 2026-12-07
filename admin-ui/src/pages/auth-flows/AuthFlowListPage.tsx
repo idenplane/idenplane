@@ -13,6 +13,7 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import FlowBindingsPanel from './FlowBindingsPanel';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useFormat, useT } from '../../i18n';
 
 /** A new flow starts valid: the server rejects flows without an identifying first step. */
 const NEW_FLOW_STEPS: FlowStep[] = [
@@ -29,6 +30,8 @@ const NEW_FLOW_STEPS: FlowStep[] = [
 
 export default function AuthFlowListPage() {
   const canWrite = useCanWriteRealm();
+  const { t, rich } = useT('auth-flows');
+  const format = useFormat();
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -71,9 +74,16 @@ export default function AuthFlowListPage() {
       const bindings = getFlowBindingConflicts(err);
       setDeleteError(
         bindings.length
-          ? `"${deleteTarget?.name}" is still bound to ${bindings
-              .map((b) => (b.kind === 'realm' ? `realm ${b.realmName}` : `client ${b.clientId}`))
-              .join(', ')}. Unbind it in Flow bindings first.`
+          ? t('list.stillBound', {
+              name: deleteTarget?.name ?? '',
+              bindings: bindings
+                .map((b) =>
+                  b.kind === 'realm'
+                    ? t('list.boundRealm', { name: b.realmName })
+                    : t('list.boundClient', { clientId: b.clientId }),
+                )
+                .join(t('list.bindingSeparator')),
+            })
           : getErrorMessage(err),
       );
       setDeleteTarget(null);
@@ -83,7 +93,7 @@ export default function AuthFlowListPage() {
   const duplicateMutation = useMutation({
     mutationFn: (flow: AuthFlow) =>
       createAuthFlow(name!, {
-        name: `${flow.name} (copy)`,
+        name: t('list.copyName', { name: flow.name }),
         description: flow.description ?? '',
         isDefault: false,
         steps: flow.steps,
@@ -111,7 +121,7 @@ export default function AuthFlowListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading authentication flows...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -119,7 +129,7 @@ export default function AuthFlowListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        Failed to load authentication flows.
+        {t('list.loadFailed')}
       </div>
     );
   }
@@ -128,10 +138,9 @@ export default function AuthFlowListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Authentication Flows</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Design and manage authentication flows for{' '}
-            <span className="font-medium">{name}</span>
+            {rich('list.subtitle', { realm: <span className="font-medium">{name}</span> })}
           </p>
         </div>
         {canWrite && (
@@ -140,7 +149,7 @@ export default function AuthFlowListPage() {
             disabled={createMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
           >
-            {createMutation.isPending ? 'Creating...' : 'Create Flow'}
+            {createMutation.isPending ? t('list.creating') : t('list.create')}
           </button>
         )}
       </div>
@@ -163,22 +172,22 @@ export default function AuthFlowListPage() {
         <table className="min-w-full divide-y divide-line">
           <thead className="bg-sunken">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.name')}
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Description
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.description')}
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Steps
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.steps')}
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                <span title="Deprecated: informational only, never used for binding. Use Flow bindings.">
-                  Default (deprecated)
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                <span title={t('list.defaultHint')}>
+                  {t('defaultDeprecated')}
                 </span>
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Last Modified
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.lastModified')}
               </th>
               <th className="px-6 py-3" />
             </tr>
@@ -202,25 +211,25 @@ export default function AuthFlowListPage() {
                     {flow.description || '-'}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                    {flow.steps.length}
+                    {format.number(flow.steps.length)}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     {flow.isDefault && (
                       <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
-                        Default
+                        {t('list.default')}
                       </span>
                     )}
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(flow.updatedAt).toLocaleDateString()}
+                    {format.date(flow.updatedAt)}
                   </td>
-                  <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                  <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                     <div className="flex justify-end gap-2">
                       <button
                         onClick={() => navigate(`/console/realms/${name}/auth-flows/${flow.id}`)}
                         className="rounded px-2 py-1 text-xs font-medium text-accent hover:bg-accent-soft"
                       >
-                        Edit
+                        {t('common:actions.edit')}
                       </button>
                       {canWrite && (
                         <button
@@ -228,7 +237,7 @@ export default function AuthFlowListPage() {
                           disabled={duplicateMutation.isPending}
                           className="rounded px-2 py-1 text-xs font-medium text-muted hover:bg-hover"
                         >
-                          Duplicate
+                          {t('list.duplicate')}
                         </button>
                       )}
                       {canWrite && (
@@ -236,7 +245,7 @@ export default function AuthFlowListPage() {
                           onClick={() => setDeleteTarget(flow)}
                           className="rounded px-2 py-1 text-xs font-medium text-danger hover:bg-danger-soft"
                         >
-                          Delete
+                          {t('common:actions.delete')}
                         </button>
                       )}
                     </div>
@@ -246,7 +255,7 @@ export default function AuthFlowListPage() {
             ) : (
               <tr>
                 <td colSpan={6} className="px-6 py-8 text-center text-sm text-subtle">
-                  No authentication flows found. Create one to get started.
+                  {t('list.empty')}
                 </td>
               </tr>
             )}
@@ -256,8 +265,8 @@ export default function AuthFlowListPage() {
 
       <ConfirmDialog
         isOpen={deleteTarget !== null}
-        title="Delete Authentication Flow"
-        message={`Are you sure you want to delete "${deleteTarget?.name}"? This action cannot be undone.`}
+        title={t('list.deleteTitle')}
+        message={t('list.deleteMessage', { name: deleteTarget?.name ?? '' })}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.id)}
         onCancel={() => setDeleteTarget(null)}
       />
@@ -276,11 +285,11 @@ export default function AuthFlowListPage() {
             className="relative z-10 w-full max-w-md rounded-lg bg-surface p-6 shadow-xl"
           >
             <h3 id="create-flow-dialog-title" className="text-lg font-semibold text-fg">
-              Create Authentication Flow
+              {t('list.createTitle')}
             </h3>
             <div className="mt-4">
               <label htmlFor="new-flow-name" className="mb-1.5 block text-sm font-medium text-muted">
-                Flow Name
+                {t('list.flowName')}
               </label>
               <input
                 id="new-flow-name"
@@ -289,7 +298,7 @@ export default function AuthFlowListPage() {
                 onChange={(e) => setNewFlowName(e.target.value)}
                 onKeyDown={(e) => e.key === 'Enter' && handleCreateConfirm()}
                 autoFocus
-                placeholder="e.g. browser-flow"
+                placeholder={t('list.flowNamePlaceholder')}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               />
             </div>
@@ -302,7 +311,7 @@ export default function AuthFlowListPage() {
                 onClick={() => setShowCreateModal(false)}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
-                Cancel
+                {t('common:actions.cancel')}
               </button>
               <button
                 type="button"
@@ -310,7 +319,7 @@ export default function AuthFlowListPage() {
                 disabled={!newFlowName.trim() || createMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-60"
               >
-                {createMutation.isPending ? 'Creating...' : 'Create'}
+                {createMutation.isPending ? t('list.creating') : t('common:actions.create')}
               </button>
             </div>
           </div>

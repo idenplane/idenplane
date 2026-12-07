@@ -6,6 +6,7 @@ import { getErrorMessage } from '../../utils/getErrorMessage';
 import { SectionHeader, Button, Card, Badge, Alert, EmptyState, Icons } from '../../components/ui';
 import { SuperAdminOnly } from '../../components/PermissionGate';
 import ImportPassphraseDialog from '../../components/realms/ImportPassphraseDialog';
+import { useT, useFormat } from '../../i18n';
 
 /** The server's code for a wrong credentials passphrase (or a modified file). */
 const PASSPHRASE_INVALID = 'credentials_passphrase_invalid';
@@ -16,6 +17,8 @@ function errorCode(err: unknown): string | undefined {
 }
 
 export default function RealmListPage() {
+  const { t } = useT('realms');
+  const format = useFormat();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -47,20 +50,20 @@ export default function RealmListPage() {
         warnings.length
           ? {
               type: 'warning',
-              message: `Realm "${name}" imported. Check the following:`,
+              message: t('list.import.warnings', { name }),
               details: warnings,
             }
-          : { type: 'success', message: `Realm "${name}" imported successfully.` },
+          : { type: 'success', message: t('list.import.success', { name }) },
       );
       setPendingImport(null);
       queryClient.invalidateQueries({ queryKey: ['realms'] });
     } catch (err: unknown) {
       if (passphrase && errorCode(err) === PASSPHRASE_INVALID) {
         // Let the admin try the passphrase again.
-        setPassphraseError(getErrorMessage(err, 'Wrong passphrase.'));
+        setPassphraseError(getErrorMessage(err, t('list.import.wrongPassphrase')));
       } else {
         setPendingImport(null);
-        setImportStatus({ type: 'error', message: getErrorMessage(err, 'Import failed.') });
+        setImportStatus({ type: 'error', message: getErrorMessage(err, t('list.import.failed')) });
       }
     } finally {
       setImporting(false);
@@ -80,7 +83,7 @@ export default function RealmListPage() {
         await runImport(payload);
       }
     } catch (err: unknown) {
-      setImportStatus({ type: 'error', message: getErrorMessage(err, 'Import failed.') });
+      setImportStatus({ type: 'error', message: getErrorMessage(err, t('list.import.failed')) });
     }
     // Reset file input
     if (fileInputRef.current) fileInputRef.current.value = '';
@@ -89,20 +92,20 @@ export default function RealmListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading realms...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
 
   if (error) {
-    return <Alert variant="danger">Failed to load realms. Please try again.</Alert>;
+    return <Alert variant="danger">{t('list.loadFailed')}</Alert>;
   }
 
   return (
     <div>
       <SectionHeader
-        title="Realms"
-        hint="Manage your identity realms"
+        title={t('list.title')}
+        hint={t('list.hint')}
         action={
           <div className="flex items-center gap-3">
             <input
@@ -110,15 +113,15 @@ export default function RealmListPage() {
               type="file"
               accept=".json"
               onChange={handleImportFile}
-              aria-label="Import realm JSON file"
+              aria-label={t('list.import.fileLabel')}
               className="hidden"
             />
             <SuperAdminOnly>
               <Button variant="secondary" onClick={() => fileInputRef.current?.click()}>
-                Import Realm
+                {t('list.import.button')}
               </Button>
               <Button icon={Icons.Plus} onClick={() => navigate('/console/realms/create')}>
-                Create Realm
+                {t('list.create')}
               </Button>
             </SuperAdminOnly>
           </div>
@@ -144,7 +147,7 @@ export default function RealmListPage() {
         >
           {importStatus.message}
           {importStatus.details && (
-            <ul className="mt-2 list-disc pl-5">
+            <ul className="mt-2 list-disc ps-5">
               {importStatus.details.map((detail) => (
                 <li key={detail}>{detail}</li>
               ))}
@@ -152,29 +155,29 @@ export default function RealmListPage() {
           )}
           <button
             onClick={() => setImportStatus(null)}
-            aria-label="Dismiss notification"
-            className="ml-2 underline"
+            aria-label={t('list.dismissLabel')}
+            className="ms-2 underline"
           >
-            dismiss
+            {t('list.dismiss')}
           </button>
         </Alert>
       )}
 
       <Card padding="none">
-        <table className="min-w-full divide-y divide-line" aria-label="Realms">
+        <table className="min-w-full divide-y divide-line" aria-label={t('list.title')}>
           <thead className="bg-sunken">
             <tr>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.name')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Display Name
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.displayName')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Enabled
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.enabled')}
               </th>
-              <th scope="col" className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Created
+              <th scope="col" className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('list.columns.created')}
               </th>
             </tr>
           </thead>
@@ -192,7 +195,7 @@ export default function RealmListPage() {
                   }}
                   tabIndex={0}
                   role="button"
-                  aria-label={`View realm ${realm.displayName || realm.name}`}
+                  aria-label={t('list.viewRealm', { name: realm.displayName || realm.name })}
                   className="cursor-pointer hover:bg-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                 >
                   <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
@@ -203,18 +206,18 @@ export default function RealmListPage() {
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm">
                     <Badge variant={realm.enabled ? 'success' : 'neutral'} size="sm">
-                      {realm.enabled ? 'Yes' : 'No'}
+                      {realm.enabled ? t('common:status.yes') : t('common:status.no')}
                     </Badge>
                   </td>
                   <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                    {new Date(realm.createdAt).toLocaleDateString()}
+                    {format.date(realm.createdAt)}
                   </td>
                 </tr>
               ))
             ) : (
               <tr>
                 <td colSpan={4} className="p-0">
-                  <EmptyState icon={Icons.Realms} title="No realms found. Create your first realm to get started." />
+                  <EmptyState icon={Icons.Realms} title={t('list.empty')} />
                 </td>
               </tr>
             )}

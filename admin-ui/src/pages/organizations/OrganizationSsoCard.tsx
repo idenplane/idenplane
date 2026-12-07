@@ -9,6 +9,8 @@ import {
 } from '../../api/organizations';
 import type { Organization } from '../../api/organizations';
 import { getIdentityProviders } from '../../api/identityProviders';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 const SELECT_CLS =
   'rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -26,6 +28,7 @@ interface Props {
  * discovery and automatic membership.
  */
 export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: Props) {
+  const { t, rich } = useT('organizations');
   const queryClient = useQueryClient();
 
   const { data: connections } = useQuery({
@@ -105,42 +108,41 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
   return (
     <div className="rounded-lg border border-line bg-surface shadow-sm" data-testid="org-sso-card">
       <div className="border-b border-line px-6 py-4">
-        <h2 className="text-lg font-semibold text-fg">Single sign-on</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('sso.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Users whose email address is in a verified domain can be sent to the organization&apos;s
-          identity provider instead of being asked for a password.
+          {t('sso.description')}
         </p>
       </div>
 
       <div className="space-y-4 px-6 py-4">
         <div>
-          <h3 className="mb-1 text-sm font-semibold text-muted">Verified domains</h3>
+          <h3 className="mb-1 text-sm font-semibold text-muted">{t('sso.verifiedDomains')}</h3>
           {domains.length > 0 ? (
-            <ul className="flex flex-wrap gap-2" aria-label="Verified domains">
+            <ul className="flex flex-wrap gap-2" aria-label={t('sso.verifiedDomains')}>
               {domains.map((d) => (
                 <li key={d} className="rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
-                  {d}
+                  <Ltr>{d}</Ltr>
                 </li>
               ))}
             </ul>
           ) : (
             <p className="text-xs text-subtle">
-              No verified domains yet. Verify one with{' '}
-              <code>POST /admin/realms/{realmName}/organizations/{slug}/verify-domain</code> (DNS TXT
-              record).
+              {rich('sso.noDomains', {
+                endpoint: <code>POST /admin/realms/{realmName}/organizations/{slug}/verify-domain</code>,
+              })}
             </p>
           )}
         </div>
 
         <div>
-          <h3 className="mb-2 text-sm font-semibold text-muted">Identity providers</h3>
+          <h3 className="mb-2 text-sm font-semibold text-muted">{t('sso.identityProviders')}</h3>
           {connections && connections.length > 0 ? (
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Connection</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Identity provider</th>
-                  <th className="px-3 py-2 text-left text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sso.columns.connection')}</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sso.columns.identityProvider')}</th>
+                  <th className="px-3 py-2 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('sso.columns.enabled')}</th>
                   <th className="px-3 py-2" />
                 </tr>
               </thead>
@@ -149,26 +151,26 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
                   <tr key={c.id}>
                     <td className="px-3 py-2 text-sm text-fg">{c.name}</td>
                     <td className="px-3 py-2 text-sm text-subtle">
-                      {c.identityProviderAlias ?? 'Not linked'}
+                      {c.identityProviderAlias ? <Ltr>{c.identityProviderAlias}</Ltr> : t('sso.notLinked')}
                     </td>
                     <td className="px-3 py-2 text-sm">
                       <input
                         type="checkbox"
-                        aria-label={`Enable ${c.name}`}
+                        aria-label={t('sso.enableConnection', { name: c.name })}
                         checked={c.enabled}
                         disabled={!canWrite || toggleMutation.isPending}
                         onChange={(e) => toggleMutation.mutate({ id: c.id, enabled: e.target.checked })}
                         className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                       />
                     </td>
-                    <td className="px-3 py-2 text-right">
+                    <td className="px-3 py-2 text-end">
                       {canWrite && (
                         <button
                           type="button"
                           onClick={() => removeMutation.mutate(c.id)}
                           className="rounded-md border border-danger-soft px-2 py-1 text-xs font-medium text-danger-fg hover:bg-danger-soft"
                         >
-                          Remove
+                          {t('common:actions.remove')}
                         </button>
                       )}
                     </td>
@@ -177,13 +179,13 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
               </tbody>
             </table>
           ) : (
-            <p className="text-xs text-subtle">No SSO connection yet.</p>
+            <p className="text-xs text-subtle">{t('sso.noConnection')}</p>
           )}
 
           <form onSubmit={handleLink} className="mt-3 flex items-end gap-3">
             <div>
               <label htmlFor="field-org-link-idp" className="mb-1 block text-xs font-medium text-muted">
-                Link an identity provider
+                {t('sso.linkIdp')}
               </label>
               <select
                 id="field-org-link-idp"
@@ -191,7 +193,7 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
                 onChange={(e) => setLinkAlias(e.target.value)}
                 className={SELECT_CLS}
               >
-                <option value="">Select…</option>
+                <option value="">{t('sso.select')}</option>
                 {(idps ?? []).map((idp) => (
                   <option key={idp.alias} value={idp.alias}>
                     {idp.displayName ? `${idp.displayName} (${idp.alias})` : idp.alias}
@@ -204,12 +206,12 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
               disabled={!canWrite || !linkAlias || linkMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {linkMutation.isPending ? 'Linking...' : 'Link'}
+              {linkMutation.isPending ? t('sso.linking') : t('sso.link')}
             </button>
           </form>
           {linkMutation.isError && (
             <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              Failed to link the identity provider.
+              {t('sso.linkFailed')}
             </div>
           )}
         </div>
@@ -226,17 +228,15 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
               className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <span className="text-sm">
-              <span className="font-medium text-muted">Redirect to SSO when the email domain matches</span>
+              <span className="font-medium text-muted">{t('sso.redirect.label')}</span>
               <span className="block text-xs text-subtle">
-                On the sign-in page, an address in a verified domain goes to the linked identity
-                provider; no password is asked for.
+                {t('sso.redirect.hint')}
               </span>
             </span>
           </label>
           {settings.ssoRedirectByEmailDomain && (domains.length === 0 || !routable) && (
             <p className="text-xs text-warning-fg" role="note">
-              Nothing is redirected until the organization has a verified domain and an enabled,
-              linked identity provider.
+              {t('sso.redirect.notRoutable')}
             </p>
           )}
           <label className="flex items-start gap-2">
@@ -248,19 +248,18 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
               className="mt-0.5 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <span className="text-sm">
-              <span className="font-medium text-muted">Add users as members automatically</span>
+              <span className="font-medium text-muted">{t('sso.autoAssign.label')}</span>
               <span className="block text-xs text-subtle">
-                Users with a verified email address in a verified domain, or who sign in through a
-                linked identity provider, join as members.
+                {t('sso.autoAssign.hint')}
               </span>
             </span>
           </label>
           {settingsMutation.isSuccess && (
-            <div className="rounded-md bg-success-soft p-2 text-xs text-success-fg">Saved.</div>
+            <div className="rounded-md bg-success-soft p-2 text-xs text-success-fg">{t('sso.saved')}</div>
           )}
           {settingsMutation.isError && (
             <div className="rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              Failed to save the single sign-on settings.
+              {t('sso.saveFailed')}
             </div>
           )}
           <div className="flex justify-end">
@@ -269,7 +268,7 @@ export default function OrganizationSsoCard({ realmName, slug, org, canWrite }: 
               disabled={!canWrite || settingsMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {settingsMutation.isPending ? 'Saving...' : 'Save single sign-on'}
+              {settingsMutation.isPending ? t('sso.saving') : t('sso.save')}
             </button>
           </div>
         </form>

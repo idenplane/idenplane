@@ -42,7 +42,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           containerClassName,
         )}
       >
-        {prefix && <span className="flex pl-3 text-subtle">{prefix}</span>}
+        {prefix && <span className="flex ps-3 text-subtle">{prefix}</span>}
         <input
           ref={ref}
           id={inputId}
@@ -52,7 +52,7 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
           )}
           {...rest}
         />
-        {suffix && <span className="flex pr-2 text-subtle">{suffix}</span>}
+        {suffix && <span className="flex pe-2 text-subtle">{suffix}</span>}
       </div>
       {error && <span className="text-xs text-danger">{error}</span>}
       {!error && hint && <span className="text-xs text-subtle">{hint}</span>}

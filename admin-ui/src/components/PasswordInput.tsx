@@ -1,19 +1,27 @@
 import { useState, type InputHTMLAttributes } from 'react';
+import { useT } from '../i18n';
 
 type PasswordInputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type'>;
 
 /** What the API returns in place of a stored secret (and accepts back as "keep"). */
 export const SECRET_PLACEHOLDER = '••••••';
 
+/**
+ * A password or secret field with a show/hide button. Secrets read left to
+ * right in every language, so the field is `dir="ltr"`, and the button sits at
+ * its end (the right) in Arabic too.
+ */
 export default function PasswordInput(props: PasswordInputProps) {
   const [visible, setVisible] = useState(false);
+  const { t } = useT('layout');
 
   return (
-    <div className="relative">
+    <div className="relative" dir="ltr">
       <input
+        dir="ltr"
         {...props}
         type={visible ? 'text' : 'password'}
-        className={`${props.className ?? ''} pr-10`}
+        className={`${props.className ?? ''} pe-10`}
         onFocus={(e) => {
           // A saved secret shows as the hidden-value marker. Select it on
           // focus so typing a new value replaces it instead of being appended
@@ -25,8 +33,8 @@ export default function PasswordInput(props: PasswordInputProps) {
       <button
         type="button"
         onClick={() => setVisible(!visible)}
-        className="absolute right-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:text-muted focus-visible:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-all duration-150"
-        aria-label={visible ? 'Hide password' : 'Show password'}
+        className="absolute end-2 top-1/2 -translate-y-1/2 flex h-7 w-7 items-center justify-center rounded-md text-subtle hover:text-muted focus-visible:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent transition-all duration-150"
+        aria-label={visible ? t('password.hide') : t('password.show')}
       >
         {visible ? (
           <svg xmlns="http://www.w3.org/2000/svg" className="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>

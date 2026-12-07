@@ -13,6 +13,8 @@ import {
 } from '../../api/roles';
 import { getClients } from '../../api/clients';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../ui';
+import { useT } from '../../i18n';
 
 type UserRolesSectionProps = {
   realmName: string;
@@ -20,6 +22,7 @@ type UserRolesSectionProps = {
 };
 
 export default function UserRolesSection({ realmName, userId }: UserRolesSectionProps) {
+  const { t, rich } = useT('users');
   const canWrite = useCanWriteRealm(realmName);
   const [selectedRole, setSelectedRole] = useState('');
   const [selectedClientId, setSelectedClientId] = useState('');
@@ -103,11 +106,11 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
     <>
       {/* Role Mappings */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Role Mappings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('roles.title')}</h2>
 
         {/* Assigned roles */}
         <div>
-          <h3 className="mb-2 text-sm font-medium text-muted">Assigned Roles</h3>
+          <h3 className="mb-2 text-sm font-medium text-muted">{t('roles.assigned')}</h3>
           {userRoles && userRoles.length > 0 ? (
             <div className="flex flex-wrap gap-2">
               {userRoles.map((role) => (
@@ -120,7 +123,8 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                     <button
                       type="button"
                       onClick={() => removeRoleMutation.mutate(role.name)}
-                      className="ml-1 text-accent hover:text-accent"
+                      aria-label={t('roles.remove', { role: role.name })}
+                      className="ms-1 text-accent hover:text-accent"
                     >
                       <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                         <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -131,7 +135,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
               ))}
             </div>
           ) : (
-            <p className="text-sm text-subtle">No roles assigned.</p>
+            <p className="text-sm text-subtle">{t('roles.none')}</p>
           )}
         </div>
 
@@ -140,7 +144,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
           <div className="flex items-end gap-3 border-t border-line pt-4">
             <div className="flex-1">
               <label htmlFor="field-user-addRole" className="mb-1.5 block text-sm font-medium text-muted">
-                Add Role
+                {t('roles.add')}
               </label>
               <select
                 id="field-user-addRole"
@@ -148,7 +152,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                 onChange={(e) => setSelectedRole(e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="">Select a role...</option>
+                <option value="">{t('roles.selectRole')}</option>
                 {availableRoles.map((role) => (
                   <option key={role.id} value={role.name}>
                     {role.name}
@@ -162,7 +166,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
               disabled={!selectedRole || assignRoleMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              Assign
+              {t('roles.assign')}
             </button>
           </div>
         )}
@@ -170,11 +174,11 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
 
       {/* Client Role Mappings */}
       <div className="space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Client Role Mappings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('clientRoles.title')}</h2>
 
         {/* Client selector */}
         <div>
-          <label htmlFor="field-user-client" className="mb-1.5 block text-sm font-medium text-muted">Client</label>
+          <label htmlFor="field-user-client" className="mb-1.5 block text-sm font-medium text-muted">{t('clientRoles.client')}</label>
           <select
             id="field-user-client"
             value={selectedClientId}
@@ -184,7 +188,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
             }}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           >
-            <option value="">Select a client...</option>
+            <option value="">{t('clientRoles.selectClient')}</option>
             {allClients?.map((client) => (
               <option key={client.id} value={client.clientId}>
                 {client.clientId}
@@ -198,7 +202,10 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
           <>
             <div>
               <h3 className="mb-2 text-sm font-medium text-muted">
-                Assigned Roles for <span className="font-semibold text-fg">{selectedClientId}</span>
+                {rich('clientRoles.assignedFor', {
+                  b: (chunks) => <span className="font-semibold text-fg">{chunks}</span>,
+                  clientId: <Ltr>{selectedClientId}</Ltr>,
+                })}
               </h3>
               {userClientRoles && userClientRoles.length > 0 ? (
                 <div className="flex flex-wrap gap-2">
@@ -212,7 +219,8 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                         <button
                           type="button"
                           onClick={() => removeClientRoleMutation.mutate(role.name)}
-                          className="ml-1 text-violet-400 hover:text-violet-600"
+                          aria-label={t('roles.remove', { role: role.name })}
+                          className="ms-1 text-violet-400 hover:text-violet-600"
                         >
                           <svg className="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                             <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
@@ -223,7 +231,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                   ))}
                 </div>
               ) : (
-                <p className="text-sm text-subtle">No client roles assigned.</p>
+                <p className="text-sm text-subtle">{t('clientRoles.none')}</p>
               )}
             </div>
 
@@ -232,7 +240,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
               <div className="flex items-end gap-3 border-t border-line pt-4">
                 <div className="flex-1">
                   <label htmlFor="field-user-addClientRole" className="mb-1.5 block text-sm font-medium text-muted">
-                    Add Client Role
+                    {t('clientRoles.add')}
                   </label>
                   <select
                     id="field-user-addClientRole"
@@ -240,7 +248,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                     onChange={(e) => setSelectedClientRole(e.target.value)}
                     className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                   >
-                    <option value="">Select a role...</option>
+                    <option value="">{t('roles.selectRole')}</option>
                     {availableClientRoles.map((role) => (
                       <option key={role.id} value={role.name}>
                         {role.name}
@@ -254,7 +262,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
                   disabled={!selectedClientRole || assignClientRoleMutation.isPending}
                   className="rounded-md bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700 disabled:opacity-50"
                 >
-                  Assign
+                  {t('roles.assign')}
                 </button>
               </div>
             )}
@@ -263,10 +271,9 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
       </div>
       {/* Effective roles */}
       <div className="space-y-3 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">Effective Roles</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('effective.title')}</h2>
         <p className="text-sm text-subtle">
-          Every role this user holds: assigned directly, through groups and through composite roles. What their
-          tokens carry.
+          {t('effective.description')}
         </p>
         {effective && (effective.realmRoles.length > 0 || Object.keys(effective.clientRoles).length > 0) ? (
           <div className="flex flex-wrap gap-2">
@@ -284,7 +291,7 @@ export default function UserRolesSection({ realmName, userId }: UserRolesSection
             )}
           </div>
         ) : (
-          <p className="text-sm text-subtle">The user holds no roles.</p>
+          <p className="text-sm text-subtle">{t('effective.none')}</p>
         )}
       </div>
     </>

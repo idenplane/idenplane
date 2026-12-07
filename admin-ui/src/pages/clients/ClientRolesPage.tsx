@@ -12,6 +12,8 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import RoleCompositesPanel from '../../components/roles/RoleCompositesPanel';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 const inputClass =
   'w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -22,6 +24,7 @@ const inputClass =
  * group pages, and carried in tokens as `resource_access.<clientId>.roles`.
  */
 export default function ClientRolesPage() {
+  const { t, rich } = useT('clients');
   const canWrite = useCanWriteRealm();
   const { name, id } = useParams<{ name: string; id: string }>();
   const queryClient = useQueryClient();
@@ -111,7 +114,7 @@ export default function ClientRolesPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading client roles...</div>
+        <div className="text-subtle">{t('roles.loading')}</div>
       </div>
     );
   }
@@ -119,7 +122,7 @@ export default function ClientRolesPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load the client roles.')}
+        {getErrorMessage(error, t('roles.loadFailed'))}
       </div>
     );
   }
@@ -130,18 +133,21 @@ export default function ClientRolesPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Client roles</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('roles.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Roles of the client{' '}
-            <Link
-              to={`/console/realms/${name}/clients/${id}`}
-              className="font-medium text-accent hover:text-accent-hover"
-            >
-              {clientLabel || id}
-            </Link>
-            . Tokens carry them in{' '}
-            <code>resource_access.{clientLabel || '<clientId>'}.roles</code>;
-            assign them on a user&apos;s or a group&apos;s page.
+            {rich('roles.subtitle', {
+              client: (
+                <Link
+                  to={`/console/realms/${name}/clients/${id}`}
+                  className="font-medium text-accent hover:text-accent-hover"
+                >
+                  <Ltr>{clientLabel || id}</Ltr>
+                </Link>
+              ),
+              claim: (
+                <code>resource_access.{clientLabel || '<clientId>'}.roles</code>
+              ),
+            })}
           </p>
         </div>
         {canWrite && (
@@ -149,7 +155,7 @@ export default function ClientRolesPage() {
             onClick={() => setShowCreate(true)}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Create Role
+            {t('roles.create')}
           </button>
         )}
       </div>
@@ -159,17 +165,20 @@ export default function ClientRolesPage() {
           onSubmit={handleCreate}
           className="mb-6 space-y-4 rounded-lg border border-line bg-surface p-6 shadow-sm"
         >
-          <h2 className="text-lg font-semibold text-fg">New client role</h2>
+          <h2 className="text-lg font-semibold text-fg">
+            {t('roles.newTitle')}
+          </h2>
           <div className="grid grid-cols-2 gap-4">
             <div>
               <label
                 htmlFor="new-client-role-name"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                Role Name
+                {t('roles.fields.name')}
               </label>
               <input
                 id="new-client-role-name"
+                dir="ltr"
                 type="text"
                 required
                 minLength={2}
@@ -177,7 +186,7 @@ export default function ClientRolesPage() {
                 onChange={(e) =>
                   setNewRole({ ...newRole, name: e.target.value })
                 }
-                placeholder="e.g. invoice:read"
+                placeholder={t('roles.fields.namePlaceholder')}
                 className={inputClass}
               />
             </div>
@@ -186,7 +195,7 @@ export default function ClientRolesPage() {
                 htmlFor="new-client-role-description"
                 className="mb-1.5 block text-sm font-medium text-muted"
               >
-                Description
+                {t('roles.fields.description')}
               </label>
               <input
                 id="new-client-role-description"
@@ -195,17 +204,14 @@ export default function ClientRolesPage() {
                 onChange={(e) =>
                   setNewRole({ ...newRole, description: e.target.value })
                 }
-                placeholder="Optional description"
+                placeholder={t('roles.fields.descriptionPlaceholder')}
                 className={inputClass}
               />
             </div>
           </div>
           {createMutation.isError && (
             <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(
-                createMutation.error,
-                'Failed to create the role.',
-              )}
+              {getErrorMessage(createMutation.error, t('roles.createFailed'))}
             </div>
           )}
           <div className="flex justify-end gap-3">
@@ -217,14 +223,16 @@ export default function ClientRolesPage() {
               }}
               className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
             >
-              Cancel
+              {t('common:actions.cancel')}
             </button>
             <button
               type="submit"
               disabled={createMutation.isPending}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {createMutation.isPending ? 'Creating...' : 'Create'}
+              {createMutation.isPending
+                ? t('roles.creating')
+                : t('common:actions.create')}
             </button>
           </div>
         </form>
@@ -232,22 +240,22 @@ export default function ClientRolesPage() {
 
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
         <table
-          aria-label="Client roles"
+          aria-label={t('roles.title')}
           className="min-w-full divide-y divide-line"
         >
           <thead className="bg-sunken">
             <tr>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Name
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('roles.columns.name')}
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Description
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('roles.columns.description')}
               </th>
-              <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">
-                Composite
+              <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('roles.columns.composite')}
               </th>
-              <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">
-                Actions
+              <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">
+                {t('roles.columns.actions')}
               </th>
             </tr>
           </thead>
@@ -267,10 +275,11 @@ export default function ClientRolesPage() {
                               htmlFor="edit-client-role-name"
                               className="mb-1.5 block text-sm font-medium text-muted"
                             >
-                              Role Name
+                              {t('roles.fields.name')}
                             </label>
                             <input
                               id="edit-client-role-name"
+                              dir="ltr"
                               type="text"
                               required
                               minLength={2}
@@ -286,7 +295,7 @@ export default function ClientRolesPage() {
                               htmlFor="edit-client-role-description"
                               className="mb-1.5 block text-sm font-medium text-muted"
                             >
-                              Description
+                              {t('roles.fields.description')}
                             </label>
                             <input
                               id="edit-client-role-description"
@@ -307,14 +316,14 @@ export default function ClientRolesPage() {
                               onClick={() => setEditing(null)}
                               className="rounded-md border border-line-strong bg-surface px-3 py-2 text-sm font-medium text-muted hover:bg-hover"
                             >
-                              Cancel
+                              {t('common:actions.cancel')}
                             </button>
                             <button
                               type="submit"
                               disabled={updateMutation.isPending}
                               className="rounded-md bg-accent px-3 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
                             >
-                              Save
+                              {t('common:actions.save')}
                             </button>
                           </div>
                         </form>
@@ -322,7 +331,7 @@ export default function ClientRolesPage() {
                           <div className="mt-3 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
                             {getErrorMessage(
                               updateMutation.error,
-                              'Failed to update the role.',
+                              t('roles.updateFailed'),
                             )}
                           </div>
                         )}
@@ -337,9 +346,11 @@ export default function ClientRolesPage() {
                         {role.description || '-'}
                       </td>
                       <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                        {role.composite ? 'Yes' : 'No'}
+                        {role.composite
+                          ? t('common:status.yes')
+                          : t('common:status.no')}
                       </td>
-                      <td className="whitespace-nowrap px-6 py-4 text-right">
+                      <td className="whitespace-nowrap px-6 py-4 text-end">
                         <button
                           onClick={() =>
                             setExpanded(
@@ -347,9 +358,9 @@ export default function ClientRolesPage() {
                             )
                           }
                           aria-expanded={expanded === role.name}
-                          className="mr-4 text-sm font-medium text-accent hover:text-accent-hover"
+                          className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
                         >
-                          Associated roles
+                          {t('roles.associated')}
                         </button>
                         {canWrite && (
                           <>
@@ -362,17 +373,21 @@ export default function ClientRolesPage() {
                                   description: role.description ?? '',
                                 });
                               }}
-                              aria-label={`Edit ${role.name}`}
-                              className="mr-4 text-sm font-medium text-accent hover:text-accent-hover"
+                              aria-label={t('roles.editRole', {
+                                name: role.name,
+                              })}
+                              className="me-4 text-sm font-medium text-accent hover:text-accent-hover"
                             >
-                              Edit
+                              {t('common:actions.edit')}
                             </button>
                             <button
                               onClick={() => setDeleteTarget(role.name)}
-                              aria-label={`Delete ${role.name}`}
+                              aria-label={t('roles.deleteRole', {
+                                name: role.name,
+                              })}
                               className="text-sm font-medium text-danger hover:text-danger-fg"
                             >
-                              Delete
+                              {t('common:actions.delete')}
                             </button>
                           </>
                         )}
@@ -399,7 +414,7 @@ export default function ClientRolesPage() {
                   colSpan={4}
                   className="px-6 py-8 text-center text-sm text-subtle"
                 >
-                  This client has no roles yet.
+                  {t('roles.empty')}
                 </td>
               </tr>
             )}
@@ -409,14 +424,17 @@ export default function ClientRolesPage() {
 
       {deleteMutation.isError && (
         <div className="mt-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-          {getErrorMessage(deleteMutation.error, 'Failed to delete the role.')}
+          {getErrorMessage(deleteMutation.error, t('roles.deleteFailed'))}
         </div>
       )}
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Delete Client Role"
-        message={`Are you sure you want to delete the role "${deleteTarget}"? Users and groups with this role will lose it.`}
+        title={t('roles.deleteDialog.title')}
+        message={rich('roles.deleteDialog.message', {
+          name: <Ltr>{deleteTarget}</Ltr>,
+        })}
+
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget)}
         onCancel={() => setDeleteTarget(null)}
       />

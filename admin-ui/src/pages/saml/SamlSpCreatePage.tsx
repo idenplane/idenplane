@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react';
 import { useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createSamlSp } from '../../api/samlServiceProviders';
+import { useT } from '../../i18n';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import SamlSpMetadataImport from './SamlSpMetadataImport';
 import SamlSpSettingsFields from './SamlSpSettingsFields';
@@ -12,6 +13,7 @@ import {
 } from './samlSpForm';
 
 export default function SamlSpCreatePage() {
+  const { t } = useT('saml');
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -36,7 +38,7 @@ export default function SamlSpCreatePage() {
 
   return (
     <div className="mx-auto max-w-2xl space-y-6">
-      <h1 className="text-2xl font-bold text-fg">Add SAML Service Provider</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('create.title')}</h1>
 
       <form onSubmit={handleSubmit} className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm">
         <div className="rounded-md border border-line bg-sunken/40 p-4">
@@ -47,11 +49,11 @@ export default function SamlSpCreatePage() {
         </div>
 
         <div className="space-y-4">
-          <h2 className="text-lg font-semibold text-fg">General</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('form.general')}</h2>
 
           <div className="grid grid-cols-2 gap-4">
             <div>
-              <label htmlFor="field-saml-name" className="mb-1.5 block text-sm font-medium text-muted">Name *</label>
+              <label htmlFor="field-saml-name" className="mb-1.5 block text-sm font-medium text-muted">{t('form.name')}</label>
               <input
                 id="field-saml-name"
                 type="text"
@@ -70,16 +72,17 @@ export default function SamlSpCreatePage() {
                 className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
               />
               <label htmlFor="enabled" className="text-sm font-medium text-muted">
-                Enabled
+                {t('common:status.enabled')}
               </label>
             </div>
           </div>
 
           <div>
-            <label htmlFor="field-saml-entityId" className="mb-1.5 block text-sm font-medium text-muted">Entity ID *</label>
+            <label htmlFor="field-saml-entityId" className="mb-1.5 block text-sm font-medium text-muted">{t('form.entityId')}</label>
             <input
               id="field-saml-entityId"
               type="text"
+              dir="ltr"
               required
               value={form.entityId}
               onChange={(e) => set('entityId', e.target.value)}
@@ -93,7 +96,7 @@ export default function SamlSpCreatePage() {
 
         {mutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(mutation.error, 'Failed to create SAML service provider.')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 
@@ -103,14 +106,14 @@ export default function SamlSpCreatePage() {
             onClick={() => navigate(`/console/realms/${name}/saml-providers`)}
             className="rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
           >
-            Cancel
+            {t('common:actions.cancel')}
           </button>
           <button
             type="submit"
             disabled={mutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {mutation.isPending ? 'Creating...' : 'Create'}
+            {mutation.isPending ? t('create.creating') : t('common:actions.create')}
           </button>
         </div>
       </form>

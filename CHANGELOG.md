@@ -9,6 +9,33 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.30.0] - 2026-12-07
+
+The admin console can be used in Arabic, right to left, as well as English: a language menu in the header and on the login page switches at once, and every page of the console is translated. The admin API stops sending `Deprecation` and `Sunset` headers: `/admin/...` is the admin API until 1.0. Creating a non-human identity no longer offers a Bot type the server does not have. No database migration: read _Before you upgrade_.
+
+### Added
+
+- **The admin console speaks Arabic, right to left.** A language menu in the console's header and on its login page switches between English and العربية at once, without a reload. The choice is kept in the browser (`localStorage`); the first time, the console follows the browser and opens in Arabic when that is the browser's language. In Arabic, `<html lang dir>` is `ar` / `rtl` and the whole layout mirrors: the sidebar moves to the right, menus, notices, tables and forms follow, and chevrons and arrows point the other way. Code, JSON, URLs, IDs, emails and secrets stay left to right inside Arabic text, and numbers keep Latin digits so IDs, counts and logs match the docs. The Arabic font (Noto Sans Arabic) is self-hosted and, with the Arabic strings, downloaded only when Arabic is chosen. Every page is translated, and dates, times, durations and counts follow the console language (the short durations on realm settings pages, such as `5m` or `2h`, are now formatted by the browser in the console's language, unchanged in English):
+  - the frame: navigation, header, breadcrumbs, login, dashboard, dialogs and error pages;
+  - realms and identity: the realm pages and settings forms (general, tokens, security, events, locale, theme, signing keys, client registration, export and import), clients (list, create with its templates, detail, roles, authentication, token exchange, initial access tokens), client scopes, identity providers (OIDC and SAML, mappers), organizations, SAML service providers, users, groups, roles and sessions;
+  - security and access: non-human identities, continuous verification (risk dashboard, session risk, risk policies), user federation, registration (settings, fields, pending approvals), admin API keys, service accounts, consent (categories, statistics and the user consent panel), authorization policies, authentication flows and the flow editor, the admin's own two-factor page, admin accounts and the magic link settings;
+  - platform: the theme builder, the setup wizard, upgrades and migration history, the migration wizard, proxy applications, SCIM, login and admin events, webhooks, the SMS and email provider settings, custom attributes, plugins and system status.
+
+  Messages from the server (validation errors, event types) stay in English. See [Languages](docs/docs/getting-started/admin-console.md#languages); adding another language is copying one folder of JSON files and adding one line.
+
+### Changed
+
+- **The admin API no longer sends `Deprecation` and `Sunset` headers.** Every successful `/admin/...` response said `Deprecation: Tue, 01 Jan 2027 00:00:00 GMT` and `Sunset: Sat, 01 Jan 2028 00:00:00 GMT`, telling clients to leave an API that has no successor: nothing is served under `/api/v1`. `/admin/...` is the admin API, and it is not versioned before 1.0. Its breaking changes follow the deprecation policy like any other feature: announced in the CHANGELOG, at least one minor release of notice, and listed under _Before you upgrade_. A versioned admin API may come with 1.0. URI versioning stays turned on but no route declares a version, so no route and nothing in `openapi.yaml` changes. The password grant's `Deprecation: true` at the token endpoint stays: that deprecation is real. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10).
+
+### Fixed
+
+- **Creating a non-human identity of type Bot failed.** The admin console offered a Bot type that the server does not have, so the create page answered `400`. It now offers Service (`SERVICE`), the server's own type, and the identity list, detail page and analytics show identities of that type, which the API could already create. Nothing changes on the server.
+
+### Before you upgrade
+
+- **No database migration.** 0.30.0 adds no migration; the schema is the one 0.29.0 left.
+- **`/admin/...` responses no longer carry `Deprecation` or `Sunset`.** Nothing to change in scripts or clients. A monitor or client that alerted on, or planned around, those headers stops seeing them; the 2028 sunset no longer applies.
+
 ## [0.29.0] - 2026-12-06
 
 Adds the protocol features larger deployments ask for. Tokens can be signed with ES256 and EdDSA as well as RS256, per realm and per client. Clients can push their authorization requests first (PAR, RFC 9126), and realms or clients can require it. Tokens can be bound to a client's key with DPoP (RFC 9449), also through PAR. The Keycloak importer now requires MFA where Keycloak's browser flow does, and maps the new settings. Three database migrations run at startup: read _Before you upgrade_.
@@ -1779,7 +1806,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.29.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.30.0...HEAD
+[0.30.0]: https://github.com/idenplane/idenplane/releases/tag/v0.30.0
 [0.29.0]: https://github.com/idenplane/idenplane/releases/tag/v0.29.0
 [0.28.0]: https://github.com/idenplane/idenplane/releases/tag/v0.28.0
 [0.27.0]: https://github.com/idenplane/idenplane/releases/tag/v0.27.0

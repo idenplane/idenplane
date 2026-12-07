@@ -18,11 +18,18 @@ import { getRealmByName, updateRealm } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { usePermissions, useCanWriteRealm } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useFormat, useT } from '../../i18n';
 
 const SCIM_SCOPES = ['users:read', 'users:write', 'groups:read', 'groups:write'];
+const DIRECTIONS = ['inbound', 'outbound', 'bidirectional'] as const;
+type Direction = (typeof DIRECTIONS)[number];
+const isDirection = (value: string): value is Direction => (DIRECTIONS as readonly string[]).includes(value);
 
 export default function ScimConfigPage() {
   const { canManageServer } = usePermissions();
+  const { t, rich } = useT('scim');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
@@ -175,29 +182,30 @@ export default function ScimConfigPage() {
 
   return (
     <div className="space-y-8">
-      <h1 className="text-2xl font-bold text-fg">SCIM Configuration</h1>
+      <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
 
       {/* Status card */}
       <section className="rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="mb-4 text-lg font-semibold text-fg">Status</h2>
+        <h2 className="mb-4 text-lg font-semibold text-fg">{t('status.title')}</h2>
 
         {/* SCIM Provisioning toggle */}
         <div className="mb-6 rounded-md border border-line bg-sunken p-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-fg">SCIM Provisioning</p>
+              <p className="text-sm font-medium text-fg">{t('status.provisioning')}</p>
               <p className="mt-0.5 text-xs text-subtle">
-                When disabled, all SCIM endpoints for this realm return 403.
+                {t('status.provisioningHint')}
               </p>
             </div>
             <label className="relative inline-flex cursor-pointer items-center">
               <input
                 type="checkbox"
+                aria-label={t('status.provisioning')}
                 className="peer sr-only"
                 checked={scimEnabledToggle}
                 onChange={(e) => setScimEnabledToggle(e.target.checked)}
               />
-              <div className="peer h-6 w-11 rounded-full bg-active after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-line-strong after:bg-surface after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent peer-focus:ring-offset-2" />
+              <div className="peer h-6 w-11 rounded-full bg-active after:absolute after:start-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-line-strong after:bg-surface after:transition-all after:content-[''] peer-checked:bg-accent peer-checked:after:translate-x-full rtl:peer-checked:after:-translate-x-full peer-checked:after:border-white peer-focus:outline-none peer-focus:ring-2 peer-focus:ring-accent peer-focus:ring-offset-2" />
             </label>
           </div>
           <div className="mt-3 flex items-center gap-3">
@@ -207,29 +215,29 @@ export default function ScimConfigPage() {
               disabled={!canManageServer || updateRealmMutation.isPending}
               className="rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
             >
-              {updateRealmMutation.isPending ? 'Saving...' : 'Save'}
+              {updateRealmMutation.isPending ? t('saving') : t('common:actions.save')}
             </button>
             {updateRealmMutation.isSuccess && (
-              <span className="text-xs text-success">Saved.</span>
+              <span className="text-xs text-success">{t('saved')}</span>
             )}
             {updateRealmMutation.isError && (
               <span className="text-xs text-danger">
-                {getErrorMessage(updateRealmMutation.error, 'Failed to save.')}
+                {getErrorMessage(updateRealmMutation.error, t('saveFailed'))}
               </span>
             )}
           </div>
         </div>
 
         {statusLoading ? (
-          <div className="text-sm text-subtle">Loading status...</div>
+          <div className="text-sm text-subtle">{t('status.loading')}</div>
         ) : status ? (
           <dl className="grid grid-cols-2 gap-x-8 gap-y-3 sm:grid-cols-3">
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">Active Tokens</dt>
+              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.activeTokens')}</dt>
               <dd className="mt-1 text-sm font-medium text-fg">{status.activeTokens}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">User Autocreate</dt>
+              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.userAutocreate')}</dt>
               <dd className="mt-1 flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -239,12 +247,12 @@ export default function ScimConfigPage() {
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <label htmlFor="scimUserAutocreate" className="text-sm text-muted">
-                  {scimUserAutocreate ? 'On' : 'Off'}
+                  {scimUserAutocreate ? t('status.on') : t('status.off')}
                 </label>
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">Group Sync</dt>
+              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.groupSync')}</dt>
               <dd className="mt-1 flex items-center gap-2">
                 <input
                   type="checkbox"
@@ -254,16 +262,16 @@ export default function ScimConfigPage() {
                   className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
                 />
                 <label htmlFor="scimGroupSyncEnabled" className="text-sm text-muted">
-                  {scimGroupSyncEnabled ? 'Enabled' : 'Disabled'}
+                  {scimGroupSyncEnabled ? t('common:status.enabled') : t('common:status.disabled')}
                 </label>
               </dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">Total Users</dt>
+              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.totalUsers')}</dt>
               <dd className="mt-1 text-sm font-medium text-fg">{status.totalUsers}</dd>
             </div>
             <div>
-              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">Total Groups</dt>
+              <dt className="text-xs font-medium uppercase tracking-wider text-subtle">{t('status.totalGroups')}</dt>
               <dd className="mt-1 text-sm font-medium text-fg">{status.totalGroups}</dd>
             </div>
           </dl>
@@ -273,13 +281,13 @@ export default function ScimConfigPage() {
       {/* Tokens section */}
       <section className="space-y-4">
         <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-fg">Tokens</h2>
+          <h2 className="text-lg font-semibold text-fg">{t('tokens.title')}</h2>
           {canWrite && (
             <button
               onClick={() => setShowCreateToken(true)}
               className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
             >
-              Create Token
+              {t('tokens.create')}
             </button>
           )}
         </div>
@@ -287,7 +295,7 @@ export default function ScimConfigPage() {
         {newPlainToken && (
           <div className="rounded-md bg-warning-soft border border-warning-soft p-4">
             <p className="mb-2 text-sm font-medium text-warning-fg">
-              Token created — copy it now. It will not be shown again.
+              {t('tokens.created')}
             </p>
             <div className="flex items-center gap-3">
               <code className="flex-1 rounded bg-warning-soft px-3 py-2 font-mono text-sm text-yellow-900 break-all">
@@ -297,14 +305,14 @@ export default function ScimConfigPage() {
                 onClick={() => copyToken(newPlainToken)}
                 className="shrink-0 rounded-md border border-warning-soft bg-warning-soft px-3 py-2 text-sm font-medium text-warning-fg hover:bg-yellow-200"
               >
-                {tokenCopied ? 'Copied!' : 'Copy'}
+                {tokenCopied ? t('tokens.copied') : t('common:actions.copy')}
               </button>
             </div>
             <button
               onClick={() => setNewPlainToken(null)}
               className="mt-3 text-xs text-warning hover:text-warning-fg"
             >
-              Dismiss
+              {t('common:actions.dismiss')}
             </button>
           </div>
         )}
@@ -314,22 +322,22 @@ export default function ScimConfigPage() {
             onSubmit={(e) => { e.preventDefault(); createTokenMutation.mutate(); }}
             className="rounded-lg border border-line bg-surface p-6 shadow-sm space-y-4"
           >
-            <h3 className="text-base font-semibold text-fg">New Token</h3>
+            <h3 className="text-base font-semibold text-fg">{t('tokens.new')}</h3>
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label htmlFor="token-name" className="mb-1.5 block text-sm font-medium text-muted">Name</label>
+                <label htmlFor="token-name" className="mb-1.5 block text-sm font-medium text-muted">{t('tokens.name')}</label>
                 <input
                   id="token-name"
                   type="text"
                   required
                   value={tokenForm.name}
                   onChange={(e) => setTokenForm({ ...tokenForm, name: e.target.value })}
-                  placeholder="e.g. Okta SCIM"
+                  placeholder={t('tokens.namePlaceholder')}
                   className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
                 />
               </div>
               <div>
-                <label htmlFor="token-description" className="mb-1.5 block text-sm font-medium text-muted">Description</label>
+                <label htmlFor="token-description" className="mb-1.5 block text-sm font-medium text-muted">{t('tokens.description')}</label>
                 <input
                   id="token-description"
                   type="text"
@@ -340,7 +348,7 @@ export default function ScimConfigPage() {
               </div>
             </div>
             <div>
-              <label htmlFor="token-expires" className="mb-1.5 block text-sm font-medium text-muted">Expires At (optional)</label>
+              <label htmlFor="token-expires" className="mb-1.5 block text-sm font-medium text-muted">{t('tokens.expiresAt')}</label>
               <input
                 id="token-expires"
                 type="date"
@@ -350,7 +358,7 @@ export default function ScimConfigPage() {
               />
             </div>
             <div>
-              <p className="mb-2 text-sm font-medium text-muted">Scopes</p>
+              <p className="mb-2 text-sm font-medium text-muted">{t('tokens.scopes')}</p>
               <div className="flex flex-wrap gap-4">
                 {SCIM_SCOPES.map((scope) => (
                   <label key={scope} className="flex cursor-pointer items-center gap-2 text-sm text-muted">
@@ -360,7 +368,7 @@ export default function ScimConfigPage() {
                       onChange={() => toggleScope(scope)}
                       className="rounded border-line-strong text-accent focus:ring-accent"
                     />
-                    {scope}
+                    <Ltr>{scope}</Ltr>
                   </label>
                 ))}
               </div>
@@ -368,7 +376,7 @@ export default function ScimConfigPage() {
 
             {createTokenMutation.isError && (
               <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-                {getErrorMessage(createTokenMutation.error, 'Failed to create token.')}
+                {getErrorMessage(createTokenMutation.error, t('tokens.createFailed'))}
               </div>
             )}
 
@@ -378,14 +386,14 @@ export default function ScimConfigPage() {
                 onClick={() => setShowCreateToken(false)}
                 className="rounded-md border border-line-strong bg-surface px-4 py-2 text-sm font-medium text-muted hover:bg-hover"
               >
-                Cancel
+                {t('common:actions.cancel')}
               </button>
               <button
                 type="submit"
                 disabled={!canWrite || createTokenMutation.isPending}
                 className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                {createTokenMutation.isPending ? 'Creating...' : 'Create'}
+                {createTokenMutation.isPending ? t('tokens.creating') : t('common:actions.create')}
               </button>
             </div>
           </form>
@@ -393,26 +401,26 @@ export default function ScimConfigPage() {
 
         {tokensError && (
           <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-            {getErrorMessage(tokensError, 'Failed to load tokens.')}
+            {getErrorMessage(tokensError, t('tokens.loadFailed'))}
           </div>
         )}
 
         {tokensLoading ? (
-          <div className="text-sm text-subtle">Loading tokens...</div>
+          <div className="text-sm text-subtle">{t('tokens.loading')}</div>
         ) : !tokens || tokens.length === 0 ? (
           <div className="rounded-md border border-line bg-surface p-8 text-center text-sm text-subtle">
-            No SCIM tokens created.
+            {t('tokens.empty')}
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Name</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Prefix</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Enabled</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.name')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.prefix')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.enabled')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('tokens.table.expires')}</th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
@@ -421,7 +429,7 @@ export default function ScimConfigPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
                       {token.name}
                       {token.revoked && (
-                        <span className="ml-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">Revoked</span>
+                        <span className="ms-2 inline-flex rounded-full bg-danger-soft px-2 py-0.5 text-xs font-medium text-danger-fg">{t('tokens.revoked')}</span>
                       )}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
@@ -429,34 +437,34 @@ export default function ScimConfigPage() {
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${token.enabled ? 'bg-success-soft text-success-fg' : 'bg-sunken text-muted'}`}>
-                        {token.enabled ? 'Enabled' : 'Disabled'}
+                        {token.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                       </span>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {token.expiresAt ? new Date(token.expiresAt).toLocaleDateString() : 'Never'}
+                      {token.expiresAt ? format.date(token.expiresAt) : t('tokens.never')}
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (token.enabled ? (
                         <button
                           onClick={() => disableTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-muted hover:text-fg"
+                          className="me-3 font-medium text-muted hover:text-fg"
                         >
-                          Disable
+                          {t('tokens.disable')}
                         </button>
                       ) : (
                         <button
                           onClick={() => enableTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-accent hover:text-accent"
+                          className="me-3 font-medium text-accent hover:text-accent"
                         >
-                          Enable
+                          {t('tokens.enable')}
                         </button>
                       ))}
                       {!token.revoked && canWrite && (
                         <button
                           onClick={() => revokeTokenMutation.mutate(token.id)}
-                          className="mr-3 font-medium text-warning hover:text-warning-fg"
+                          className="me-3 font-medium text-warning hover:text-warning-fg"
                         >
-                          Revoke
+                          {t('tokens.revoke')}
                         </button>
                       )}
                       {canWrite && (
@@ -464,7 +472,7 @@ export default function ScimConfigPage() {
                           onClick={() => setDeleteTokenTarget(token.id)}
                           className="font-medium text-danger hover:text-danger-fg"
                         >
-                          Delete
+                          {t('common:actions.delete')}
                         </button>
                       )}
                     </td>
@@ -478,16 +486,18 @@ export default function ScimConfigPage() {
 
       {/* Attribute Mappings section */}
       <section className="space-y-4">
-        <h2 className="text-lg font-semibold text-fg">Attribute Mappings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('mappings.title')}</h2>
         <p className="text-sm text-muted">
-          When SCIM creates or updates a user, each enabled User mapping copies
-          a SCIM attribute (a path such as <code>title</code>,{' '}
-          <code>phoneNumbers[type eq "mobile"].value</code> or an extension
-          attribute such as{' '}
-          <code>urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department</code>)
-          into <code>firstName</code>, <code>lastName</code>, <code>email</code>,{' '}
-          <code>locale</code> or a custom attribute (<code>attributes.&lt;name&gt;</code>).
-          Inbound and bidirectional mappings apply; outbound ones are not applied yet.
+          {rich('mappings.intro', {
+            title: <code>title</code>,
+            phone: <code>phoneNumbers[type eq "mobile"].value</code>,
+            extension: <code>urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:department</code>,
+            firstName: <code>firstName</code>,
+            lastName: <code>lastName</code>,
+            email: <code>email</code>,
+            locale: <code>locale</code>,
+            custom: <code>attributes.&lt;name&gt;</code>,
+          })}
         </p>
 
         <form
@@ -495,51 +505,55 @@ export default function ScimConfigPage() {
           className="flex flex-wrap items-end gap-3 rounded-lg border border-line bg-surface p-4 shadow-sm"
         >
           <div>
-            <label htmlFor="mapping-resource-type" className="mb-1.5 block text-sm font-medium text-muted">Resource Type</label>
+            <label htmlFor="mapping-resource-type" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.resourceType')}</label>
             <select
               id="mapping-resource-type"
               value={mappingForm.resourceType}
               onChange={(e) => setMappingForm({ ...mappingForm, resourceType: e.target.value })}
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="User">User</option>
+              <option value="User" translate="no">
+                User
+              </option>
             </select>
           </div>
           <div>
-            <label htmlFor="mapping-scim-attr" className="mb-1.5 block text-sm font-medium text-muted">SCIM Attribute</label>
+            <label htmlFor="mapping-scim-attr" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.scimAttribute')}</label>
             <input
               id="mapping-scim-attr"
               type="text"
               required
               value={mappingForm.scimAttribute}
               onChange={(e) => setMappingForm({ ...mappingForm, scimAttribute: e.target.value })}
-              placeholder="e.g. title"
+              placeholder={t('mappings.scimAttributePlaceholder')}
+              dir="ltr"
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
           <div>
-            <label htmlFor="mapping-user-attr" className="mb-1.5 block text-sm font-medium text-muted">Idenplane Attribute</label>
+            <label htmlFor="mapping-user-attr" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.idenplaneAttribute')}</label>
             <input
               id="mapping-user-attr"
               type="text"
               required
               value={mappingForm.idenplaneAttribute}
               onChange={(e) => setMappingForm({ ...mappingForm, idenplaneAttribute: e.target.value })}
-              placeholder="e.g. attributes.jobTitle"
+              placeholder={t('mappings.idenplaneAttributePlaceholder')}
+              dir="ltr"
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             />
           </div>
           <div>
-            <label htmlFor="mapping-direction" className="mb-1.5 block text-sm font-medium text-muted">Direction</label>
+            <label htmlFor="mapping-direction" className="mb-1.5 block text-sm font-medium text-muted">{t('mappings.direction')}</label>
             <select
               id="mapping-direction"
               value={mappingForm.direction}
               onChange={(e) => setMappingForm({ ...mappingForm, direction: e.target.value })}
               className="rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
             >
-              <option value="inbound">Inbound</option>
-              <option value="outbound">Outbound</option>
-              <option value="bidirectional">Bidirectional</option>
+              <option value="inbound">{t('mappings.inbound')}</option>
+              <option value="outbound">{t('mappings.outbound')}</option>
+              <option value="bidirectional">{t('mappings.bidirectional')}</option>
             </select>
           </div>
           <button
@@ -547,54 +561,62 @@ export default function ScimConfigPage() {
             disabled={!canWrite || createMappingMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            Add
+            {t('common:actions.add')}
           </button>
         </form>
 
         {createMappingMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(createMappingMutation.error, 'Failed to add mapping.')}
+            {getErrorMessage(createMappingMutation.error, t('mappings.addFailed'))}
           </div>
         )}
 
         {mappingsError && (
           <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-            {getErrorMessage(mappingsError, 'Failed to load attribute mappings.')}
+            {getErrorMessage(mappingsError, t('mappings.loadFailed'))}
           </div>
         )}
 
         {mappingsLoading ? (
-          <div className="text-sm text-subtle">Loading mappings...</div>
+          <div className="text-sm text-subtle">{t('mappings.loading')}</div>
         ) : !mappings || mappings.length === 0 ? (
           <div className="rounded-md border border-line bg-surface p-8 text-center text-sm text-subtle">
-            No custom attribute mappings.
+            {t('mappings.empty')}
           </div>
         ) : (
           <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
             <table className="min-w-full divide-y divide-line">
               <thead className="bg-sunken">
                 <tr>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Resource Type</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">SCIM Attribute</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Idenplane Attribute</th>
-                  <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Direction</th>
-                  <th className="px-6 py-3 text-right text-xs font-medium uppercase tracking-wider text-subtle">Actions</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('mappings.resourceType')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('mappings.scimAttribute')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('mappings.idenplaneAttribute')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('mappings.direction')}</th>
+                  <th className="px-6 py-3 text-end text-xs font-medium uppercase tracking-wider text-subtle">{t('table.actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {mappings.map((mapping) => (
                   <tr key={mapping.id} className="hover:bg-hover">
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{mapping.resourceType}</td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">{mapping.scimAttribute}</td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">{mapping.idenplaneAttribute}</td>
-                    <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">{mapping.direction}</td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right">
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                      <Ltr>{mapping.resourceType}</Ltr>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-fg">
+                      <Ltr>{mapping.scimAttribute}</Ltr>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
+                      <Ltr>{mapping.idenplaneAttribute}</Ltr>
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
+                      {isDirection(mapping.direction) ? t(`mappings.value.${mapping.direction}`) : mapping.direction}
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-end">
                       {canWrite && (
                         <button
                           onClick={() => setDeleteMappingTarget(mapping.id)}
                           className="text-sm font-medium text-danger hover:text-danger-fg"
                         >
-                          Delete
+                          {t('common:actions.delete')}
                         </button>
                       )}
                     </td>
@@ -608,16 +630,16 @@ export default function ScimConfigPage() {
 
       <ConfirmDialog
         isOpen={!!deleteTokenTarget}
-        title="Delete SCIM Token"
-        message="Are you sure you want to delete this token? Any clients using it will lose access immediately."
+        title={t('tokens.deleteTitle')}
+        message={t('tokens.deleteMessage')}
         onConfirm={() => deleteTokenTarget && deleteTokenMutation.mutate(deleteTokenTarget)}
         onCancel={() => setDeleteTokenTarget(null)}
       />
 
       <ConfirmDialog
         isOpen={!!deleteMappingTarget}
-        title="Delete Attribute Mapping"
-        message="Are you sure you want to remove this attribute mapping?"
+        title={t('mappings.deleteTitle')}
+        message={t('mappings.deleteMessage')}
         onConfirm={() => deleteMappingTarget && deleteMappingMutation.mutate(deleteMappingTarget)}
         onCancel={() => setDeleteMappingTarget(null)}
       />

@@ -321,9 +321,11 @@ async function bootstrap() {
   // When TRUSTED_PROXIES is not set we leave "trust proxy" at its default
   // (false), so Express never touches X-Forwarded-For.
 
-  // Enable URI-based versioning: versioned routes are accessible at /api/v{N}/...
-  // Unversioned routes continue to work (backward-compatible) but carry
-  // Deprecation + Sunset headers injected by DeprecationInterceptor.
+  // URI versioning (/api/v{N}/...). No controller declares a version, so
+  // every route, the admin API under /admin/... included, is served
+  // unversioned and nothing is served under /api/v{N}. The admin API stays
+  // unversioned before 1.0 (docs: Versioning and Support); this stays on so
+  // a versioned API can be added without changing the bootstrap.
   app.enableVersioning(API_VERSIONING);
 
   // helmet (CSP, HSTS, COOP, CORP, ...) and Permissions-Policy; shared with

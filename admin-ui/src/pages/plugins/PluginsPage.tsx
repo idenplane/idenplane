@@ -4,6 +4,8 @@ import { getPlugins, enablePlugin, disablePlugin, deletePlugin } from '../../api
 import type { Plugin } from '../../api/plugins';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { getErrorMessage } from '../../utils/getErrorMessage';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 function PluginCard({
   plugin,
@@ -16,6 +18,7 @@ function PluginCard({
   onDelete: (plugin: Plugin) => void;
   isToggling: boolean;
 }) {
+  const { t } = useT('plugins');
   return (
     <div className="flex flex-col rounded-lg border border-line bg-surface p-6 shadow-sm">
       <div className="flex items-start justify-between gap-4">
@@ -23,12 +26,12 @@ function PluginCard({
           <div className="flex items-center gap-2">
             <h3 className="font-semibold text-fg">{plugin.name}</h3>
             <span className="inline-flex rounded-full bg-sunken px-2 py-0.5 text-xs font-medium text-muted">
-              v{plugin.version}
+              <Ltr>v{plugin.version}</Ltr>
             </span>
           </div>
           <p className="mt-1 text-sm text-subtle">{plugin.description}</p>
           <div className="mt-2 flex flex-wrap gap-3 text-xs text-subtle">
-            {plugin.author && <span>by {plugin.author}</span>}
+            {plugin.author && <span>{t('card.by', { author: plugin.author })}</span>}
             {plugin.homepage && (
               <a
                 href={plugin.homepage}
@@ -36,7 +39,7 @@ function PluginCard({
                 rel="noreferrer"
                 className="text-accent hover:text-accent"
               >
-                Homepage
+                {t('card.homepage')}
               </a>
             )}
           </div>
@@ -47,12 +50,13 @@ function PluginCard({
           type="button"
           role="switch"
           aria-checked={plugin.enabled}
+          aria-label={t('card.toggle', { name: plugin.name })}
           disabled={isToggling}
           onClick={() => onToggle(plugin)}
           className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors focus:ring-2 focus:ring-accent focus:ring-offset-2 focus:outline-none disabled:opacity-50 ${plugin.enabled ? 'bg-accent' : 'bg-active'}`}
         >
           <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${plugin.enabled ? 'translate-x-5' : 'translate-x-0'}`}
+            className={`inline-block h-4 w-4 transform rounded-full bg-surface shadow transition-transform ${plugin.enabled ? 'translate-x-5 rtl:-translate-x-5' : 'translate-x-0'}`}
           />
         </button>
       </div>
@@ -61,13 +65,13 @@ function PluginCard({
         <span
           className={`inline-flex rounded-full px-2 py-0.5 text-xs font-medium ${plugin.enabled ? 'bg-success-soft text-success-fg' : 'bg-sunken text-subtle'}`}
         >
-          {plugin.enabled ? 'Enabled' : 'Disabled'}
+          {plugin.enabled ? t('common:status.enabled') : t('common:status.disabled')}
         </span>
         <button
           onClick={() => onDelete(plugin)}
           className="text-sm font-medium text-danger hover:text-danger-fg"
         >
-          Delete
+          {t('common:actions.delete')}
         </button>
       </div>
     </div>
@@ -75,6 +79,7 @@ function PluginCard({
 }
 
 export default function PluginsPage() {
+  const { t } = useT('plugins');
   const queryClient = useQueryClient();
   const [deleteTarget, setDeleteTarget] = useState<Plugin | null>(null);
 
@@ -110,13 +115,13 @@ export default function PluginsPage() {
   }
 
   if (isLoading) {
-    return <div className="text-subtle">Loading plugins...</div>;
+    return <div className="text-subtle">{t('loading')}</div>;
   }
 
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load plugins.')}
+        {getErrorMessage(error, t('loadFailed'))}
       </div>
     );
   }
@@ -125,8 +130,8 @@ export default function PluginsPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Plugins</h1>
-          <p className="mt-1 text-sm text-subtle">Manage installed plugins across all realms.</p>
+          <h1 className="text-2xl font-bold text-fg">{t('title')}</h1>
+          <p className="mt-1 text-sm text-subtle">{t('subtitle')}</p>
         </div>
       </div>
 
@@ -134,14 +139,14 @@ export default function PluginsPage() {
         <div className="mb-4 rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
           {getErrorMessage(
             enableMutation.error ?? disableMutation.error ?? deleteMutation.error,
-            'Operation failed.',
+            t('operationFailed'),
           )}
         </div>
       )}
 
       {!plugins || plugins.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No plugins installed.
+          {t('empty')}
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
@@ -162,8 +167,8 @@ export default function PluginsPage() {
 
       <ConfirmDialog
         isOpen={!!deleteTarget}
-        title="Delete Plugin"
-        message={`Are you sure you want to uninstall "${deleteTarget?.name}"? This action cannot be undone.`}
+        title={t('delete.title')}
+        message={t('delete.message', { name: deleteTarget?.name ?? '' })}
         onConfirm={() => deleteTarget && deleteMutation.mutate(deleteTarget.name)}
         onCancel={() => setDeleteTarget(null)}
       />

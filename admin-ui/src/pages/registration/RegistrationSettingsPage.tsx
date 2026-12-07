@@ -4,9 +4,12 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, updateRealm } from '../../api/realms';
 import type { Realm } from '../../types';
 import { usePermissions } from '../../hooks/usePermissions';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function RegistrationSettingsPage() {
   const { canManageServer } = usePermissions();
+  const { t, rich } = useT('registration');
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
 
@@ -93,13 +96,13 @@ export default function RegistrationSettingsPage() {
 
   return (
     <div>
-      <h1 className="text-2xl font-bold text-fg mb-6">Registration Settings</h1>
+      <h1 className="text-2xl font-bold text-fg mb-6">{t('settings.title')}</h1>
 
       <div className="bg-surface shadow-sm rounded-lg border border-line p-6">
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Registration toggle */}
           <div className="border-b border-line pb-6">
-            <h2 className="text-lg font-medium text-fg mb-4">Registration</h2>
+            <h2 className="text-lg font-medium text-fg mb-4">{t('settings.registration')}</h2>
             <div className="space-y-4">
               <label className="flex items-center">
                 <input
@@ -108,7 +111,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, registrationAllowed: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Allow self-registration</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.allowSelfRegistration')}</span>
               </label>
 
               <label className="flex items-center">
@@ -118,7 +121,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, registrationApprovalRequired: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require admin approval</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.requireApproval')}</span>
               </label>
 
               <label className="flex items-center">
@@ -128,21 +131,23 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, requireEmailVerification: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require email verification</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.requireEmailVerification')}</span>
               </label>
 
               {realm?.registrationAllowed && name && (
                 <p className="text-sm text-subtle">
-                  Sign-up page:{' '}
-                  <a
-                    href={`/console/register/${encodeURIComponent(name)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-accent underline"
-                  >
-                    {`/console/register/${name}`}
-                  </a>{' '}
-                  (opens the realm's hosted sign-up page, with CAPTCHA, terms and custom attributes).
+                  {rich('settings.signUpPage', {
+                    link: (
+                      <a
+                        href={`/console/register/${encodeURIComponent(name)}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-accent underline"
+                      >
+                        <Ltr>{`/console/register/${name}`}</Ltr>
+                      </a>
+                    ),
+                  })}
                 </p>
               )}
             </div>
@@ -150,16 +155,18 @@ export default function RegistrationSettingsPage() {
 
           {/* Email domain restrictions */}
           <div className="border-b border-line pb-6">
-            <h2 className="text-lg font-medium text-fg mb-4">Email Domain Restrictions</h2>
+            <h2 className="text-lg font-medium text-fg mb-4">{t('settings.emailDomains')}</h2>
             <div>
               <label className="block text-sm font-medium text-muted mb-1">
-                Allowed email domains (comma-separated, leave empty for all)
+                {t('settings.allowedDomains')}
               </label>
               <input
                 type="text"
                 value={form.allowedEmailDomains}
                 onChange={(e) => setForm({ ...form, allowedEmailDomains: e.target.value })}
+                dir="ltr"
                 className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
+                translate="no"
                 placeholder="example.com, company.org"
               />
             </div>
@@ -167,24 +174,26 @@ export default function RegistrationSettingsPage() {
 
           {/* Legal links */}
           <div className="border-b border-line pb-6">
-            <h2 className="text-lg font-medium text-fg mb-4">Legal</h2>
+            <h2 className="text-lg font-medium text-fg mb-4">{t('settings.legal')}</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-muted mb-1">Terms of Service URL</label>
+                <label className="block text-sm font-medium text-muted mb-1">{t('settings.termsUrl')}</label>
                 <input
                   type="url"
                   value={form.termsOfServiceUrl}
                   onChange={(e) => setForm({ ...form, termsOfServiceUrl: e.target.value })}
+                  dir="ltr"
                   className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                   placeholder="https://example.com/terms"
                 />
               </div>
               <div>
-                <label className="block text-sm font-medium text-muted mb-1">Privacy Policy URL</label>
+                <label className="block text-sm font-medium text-muted mb-1">{t('settings.privacyUrl')}</label>
                 <input
                   type="url"
                   value={form.privacyPolicyUrl}
                   onChange={(e) => setForm({ ...form, privacyPolicyUrl: e.target.value })}
+                  dir="ltr"
                   className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                   placeholder="https://example.com/privacy"
                 />
@@ -194,7 +203,7 @@ export default function RegistrationSettingsPage() {
 
           {/* CAPTCHA settings */}
           <div>
-            <h2 className="text-lg font-medium text-fg mb-4">CAPTCHA Protection</h2>
+            <h2 className="text-lg font-medium text-fg mb-4">{t('settings.captcha')}</h2>
             <div className="space-y-4">
               <label className="flex items-center">
                 <input
@@ -203,7 +212,7 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaEnabled: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Enable CAPTCHA on registration</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.captchaOnRegistration')}</span>
               </label>
 
               <label className="flex items-center">
@@ -213,13 +222,13 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaOnLogin: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require CAPTCHA on sign-in after failed attempts</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.captchaOnLogin')}</span>
               </label>
 
               {form.captchaOnLogin && (
-                <div className="pl-6">
+                <div className="ps-6">
                   <label htmlFor="captchaLoginAfterFailures" className="block text-sm font-medium text-muted mb-1">
-                    Failed sign-ins before CAPTCHA
+                    {t('settings.failuresBeforeCaptcha')}
                   </label>
                   <input
                     id="captchaLoginAfterFailures"
@@ -231,9 +240,7 @@ export default function RegistrationSettingsPage() {
                     className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                   />
                   <p className="mt-1 text-xs text-subtle">
-                    Counted per client IP and per account, within the brute-force failure window. The hosted sign-in
-                    page shows the CAPTCHA only from then on. The password grant (API) cannot show one and stays
-                    protected by the lockouts.
+                    {t('settings.failuresBeforeCaptchaHint')}
                   </p>
                 </div>
               )}
@@ -245,36 +252,41 @@ export default function RegistrationSettingsPage() {
                   onChange={(e) => setForm({ ...form, captchaOnResetPassword: e.target.checked })}
                   className="h-4 w-4 text-accent border-line-strong rounded focus:ring-accent"
                 />
-                <span className="ml-2 text-sm text-muted">Require CAPTCHA on the forgot-password page</span>
+                <span className="ms-2 text-sm text-muted">{t('settings.captchaOnReset')}</span>
               </label>
 
               {captchaUsed && (
-                <div className="pl-6 space-y-4">
+                <div className="ps-6 space-y-4">
                   <div>
-                    <label className="block text-sm font-medium text-muted mb-1">Provider</label>
+                    <label className="block text-sm font-medium text-muted mb-1">{t('settings.provider')}</label>
                     <select
                       value={form.captchaProvider}
                       onChange={(e) => setForm({ ...form, captchaProvider: e.target.value })}
                       className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                     >
-                      <option value="recaptcha">reCAPTCHA v3</option>
-                      <option value="hcaptcha">hCaptcha</option>
+                      <option value="recaptcha" translate="no">
+                        reCAPTCHA v3
+                      </option>
+                      <option value="hcaptcha" translate="no">
+                        hCaptcha
+                      </option>
                     </select>
                   </div>
 
                   {form.captchaProvider === 'recaptcha' ? (
                     <>
                       <div>
-                        <label className="block text-sm font-medium text-muted mb-1">Site Key</label>
+                        <label className="block text-sm font-medium text-muted mb-1">{t('settings.siteKey')}</label>
                         <input
                           type="text"
                           value={form.recaptchaSiteKey}
                           onChange={(e) => setForm({ ...form, recaptchaSiteKey: e.target.value })}
+                          dir="ltr"
                           className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-muted mb-1">Secret Key</label>
+                        <label className="block text-sm font-medium text-muted mb-1">{t('settings.secretKey')}</label>
                         <input
                           type="password"
                           value={form.recaptchaSecretKey}
@@ -283,7 +295,7 @@ export default function RegistrationSettingsPage() {
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-muted mb-1">Score Threshold (0-1)</label>
+                        <label className="block text-sm font-medium text-muted mb-1">{t('settings.scoreThreshold')}</label>
                         <input
                           type="number"
                           step="0.1"
@@ -293,22 +305,23 @@ export default function RegistrationSettingsPage() {
                           onChange={(e) => setForm({ ...form, captchaScoreThreshold: parseFloat(e.target.value) })}
                           className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                         />
-                        <p className="mt-1 text-xs text-subtle">Lower values are more restrictive (default: 0.5)</p>
+                        <p className="mt-1 text-xs text-subtle">{t('settings.scoreThresholdHint')}</p>
                       </div>
                     </>
                   ) : (
                     <>
                       <div>
-                        <label className="block text-sm font-medium text-muted mb-1">Site Key</label>
+                        <label className="block text-sm font-medium text-muted mb-1">{t('settings.siteKey')}</label>
                         <input
                           type="text"
                           value={form.hcaptchaSiteKey}
                           onChange={(e) => setForm({ ...form, hcaptchaSiteKey: e.target.value })}
+                          dir="ltr"
                           className="w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"
                         />
                       </div>
                       <div>
-                        <label className="block text-sm font-medium text-muted mb-1">Secret Key</label>
+                        <label className="block text-sm font-medium text-muted mb-1">{t('settings.secretKey')}</label>
                         <input
                           type="password"
                           value={form.hcaptchaSecretKey}
@@ -324,7 +337,7 @@ export default function RegistrationSettingsPage() {
           </div>
 
           {!canManageServer && (
-            <p className="text-xs text-subtle">Read-only: only a super-admin can change realm settings.</p>
+            <p className="text-xs text-subtle">{t('settings.readOnly')}</p>
           )}
           <div className="flex justify-end">
             <button
@@ -332,7 +345,7 @@ export default function RegistrationSettingsPage() {
               disabled={!canManageServer || mutation.isPending}
               className="px-4 py-2 bg-accent text-white rounded-md hover:bg-accent-hover disabled:opacity-50"
             >
-              {mutation.isPending ? 'Saving...' : 'Save Changes'}
+              {mutation.isPending ? t('common:status.saving') : t('common:actions.saveChanges')}
             </button>
           </div>
         </form>

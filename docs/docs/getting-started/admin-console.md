@@ -131,6 +131,19 @@ These settings have no environment-variable equivalents, with two exceptions: wh
 
 ---
 
+## Languages
+
+The console itself is available in **English** and **Arabic (العربية)**, with a right-to-left layout in Arabic.
+
+- **Switching.** Use the language menu in the header, or on the login page before signing in. The page changes language at once, without a reload.
+- **Default.** The first time, the console follows the browser: Arabic if the browser's preferred language is Arabic, English otherwise. Your choice is then kept in the browser (`localStorage`), per browser and not per admin account.
+- **What stays as it is.** Protocol and product names (OAuth, OpenID Connect, SAML, SCIM, LDAP, JWT, …), role names (`super-admin`, `realm-admin`, `view-only`) and values you enter or copy (client IDs, URLs, scopes, claim names, JSON) stay in Latin script and left-to-right. Numbers use Latin digits in both languages, so IDs, counts and log lines match these docs. Messages that come from the server, such as validation errors and event types, are in English.
+- **Not the same as realm languages.** This setting changes only the console. The language of a realm's login pages and emails is set per realm (**Locale** tab above) and per user.
+
+**Adding a language.** The console's strings live in `admin-ui/src/i18n/locales/<language>/`, one JSON file per area of the console. To add one: copy the `en` folder to the new language code, translate the values (keep the keys and the `{{placeholders}}`), and add the language to `admin-ui/src/i18n/languages.ts`. A test checks that the new files have exactly the English keys and the plural forms the language needs. See the [admin console README](https://github.com/idenplane/idenplane/blob/dev/admin-ui/README.md#languages) for the details.
+
+---
+
 ## Next steps
 
 <div className="row">

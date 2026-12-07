@@ -20,6 +20,7 @@ import {
   policyInputFrom,
   type PolicyFormErrors,
 } from './policyForm';
+import { translate, useT } from '../../i18n';
 
 /** A request to start testing from, in the shape the test endpoint takes. */
 const TEST_TEMPLATE = JSON.stringify(
@@ -39,24 +40,25 @@ function parseTestRequest(text: string): { request?: PolicyTestRequest; error?: 
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { error: 'Invalid JSON.' };
+    return { error: translate('authorization', 'test.invalidJson') };
   }
   const r = parsed as Record<string, unknown> | null;
-  if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: 'Must be a JSON object.' };
+  if (!r || typeof r !== 'object' || Array.isArray(r)) return { error: translate('authorization', 'test.notObject') };
   const isObject = (v: unknown) => !!v && typeof v === 'object' && !Array.isArray(v);
-  if (!isObject(r['subject'])) return { error: '"subject" must be an object.' };
-  if (!isObject(r['resource'])) return { error: '"resource" must be an object.' };
+  if (!isObject(r['subject'])) return { error: translate('authorization', 'test.subjectObject') };
+  if (!isObject(r['resource'])) return { error: translate('authorization', 'test.resourceObject') };
   if (typeof r['action'] !== 'string' || r['action'] === '') {
-    return { error: '"action" must be a non-empty string.' };
+    return { error: translate('authorization', 'test.actionRequired') };
   }
   if (r['environment'] !== undefined && !isObject(r['environment'])) {
-    return { error: '"environment" must be an object.' };
+    return { error: translate('authorization', 'test.environmentObject') };
   }
   return { request: r as unknown as PolicyTestRequest };
 }
 
 export default function PolicyDetailPage() {
   const canWrite = useCanWriteRealm();
+  const { t } = useT('authorization');
   const { name, policyId } = useParams<{ name: string; policyId: string }>();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -118,12 +120,12 @@ export default function PolicyDetailPage() {
   }
 
   if (isLoading) {
-    return <div className="text-subtle">Loading policy...</div>;
+    return <div className="text-subtle">{t('detail.loading')}</div>;
   }
 
   if (!policy) {
     return (
-      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">Policy not found.</div>
+      <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">{t('detail.notFound')}</div>
     );
   }
 
@@ -136,7 +138,7 @@ export default function PolicyDetailPage() {
             onClick={() => setShowDelete(true)}
             className="rounded-md border border-danger-soft bg-surface px-4 py-2 text-sm font-medium text-danger hover:bg-danger-soft"
           >
-            Delete Policy
+            {t('detail.delete')}
           </button>
         )}
       </div>
@@ -146,24 +148,24 @@ export default function PolicyDetailPage() {
         onSubmit={handleSubmit}
         className="space-y-6 rounded-lg border border-line bg-surface p-6 shadow-sm"
       >
-        <h2 className="text-lg font-semibold text-fg">Policy Settings</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('detail.settings')}</h2>
 
         <PolicyFormFields form={form} errors={errors} onChange={setForm} />
 
         {updateMutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {getErrorMessage(updateMutation.error, 'Failed to update policy.')}
+            {getErrorMessage(updateMutation.error, t('detail.updateFailed'))}
           </div>
         )}
 
         {updateMutation.isSuccess && (
           <div className="rounded-md bg-success-soft p-3 text-sm text-success-fg">
-            Policy updated successfully.
+            {t('detail.updated')}
           </div>
         )}
 
         {!canWrite && (
-          <p className="text-xs text-subtle">Read-only: your admin role can't change this realm.</p>
+          <p className="text-xs text-subtle">{t('detail.readOnly')}</p>
         )}
         <div className="flex justify-end">
           <button
@@ -171,27 +173,27 @@ export default function PolicyDetailPage() {
             disabled={!canWrite || updateMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {updateMutation.isPending ? 'Saving...' : 'Save Changes'}
+            {updateMutation.isPending ? t('detail.saving') : t('common:actions.saveChanges')}
           </button>
         </div>
       </form>
 
       {/* Test Policy section */}
       <section className="rounded-lg border border-line bg-surface p-6 shadow-sm space-y-4">
-        <h2 className="text-lg font-semibold text-fg">Test Policy</h2>
+        <h2 className="text-lg font-semibold text-fg">{t('test.title')}</h2>
         <p className="text-sm text-subtle">
-          Test this policy alone against a request: the subject, the resource, the action and,
-          optionally, the environment. Other policies are not considered.
+          {t('test.intro')}
         </p>
 
         <form onSubmit={handleRunTest} className="space-y-4">
           <div>
             <label htmlFor="test-context" className="mb-1.5 block text-sm font-medium text-muted">
-              Request (JSON)
+              {t('test.request')}
             </label>
             <textarea
               id="test-context"
               rows={6}
+              dir="ltr"
               value={testInput}
               onChange={(e) => setTestInput(e.target.value)}
               className={`w-full rounded-md border px-3 py-2 font-mono text-sm shadow-sm focus:ring-1 focus:outline-none ${testInputError ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
@@ -203,7 +205,7 @@ export default function PolicyDetailPage() {
 
           {testMutation.isError && (
             <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-              {getErrorMessage(testMutation.error, 'Test evaluation failed.')}
+              {getErrorMessage(testMutation.error, t('test.failed'))}
             </div>
           )}
 
@@ -212,17 +214,17 @@ export default function PolicyDetailPage() {
             disabled={!canWrite || testMutation.isPending}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {testMutation.isPending ? 'Running...' : 'Run Test'}
+            {testMutation.isPending ? t('test.running') : t('test.run')}
           </button>
         </form>
 
         {testResult !== null && (
           <div className="rounded-md bg-sunken border border-line p-4">
-            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-subtle">Result</p>
+            <p className="mb-2 text-xs font-medium uppercase tracking-wider text-subtle">{t('test.result')}</p>
             <p data-testid="policy-test-outcome" className="mb-2 text-sm text-fg">
               {testResult.matched
-                ? `Matched: this policy would ${testResult.effect === 'DENY' ? 'deny' : 'allow'} the request.`
-                : 'Not matched: this policy does not apply to the request.'}
+                ? t(testResult.effect === 'DENY' ? 'test.matchedDeny' : 'test.matchedAllow')
+                : t('test.notMatched')}
             </p>
             <pre className="overflow-auto font-mono text-sm text-fg">
               {JSON.stringify(testResult, null, 2)}
@@ -233,8 +235,8 @@ export default function PolicyDetailPage() {
 
       <ConfirmDialog
         isOpen={showDelete}
-        title="Delete Policy"
-        message={`Are you sure you want to delete the policy "${policy.name}"? This action cannot be undone.`}
+        title={t('detail.deleteTitle')}
+        message={t('detail.deleteMessage', { name: policy.name })}
         onConfirm={() => deleteMutation.mutate()}
         onCancel={() => setShowDelete(false)}
       />

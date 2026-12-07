@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 import { server } from './mocks/server';
+import { loadAllNamespacesForTests } from '../i18n/core';
 
 // MSW's XHR interceptor can fire a progress/load callback after jsdom tears down.
 // At that point the lookup resolves against the bare Node global where ProgressEvent
@@ -30,6 +31,10 @@ import { server } from './mocks/server';
 let objectUrlCounter = 0;
 URL.createObjectURL = () => `blob:test/${++objectUrlCounter}`;
 URL.revokeObjectURL = () => {};
+
+// Every translation namespace in memory (English), so components that call
+// useT() render at once instead of suspending while their strings load.
+beforeAll(() => loadAllNamespacesForTests());
 
 // Start MSW server before all tests
 beforeAll(() => server.listen({ onUnhandledFrame: 'warn' }));

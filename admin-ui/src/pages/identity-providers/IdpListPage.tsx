@@ -2,8 +2,11 @@ import { Link, useParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { getIdentityProviders } from '../../api/identityProviders';
 import { CanWrite } from '../../components/PermissionGate';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function IdpListPage() {
+  const { t } = useT('identity-providers');
   const { name } = useParams<{ name: string }>();
 
   const { data: providers, isLoading, error } = useQuery({
@@ -15,38 +18,38 @@ export default function IdpListPage() {
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold text-fg">Identity Providers</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
         <CanWrite>
           <Link
             to={`/console/realms/${name}/identity-providers/create`}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Add Provider
+            {t('list.add')}
           </Link>
         </CanWrite>
       </div>
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('list.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading providers...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       ) : !providers || providers.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No identity providers configured.
+          {t('list.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Alias</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Display Name</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Type</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.alias')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.displayName')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.type')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('list.columns.status')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-line">
@@ -57,7 +60,7 @@ export default function IdpListPage() {
                       to={`/console/realms/${name}/identity-providers/${idp.alias}`}
                       className="font-medium text-accent hover:text-accent"
                     >
-                      {idp.alias}
+                      <Ltr>{idp.alias}</Ltr>
                     </Link>
                   </td>
                   <td className="px-6 py-4 text-sm text-subtle">
@@ -76,7 +79,7 @@ export default function IdpListPage() {
                           : 'bg-danger-soft text-danger-fg'
                       }`}
                     >
-                      {idp.enabled ? 'Enabled' : 'Disabled'}
+                      {idp.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                     </span>
                   </td>
                 </tr>

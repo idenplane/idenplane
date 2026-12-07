@@ -3,10 +3,13 @@ import { useParams, useNavigate } from 'react-router';
 import { getProxyApplications } from '../../api/proxyApplications';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 import { CanWrite } from '../../components/PermissionGate';
+import { Ltr } from '../../components/ui';
+import { useT } from '../../i18n';
 
 export default function ProxyApplicationListPage() {
   const { name } = useParams<{ name: string }>();
   const navigate = useNavigate();
+  const { t, rich } = useT('proxy-applications');
 
   const {
     data: applications,
@@ -21,7 +24,7 @@ export default function ProxyApplicationListPage() {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center py-12">
-        <div className="text-subtle">Loading proxy applications...</div>
+        <div className="text-subtle">{t('list.loading')}</div>
       </div>
     );
   }
@@ -29,7 +32,7 @@ export default function ProxyApplicationListPage() {
   if (error) {
     return (
       <div className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-        {getErrorMessage(error, 'Failed to load proxy applications.')}
+        {getErrorMessage(error, t('list.loadFailed'))}
       </div>
     );
   }
@@ -38,11 +41,15 @@ export default function ProxyApplicationListPage() {
     <div>
       <div className="mb-6 flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-fg">Proxy Applications</h1>
+          <h1 className="text-2xl font-bold text-fg">{t('list.title')}</h1>
           <p className="mt-1 text-sm text-subtle">
-            Applications protected at the reverse proxy in{' '}
-            <span className="font-medium">{name}</span> — no code change needed
-            in the application itself
+            {rich('list.subtitle', {
+              realm: (
+                <span className="font-medium">
+                  <Ltr>{name}</Ltr>
+                </span>
+              ),
+            })}
           </p>
         </div>
         <CanWrite>
@@ -52,7 +59,7 @@ export default function ProxyApplicationListPage() {
             }
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover"
           >
-            Add Application
+            {t('list.add')}
           </button>
         </CanWrite>
       </div>
@@ -60,39 +67,39 @@ export default function ProxyApplicationListPage() {
       <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
         <table
           className="min-w-full divide-y divide-line"
-          aria-label="Proxy applications"
+          aria-label={t('list.tableLabel')}
         >
           <thead className="bg-sunken">
             <tr>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
-                Slug
+                {t('list.table.slug')}
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
-                Name
+                {t('list.table.name')}
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
-                Cookie Domain
+                {t('list.table.cookieDomain')}
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
-                Enabled
+                {t('list.table.enabled')}
               </th>
               <th
                 scope="col"
-                className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle"
+                className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle"
               >
-                Callback
+                {t('list.table.callback')}
               </th>
             </tr>
           </thead>
@@ -117,17 +124,17 @@ export default function ProxyApplicationListPage() {
                     }}
                     tabIndex={0}
                     role="button"
-                    aria-label={`View proxy application ${application.name || application.slug}`}
+                    aria-label={t('list.viewLabel', { name: application.name || application.slug })}
                     className="cursor-pointer hover:bg-hover focus:outline-none focus:ring-2 focus:ring-inset focus:ring-accent"
                   >
                     <td className="whitespace-nowrap px-6 py-4 text-sm font-medium text-accent">
-                      {application.slug}
+                      <Ltr>{application.slug}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
                       {application.name || '-'}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                      {application.cookieDomain}
+                      <Ltr>{application.cookieDomain}</Ltr>
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
@@ -137,7 +144,7 @@ export default function ProxyApplicationListPage() {
                             : 'bg-danger-soft text-danger-fg'
                         }`}
                       >
-                        {application.enabled ? 'Enabled' : 'Disabled'}
+                        {application.enabled ? t('common:status.enabled') : t('common:status.disabled')}
                       </span>
                     </td>
                     {/*
@@ -149,14 +156,14 @@ export default function ProxyApplicationListPage() {
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       {callbackRegistered ? (
                         <span className="inline-flex rounded-full bg-success-soft px-2 py-0.5 text-xs font-medium text-success-fg">
-                          Registered
+                          {t('list.registered')}
                         </span>
                       ) : (
                         <span
                           className="inline-flex rounded-full bg-warning-soft px-2 py-0.5 text-xs font-medium text-warning-fg"
-                          title="The callback URL is not in the OAuth client's redirect URIs. Logins will fail."
+                          title={t('list.notRegisteredHint')}
                         >
-                          Not registered
+                          {t('list.notRegistered')}
                         </span>
                       )}
                     </td>
@@ -169,8 +176,7 @@ export default function ProxyApplicationListPage() {
                   colSpan={5}
                   className="px-6 py-12 text-center text-sm text-subtle"
                 >
-                  No proxy applications yet. Add one to protect an app behind
-                  Traefik, nginx or Caddy without changing its code.
+                  {t('list.empty')}
                 </td>
               </tr>
             )}

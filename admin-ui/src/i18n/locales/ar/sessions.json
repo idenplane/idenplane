@@ -1,0 +1,22 @@
+{
+  "title": "الجلسات",
+  "activeCount_zero": "لا توجد جلسات نشطة",
+  "activeCount_one": "جلسة نشطة واحدة",
+  "activeCount_two": "جلستان نشطتان",
+  "activeCount_few": "{{count}} جلسات نشطة",
+  "activeCount_many": "{{count}} جلسة نشطة",
+  "activeCount_other": "{{count}} جلسة نشطة",
+  "loadFailed": "تعذّر تحميل البيانات: {{message}}",
+  "loading": "جارٍ تحميل الجلسات...",
+  "empty": "لا توجد جلسات نشطة.",
+  "tableLabel": "الجلسات النشطة",
+  "columns.user": "المستخدم",
+  "columns.type": "النوع",
+  "columns.ipAddress": "عنوان IP",
+  "columns.userAgent": "وكيل المستخدم",
+  "columns.started": "البدء",
+  "columns.expires": "الانتهاء",
+  "columns.actions": "الإجراءات",
+  "revoke": "إبطال",
+  "revokeLabel": "إبطال جلسة {{user}}"
+}

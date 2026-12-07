@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Button } from './ui';
+import { useT } from '../i18n';
 
 interface ConfirmDialogProps {
   isOpen?: boolean;
@@ -24,6 +25,7 @@ export default function ConfirmDialog({
   confirmText,
   confirmDisabled,
 }: ConfirmDialogProps) {
+  const { t } = useT('common');
   const cancelRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const isDialogOpen = isOpen ?? open ?? false;
@@ -116,7 +118,7 @@ export default function ConfirmDialog({
             variant="secondary"
             onClick={handleClose}
           >
-            Cancel
+            {t('actions.cancel')}
           </Button>
           <Button
             type="button"
@@ -124,7 +126,7 @@ export default function ConfirmDialog({
             onClick={onConfirm}
             disabled={confirmDisabled}
           >
-            {confirmText ?? 'Confirm'}
+            {confirmText ?? t('actions.confirm')}
           </Button>
         </div>
       </div>

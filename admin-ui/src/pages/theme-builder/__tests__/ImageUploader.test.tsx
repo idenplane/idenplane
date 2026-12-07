@@ -275,4 +275,37 @@ describe('ImageUploader', () => {
       vi.useRealTimers();
     });
   });
+
+  describe('Preview URL', () => {
+    it("shows a chosen file as an image data URL", async () => {
+      render(<ImageUploader assets={defaultAssets} onAssetsChange={mockOnAssetsChange} uploadType="logo" />);
+      fireEvent.change(screen.getByTestId('image-uploader-input-logo'), {
+        target: { files: [new File([new Uint8Array([137, 80, 78, 71])], 'logo.png', { type: 'image/png' })] },
+      });
+      const img = await screen.findByTestId('image-uploader-preview-logo', {}, { timeout: 3000 });
+      expect(img.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+    });
+
+    it.each([
+      'data:image/png;base64,iVBORw0KGgo=',
+      'https://cdn.example.com/logo.png',
+      '/themes/acme/logo.png',
+    ])('shows %s as the preview', (url) => {
+      render(<ImageUploader assets={defaultAssets} onAssetsChange={mockOnAssetsChange} currentUrl={url} />);
+      expect(screen.getByTestId('image-uploader-preview-logo')).toHaveAttribute('src', url);
+    });
+
+    it.each([
+      'javascript:alert(1)',
+      'data:text/html;base64,PHNjcmlwdD4=',
+      '//evil.example.com/x.png',
+      'blob:https://console.example.com/1',
+    ])(
+      'never puts %s in the image src',
+      (url) => {
+        render(<ImageUploader assets={defaultAssets} onAssetsChange={mockOnAssetsChange} currentUrl={url} />);
+        expect(screen.queryByTestId('image-uploader-preview-logo')).not.toBeInTheDocument();
+      },
+    );
+  });
 });

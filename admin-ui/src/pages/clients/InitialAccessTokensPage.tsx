@@ -11,13 +11,9 @@ import {
 import { getRealmByName } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
+import { useFormat, useT } from '../../i18n';
 
-const EXPIRATION_OPTIONS = [
-  { seconds: 3600, label: '1 hour' },
-  { seconds: 86400, label: '1 day' },
-  { seconds: 7 * 86400, label: '7 days' },
-  { seconds: 30 * 86400, label: '30 days' },
-];
+const EXPIRATION_OPTIONS = [3600, 86400, 7 * 86400, 30 * 86400];
 
 const inputClass =
   'w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none';
@@ -29,6 +25,8 @@ const inputClass =
  */
 export default function InitialAccessTokensPage() {
   const { name } = useParams<{ name: string }>();
+  const { t, rich } = useT('clients');
+  const format = useFormat();
   const canWrite = useCanWriteRealm();
   const queryClient = useQueryClient();
   const [expiration, setExpiration] = useState(86400);
@@ -82,20 +80,21 @@ export default function InitialAccessTokensPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-2xl font-bold text-fg">Initial Access Tokens</h1>
+        <h1 className="text-2xl font-bold text-fg">{t('iat.title')}</h1>
         <p className="mt-1 text-sm text-subtle">
-          Tokens that let an application register itself as a client (dynamic client registration). Send one as{' '}
-          <code>Authorization: Bearer &lt;token&gt;</code> to the registration endpoint.
+          {rich('iat.description', { header: <code>Authorization: Bearer &lt;token&gt;</code> })}
         </p>
       </div>
 
       {realm && !realm.clientRegistrationEnabled && (
         <div role="status" className="rounded-md bg-warning-soft p-4 text-sm text-warning-fg">
-          Client registration is off for this realm: these tokens register nothing until it is turned on in the{' '}
-          <Link to={`/console/realms/${name}`} className="underline">
-            realm settings
-          </Link>{' '}
-          (Client registration tab).
+          {rich('iat.registrationOff', {
+            link: (chunks) => (
+              <Link to={`/console/realms/${name}`} className="underline">
+                {chunks}
+              </Link>
+            ),
+          })}
         </div>
       )}
 
@@ -106,7 +105,7 @@ export default function InitialAccessTokensPage() {
         >
           <div>
             <label htmlFor="iat-expiration" className="mb-1.5 block text-sm font-medium text-muted">
-              Expires after
+              {t('iat.expiresAfter')}
             </label>
             <select
               id="iat-expiration"
@@ -114,16 +113,16 @@ export default function InitialAccessTokensPage() {
               onChange={(e) => setExpiration(Number(e.target.value))}
               className={inputClass}
             >
-              {EXPIRATION_OPTIONS.map((o) => (
-                <option key={o.seconds} value={o.seconds}>
-                  {o.label}
+              {EXPIRATION_OPTIONS.map((seconds) => (
+                <option key={seconds} value={seconds}>
+                  {format.duration(seconds, 'long')}
                 </option>
               ))}
             </select>
           </div>
           <div>
             <label htmlFor="iat-count" className="mb-1.5 block text-sm font-medium text-muted">
-              Registrations
+              {t('iat.registrations')}
             </label>
             <input
               id="iat-count"
@@ -140,11 +139,11 @@ export default function InitialAccessTokensPage() {
             disabled={createMutation.isPending || count < 1 || count > 1000}
             className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
           >
-            {createMutation.isPending ? 'Creating...' : 'Create token'}
+            {createMutation.isPending ? t('iat.creating') : t('iat.create')}
           </button>
           {createMutation.isError && (
             <p role="alert" className="w-full text-sm text-danger-fg">
-              Failed to create the token.
+              {t('iat.createFailed')}
             </p>
           )}
         </form>
@@ -153,12 +152,13 @@ export default function InitialAccessTokensPage() {
       {created && (
         <div className="space-y-2 rounded-lg border border-warning-soft bg-warning-soft p-4">
           <p className="text-sm font-semibold text-warning-fg">
-            Copy the initial access token now — it will not be shown again.
+            {t('iat.copyNow')}
           </p>
           <div className="flex items-center gap-2">
             <input
               readOnly
-              aria-label="New initial access token"
+              aria-label={t('iat.newToken')}
+              dir="ltr"
               value={created.token}
               className="flex-1 rounded-md border border-warning-soft bg-surface px-3 py-2 font-mono text-sm text-fg focus:outline-none"
             />
@@ -167,36 +167,36 @@ export default function InitialAccessTokensPage() {
               onClick={handleCopy}
               className="rounded-md border border-warning-soft bg-surface px-3 py-2 text-sm font-medium text-warning-fg hover:bg-warning-soft"
             >
-              {copied ? 'Copied!' : 'Copy'}
+              {copied ? t('iat.copied') : t('common:actions.copy')}
             </button>
           </div>
           <button type="button" onClick={() => setCreated(null)} className="text-xs text-warning-fg underline">
-            Dismiss
+            {t('common:actions.dismiss')}
           </button>
         </div>
       )}
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          Failed to load data: {error.message}
+          {t('iat.loadFailed', { message: error.message })}
         </div>
       )}
 
       {isLoading ? (
-        <div className="text-subtle">Loading initial access tokens...</div>
+        <div className="text-subtle">{t('iat.loading')}</div>
       ) : !tokens || tokens.length === 0 ? (
         <div className="rounded-md border border-line bg-surface p-8 text-center text-subtle">
-          No initial access tokens.
+          {t('iat.empty')}
         </div>
       ) : (
         <div className="overflow-hidden rounded-lg border border-line bg-surface shadow-sm">
           <table className="min-w-full divide-y divide-line">
             <thead className="bg-sunken">
               <tr>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Created</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Expires</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Remaining</th>
-                <th className="px-6 py-3 text-left text-xs font-medium uppercase tracking-wider text-subtle">Status</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.created')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.expires')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.remaining')}</th>
+                <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('iat.columns.status')}</th>
                 <th className="px-6 py-3" />
               </tr>
             </thead>
@@ -206,13 +206,16 @@ export default function InitialAccessTokensPage() {
                 return (
                   <tr key={token.id} className="hover:bg-hover">
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {new Date(token.createdAt).toLocaleString()}
+                      {format.dateTime(token.createdAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
-                      {new Date(token.expiresAt).toLocaleString()}
+                      {format.dateTime(token.expiresAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm text-muted">
-                      {token.remainingCount} of {token.count}
+                      {t('iat.remainingOf', {
+                        remaining: format.number(token.remainingCount),
+                        total: format.number(token.count),
+                      })}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <span
@@ -220,17 +223,21 @@ export default function InitialAccessTokensPage() {
                           usable ? 'bg-success-soft text-success-fg' : 'bg-sunken text-muted'
                         }`}
                       >
-                        {token.expired ? 'Expired' : token.remainingCount > 0 ? 'Active' : 'Used up'}
+                        {token.expired
+                          ? t('iat.status.expired')
+                          : token.remainingCount > 0
+                            ? t('iat.status.active')
+                            : t('iat.status.usedUp')}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-6 py-4 text-right text-sm">
+                    <td className="whitespace-nowrap px-6 py-4 text-end text-sm">
                       {canWrite && (
                         <button
                           type="button"
                           onClick={() => setRevoking(token)}
                           className="text-danger-fg hover:underline"
                         >
-                          Revoke
+                          {t('iat.revoke')}
                         </button>
                       )}
                     </td>
@@ -244,9 +251,10 @@ export default function InitialAccessTokensPage() {
 
       <ConfirmDialog
         isOpen={revoking !== null}
-        title="Revoke initial access token"
-        message="Applications can no longer register with this token. Clients it already registered stay."
-        confirmText="Revoke"
+        title={t('iat.revokeDialog.title')}
+        message={t('iat.revokeDialog.message')}
+        confirmText={t('iat.revoke')}
+
         confirmDisabled={revokeMutation.isPending}
         onConfirm={() => revoking && revokeMutation.mutate(revoking.id)}
         onCancel={() => setRevoking(null)}

@@ -4,6 +4,7 @@ import { saveAdminAccount, type AdminAccountData } from '../../../api/wizard';
 import { useWizard } from '../../../context/WizardContext';
 import { getErrorMessage } from '../../../utils/getErrorMessage';
 import PasswordInput from '../../../components/PasswordInput';
+import { useT } from '../../../i18n';
 
 /**
  * Password strength levels for validation feedback
@@ -12,7 +13,6 @@ type PasswordStrength = 'weak' | 'fair' | 'good' | 'strong';
 
 interface PasswordStrengthInfo {
   level: PasswordStrength;
-  label: string;
   color: string;
   score: number;
 }
@@ -40,31 +40,27 @@ function evaluatePasswordStrength(password: string): PasswordStrengthInfo {
   score = Math.min(100, score);
 
   let level: PasswordStrength;
-  let label: string;
   let color: string;
 
   if (score < 40) {
     level = 'weak';
-    label = 'Weak';
     color = 'bg-danger';
   } else if (score < 60) {
     level = 'fair';
-    label = 'Fair';
     color = 'bg-warning';
   } else if (score < 80) {
     level = 'good';
-    label = 'Good';
     color = 'bg-info';
   } else {
     level = 'strong';
-    label = 'Strong';
     color = 'bg-success';
   }
 
-  return { level, label, color, score };
+  return { level, color, score };
 }
 
 export default function AdminAccountStep() {
+  const { t } = useT('setup-wizard');
   const { setAdminAccount } = useWizard();
   const [form, setForm] = useState<AdminAccountData>({
     username: '',
@@ -98,34 +94,34 @@ export default function AdminAccountStep() {
 
       // Validate passwords match
       if (form.password !== confirmPassword) {
-        setLocalError('Passwords do not match.');
+        setLocalError(t('admin.mismatchError'));
         return;
       }
 
       // Validate password strength
       if (passwordStrength.score < 40) {
-        setLocalError('Password is too weak. Please use a stronger password.');
+        setLocalError(t('admin.tooWeak'));
         return;
       }
 
       mutation.mutate(form);
     },
-    [form, confirmPassword, passwordStrength.score, mutation],
+    [form, confirmPassword, passwordStrength.score, mutation, t],
   );
 
   return (
     <div className="max-w-xl">
       <div className="mb-6">
-        <h2 className="text-xl font-semibold text-fg">Create Admin Account</h2>
+        <h2 className="text-xl font-semibold text-fg">{t('admin.title')}</h2>
         <p className="mt-1 text-sm text-subtle">
-          Set up your master admin account. This account will have full access to manage all realms and settings.
+          {t('admin.subtitle')}
         </p>
       </div>
 
       <form onSubmit={handleSubmit} className="space-y-6">
         <div>
           <label htmlFor="username" className="mb-1.5 block text-sm font-medium text-muted">
-            Username
+            {t('form.username')}
           </label>
           <input
             id="username"
@@ -135,21 +131,22 @@ export default function AdminAccountStep() {
             value={form.username}
             onChange={(e) => setForm({ ...form, username: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
-            placeholder="admin"
+            placeholder={t('admin.usernamePlaceholder')}
           />
           <p className="mt-1 text-xs text-subtle">
-            This will be the username for your admin account.
+            {t('admin.usernameHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="email" className="mb-1.5 block text-sm font-medium text-muted">
-            Email
+            {t('admin.email')}
           </label>
           <input
             id="email"
             name="email"
             type="email"
+            dir="ltr"
             required
             value={form.email}
             onChange={(e) => setForm({ ...form, email: e.target.value })}
@@ -157,13 +154,13 @@ export default function AdminAccountStep() {
             placeholder="admin@example.com"
           />
           <p className="mt-1 text-xs text-subtle">
-            Used for password recovery and admin notifications.
+            {t('admin.emailHint')}
           </p>
         </div>
 
         <div>
           <label htmlFor="password" className="mb-1.5 block text-sm font-medium text-muted">
-            Password
+            {t('form.password')}
           </label>
           <PasswordInput
             id="password"
@@ -176,9 +173,9 @@ export default function AdminAccountStep() {
           {form.password && (
             <div className="mt-2">
               <div className="mb-1 flex items-center justify-between">
-                <span className="text-xs text-subtle">Password strength</span>
+                <span className="text-xs text-subtle">{t('admin.strength')}</span>
                 <span className={`text-xs font-medium ${passwordStrength.level === 'weak' ? 'text-danger' : passwordStrength.level === 'fair' ? 'text-warning' : passwordStrength.level === 'good' ? 'text-info' : 'text-success'}`}>
-                  {passwordStrength.label}
+                  {t(`admin.strength.${passwordStrength.level}`)}
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-active">
@@ -189,19 +186,19 @@ export default function AdminAccountStep() {
               </div>
               <ul className="mt-2 space-y-1 text-xs text-subtle">
                 <li className={passwordStrength.score >= 20 ? 'text-success' : ''}>
-                  At least 8 characters
+                  {t('admin.rule.length')}
                 </li>
                 <li className={passwordStrength.score >= 40 ? 'text-success' : ''}>
-                  Contains uppercase letter
+                  {t('admin.rule.uppercase')}
                 </li>
                 <li className={passwordStrength.score >= 60 ? 'text-success' : ''}>
-                  Contains lowercase letter
+                  {t('admin.rule.lowercase')}
                 </li>
                 <li className={passwordStrength.score >= 80 ? 'text-success' : ''}>
-                  Contains number
+                  {t('admin.rule.number')}
                 </li>
                 <li className={passwordStrength.score >= 100 ? 'text-success' : ''}>
-                  Contains special character
+                  {t('admin.rule.special')}
                 </li>
               </ul>
             </div>
@@ -210,7 +207,7 @@ export default function AdminAccountStep() {
 
         <div>
           <label htmlFor="confirmPassword" className="mb-1.5 block text-sm font-medium text-muted">
-            Confirm Password
+            {t('admin.confirmPassword')}
           </label>
           <PasswordInput
             id="confirmPassword"
@@ -221,7 +218,7 @@ export default function AdminAccountStep() {
             className={`w-full rounded-md border px-3 py-2 text-sm shadow-sm focus:ring-1 focus:outline-none ${confirmPassword && !passwordsMatch ? 'border-danger focus:border-danger focus:ring-danger' : 'border-line-strong focus:border-accent focus:ring-accent'}`}
           />
           {confirmPassword && !passwordsMatch && (
-            <p className="mt-1 text-xs text-danger">Passwords do not match</p>
+            <p className="mt-1 text-xs text-danger">{t('admin.mismatch')}</p>
           )}
         </div>
 
@@ -243,7 +240,7 @@ export default function AdminAccountStep() {
             aria-atomic="true"
             className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg"
           >
-            {getErrorMessage(mutation.error, 'Failed to save admin account.')}
+            {getErrorMessage(mutation.error, t('admin.saveFailed'))}
           </div>
         )}
 
@@ -256,7 +253,7 @@ export default function AdminAccountStep() {
               className="mt-1 h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />
             <label htmlFor="acknowledge" className="text-sm text-muted">
-              I understand this admin account will have full access to manage all realms and settings. I will keep my credentials secure.
+              {t('admin.acknowledge')}
             </label>
           </div>
         </div>
@@ -273,10 +270,10 @@ export default function AdminAccountStep() {
                   <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                   <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                 </svg>
-                <span>Saving...</span>
+                <span>{t('form.saving')}</span>
               </>
             ) : (
-              <span>Save & Continue</span>
+              <span>{t('form.saveContinue')}</span>
             )}
           </button>
         </div>
