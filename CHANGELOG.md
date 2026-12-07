@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies updated.** None of these updates closes a published advisory.
+  - **Server:**
+    - `@opentelemetry/instrumentation-express` 0.73.0 → 0.74.1 and `@opentelemetry/instrumentation-pino` 0.71.0 → 0.72.1. They now use the `@opentelemetry/instrumentation` 0.302 that the server depends on, instead of each bringing its own copy of 0.301. Route spans and the trace ids on log lines are unchanged.
+    - `jose` 6.2.18 → 6.2.19.
+    - `nodemailer` 10.6.1 → 10.6.3. A message option that cannot be turned into text is now reported as a failed send instead of stopping the process.
+    - Dev tools: `globals` 17.15.0, `prettier` 3.10.2.
+  - **Admin console:** `axios` 1.21.1 → 1.22.0, which no longer depends on `proxy-from-env`. Dev tools: `vite` 8.4.1, `@vitejs/plugin-react` 6.3.1, `@playwright/test` 1.65.2, `@testing-library/user-event` 14.6.14, `globals` 17.15.0.
+  - **Examples:** the Next.js quickstart uses `next` and `eslint-config-next` 16.5.0, and the vanilla JS quickstart uses `idenplane-sdk` 2.2.0.
+  - **Java SDK build:** `flatten-maven-plugin` 1.10.0 → 1.10.1. The flattened POM it publishes is unchanged.
+
 ## [0.30.0] - 2026-12-07
 
 The admin console can be used in Arabic, right to left, as well as English: a language menu in the header and on the login page switches at once, and every page of the console is translated. The admin API stops sending `Deprecation` and `Sunset` headers: `/admin/...` is the admin API until 1.0. Creating a non-human identity no longer offers a Bot type the server does not have. No database migration: read _Before you upgrade_.
