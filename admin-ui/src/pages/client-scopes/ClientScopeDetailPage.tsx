@@ -10,6 +10,7 @@ import {
   deleteMapper
 } from '../../api/clientScopes'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { getErrorMessage } from '../../utils/getErrorMessage'
 import { useCanWriteRealm } from '../../hooks/usePermissions'
 import type { ProtocolMapper } from '../../types'
 import {
@@ -79,7 +80,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.updateFailed'))
+      setErrorMessage(getErrorMessage(error, t('detail.updateFailed')))
       setSuccessMessage('')
     }
   })
@@ -91,7 +92,7 @@ export default function ClientScopeDetailPage() {
       navigate(`/console/realms/${name}/client-scopes`)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.deleteFailed'))
+      setErrorMessage(getErrorMessage(error, t('detail.deleteFailed')))
       setSuccessMessage('')
       setShowDeleteDialog(false)
     }
@@ -108,7 +109,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.addFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.addFailed')))
       setSuccessMessage('')
     }
   })
@@ -125,7 +126,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.updateFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.updateFailed')))
       setSuccessMessage('')
     }
   })
@@ -141,7 +142,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.deleteFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.deleteFailed')))
       setSuccessMessage('')
       setShowDeleteMapperDialog(false)
       setMapperToDelete(null)

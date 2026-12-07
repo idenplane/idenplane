@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback } from 'react';
 import type { ThemeVersion } from '../../types/theme';
 import { getThemeVersions } from '../../api/themes';
 import { useFormat, useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 interface ThemeVersionHistoryProps {
   themeId: string;
@@ -35,7 +36,7 @@ export default function ThemeVersionHistory({
       const data = await getThemeVersions(realmName, themeId);
       setVersions(data || []);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('history.loadFailed');
+      const message = getErrorMessage(err, t('history.loadFailed'));
       setError(message);
       console.error('Error fetching theme versions:', err);
     } finally {

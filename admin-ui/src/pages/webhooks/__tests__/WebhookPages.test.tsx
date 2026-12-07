@@ -72,6 +72,29 @@ describe('webhook pages', () => {
     );
   });
 
+  it("shows the server's reason when creating fails, not axios's status text", async () => {
+    server.use(
+      http.post('/admin/realms/:name/webhooks', () =>
+        HttpResponse.json(
+          { statusCode: 400, message: ['url must use https'], error: 'Bad Request' },
+          { status: 400 },
+        ),
+      ),
+    );
+    render(<WebhookCreatePage />, {
+      initialUrl: '/console/realms/test-realm/webhooks/new',
+      routePattern: '/console/realms/:name/webhooks/new',
+    });
+
+    await userEvent.type(screen.getByLabelText(/^URL/), 'https://example.com/hook');
+    await userEvent.type(screen.getByLabelText(/^Secret/), 'a-signing-secret');
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'user.login' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Create' }));
+
+    expect(await screen.findByText('url must use https')).toBeInTheDocument();
+    expect(screen.queryByText(/Request failed with status code/)).not.toBeInTheDocument();
+  });
+
   it('keeps entries that are not in the list visible on edit, marking the ones never sent', async () => {
     server.use(
       http.get('/admin/realms/:name/webhooks/:id', ({ params }) =>

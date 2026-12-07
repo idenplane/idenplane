@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, updateRealm } from '../../api/realms';
 import { CanWrite } from '../../components/PermissionGate';
 import { useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 /**
  * The realm's organization admin portal switch: with it on, the owners and
@@ -65,7 +66,7 @@ export default function OrganizationPortalSetting({
           </p>
           {mutation.isError && (
             <p role="alert" className="mt-2 text-sm text-danger-fg">
-              {t('portal.updateFailed', { message: mutation.error.message })}
+              {t('portal.updateFailed', { message: getErrorMessage(mutation.error) })}
             </p>
           )}
           <ReauthMinutes
@@ -156,7 +157,7 @@ function ReauthMinutes({
       )}
       {mutation.isError && (
         <p role="alert" className="mt-1 text-xs text-danger-fg">
-          {t('portal.updateFailed', { message: mutation.error.message })}
+          {t('portal.updateFailed', { message: getErrorMessage(mutation.error) })}
         </p>
       )}
     </div>

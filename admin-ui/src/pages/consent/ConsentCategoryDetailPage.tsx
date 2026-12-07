@@ -13,6 +13,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 const SCOPES_EXAMPLE = 'profile email';
 
@@ -118,7 +119,7 @@ export default function ConsentCategoryDetailPage() {
       setTimeout(() => navigate(`/console/realms/${name}/consent-categories`), 1500);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.createFailed'));
+      setErrorMessage(getErrorMessage(error, t('detail.createFailed')));
       setSuccessMessage('');
     },
   });
@@ -133,7 +134,7 @@ export default function ConsentCategoryDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.updateFailed'));
+      setErrorMessage(getErrorMessage(error, t('detail.updateFailed')));
       setSuccessMessage('');
     },
   });
@@ -145,7 +146,7 @@ export default function ConsentCategoryDetailPage() {
       navigate(`/console/realms/${name}/consent-categories`);
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.deleteFailed'));
+      setErrorMessage(getErrorMessage(error, t('detail.deleteFailed')));
       setSuccessMessage('');
       setShowDeleteDialog(false);
     },

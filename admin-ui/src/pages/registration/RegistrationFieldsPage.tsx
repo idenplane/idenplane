@@ -12,6 +12,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Ltr } from '../../components/ui';
 import { useT, type TranslationKey } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 const FIELD_TYPES = ['text', 'email', 'password', 'number', 'select', 'checkbox'] as const;
 
@@ -141,7 +142,7 @@ export default function RegistrationFieldsPage() {
   if (error) {
     return (
       <div className="bg-danger-soft border border-danger-soft rounded-lg p-4 text-danger-fg">
-        {t('fields.loadFailed', { message: (error as Error).message })}
+        {t('fields.loadFailed', { message: getErrorMessage(error) })}
       </div>
     );
   }
