@@ -190,8 +190,15 @@ describe('Organization admin portal (e2e)', () => {
     expect(page.status).toBe(200);
     for (const name of ['alice', 'adam', 'mary'])
       expect(page.text).toContain(name);
-    // Nothing of the other organization.
-    expect(page.text).not.toContain('bob');
+    // Nothing of the other organization. "bob" is looked for as a whole
+    // word only: the page's random CSP nonce and CSRF token are base64, so
+    // they can contain "bob" by chance, but never with a non-base64
+    // character on both sides of it.
+    expect(page.text).not.toMatch(
+      /(?<![A-Za-z0-9+/=_-])bob(?![A-Za-z0-9+/=_-])/,
+    );
+    expect(page.text).not.toContain('bob@example.test');
+    expect(page.text).not.toContain(ids['bob']);
     expect(page.text).not.toContain('Org B');
   });
 

@@ -80,6 +80,10 @@
 # Prometheus exposition format includes process start times; the endpoint
 # is admin-authenticated.
 #@accept	10096	/admin/metrics/?$	Prometheus metrics carry process timestamps by design; the endpoint requires admin authentication.
+# RFC 9745 Deprecation header on password-grant token responses: the value
+# is "@" + Unix seconds by definition, and it is the public date the grant
+# was deprecated (2026-03-26), documented in the authentication guide.
+#@accept	10096	/realms/[^/]+/protocol/openid-connect/token/?$	RFC 9745 Deprecation header: a public, documented deprecation date (2026-03-26), Unix seconds by definition.	1774483200
 # Parameter NAMES such as userId/includeUsers and an e-mail search filter on
 # admin-only search endpoints: identifiers, not secrets, sent to the admin API.
 #@accept	10024	/admin/realms/	Admin search filters (userId, email, includeUsers) are identifiers sent to an authenticated admin API, not credentials.
