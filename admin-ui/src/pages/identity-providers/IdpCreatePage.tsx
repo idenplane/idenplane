@@ -10,6 +10,7 @@ import {
   previewSpEndpoints,
   samlConfigFromForm,
 } from './samlForm';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function IdpCreatePage() {
   const { t } = useT('identity-providers');
@@ -312,7 +313,7 @@ export default function IdpCreatePage() {
 
         {mutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || t('create.failed')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 

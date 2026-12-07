@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **The admin console warns about the password grant on a client.** While a client's grant types (on the create and the settings page) list `password`, a note under the field says that the grant is deprecated and will be removed in Idenplane 1.0, and what to use instead. In English and Arabic.
+
+### Fixed
+
+- **The admin console's demo prefill no longer replaces what you typed.** On a demo deployment (`DEMO_MODE=true`) the login page fills in the demo credentials when `/admin/auth/demo-info` answers. When that answer came after the visitor had started typing, it replaced the typed username or password, so a wrong password could sign in as the demo admin. A field the visitor already filled in now keeps its value; only empty fields are prefilled. The Playwright test "rejects an invalid password", which failed now and then for this reason, now waits for the prefill before typing. Normal installs, which answer `{ demo: false }`, are not affected.
+- **The JS SDK's silent refresh gets DPoP-bound tokens.** With `dpop: true` and `refreshStrategy: 'silent'`, the hidden-iframe refresh (`prompt=none`) exchanged its code with a plain `fetch`, without a DPoP proof, so the server issued unbound Bearer tokens. The exchange now goes through the same DPoP signer as the main code exchange (with the server-nonce retry), and the iframe's authorization request carries `dpop_jkt` when the key is kept in IndexedDB, as `login()` does since 0.31.0. With the default `storage: 'memory'` the code is left unbound and the tokens are bound at the exchange. Without `dpop` nothing changes.
+- **The admin console shows the server's reason when a request fails.** Creating a webhook with a rejected URL showed axios's "Request failed with status code 400" instead of the server's message. That page and 25 others (the webhook list, identity providers, organizations, groups, NHI, user federation, consent categories, client scopes, registration, events, sessions, SAML, service accounts, theme builder, migration history, initial access tokens) read the error's own message; they now use `getErrorMessage`, like the rest of the console, which shows the server's `message` and falls back to the page's own text.
+
+### Before you upgrade
+
+- **The password grant will be removed in 1.0.** The resource owner password grant (`grant_type=password`), deprecated since 0.2.0, keeps working in every 0.x release and is removed in 1.0. 1.0 has no date yet, so the token endpoint still sends no `Sunset` header; its `Deprecation` and `Link` headers are unchanged. Move clients that use it before you upgrade to 1.0: the authorization code grant with PKCE for apps that sign a user in, the device authorization grant for CLIs and devices without a convenient browser, and client credentials for a service acting for itself. Then remove `password` from the client's grant types. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation](docs/docs/project/versioning-and-support.md#deprecation).
+
 ## [0.31.0] - 2026-12-07
 
 A maintenance release. A DPoP proof sent to the PAR endpoint now binds the authorization code, and the JS SDK binds the code to its DPoP key. The password grant's deprecation headers follow RFC 9745 (`Deprecation` is a date, with a `Link` to the docs; `Warning` is gone). Webhook event descriptions are shown in Arabic in the admin console. The December dependency updates are in. No database migration: read _Before you upgrade_.

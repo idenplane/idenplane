@@ -4,6 +4,7 @@ import { getSamlSps } from '../../api/samlServiceProviders';
 import { CanWrite } from '../../components/PermissionGate';
 import { Ltr } from '../../components/ui';
 import { useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function SamlSpListPage() {
   const { t } = useT('saml');
@@ -31,7 +32,7 @@ export default function SamlSpListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: error.message })}
+          {t('list.loadFailed', { message: getErrorMessage(error) })}
         </div>
       )}
 

@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createFederation } from '../../api/userFederation';
 import PasswordInput from '../../components/PasswordInput';
 import { useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function FederationCreatePage() {
   const { t } = useT('user-federation');
@@ -125,7 +126,7 @@ export default function FederationCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || t('create.failed')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 

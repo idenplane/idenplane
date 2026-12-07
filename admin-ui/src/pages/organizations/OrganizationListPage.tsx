@@ -4,6 +4,7 @@ import { getOrganizations } from '../../api/organizations';
 import { CanWrite } from '../../components/PermissionGate';
 import { useFormat, useT } from '../../i18n';
 import OrganizationPortalSetting from './OrganizationPortalSetting';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function OrganizationListPage() {
   const { t } = useT('organizations');
@@ -34,7 +35,7 @@ export default function OrganizationListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { message: error.message })}
+          {t('list.loadFailed', { message: getErrorMessage(error) })}
         </div>
       )}
 

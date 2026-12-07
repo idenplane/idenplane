@@ -5,6 +5,7 @@ import { createWebhook } from '../../api/webhooks';
 import PasswordInput from '../../components/PasswordInput';
 import WebhookEventTypePicker from '../../components/webhooks/WebhookEventTypePicker';
 import { useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function WebhookCreatePage() {
   const { name } = useParams<{ name: string }>();
@@ -110,7 +111,7 @@ export default function WebhookCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || t('create.failed')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 

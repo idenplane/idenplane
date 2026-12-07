@@ -25,6 +25,7 @@ import ThemeVersionHistory from './ThemeVersionHistory';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
 import { Ltr } from '../../components/ui';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 // ─── Viewport type ─────────────────────────────────────────────────────────────
 
@@ -109,7 +110,7 @@ export default function ThemeBuilderPage() {
       setLastSaved(new Date());
       setHasUnsavedChanges(false);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('page.saveFailed');
+      const message = getErrorMessage(err, t('page.saveFailed'));
       setSaveError(message);
       // Don't throw - auto-save failures shouldn't break the editor
       if (reason === 'manual') {
@@ -186,7 +187,7 @@ export default function ThemeBuilderPage() {
       setPublishSuccess(t('page.published', { version: result.version }));
       setTimeout(() => setPublishSuccess(null), 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('page.publishFailed');
+      const message = getErrorMessage(err, t('page.publishFailed'));
       setSaveError(message);
       throw err;
     } finally {
@@ -223,7 +224,7 @@ export default function ThemeBuilderPage() {
       // Clear success message after 3 seconds
       setTimeout(() => setRollbackSuccess(null), 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : t('page.restoreFailed');
+      const message = getErrorMessage(err, t('page.restoreFailed'));
       setRollbackError(message);
       throw err; // Re-throw so ThemeVersionHistory can handle the loading state
     }

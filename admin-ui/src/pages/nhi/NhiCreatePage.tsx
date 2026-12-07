@@ -5,6 +5,7 @@ import { createNhiIdentity } from '../../api/nhi';
 import type { NhiIdentityType } from '../../types';
 import { useT } from '../../i18n';
 import { identityTypeLabelKeys, NHI_IDENTITY_TYPES } from './labels';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 /** Split a comma/newline separated string into a trimmed, de-empted list. */
 function toList(raw: string): string[] {
@@ -166,7 +167,7 @@ export default function NhiCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || t('create.failed')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 

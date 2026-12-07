@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate } from 'react-router';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { createOrganization } from '../../api/organizations';
 import { useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function OrganizationCreatePage() {
   const { t } = useT('organizations');
@@ -170,7 +171,7 @@ export default function OrganizationCreatePage() {
 
         {mutation.isError && (
           <div className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(mutation.error as Error)?.message || t('create.failed')}
+            {getErrorMessage(mutation.error, t('create.failed'))}
           </div>
         )}
 

@@ -82,14 +82,16 @@ export default function LoginPage() {
   // On demo deployments (DEMO_MODE=true) the server returns the demo
   // credentials so we can prefill them and let visitors sign in instantly.
   // Normal self-hosted installs return { demo: false } and nothing changes.
+  // The answer can arrive after the visitor started typing: a field they
+  // already filled in keeps what they typed.
   useEffect(() => {
     apiClient
       .get('/auth/demo-info')
       .then(({ data }) => {
         if (data?.demo) {
           setIsDemo(true);
-          setUsername(data.username ?? '');
-          setPassword(data.password ?? '');
+          setUsername((typed) => typed || (data.username ?? ''));
+          setPassword((typed) => typed || (data.password ?? ''));
         }
       })
       .catch(() => {
