@@ -2,8 +2,8 @@ apiVersion: v2
 name: idenplane
 description: A Helm chart for Idenplane — a self-hosted authentication service built with NestJS.
 type: application
-version: 0.25.0
-appVersion: "0.29.0"
+version: 0.26.0
+appVersion: "0.30.0"
 
 keywords:
   - idenplane
