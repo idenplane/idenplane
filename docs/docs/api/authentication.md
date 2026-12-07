@@ -114,7 +114,7 @@ A refused key is `invalid_grant` (400); a used-up rate limit or quota is `invali
 #### Resource Owner Password Credentials Grant
 
 :::caution Deprecation Notice
-The password grant is deprecated by OAuth 2.1 and will be removed in a future release. Please migrate to the authorization_code grant with PKCE. Its responses carry `Deprecation` and `Link` headers (see [Response Headers](#response-headers) and the [migration path](../guides/authentication.mdx#password-grant-deprecated)).
+The password grant is deprecated by OAuth 2.1 and will be removed in Idenplane 1.0 (no date yet). Please migrate to the authorization_code grant with PKCE. Its responses carry `Deprecation` and `Link` headers (see [Response Headers](#response-headers) and the [migration path](../guides/authentication.mdx#password-grant-deprecated)).
 :::
 
 ```bash
@@ -183,7 +183,7 @@ Deprecation: @1774483200
 Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"
 ```
 
-`Deprecation` is a Structured Field Date (`@` and Unix seconds): 2026-03-26, when 0.2.0 deprecated the grant. No removal date is set, so no `Sunset` header is sent. Up to 0.30.0 the value was `true` and a `Warning: 299` header came with it; `Warning` is no longer sent. See [Password Grant (Deprecated)](../guides/authentication.mdx#password-grant-deprecated).
+`Deprecation` is a Structured Field Date (`@` and Unix seconds): 2026-03-26, when 0.2.0 deprecated the grant. 1.0, which removes the grant, has no date yet, so no `Sunset` header is sent. Up to 0.30.0 the value was `true` and a `Warning: 299` header came with it; `Warning` is no longer sent. See [Password Grant (Deprecated)](../guides/authentication.mdx#password-grant-deprecated).
 
 ## Token Response Fields
 

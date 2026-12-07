@@ -20,7 +20,7 @@ Idenplane supports the following OAuth 2.0 flows:
 | [Refresh Token](#refreshing-tokens) | Token renewal | High |
 
 :::caution Password Grant Deprecated
-The Resource Owner Password Credentials grant is deprecated by OAuth 2.1 and will be removed in a future release. Please migrate to the Authorization Code + PKCE flow. See [Password Grant (Deprecated)](#password-grant-deprecated) for the response headers and the migration path.
+The Resource Owner Password Credentials grant is deprecated by OAuth 2.1 and will be removed in Idenplane 1.0. Please migrate to the Authorization Code + PKCE flow. See [Password Grant (Deprecated)](#password-grant-deprecated) for the response headers and the migration path.
 :::
 
 ---
@@ -558,7 +558,7 @@ class TokenManager {
 
 The Resource Owner Password Credentials grant (`grant_type=password` at the token endpoint) is deprecated since 0.2.0 (released 2026-03-26), following OAuth 2.1 and the OAuth 2.0 Security Best Current Practice ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)): the application collects the user's password itself, so the user cannot sign in with a passkey, a security key or an identity provider, and every application that uses it handles the password.
 
-It still works. No release removes it yet: removing it will follow the [deprecation policy](../project/versioning-and-support.md#deprecation), announced in the CHANGELOG at least one minor release in advance and listed under **Before you upgrade**.
+It still works in every 0.x release. **It will be removed in 1.0**: from 1.0 on, the token endpoint no longer accepts `grant_type=password`, whatever the client's grant types say. 1.0 has no release date yet. The removal follows the [deprecation policy](../project/versioning-and-support.md#deprecation): 0.32.0 announced it, and the 1.0 CHANGELOG entry lists it under **Removed** and **Before you upgrade**. Move every client off the grant (see the table below) before you upgrade to 1.0.
 
 Every answer of the token endpoint to a password grant, tokens or an error, says so in its headers:
 
@@ -569,7 +569,7 @@ Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecate
 
 - `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) is a Structured Field Date, `@` and Unix seconds: `@1774483200` is 2026-03-26 00:00:00 UTC, the day 0.2.0 deprecated the grant.
 - `Link` with `rel="deprecation"` points to this section.
-- There is no `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)), since no removal date is set. One will be sent once a release sets it.
+- There is no `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)): it carries a date, and 1.0, the release that removes the grant, has none yet.
 
 Browser clients of an allowed origin can read both headers (they are in CORS `Access-Control-Expose-Headers`).
 
