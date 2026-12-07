@@ -2,6 +2,7 @@ import {
   ProtocolMapperExecutor,
   RESERVED_CLAIMS,
   accessTokenAudiences,
+  hasGroupMembershipMapper,
   hasOrganizationMapper,
   mapperAppliesTo,
   withoutReservedClaims,
@@ -635,6 +636,141 @@ describe('ProtocolMapperExecutor', () => {
       expect(
         hasOrganizationMapper([
           { mapperType: 'oidc-full-name-mapper' } as ProtocolMapper,
+        ]),
+      ).toBe(false);
+    });
+  });
+
+  describe('oidc-group-membership-mapper', () => {
+    const groupMapper = (
+      config: Record<string, unknown> = {},
+    ): ProtocolMapper => ({
+      id: 'mapper-groups',
+      clientScopeId: 'scope-groups',
+      protocol: 'openid-connect',
+      mapperType: 'oidc-group-membership-mapper',
+      name: 'groups',
+      config: {
+        'claim.name': 'groups',
+        'full.path': 'true',
+        'access.token.claim': 'true',
+        'id.token.claim': 'true',
+        'userinfo.token.claim': 'true',
+        ...config,
+      },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    });
+    const withGroups: MapperContext = {
+      ...context,
+      groups: [
+        { name: 'sales', path: '/sales' },
+        { name: 'backend', path: '/engineering/backend' },
+      ],
+    };
+
+    it('writes the full paths of the groups in the context, sorted', () => {
+      expect(
+        executor.executeMappers([groupMapper()], withGroups, {}, 'access'),
+      ).toEqual({ groups: ['/engineering/backend', '/sales'] });
+    });
+
+    it('writes the group names without full.path, or with it off', () => {
+      for (const fullPath of [undefined, 'false', false]) {
+        const mapper = groupMapper();
+        const config = mapper.config as Record<string, unknown>;
+        if (fullPath === undefined) delete config['full.path'];
+        else config['full.path'] = fullPath;
+        expect(executor.executeMappers([mapper], withGroups, {})).toEqual({
+          groups: ['backend', 'sales'],
+        });
+      }
+      expect(
+        executor.executeMappers(
+          [groupMapper({ 'full.path': true })],
+          withGroups,
+          {},
+        ),
+      ).toEqual({ groups: ['/engineering/backend', '/sales'] });
+    });
+
+    it('honours another claim name, and defaults to groups', () => {
+      expect(
+        executor.executeMappers(
+          [groupMapper({ 'claim.name': 'memberOf' })],
+          withGroups,
+          {},
+        ),
+      ).toEqual({ memberOf: ['/engineering/backend', '/sales'] });
+      for (const name of [undefined, '', '  ']) {
+        expect(
+          executor.executeMappers(
+            [groupMapper({ 'claim.name': name })],
+            withGroups,
+            {},
+          ),
+        ).toEqual({ groups: ['/engineering/backend', '/sales'] });
+      }
+    });
+
+    it('writes nothing without groups', () => {
+      expect(executor.executeMappers([groupMapper()], context, {})).toEqual({});
+      expect(
+        executor.executeMappers(
+          [groupMapper()],
+          { ...context, groups: [] },
+          {},
+        ),
+      ).toEqual({});
+    });
+
+    it('goes to each output its switch turns on, and to no other', () => {
+      const targets = ['access', 'id', 'userinfo', 'introspection'] as const;
+      const keys = {
+        access: 'access.token.claim',
+        id: 'id.token.claim',
+        userinfo: 'userinfo.token.claim',
+        introspection: 'introspection.token.claim',
+      };
+      for (const only of targets) {
+        const config = Object.fromEntries(
+          targets.map((t) => [keys[t], t === only ? 'true' : 'false']),
+        );
+        for (const target of targets) {
+          expect(
+            executor.executeMappers(
+              [groupMapper(config)],
+              withGroups,
+              {},
+              target,
+            ),
+          ).toEqual(
+            target === only
+              ? { groups: ['/engineering/backend', '/sales'] }
+              : {},
+          );
+        }
+      }
+    });
+
+    it('goes to introspection without the switch, as in Keycloak', () => {
+      expect(
+        executor.executeMappers(
+          [groupMapper({ 'access.token.claim': 'false' })],
+          withGroups,
+          {},
+          'introspection',
+        ),
+      ).toEqual({ groups: ['/engineering/backend', '/sales'] });
+    });
+
+    it('is recognised by hasGroupMembershipMapper', () => {
+      expect(hasGroupMembershipMapper([groupMapper()])).toBe(true);
+      expect(
+        hasGroupMembershipMapper([
+          {
+            mapperType: 'oidc-organization-membership-mapper',
+          } as ProtocolMapper,
         ]),
       ).toBe(false);
     });

@@ -431,10 +431,11 @@ A client scope's protocol mappers add claims when the scope is granted. Each map
 | `access.token.claim` | The access token |
 | `id.token.claim` | The ID token |
 | `userinfo.token.claim` | The UserInfo response |
+| `introspection.token.claim` | The token introspection response; read by the group membership mapper only (see [Groups claim](#groups-claim)) |
 
 A switch is `true` or `false` (a boolean or the string, as in a Keycloak export); any other value is refused with `400`. A mapper added through the API gets `"true"` for each switch it leaves out, as the Keycloak admin console does. Updating a mapper's `config` keeps the stored switches the new config leaves out.
 
-A mapper stored before 0.18.0 has no switches and keeps what it did then: its claims go to the access token only. As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`. The built-in mappers of a new realm go to all three, except `realm roles`, which goes to the access token only.
+A mapper stored before 0.18.0 has no switches and keeps what it did then: its claims go to the access token only. As in Keycloak, a missing `userinfo.token.claim` follows `id.token.claim`, and a missing `introspection.token.claim` is on. The built-in mappers of a new realm go to all three, except `realm roles`, which goes to the access token only.
 
 In the admin console (**Client Scopes**, a scope, **Protocol Mappers**), the switches are the checkboxes **Add to access token**, **Add to ID token** and **Add to userinfo**, all on for a new mapper; the rest of the config stays a JSON field. The mapper list shows where each mapper's claims go, read as above, and **Edit** changes a mapper's name, switches and config.
 
@@ -450,6 +451,37 @@ curl -X POST http://localhost:3000/admin/realms/{realm}/client-scopes/{scopeId}/
 A mapper never sets a claim only the server decides (`iss`, `sub`, `aud`, `azp`, `exp`, `iat`, `nbf`, `jti`, `scope`, `typ`, `sid`, `acr`, `amr`, `auth_time`, `nonce`, `at_hash`, `c_hash`, `s_hash`, `cnf`): in any of the three outputs such a claim keeps the server's value, or stays absent. A mapper that fails is left out of that token or response and logged as a warning naming the mapper, its type, the client and the realm (never a claim value); the rest of the token is issued as usual.
 
 The ID token lives as long as the access token (the realm's `accessTokenLifespan`), as in Keycloak.
+
+#### Groups claim
+
+Keycloak's group membership mapper (`oidc-group-membership-mapper`) puts the user's groups in a claim, as a list. Its `config`, with Keycloak's names:
+
+| `config` key | Meaning |
+|--------------|---------|
+| `claim.name` | The claim's name. Default `groups`. |
+| `full.path` | `"true"`: each group's path from its top group, such as `/engineering/backend`. `"false"` or left out: the group's name, `backend`. The admin console starts a new mapper with `"true"`, as Keycloak's does. |
+| `access.token.claim`, `id.token.claim`, `userinfo.token.claim` | Where the claim goes, as for every mapper (above). |
+| `introspection.token.claim` | Whether the introspection response (`POST .../token/introspect`) has the claim too. On when left out, as in Keycloak. It is read when the token is introspected, so it shows the user's groups at that time, even with `access.token.claim` off. |
+
+Only the groups the user is a direct member of are listed, as in Keycloak: a member of `/engineering/backend` gets `["/engineering/backend"]`, not `/engineering` as well. (The roles of a parent group still reach the member's `realm_access` and `resource_access`.) The list is sorted. A user in no group gets no claim, not an empty list. The tokens show the groups at the time they are issued, so a token issued before a membership change keeps the old list until it is refreshed.
+
+No built-in scope carries this mapper, and Keycloak ships none either: create a client scope (for example `groups`), add the mapper to it, and assign the scope to the clients that need the claim, as an optional scope (the client asks for `scope=openid groups`) or a default one (always). Realm export and import keep the mapper, and the [Keycloak importer](../migration/keycloak.mdx) imports the group membership mappers of the client scopes it creates.
+
+```bash
+# A groups client scope with full group paths in every output
+SCOPE_ID=$(curl -s -X POST http://localhost:3000/admin/realms/{realm}/client-scopes \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "groups", "description": "Group membership"}' | jq -r .id)
+curl -X POST http://localhost:3000/admin/realms/{realm}/client-scopes/$SCOPE_ID/protocol-mappers \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "groups", "mapperType": "oidc-group-membership-mapper",
+       "config": {"claim.name": "groups", "full.path": "true"}}'
+curl -X POST http://localhost:3000/admin/realms/{realm}/clients/{clientId}/optional-client-scopes \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d "{\"clientScopeId\": \"$SCOPE_ID\"}"
+```
+
+**Token size.** Every group adds its name or path to each output the mapper goes to. A user in hundreds of groups can make the access token and the ID token several kilobytes long, and tokens travel in headers and cookies that proxies and browsers limit (often 8 KB per header). When users have many groups: put the claim in UserInfo or introspection only (`access.token.claim` and `id.token.claim` `"false"`), turn `full.path` off, assign the scope as optional so only the clients that need it ask for it, or give the clients roles through the groups' role mappings and read `realm_access` instead.
 
 ### Scope-to-Client Assignment
 

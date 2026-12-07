@@ -17,10 +17,13 @@ import { ScopesService } from '../scopes/scopes.service.js';
 import { splitScopes } from '../scopes/scope-names.js';
 import {
   ProtocolMapperExecutor,
+  hasGroupMembershipMapper,
   hasOrganizationMapper,
+  mapperAppliesTo,
   withoutReservedClaims,
 } from '../scopes/protocol-mapper.executor.js';
 import { resolveUserClaims } from '../scopes/claims.resolver.js';
+import { GROUP_MEMBERSHIP_MAPPER_TYPE } from '../scopes/group-membership-claim.js';
 import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
 import { TokenBlacklistService } from './token-blacklist.service.js';
 import {
@@ -124,6 +127,8 @@ export class TokensService {
       // on it being present even when the claim is not embedded in the JWT.
       const sub = payload.sub;
       let username: string | undefined;
+      // What the mappers that go to introspection add for a user's token.
+      let mapperClaims: Record<string, unknown> = {};
       const active = true;
       // azp (authorized party) identifies the client the token was issued to.
       // RFC 7662 / OIDC clients rely on it (and client_id) to verify audience.
@@ -186,6 +191,11 @@ export class TokensService {
         if (user) {
           if (!user.enabled) return { active: false };
           username = user.username;
+          mapperClaims = await this.introspectionMapperClaims(
+            realm,
+            user.id,
+            payload,
+          );
         } else if (!client || client.id !== sub || !client.enabled) {
           // A client_credentials token of a client without a service account
           // has the client as its subject. It is active while that client
@@ -195,6 +205,10 @@ export class TokensService {
       }
 
       return {
+        // First, so none of them replaces a member below. Typed as nothing:
+        // the claim's name is configured, and callers read only the
+        // members below.
+        ...(mapperClaims as object),
         active,
         sub: payload.sub,
         iss: payload.iss,
@@ -806,6 +820,14 @@ export class TokensService {
               ),
             }
           : {}),
+        ...(hasGroupMembershipMapper(mappers)
+          ? {
+              groups: await this.scopesService.groupsForClaim(
+                realm.id,
+                user.id,
+              ),
+            }
+          : {}),
       },
       {},
       'userinfo',
@@ -816,6 +838,58 @@ export class TokensService {
       ...resolveUserClaims(user, allowedClaims, attributeClaims),
       ...withoutReservedClaims(mapperClaims),
     };
+  }
+
+  /**
+   * The claims the protocol mappers of a user token's scopes add to its
+   * introspection response (`introspection.token.claim`, on when left
+   * out, as in Keycloak). Only the group membership mapper
+   * adds one: the groups claim, with the user's groups as they are now.
+   * Empty when there is none, or when the mappers cannot be loaded (logged).
+   */
+  private async introspectionMapperClaims(
+    realm: Realm,
+    userId: string,
+    payload: Record<string, unknown>,
+  ): Promise<Record<string, unknown>> {
+    const scopes = splitScopes(
+      typeof payload['scope'] === 'string' ? payload['scope'] : undefined,
+    );
+    const clientId = typeof payload['azp'] === 'string' ? payload['azp'] : '';
+    let mappers: ProtocolMapper[];
+    try {
+      mappers = structuredClone(
+        await this.lookups.scopeMappers(realm.id, scopes, () =>
+          this.scopesService.getScopeMappers(scopes, realm.id),
+        ),
+      ).filter((m) => m.mapperType === GROUP_MEMBERSHIP_MAPPER_TYPE);
+    } catch (err) {
+      this.logger.warn(
+        `Could not load the protocol mappers for client '${clientId}' in ` +
+          `realm '${realm.name}'; introspection is answered without them ` +
+          `(${err instanceof Error ? err.name : typeof err})`,
+      );
+      return {};
+    }
+    if (!mappers.some((m) => mapperAppliesTo(m, 'introspection'))) return {};
+    const claims = this.protocolMapperExecutor.executeMappers(
+      mappers,
+      {
+        userId,
+        username: '',
+        email: null,
+        emailVerified: false,
+        firstName: null,
+        lastName: null,
+        realmRoles: [],
+        resourceAccess: {},
+        groups: await this.scopesService.groupsForClaim(realm.id, userId),
+      },
+      {},
+      'introspection',
+      { realm: realm.name, clientId },
+    );
+    return withoutReservedClaims(claims);
   }
 
   async handleBackchannelLogout(realm: Realm, logoutToken: string) {

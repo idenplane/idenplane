@@ -135,6 +135,20 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/scim/attribute-mappings
   }'
 ```
 
+### Roles for SCIM Groups
+
+A group SCIM creates is an ordinary group of the realm, and its members are the realm's users. To give everyone in a group your identity provider pushes a role, map the role to that group once: in the admin console under **Groups**, the group, **Role Mappings**; or through the admin API:
+
+```bash
+curl -X POST http://localhost:3000/admin/realms/{realm}/groups/{groupId}/role-mappings \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"roleNames": ["finance-approver"]}'
+```
+
+`{groupId}` is the group's SCIM `id`. From then on, a user the identity provider adds to the group has the role in their next token (`realm_access.roles`, or `resource_access` for a client role), and a user it removes loses it at the next sign-in or refresh. Renaming the group in the identity provider keeps the mapping, which is on the group, not its name. Attribute mappings refuse `groups` because membership already comes from the group's `members`; the role belongs on the group.
+
+To give applications the group names themselves, add a [groups claim](../configuration/options.md#groups-claim) to their tokens.
+
 ### Create and Replace
 
 `POST /Users` and `PUT /Users/{id}` read the same attributes as PATCH. A PUT **replaces** the user (RFC 7644 §3.5.1): a stored attribute the body leaves out is cleared, except `active` (kept, so a PUT without it never disables the user) and `password` (kept unless sent). `id`, `meta`, `groups` and attributes outside the schema are ignored in these bodies. `PUT /Groups/{id}` replaces the group, members included: a body without `members` leaves the group empty.

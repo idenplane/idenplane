@@ -58,7 +58,7 @@ The exported JSON contains:
 | `roles` | Realm and client roles |
 | `groups` | User groups with role mappings |
 | `identityProviders` | Social/enterprise identity providers (OIDC ones can be imported; see below) |
-| `clientScopes` | OAuth client scopes |
+| `clientScopes` | OAuth client scopes (name, description, protocol). Of their protocol mappers, the group membership mappers (`oidc-group-membership-mapper`, the [groups claim](../configuration/options.md#groups-claim)) are imported with their config; other mapper types are not. A scope that already exists in the realm is left as it is. |
 
 :::warning Sensitive Data
 Exported password hashes depend on Keycloak's password hashing algorithm. See [Password Migration](#password-migration) for details.
