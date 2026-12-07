@@ -45,6 +45,7 @@
   "mappers.editTitle": "Edit Mapper \"{{name}}\"",
   "mappers.name": "Name",
   "mappers.type": "Mapper Type",
+  "mappers.groupMembershipHint": "The user's groups (direct memberships only) as a list: group paths such as /parent/child with {{fullPath}} \"true\", group names otherwise. {{claimName}} sets the claim (default groups). It also goes to token introspection unless {{introspection}} is \"false\".",
   "mappers.tokenClaims": "Token claims",
   "mappers.tokenClaimsHint": "Sets {{access}}, {{id}} and {{userinfo}} in the mapper's config.",
   "mappers.config": "Config (JSON, without the token claim switches)",

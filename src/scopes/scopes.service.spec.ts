@@ -237,6 +237,8 @@ describe('ScopesService', () => {
         ]),
       },
       organizationMember: { findMany: jest.fn() },
+      userGroup: { findMany: jest.fn() },
+      group: { findMany: jest.fn() },
     });
 
     it('is not a built-in OIDC scope: parsing keeps only those', () => {
@@ -384,6 +386,70 @@ describe('ScopesService', () => {
             },
           },
         }),
+      );
+    });
+
+    it("loads the user's groups in the realm with their paths, reading parents level by level", async () => {
+      const prisma = prismaWith({});
+      prisma.userGroup.findMany.mockResolvedValue([
+        { group: { id: 'g-sales', name: 'sales', parentId: null } },
+        { group: { id: 'g-backend', name: 'backend', parentId: 'g-eng' } },
+        { group: { id: 'g-eng', name: 'engineering', parentId: 'g-root' } },
+      ]);
+      prisma.group.findMany.mockResolvedValueOnce([
+        { id: 'g-root', name: 'org', parentId: null },
+      ]);
+      const svc = new ScopesService(prisma as any);
+
+      await expect(svc.groupsForClaim('realm-1', 'user-1')).resolves.toEqual([
+        { name: 'engineering', path: '/org/engineering' },
+        { name: 'backend', path: '/org/engineering/backend' },
+        { name: 'sales', path: '/sales' },
+      ]);
+      expect(prisma.userGroup.findMany).toHaveBeenCalledWith({
+        where: { userId: 'user-1', group: { realmId: 'realm-1' } },
+        select: {
+          group: { select: { id: true, name: true, parentId: true } },
+        },
+      });
+      // g-eng was a membership already: only g-root is read, once.
+      expect(prisma.group.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.group.findMany).toHaveBeenCalledWith({
+        where: { id: { in: ['g-root'] }, realmId: 'realm-1' },
+        select: { id: true, name: true, parentId: true },
+      });
+    });
+
+    it('reads no parents for top-level groups, and stops at a cycle', async () => {
+      const prisma = prismaWith({});
+      prisma.userGroup.findMany.mockResolvedValue([
+        { group: { id: 'g-a', name: 'a', parentId: 'g-b' } },
+      ]);
+      prisma.group.findMany.mockResolvedValueOnce([
+        { id: 'g-b', name: 'b', parentId: 'g-a' },
+      ]);
+      const svc = new ScopesService(prisma as any);
+      await expect(svc.groupsForClaim('realm-1', 'user-1')).resolves.toEqual([
+        { name: 'a', path: '/b/a' },
+      ]);
+      expect(prisma.group.findMany).toHaveBeenCalledTimes(1);
+
+      prisma.userGroup.findMany.mockResolvedValue([
+        { group: { id: 'g-top', name: 'top', parentId: null } },
+      ]);
+      prisma.group.findMany.mockClear();
+      await expect(svc.groupsForClaim('realm-1', 'user-1')).resolves.toEqual([
+        { name: 'top', path: '/top' },
+      ]);
+      expect(prisma.group.findMany).not.toHaveBeenCalled();
+    });
+
+    it('leaves the groups claim out when the groups cannot be loaded', async () => {
+      const prisma = prismaWith({});
+      prisma.userGroup.findMany.mockRejectedValue(new Error('db down'));
+      const svc = new ScopesService(prisma as any);
+      await expect(svc.groupsForClaim('realm-1', 'user-1')).resolves.toEqual(
+        [],
       );
     });
 
