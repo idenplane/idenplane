@@ -77,6 +77,38 @@ describe('LoginPage – credentials mode', () => {
   });
 });
 
+describe('LoginPage – demo mode prefill', () => {
+  it('fills in the demo credentials', async () => {
+    server.use(
+      http.get('/admin/auth/demo-info', () =>
+        HttpResponse.json({ demo: true, username: 'demo-admin', password: 'demo-pass' }),
+      ),
+    );
+    render(<LoginPage />);
+    expect(await screen.findByDisplayValue('demo-admin')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/enter your password/i)).toHaveValue('demo-pass');
+  });
+
+  it('keeps what the visitor typed when the demo credentials arrive later', async () => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    server.use(
+      http.get('/admin/auth/demo-info', async () => {
+        await answered;
+        return HttpResponse.json({ demo: true, username: 'demo-admin', password: 'demo-pass' });
+      }),
+    );
+    const user = userEvent.setup();
+    render(<LoginPage />);
+    await user.type(screen.getByPlaceholderText(/enter your password/i), 'typed-pass');
+    answer();
+
+    // The empty username is filled in; the typed password stays.
+    expect(await screen.findByDisplayValue('demo-admin')).toBeInTheDocument();
+    expect(screen.getByPlaceholderText(/enter your password/i)).toHaveValue('typed-pass');
+  });
+});
+
 describe('LoginPage – API key mode', () => {
   it('switches to API key mode when the toggle link is clicked', async () => {
     const user = userEvent.setup();

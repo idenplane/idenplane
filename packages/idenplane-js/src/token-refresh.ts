@@ -25,6 +25,8 @@ export interface TokenRefresherDeps {
   autoRefresh: boolean;
   /** Sends a token endpoint request; adds a DPoP proof when DPoP is on. Default: fetch. */
   tokenFetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /** The `dpop_jkt` for the silent-refresh authorization request, or null. */
+  codeBindingThumbprint?: () => Promise<string | null>;
 }
 
 /**

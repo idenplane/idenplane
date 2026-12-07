@@ -6,6 +6,7 @@ import ConfirmDialog from '../../components/ConfirmDialog'
 import { usePermissions } from '../../hooks/usePermissions'
 import { Ltr } from '../../components/ui'
 import { useFormat, useT } from '../../i18n'
+import { getErrorMessage } from '../../utils/getErrorMessage'
 
 const EVENT_TYPES = [
   'LOGIN',
@@ -189,7 +190,7 @@ export default function LoginEventsPage() {
             <div className="ms-3">
               <h3 className="text-sm font-medium text-danger-fg">{t('login.loadFailed')}</h3>
               <p className="mt-1 text-sm text-danger-fg">
-                {error instanceof Error ? error.message : t('unexpectedError')}
+                {getErrorMessage(error, t('unexpectedError'))}
               </p>
             </div>
           </div>

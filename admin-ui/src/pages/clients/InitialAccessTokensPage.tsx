@@ -12,6 +12,7 @@ import { getRealmByName } from '../../api/realms';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { useFormat, useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 const EXPIRATION_OPTIONS = [3600, 86400, 7 * 86400, 30 * 86400];
 
@@ -178,7 +179,7 @@ export default function InitialAccessTokensPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('iat.loadFailed', { message: error.message })}
+          {t('iat.loadFailed', { message: getErrorMessage(error) })}
         </div>
       )}
 
