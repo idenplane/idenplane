@@ -225,7 +225,6 @@ export async function createTestApp(
             grantTypes: [
               'authorization_code',
               'client_credentials',
-              'password',
               'refresh_token',
             ],
           },

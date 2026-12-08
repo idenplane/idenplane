@@ -19,6 +19,8 @@ Everything planned for 0.10.0 shipped in [0.10.0](CHANGELOG.md#0100---2026-11-16
 
 Releases since then (0.10.1 to 0.14.1) are in the [CHANGELOG](CHANGELOG.md).
 
+The OAuth 2.0 password grant, deprecated since 0.2.0 and listed here as under consideration for removal, is removed in 1.0 (see [Versioning and Support](docs/docs/project/versioning-and-support.md#deprecation)).
+
 ## Next
 
 No feature release is planned right now; releases continue with fixes and dependency updates. The next planned work will be picked from the items below.
@@ -40,10 +42,6 @@ mTLS client authentication checks revoked certificates against a per-realm deny-
 ### Admin self-service password change (under consideration)
 
 An endpoint for an admin to change their own password. It does not exist today.
-
-### Removing the OAuth 2.0 password grant (under consideration)
-
-The password grant is deprecated, following OAuth 2.1. Removing it would follow the [deprecation policy](docs/docs/project/versioning-and-support.md#deprecation): announced in advance, and done in a minor release.
 
 ### Wider test matrix (under consideration)
 

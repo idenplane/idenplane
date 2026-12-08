@@ -224,7 +224,7 @@ Roles are imported by name and description only. Which users had which role is *
 
 ### What is carried over
 
-Users keep their Auth0 password: Idenplane imports the hash with its real algorithm and checks it on sign-in (hosted login page and password grant). On the first successful sign-in the hash is replaced with an Argon2id hash, transparently.
+Users keep their Auth0 password: Idenplane imports the hash with its real algorithm and checks it on sign-in. On the first successful sign-in the hash is replaced with an Argon2id hash, transparently.
 
 The imported password counts as used for the realm's password history (`passwordHistoryCount`): a user cannot "change" it to the same password, at the first change or the next ones (since 0.13.0).
 
@@ -294,10 +294,9 @@ The Management API does not return password hashes; Auth0 provides them on reque
 |------------|--------------|
 | `authorization_code` | `authorization_code` |
 | `client_credentials` | `client_credentials` |
-| `password` | `password` |
 | `refresh_token` | `refresh_token` |
 | `urn:ietf:params:oauth:grant-type:device_code` | `urn:ietf:params:oauth:grant-type:device_code` |
-| anything else (`implicit`, `http://auth0.com/oauth/grant-type/password-realm`, …) | Not imported: listed in `warnings` |
+| anything else (`password`, `implicit`, `http://auth0.com/oauth/grant-type/password-realm`, …) | Not imported: listed in `warnings` (the password grant was removed in Idenplane 1.0) |
 
 Idenplane serves only the grant types above, so any other one is left out of the client (it would make the client one the admin API refuses to save) and the migration report has a warning naming the client and the grant types that were dropped. A client whose only grant types are dropped is imported with none; add the ones it needs in the admin console.
 
@@ -502,39 +501,7 @@ curl -X GET "http://localhost:3000/admin/realms/my-realm/roles" \
 
 ### 3. Test Authentication
 
-Sign in through the browser login (`/realms/{realm}/protocol/openid-connect/auth`) with a client you created, using a few migrated users. The password grant checks imported hashes the same way as the login page, and either one moves the hash to Argon2id on the first successful sign-in.
-
-If a client allows the password grant, you can script the check:
-
-```typescript
-async function testMigration(realm: string, testUsers: { username: string; password: string }[]) {
-  const results: { user: string; success: boolean; error?: string }[] = [];
-
-  for (const { username, password } of testUsers) {
-    try {
-      const response = await fetch(
-        `http://localhost:3000/realms/${realm}/protocol/openid-connect/token`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            username,
-            password,
-            grant_type: 'password',
-            client_id: 'my-app', // a client with "password" in its grantTypes
-          }),
-        }
-      );
-
-      results.push({ user: username, success: response.ok });
-    } catch (error) {
-      results.push({ user: username, success: false, error: String(error) });
-    }
-  }
-
-  return results;
-}
-```
+Sign in through the browser login (`/realms/{realm}/protocol/openid-connect/auth`) with a client you created, using a few migrated users. The login page checks imported hashes and moves each one to Argon2id on the first successful sign-in. (The password grant, which some migration scripts used for this check, was removed in Idenplane 1.0.)
 
 ### 4. Update Application Configurations
 

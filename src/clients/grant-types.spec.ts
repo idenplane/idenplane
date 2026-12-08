@@ -6,10 +6,13 @@ import { UpdateClientDto } from './dto/update-client.dto.js';
 import {
   CLIENT_GRANT_TYPES,
   DEVICE_CODE_GRANT_TYPE,
-  MFA_OTP_GRANT_TYPE,
+  REMOVED_GRANT_TYPES,
   SUPPORTED_GRANT_TYPES,
   partitionClientGrantTypes,
+  withoutRemovedGrantTypes,
 } from './grant-types.js';
+
+const MFA_OTP_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:mfa-otp';
 
 async function grantTypeErrors(
   dto: typeof CreateClientDto | typeof UpdateClientDto,
@@ -26,7 +29,6 @@ describe('client grantTypes', () => {
     expect(SUPPORTED_GRANT_TYPES).toEqual([
       'authorization_code',
       'client_credentials',
-      'password',
       'refresh_token',
       'urn:ietf:params:oauth:grant-type:device_code',
       'urn:ietf:params:oauth:grant-type:token-exchange',
@@ -43,10 +45,20 @@ describe('client grantTypes', () => {
       expect(await grantTypeErrors(dto, [g])).toHaveLength(0);
     });
 
-    it('accepts the device_code alias and the MFA continuation', async () => {
-      expect(
-        await grantTypeErrors(dto, ['device_code', MFA_OTP_GRANT_TYPE]),
-      ).toHaveLength(0);
+    it('accepts the device_code alias', async () => {
+      expect(await grantTypeErrors(dto, ['device_code'])).toHaveLength(0);
+    });
+
+    it.each([
+      ['the password grant', ['authorization_code', 'password']],
+      ['its MFA continuation', [MFA_OTP_GRANT_TYPE]],
+      ['the short mfa_otp name', ['mfa_otp']],
+    ])('refuses %s, removed in 1.0', async (_label, grantTypes) => {
+      const errors = await grantTypeErrors(dto, grantTypes);
+      expect(errors).toHaveLength(1);
+      expect(Object.values(errors[0].constraints ?? {}).join()).toContain(
+        'each value in grantTypes must be one of',
+      );
     });
 
     it('accepts an empty list and a missing one', async () => {
@@ -79,6 +91,7 @@ describe('partitionClientGrantTypes', () => {
         DEVICE_CODE_GRANT_TYPE,
         'device_code',
         MFA_OTP_GRANT_TYPE,
+        'password',
         'urn:example:custom',
       ]),
     ).toEqual({
@@ -87,22 +100,27 @@ describe('partitionClientGrantTypes', () => {
         'authorization_code',
         DEVICE_CODE_GRANT_TYPE,
         'device_code',
-        MFA_OTP_GRANT_TYPE,
       ],
-      unsupported: ['implicit', 'urn:example:custom'],
+      // The password grant and its continuation, removed in 1.0, too.
+      unsupported: [
+        'implicit',
+        MFA_OTP_GRANT_TYPE,
+        'password',
+        'urn:example:custom',
+      ],
     });
   });
 
   it('drops duplicates and empty values', () => {
     expect(
       partitionClientGrantTypes([
-        'password',
+        'refresh_token',
         '',
-        'password',
+        'refresh_token',
         'implicit',
         'implicit',
       ]),
-    ).toEqual({ supported: ['password'], unsupported: ['implicit'] });
+    ).toEqual({ supported: ['refresh_token'], unsupported: ['implicit'] });
   });
 
   it('handles an empty list', () => {
@@ -110,5 +128,29 @@ describe('partitionClientGrantTypes', () => {
       supported: [],
       unsupported: [],
     });
+  });
+});
+
+describe('the grant types 1.0 removed', () => {
+  it('are the password grant and its MFA continuation', () => {
+    expect(REMOVED_GRANT_TYPES).toEqual(
+      expect.arrayContaining(['password', MFA_OTP_GRANT_TYPE, 'mfa_otp']),
+    );
+    for (const g of REMOVED_GRANT_TYPES) {
+      expect(SUPPORTED_GRANT_TYPES as readonly string[]).not.toContain(g);
+      expect(CLIENT_GRANT_TYPES).not.toContain(g);
+    }
+  });
+
+  it('are left out of a stored list, which keeps its order', () => {
+    expect(
+      withoutRemovedGrantTypes([
+        'password',
+        'authorization_code',
+        MFA_OTP_GRANT_TYPE,
+        'refresh_token',
+      ]),
+    ).toEqual(['authorization_code', 'refresh_token']);
+    expect(withoutRemovedGrantTypes(['password'])).toEqual([]);
   });
 });

@@ -8,6 +8,7 @@ import {
   type TestContext,
 } from './setup';
 import { MfaService } from '../src/mfa/mfa.service.js';
+import { userTokenResponse, userTokens } from './helpers/user-tokens';
 
 describe('MFA Flows (e2e)', () => {
   let app: INestApplication<App>;
@@ -16,26 +17,13 @@ describe('MFA Flows (e2e)', () => {
 
   const REALM_NAME = 'e2e-mfa-flows-realm';
   const API_KEY_HEADER = 'x-admin-api-key';
-  const TOKEN_URL = `/realms/${REALM_NAME}/protocol/openid-connect/token`;
 
   const withKey = (req: request.Test) =>
     req.set(API_KEY_HEADER, TEST_ADMIN_API_KEY);
 
-  /** Helper: get a password-grant access token for testuser. */
-  const doPasswordGrant = async () => {
-    const res = await request(app.getHttpServer())
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      });
-    return res;
-  };
+  /** Helper: sign testuser in (authorization code grant), the token response. */
+  const signIn = () =>
+    userTokenResponse(app, { realm: REALM_NAME, scope: 'openid' });
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -65,11 +53,11 @@ describe('MFA Flows (e2e)', () => {
     });
   });
 
-  // ─── 2. PASSWORD GRANT WITHOUT MFA ─────────────────────────────────────
+  // ─── 2. SIGN-IN WITHOUT MFA ────────────────────────────────────────────
 
-  describe('Password grant without MFA', () => {
+  describe('Sign-in without MFA', () => {
     it('should succeed with valid credentials when MFA is not enabled', async () => {
-      const res = await doPasswordGrant();
+      const res = await signIn();
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('access_token');
       expect(res.body).toHaveProperty('refresh_token');
@@ -77,18 +65,12 @@ describe('MFA Flows (e2e)', () => {
     });
 
     it('should fail with wrong password', async () => {
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
+      await expect(
+        userTokens(app, {
+          realm: REALM_NAME,
           password: 'NotTheRightPassword!',
-        });
-
-      expect([400, 401]).toContain(res.status);
+        }),
+      ).rejects.toThrow(/sign-in did not reach/);
     });
   });
 
@@ -259,8 +241,8 @@ describe('MFA Flows (e2e)', () => {
       ).expect(401);
     });
 
-    it('password grant should work normally after MFA is disabled', async () => {
-      const res = await doPasswordGrant();
+    it('sign-in should work normally after MFA is disabled', async () => {
+      const res = await signIn();
       expect(res.status).toBe(200);
       expect(res.body).toHaveProperty('access_token');
     });

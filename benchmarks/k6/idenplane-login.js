@@ -1,9 +1,11 @@
 /**
  * Idenplane Login Load Test
  *
- * Tests the OAuth2 password grant flow which represents the user login operation.
- * This script simulates users authenticating with username/password credentials
- * and receiving access tokens for subsequent API access.
+ * Tests the user login operation: the authorization code flow with PKCE
+ * through the hosted login page (GET /auth, the login form with its CSRF
+ * token, the redirect with the code, the code redeemed at the token
+ * endpoint). Idenplane 1.0 removed the password grant, which this scenario
+ * used before.
  *
  * Usage:
  *   k6 run benchmarks/k6/idenplane-login.js
@@ -19,12 +21,14 @@
  *   TEST_CLIENT_SECRET - OAuth client secret (default: test-client-secret)
  *   TEST_USERNAME      - Test username (default: testuser)
  *   TEST_PASSWORD      - Test password (default: TestPassword123!)
+ *   TEST_REDIRECT_URI  - A redirect URI of the client (default: http://localhost/callback)
  */
 
 import { Rate, Trend, Counter } from 'k6/metrics';
 import {
   buildOAuthUrls,
-  requestPasswordToken,
+  requestUserToken,
+  signInOnLoginPage,
   checkResponse,
   FORM_HEADERS,
   DEFAULT_TARGET_URL,
@@ -69,7 +73,8 @@ export const options = {
     'http_req_duration': ['p(95)<500', 'p(99)<1000'],
     'http_req_failed': ['rate<0.05'],
     'login_success_rate': ['rate>0.95'],
-    'login_duration': ['p(95)<300'],
+    // Three to four requests: /auth, the login page, the form, the token.
+    'login_duration': ['p(95)<800'],
   },
   summaryTimeUnit: 'ms',
 };
@@ -80,12 +85,12 @@ export default function () {
   const vuId = __VU;  // Virtual User ID from k6
   const urls = buildOAuthUrls(REALM_NAME, TARGET_URL);
 
-  // ─── Scenario 1: Login with password grant ──────────────────────────────────
+  // ─── Scenario 1: Login on the hosted page (authorization code + PKCE) ──────
 
-  group('OAuth Login - Password Grant', () => {
+  group('OAuth Login - Authorization Code', () => {
     const startTime = Date.now();
 
-    const tokenResponse = requestPasswordToken(urls.token, vuId, {
+    const tokenResponse = requestUserToken(urls.token, vuId, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -159,25 +164,19 @@ export default function () {
   // Run invalid login test for a subset of VUs to simulate real-world auth failures
   if (vuId % 10 === 0) {
     group('Invalid Login Attempt', () => {
-      const params = formEncode({
-        grant_type: 'password',
+      const attempt = signInOnLoginPage(urls.token, {
         client_id: TEST_CLIENT_ID,
-        client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
         password: 'WrongPassword123!',
-        scope: 'openid',
+        tags: { operation: 'invalid_login' },
       });
 
-      const res = http.post(urls.token, params.toString(), { headers: FORM_HEADERS });
-
-      // RFC 6749 §5.2: wrong user credentials are 400 invalid_grant
-      check(res, {
-        'invalid login returns 400 invalid_grant': () => res.status === 400 && String(res.body).includes('invalid_grant'),
+      // A wrong password shows the login page again: no code is issued.
+      check(attempt, {
+        'invalid login gets no authorization code': () => attempt.code === null,
       });
-
-      // Don't count this as an error - it's expected behavior
-      if (res.status !== 401) {
-        failedLoginAttempts.add(1, { vu_id: String(vuId), type: 'unexpected_status' });
+      if (attempt.code !== null) {
+        failedLoginAttempts.add(1, { vu_id: String(vuId), type: 'unexpected_code' });
       }
     });
   }
@@ -187,23 +186,16 @@ export default function () {
   // Test a subset of VUs for missing required fields
   if (vuId % 20 === 0) {
     group('Missing Credentials Test', () => {
-      // Missing password
-      const paramsMissingPassword = formEncode({
-        grant_type: 'password',
+      // The login form posted without a password
+      const attempt = signInOnLoginPage(urls.token, {
         client_id: TEST_CLIENT_ID,
-        client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
-        // password intentionally missing
-        scope: 'openid',
+        password: null,
+        tags: { operation: 'missing_password' },
       });
 
-      const res = http.post(urls.token, paramsMissingPassword.toString(), {
-        headers: FORM_HEADERS,
-      });
-
-      // Expect 400 for missing required fields
-      check(res, {
-        'missing password returns 400': () => res.status === 400,
+      check(attempt, {
+        'missing password gets no authorization code': () => attempt.code === null,
       });
     });
   }

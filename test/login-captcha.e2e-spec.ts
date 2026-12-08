@@ -282,21 +282,6 @@ describe('CAPTCHA on sign-in and forgot password (e2e)', () => {
           'Sign-in is temporarily unavailable. Please try again later.',
         );
       });
-
-      it('leaves the password grant to the lockouts: it needs no CAPTCHA', async () => {
-        const res = await admin()
-          .post(`/realms/${REALM}/protocol/openid-connect/token`)
-          .type('form')
-          .send({
-            grant_type: 'password',
-            client_id: 'test-client',
-            client_secret: 'test-client-secret',
-            username: 'testuser',
-            password: RIGHT,
-          });
-        expect(res.status).toBe(200);
-        expect(received).toHaveLength(0);
-      });
     });
 
     it("requires a CAPTCHA for an account with failures from other IPs, and shows it after that account's attempt", async () => {

@@ -37,8 +37,8 @@ $COMPOSE down --volumes
 |--------|-------------------|
 | `idenplane-discovery.js` | `/.well-known/openid-configuration` |
 | `idenplane-jwks.js` | the realm's signing keys (`/certs`) |
-| `idenplane-login.js` | password grant, plus wrong-password and malformed requests |
-| `idenplane-token-issuance.js` | token issuance and refresh |
+| `idenplane-login.js` | a user signing in on the hosted login page (authorization code with PKCE), plus a wrong password and a missing one |
+| `idenplane-token-issuance.js` | token issuance (client credentials, authorization code) and refresh |
 | `idenplane-token-introspection.js` | `/token/introspect` |
 | `idenplane-token-revocation.js` | `/revoke` |
 | `idenplane-userinfo.js` | `/userinfo` |

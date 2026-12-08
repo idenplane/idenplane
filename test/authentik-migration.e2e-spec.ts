@@ -9,6 +9,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokenResponse } from './helpers/user-tokens';
 
 /**
  * An Authentik import made from the REST API's own responses, pages and
@@ -265,16 +266,12 @@ describe('Authentik migration (e2e)', () => {
     '%s signs in with the Authentik password, and the hash moves to Argon2id',
     async (username, password, algorithm) => {
       expect((await userRow(username))?.passwordAlgorithm).toBe(algorithm);
-      const res = await request(app.getHttpServer())
-        .post(`/realms/${REALM}/protocol/openid-connect/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username,
-          password: password(),
-        });
+      // On the hosted login page (authorization code grant).
+      const res = await userTokenResponse(app, {
+        realm: REALM,
+        username,
+        password: password(),
+      });
       expect(res.status).toBe(200);
       expect((await userRow(username))?.passwordHash).toMatch(/^\$argon2id\$/);
     },

@@ -8,6 +8,7 @@ import {
   type TestContext,
 } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import { userTokens } from './helpers/user-tokens';
 import { SessionsCleanupService } from '../src/sessions/sessions-cleanup.service.js';
 import { VerificationService } from '../src/verification/verification.service.js';
 import { AdminAuthService } from '../src/admin-auth/admin-auth.service.js';
@@ -88,21 +89,12 @@ describe('Offline sessions (e2e)', () => {
     return { ...tokens, sid: sidOf(tokens.access_token) };
   };
 
+  /** A sign-in without offline_access (its own browser, so its own session). */
   const normalSignIn = async (): Promise<Tokens & { sid: string }> => {
-    const tokens = (
-      await http()
-        .post(`${base}/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: SECRET,
-          username: 'testuser',
-          password: PASSWORD,
-          scope: 'openid',
-        })
-        .expect(200)
-    ).body as Tokens;
+    const tokens = (await userTokens(app, {
+      realm: REALM,
+      scope: 'openid',
+    })) as unknown as Tokens;
     return { ...tokens, sid: sidOf(tokens.access_token) };
   };
 

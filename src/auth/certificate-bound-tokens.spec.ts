@@ -74,7 +74,6 @@ const boundClient = {
   clientType: 'CONFIDENTIAL',
   enabled: true,
   grantTypes: [
-    'password',
     'client_credentials',
     'refresh_token',
     'authorization_code',
@@ -122,7 +121,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
   let getScopeMappers: jest.Mock;
   let enrichToken: jest.Mock;
   let mfaService: Record<string, jest.Mock>;
-  let smsOtp: { sendCode: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrismaService();
@@ -133,9 +131,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
     mfaService = {
       isMfaEnabled: jest.fn().mockResolvedValue(false),
       isMfaRequired: jest.fn().mockReturnValue(false),
-      validateMfaChallengeWithAttemptCheck: jest.fn(),
-      verifySecondFactor: jest.fn(),
-      consumeMfaChallenge: jest.fn().mockResolvedValue(true),
     };
     const crypto = {
       verifyPassword: jest.fn().mockResolvedValue(true),
@@ -160,13 +155,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
           ? { clientId: client.clientId, method, bindToCertificate: false }
           : { rejected: 'unknown certificate' },
     });
-    smsOtp = {
-      sendCode: jest.fn().mockResolvedValue({
-        maskedPhone: '+1 ••• •• 42',
-        expiresAt: new Date(Date.now() + 300_000),
-        resendAvailableAt: new Date(Date.now() + 30_000),
-      }),
-    };
 
     prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
     prisma.userRole.findMany.mockResolvedValue([]);
@@ -190,7 +178,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
         recordTotpFailure: jest.fn().mockResolvedValue(undefined),
         resetTotpFailures: jest.fn().mockResolvedValue(undefined),
       } as any,
-      { isExpired: jest.fn().mockReturnValue(false) } as any,
       mfaService as any,
       { executeMappers } as any,
       { recordLoginEvent: jest.fn().mockResolvedValue(undefined) } as any,
@@ -199,7 +186,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
         authTokenIssuedTotal: { inc: jest.fn() },
       } as any,
       { getOidcClaimsForUser: jest.fn().mockResolvedValue({}) } as any,
-      { authenticateViaFederation: jest.fn() } as any,
       new ClientAuthenticator(
         lookups,
         {
@@ -210,18 +196,10 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
         { enabled: true },
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
-      // The user password check (PasswordVerificationService has its own
-      // spec) defers to the same crypto mock.
-      {
-        verifyUserPassword: (user: { passwordHash: string }, pw: string) =>
-          crypto.verifyPassword(user.passwordHash, pw),
-        equalizeTiming: async () => {},
-      } as any,
       { record: jest.fn().mockResolvedValue(undefined) } as any,
       {} as any,
       undefined,
       { enrichToken } as any,
-      smsOtp as any,
     );
   });
 
@@ -242,12 +220,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
     string,
     (client: typeof boundClient) => Record<string, string>
   > = {
-    password: (client) => ({
-      grant_type: 'password',
-      username: 'testuser',
-      password: 'pw',
-      ...secretOf(client),
-    }),
     client_credentials: (client) => ({
       grant_type: 'client_credentials',
       ...secretOf(client),
@@ -307,23 +279,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
       return {
         grant_type: DEVICE_GRANT,
         device_code: 'dev-code',
-        ...secretOf(client),
-      };
-    },
-    mfa_otp: (client) => {
-      mfaService.validateMfaChallengeWithAttemptCheck.mockResolvedValue({
-        userId: dbUser.id,
-        realmId: realm.id,
-        clientId: client.clientId,
-      });
-      mfaService.verifySecondFactor.mockResolvedValue({
-        verified: true,
-        factor: 'otp',
-      });
-      return {
-        grant_type: 'mfa_otp',
-        mfa_token: 'mfa-token',
-        otp: '123456',
         ...secretOf(client),
       };
     },
@@ -467,62 +422,6 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
         cert(),
       );
       expect(accessTokenPayload()).not.toHaveProperty('cnf');
-    });
-  });
-
-  describe('/mfa/sms for a certificate-authenticated client', () => {
-    const tlsClient = {
-      ...unboundClient,
-      clientId: 'tls-client',
-      clientSecret: null,
-      tokenEndpointAuthMethod: 'self_signed_tls_client_auth',
-    };
-    const realmOn = { ...realm, mtlsClientAuthEnabled: true } as Realm;
-
-    beforeEach(() => {
-      useClient(tlsClient);
-      mfaService.getMfaChallenge = jest.fn().mockResolvedValue({
-        userId: dbUser.id,
-        realmId: realm.id,
-        clientId: 'tls-client',
-      });
-    });
-
-    it('authenticates the client with its certificate and sends the code', async () => {
-      const result = await service.sendMfaSms(
-        realmOn,
-        { client_id: 'tls-client', mfa_token: 'mfa-token' },
-        '127.0.0.1',
-        cert(),
-      );
-      expect(result.masked_phone).toBe('+1 ••• •• 42');
-      expect(smsOtp.sendCode).toHaveBeenCalledWith(
-        expect.objectContaining({ userId: dbUser.id, binding: 'mfa-token' }),
-      );
-    });
-
-    it.each([
-      ['no certificate', {}],
-      ['an unknown certificate', cert(OTHER_X5T)],
-    ])('is invalid_client with %s', async (_label, ctx) => {
-      await expect(
-        service.sendMfaSms(
-          realmOn,
-          { client_id: 'tls-client', mfa_token: 'mfa-token' },
-          undefined,
-          ctx,
-        ),
-      ).rejects.toMatchObject({ code: 'invalid_client' });
-      expect(smsOtp.sendCode).not.toHaveBeenCalled();
-    });
-
-    it('takes the client_id from HTTP Basic, as the token endpoint does', async () => {
-      useClient({ ...unboundClient, clientId: 'tls-client' });
-      const basic = Buffer.from('tls-client:secret').toString('base64');
-      await service.sendMfaSms(realmOn, { mfa_token: 'mfa-token' }, undefined, {
-        authorization: `Basic ${basic}`,
-      });
-      expect(smsOtp.sendCode).toHaveBeenCalled();
     });
   });
 

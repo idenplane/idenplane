@@ -24,7 +24,7 @@
 import { Rate, Trend, Counter } from 'k6/metrics';
 import {
   buildOAuthUrls,
-  requestPasswordToken,
+  requestUserToken,
   revokeToken,
   checkResponse,
   FORM_HEADERS,
@@ -87,7 +87,7 @@ export default function () {
     const startTime = Date.now();
 
     // First, obtain a token through login
-    const tokenResponse = requestPasswordToken(urls.token, vuId, {
+    const tokenResponse = requestUserToken(urls.token, vuId, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -129,7 +129,7 @@ export default function () {
     const startTime = Date.now();
 
     // First, obtain a token with refresh token
-    const tokenResponse = requestPasswordToken(urls.token, vuId, {
+    const tokenResponse = requestUserToken(urls.token, vuId, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -212,7 +212,7 @@ export default function () {
   // Simulate a user logging out from multiple sessions
   if (vuId % 3 === 0) {
     group('Token Revocation - Multiple Sessions', () => {
-      const tokenResponse = requestPasswordToken(urls.token, vuId, {
+      const tokenResponse = requestUserToken(urls.token, vuId, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -279,7 +279,7 @@ export default function () {
         }
       } else {
         // No stored token, perform login first
-        const tokenResponse = requestPasswordToken(urls.token, vuId, {
+        const tokenResponse = requestUserToken(urls.token, vuId, {
           client_id: TEST_CLIENT_ID,
           client_secret: TEST_CLIENT_SECRET,
           username: TEST_USERNAME,

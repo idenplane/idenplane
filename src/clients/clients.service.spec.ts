@@ -329,6 +329,72 @@ describe('ClientsService', () => {
     });
   });
 
+  describe('a client stored with the password grant (removed in 1.0)', () => {
+    const legacy = {
+      ...mockClient,
+      grantTypes: ['authorization_code', 'password', 'refresh_token'],
+    };
+
+    it('findAll leaves the password grant out', async () => {
+      prisma.client.findMany.mockResolvedValue([legacy]);
+
+      const [client] = await service.findAll(mockRealm);
+
+      expect(client.grantTypes).toEqual([
+        'authorization_code',
+        'refresh_token',
+      ]);
+    });
+
+    it('findByClientId leaves it out, read from the database or the cache', async () => {
+      prisma.client.findUnique.mockResolvedValue(legacy);
+      expect(
+        (await service.findByClientId(mockRealm, 'my-app')).grantTypes,
+      ).toEqual(['authorization_code', 'refresh_token']);
+
+      cacheService.getCachedClientConfig.mockResolvedValue(legacy);
+      expect(
+        (await service.findByClientId(mockRealm, 'my-app')).grantTypes,
+      ).toEqual(['authorization_code', 'refresh_token']);
+    });
+
+    it('drops it from the row on the next save, even one that does not touch grantTypes', async () => {
+      prisma.client.findUnique.mockResolvedValue(legacy);
+      prisma.client.update.mockResolvedValue({ ...legacy, name: 'Renamed' });
+
+      const result = await service.update(mockRealm, 'my-app', {
+        name: 'Renamed',
+      });
+
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            grantTypes: ['authorization_code', 'refresh_token'],
+          }),
+        }),
+      );
+      expect(result.grantTypes).toEqual([
+        'authorization_code',
+        'refresh_token',
+      ]);
+    });
+
+    it('a save that sets grantTypes writes them as given', async () => {
+      prisma.client.findUnique.mockResolvedValue(legacy);
+      prisma.client.update.mockResolvedValue(legacy);
+
+      await service.update(mockRealm, 'my-app', {
+        grantTypes: ['client_credentials'],
+      });
+
+      expect(prisma.client.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ grantTypes: ['client_credentials'] }),
+        }),
+      );
+    });
+  });
+
   describe('token endpoint authentication', () => {
     it('creates a tls_client_auth client without a secret', async () => {
       prisma.client.findUnique.mockResolvedValue(null);
@@ -371,7 +437,7 @@ describe('ClientsService', () => {
 
     it('validates an update against the stored row merged with the change', async () => {
       prisma.client.findUnique.mockImplementation(async (args: any) =>
-        args.select?.tokenEndpointAuthMethod
+        args.select?.tokenEndpointAuthMethod && !args.select?.grantTypes
           ? {
               clientType: 'CONFIDENTIAL',
               tokenEndpointAuthMethod: 'tls_client_auth',
@@ -450,7 +516,7 @@ describe('ClientsService', () => {
 
     it('switches from an inline key set to a jwks_uri, clearing the Json column', async () => {
       prisma.client.findUnique.mockImplementation(async (args: any) =>
-        args.select?.tokenEndpointAuthMethod
+        args.select?.tokenEndpointAuthMethod && !args.select?.grantTypes
           ? {
               clientType: 'CONFIDENTIAL',
               tokenEndpointAuthMethod: 'private_key_jwt',
@@ -564,7 +630,8 @@ describe('ClientsService', () => {
           enabled: undefined,
           redirectUris: undefined,
           webOrigins: undefined,
-          grantTypes: undefined,
+          // Unchanged, written back as read.
+          grantTypes: ['authorization_code'],
           requireConsent: undefined,
           backchannelLogoutUri: undefined,
           backchannelLogoutSessionRequired: undefined,
@@ -780,7 +847,7 @@ describe('ClientsService', () => {
         'tlsClientCertificateBoundAccessTokens',
         { tlsClientCertificateBoundAccessTokens: false },
       ],
-      ['grantTypes', { grantTypes: ['client_credentials', 'password'] }],
+      ['grantTypes', { grantTypes: ['client_credentials', 'refresh_token'] }],
       ['a subject rule', { tlsClientAuthSanDns: 'device.example' }],
     ])('refuses to change %s', async (_name, dto) => {
       prisma.client.findUnique.mockResolvedValue(nhiClient);

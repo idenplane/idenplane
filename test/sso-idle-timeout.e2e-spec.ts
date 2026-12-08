@@ -10,6 +10,7 @@ import {
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import { authorizeUrl } from './helpers/auth-flow';
 import { SessionsCleanupService } from '../src/sessions/sessions-cleanup.service.js';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * The realm's SSO session idle timeout (`ssoSessionIdleTimeout`). Time is
@@ -87,21 +88,14 @@ describe('SSO session idle timeout (e2e)', () => {
       }
     ).sid;
 
-  const passwordGrant = async () => {
-    const tokens = (
-      await http()
-        .post(`${base}/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: SECRET,
-          username: 'testuser',
-          password: PASSWORD,
-          scope: 'openid',
-        })
-        .expect(200)
-    ).body as Tokens;
+  /** An application's sign-in: its OAuth session, with its refresh token. */
+  const oauthSignIn = async () => {
+    const tokens = (await userTokens(app, {
+      realm: REALM,
+      clientSecret: SECRET,
+      password: PASSWORD,
+      scope: 'openid',
+    })) as unknown as Tokens;
     return { ...tokens, sid: sidOf(tokens.access_token) };
   };
 
@@ -244,7 +238,7 @@ describe('SSO session idle timeout (e2e)', () => {
 
   describe('an OAuth session', () => {
     it('issues refresh tokens that expire after the idle timeout', async () => {
-      const { sid } = await passwordGrant();
+      const { sid } = await oauthSignIn();
       const token = await ctx.prisma.refreshToken.findFirstOrThrow({
         where: { sessionId: sid },
       });
@@ -255,7 +249,7 @@ describe('SSO session idle timeout (e2e)', () => {
     });
 
     it('cannot be refreshed after the idle timeout without use', async () => {
-      const { sid, refresh_token } = await passwordGrant();
+      const { sid, refresh_token } = await oauthSignIn();
       await age(sid, IDLE + 5);
       const res = await refresh(refresh_token);
       expect(res.status).toBe(400);
@@ -263,7 +257,7 @@ describe('SSO session idle timeout (e2e)', () => {
     });
 
     it('lives on while it is refreshed within the idle timeout', async () => {
-      const first = await passwordGrant();
+      const first = await oauthSignIn();
       await age(first.sid, IDLE - 100);
       const second = (await refresh(first.refresh_token).expect(200))
         .body as Tokens;

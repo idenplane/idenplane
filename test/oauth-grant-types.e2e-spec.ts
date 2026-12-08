@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 describe('OAuth 2.0 Grant Types (e2e)', () => {
   let app: INestApplication<App>;
@@ -24,7 +25,6 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
         grantTypes: [
           'authorization_code',
           'client_credentials',
-          'password',
           'refresh_token',
           'urn:ietf:params:oauth:grant-type:device_code',
         ],
@@ -446,9 +446,9 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
     });
   });
 
-  // ─── 3b. PASSWORD GRANT (DEPRECATED) ──────────────────────────────────────
+  // ─── 3b. PASSWORD GRANT (REMOVED IN 1.0) ──────────────────────────────────
 
-  describe('Password Grant deprecation headers (RFC 9745)', () => {
+  describe('Password Grant (removed in 1.0)', () => {
     const passwordGrant = (password: string) =>
       request(app.getHttpServer()).post(TOKEN_URL).type('form').send({
         grant_type: 'password',
@@ -459,26 +459,35 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
         scope: 'openid',
       });
 
-    const expectDeprecated = (res: request.Response) => {
-      // A Structured Field Date: `@` + Unix seconds (the 0.2.0 release date).
-      expect(res.headers['deprecation']).toMatch(/^@\d+$/);
-      expect(res.headers['deprecation']).toBe('@1774483200');
-      expect(res.headers['link']).toBe(
-        '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"',
-      );
-      expect(res.headers).not.toHaveProperty('warning');
-      expect(res.headers).not.toHaveProperty('sunset');
-    };
+    it.each([
+      ['the right password', 'TestPassword123!'],
+      ['a wrong password', 'wrong-password'],
+    ])(
+      'answers 400 unsupported_grant_type for %s, with no deprecation headers',
+      async (_label, password) => {
+        const res = await passwordGrant(password).expect(400);
+        expect(res.body).toEqual({
+          error: 'unsupported_grant_type',
+          error_description: 'Unsupported grant_type: password',
+        });
+        expect(res.headers).not.toHaveProperty('deprecation');
+        expect(res.headers).not.toHaveProperty('link');
+        expect(res.headers).not.toHaveProperty('sunset');
+      },
+    );
 
-    it('announces the deprecation on tokens issued by the password grant', async () => {
-      const res = await passwordGrant('TestPassword123!').expect(200);
-      expect(res.body).toHaveProperty('access_token');
-      expectDeprecated(res);
-    });
-
-    it('announces the deprecation on a refused password grant', async () => {
-      const res = await passwordGrant('wrong-password').expect(400);
-      expectDeprecated(res);
+    it('answers the same for a client that does not exist', async () => {
+      const res = await request(app.getHttpServer())
+        .post(TOKEN_URL)
+        .type('form')
+        .send({
+          grant_type: 'password',
+          client_id: 'no-such-client',
+          username: 'testuser',
+          password: 'TestPassword123!',
+        })
+        .expect(400);
+      expect(res.body.error).toBe('unsupported_grant_type');
     });
 
     it('sends no deprecation for the client_credentials grant', async () => {
@@ -501,19 +510,10 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
 
   describe('Refresh Token Grant', () => {
     it('should issue a new access_token and rotated refresh_token', async () => {
-      // Obtain initial tokens via password grant
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      // Obtain initial tokens with the authorization code grant
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const originalRefreshToken = tokenRes.body.refresh_token;
       expect(originalRefreshToken).toBeDefined();
@@ -538,18 +538,9 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
     });
 
     it('should preserve scope after refresh', async () => {
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const refreshRes = await request(app.getHttpServer())
         .post(TOKEN_URL)
@@ -584,18 +575,9 @@ describe('OAuth 2.0 Grant Types (e2e)', () => {
 
     it('should reject reuse of a consumed refresh_token', async () => {
       // Obtain initial tokens
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const oldRefreshToken = tokenRes.body.refresh_token;
 

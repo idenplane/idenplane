@@ -219,23 +219,6 @@ describe('OIDC conformance behaviour (e2e)', () => {
       where: { session: { userId: seeded.user.id }, isOffline: true },
     });
     expect(stored).not.toBeNull();
-
-    // The password grant never returns a code, so it never gets offline access.
-    const password = await request(app.getHttpServer())
-      .post(`${base}/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: SECRET,
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid offline_access',
-      })
-      .expect(200);
-    expect(String(password.body.scope).split(' ')).not.toContain(
-      'offline_access',
-    );
   });
 
   it('revokes the tokens issued from a code when the code is replayed', async () => {

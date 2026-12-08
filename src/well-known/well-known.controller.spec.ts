@@ -143,6 +143,14 @@ describe('WellKnownController', () => {
       );
     });
 
+    it('does not advertise the password grant, removed in 1.0', async () => {
+      const result = await controller.discovery(realm);
+      expect(result.grant_types_supported).not.toContain('password');
+      expect(result.grant_types_supported).not.toContain(
+        'urn:ietf:params:oauth:grant-type:mfa-otp',
+      );
+    });
+
     it('advertises the token exchange grant', async () => {
       const result = await controller.discovery(realm);
       expect(result.grant_types_supported).toContain(

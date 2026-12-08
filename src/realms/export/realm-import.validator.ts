@@ -60,6 +60,7 @@ import {
 } from '../../crypto/signing-algorithms.js';
 import { isClientBaseUrl } from '../../clients/client-base-url.js';
 import { registrationPolicyProblem } from '../../client-registration/client-registration-policy.js';
+import { REMOVED_GRANT_TYPES } from '../../clients/grant-types.js';
 import { checkIdpMapper } from '../../identity-providers/idp-mappers.js';
 import {
   parseMappingTarget,
@@ -619,6 +620,20 @@ export function validateV2Import(payload: Item): ValidatedImport {
           );
         }
       });
+    }
+
+    // A client exported before 1.0 may list the password grant: dropped on
+    // import, as on the next save of a stored client.
+    if (Array.isArray(c['grantTypes'])) {
+      const removed = (c['grantTypes'] as unknown[]).filter(
+        (g): g is string =>
+          typeof g === 'string' && REMOVED_GRANT_TYPES.includes(g),
+      );
+      if (removed.length > 0) {
+        warnings.push(
+          `${path}.grantTypes: ${removed.join(', ')} not imported, the password grant was removed in 1.0; sign users in with the authorization code grant and PKCE`,
+        );
+      }
     }
 
     if (Array.isArray(c['webOrigins']) && c['webOrigins'].includes('*')) {

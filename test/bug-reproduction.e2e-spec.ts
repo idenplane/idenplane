@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 describe('Bug Reproduction Tests (e2e)', () => {
   let app: INestApplication<App>;
@@ -27,7 +28,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
   }, 30_000);
 
   afterAll(async () => {
-    await ctx.prisma.realm.delete({ where: { name: REALM_NAME } }).catch(() => {});
+    await ctx.prisma.realm
+      .delete({ where: { name: REALM_NAME } })
+      .catch(() => {});
     await ctx.cleanup();
   });
 
@@ -81,7 +84,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
           username: 'noemailuser',
           email: null,
           enabled: true,
-          passwordHash: await import('argon2').then((h) => h.hash('TestPassword123!')),
+          passwordHash: await import('argon2').then((h) =>
+            h.hash('TestPassword123!'),
+          ),
         },
       });
 
@@ -141,29 +146,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
 
   describe('BUG #2: Race condition in revokeAllUserSessions', () => {
     it('should atomically revoke all sessions and refresh tokens — BUG: potential orphaned tokens', async () => {
-      const tokens1 = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens1 = { body: await userTokens(app, { realm: REALM_NAME }) };
 
-      const tokens2 = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens2 = { body: await userTokens(app, { realm: REALM_NAME }) };
 
       const sessionsBefore = await ctx.prisma.session.count({
         where: { userId: seeded.user.id },
@@ -219,7 +204,8 @@ describe('Bug Reproduction Tests (e2e)', () => {
 
   describe('BUG #7: Client enumeration via logout error messages', () => {
     it('should use generic error for all failures — BUG: different messages reveal client existence', async () => {
-      const expiredToken = 'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaWF0IjoxNjAwMDAwMDAwLCJleHAiOjE2MDAwMDAwMDAsImNsaWVudF9pZCI6Im5vbi1leGlzdGVudC1jbGllbnQifQ.fake';
+      const expiredToken =
+        'eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIiwiaWF0IjoxNjAwMDAwMDAwLCJleHAiOjE2MDAwMDAwMDAsImNsaWVudF9pZCI6Im5vbi1leGlzdGVudC1jbGllbnQifQ.fake';
 
       const res = await request(app.getHttpServer())
         .post(`/realms/${REALM_NAME}/protocol/openid-connect/logout`)
@@ -269,7 +255,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
       // the root credential.
       expect(res.status).toBe(204);
 
-      await ctx.prisma.realm.delete({ where: { id: newRealm.id } }).catch(() => {});
+      await ctx.prisma.realm
+        .delete({ where: { id: newRealm.id } })
+        .catch(() => {});
     });
 
     it('should require appropriate role for user MFA disable — BUG: any admin can disable MFA', async () => {
@@ -279,7 +267,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
           username: 'mfa-user',
           email: 'mfa@example.com',
           enabled: true,
-          passwordHash: await import('argon2').then((h) => h.hash('TestPassword123!')),
+          passwordHash: await import('argon2').then((h) =>
+            h.hash('TestPassword123!'),
+          ),
         },
       });
       await ctx.prisma.userCredential.create({
@@ -318,7 +308,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
   describe('BUG #10: Secret exposure in identity provider error responses', () => {
     it('should not expose clientSecret in error responses — BUG: secrets can leak in error logs', async () => {
       const res = await withKey(
-        request(app.getHttpServer()).post(`/admin/realms/${REALM_NAME}/identity-providers`),
+        request(app.getHttpServer()).post(
+          `/admin/realms/${REALM_NAME}/identity-providers`,
+        ),
       ).send({
         alias: 'test-idp',
         providerType: 'oidc',
@@ -331,7 +323,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
       // could be exposed in error logs or responses
       if (res.status >= 400) {
         const responseStr = JSON.stringify(res.body);
-        expect(responseStr).not.toContain('super-secret-value-that-should-not-leak');
+        expect(responseStr).not.toContain(
+          'super-secret-value-that-should-not-leak',
+        );
       }
     });
   });
@@ -392,7 +386,10 @@ describe('Bug Reproduction Tests (e2e)', () => {
 
       const res = await request(app.getHttpServer())
         .post(TOKEN_URL)
-        .set('Authorization', `Basic ${Buffer.from(`${malformedUri}:secret`).toString('base64')}`)
+        .set(
+          'Authorization',
+          `Basic ${Buffer.from(`${malformedUri}:secret`).toString('base64')}`,
+        )
         .type('form')
         .send({
           grant_type: 'client_credentials',
@@ -401,7 +398,9 @@ describe('Bug Reproduction Tests (e2e)', () => {
       // EXPECTED: 400 or 401 with invalid_client
       // ACTUAL: 500 Internal Server Error (URIError from decodeURIComponent is uncaught)
       expect([400, 401]).toContain(res.status);
-      expect(res.body.error || res.body.message).not.toMatch(/Internal Server Error/i);
+      expect(res.body.error || res.body.message).not.toMatch(
+        /Internal Server Error/i,
+      );
     });
   });
 
@@ -412,17 +411,7 @@ describe('Bug Reproduction Tests (e2e)', () => {
 
   describe('BUG #12: Backchannel logout unhandled promise rejection', () => {
     it('should handle backchannel logout failures gracefully — BUG: can crash parent promise', async () => {
-      const tokens = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = { body: await userTokens(app, { realm: REALM_NAME }) };
 
       const logoutRes = await request(app.getHttpServer())
         .post(`/realms/${REALM_NAME}/protocol/openid-connect/logout`)
@@ -444,17 +433,7 @@ describe('Bug Reproduction Tests (e2e)', () => {
 
   describe('BUG #13: Token introspection for deleted users', () => {
     it('should return active:false or include username for deleted users — BUG: returns undefined username', async () => {
-      const tokens = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = { body: await userTokens(app, { realm: REALM_NAME }) };
 
       await ctx.prisma.user.delete({ where: { id: seeded.user.id } });
 

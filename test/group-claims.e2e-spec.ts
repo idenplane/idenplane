@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * The groups claim (Keycloak's group membership mapper) in the access token,
@@ -32,21 +33,17 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
       Buffer.from(jwt.split('.')[1], 'base64url').toString(),
     ) as Record<string, unknown>;
 
-  /** Tokens for `username`, and its UserInfo and introspection responses. */
-  const signIn = async (scope: string, username = 'testuser') => {
-    const res = await api()
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username,
-        password: PASSWORD,
-        scope,
-      })
-      .expect(200);
-    const body = res.body as {
+  /**
+   * Tokens for `username`, and its UserInfo and introspection responses.
+   * Without a scope: the client's defaults, and every claim.
+   */
+  const signIn = async (scope: string | undefined, username = 'testuser') => {
+    const body = (await userTokens(app, {
+      realm: REALM,
+      username,
+      password: PASSWORD,
+      scope,
+    })) as {
       access_token: string;
       id_token?: string;
       refresh_token: string;
@@ -415,10 +412,14 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
         .send({ roleNames: ['finance-approver'] })
         .expect(201);
 
-      const tokens = await signIn('openid roles groups', 'scim.member');
+      // The role: in a token with every claim (`roles` is a built-in
+      // scope, which the authorization request keeps only for a client
+      // without client scopes).
+      const withRoles = await signIn(undefined, 'scim.member');
       expect(
-        (tokens.access['realm_access'] as { roles: string[] }).roles,
+        (withRoles.access['realm_access'] as { roles: string[] }).roles,
       ).toContain('finance-approver');
+      const tokens = await signIn('openid groups', 'scim.member');
       expect(tokens.access['groups']).toEqual(['/Finance']);
       expect(tokens.id?.['groups']).toEqual(['/Finance']);
 
@@ -428,11 +429,12 @@ describe('Groups claim and SCIM group roles (e2e)', () => {
         schemas: ['urn:ietf:params:scim:api:messages:2.0:PatchOp'],
         Operations: [{ op: 'remove', path: `members[value eq "${userId}"]` }],
       }).expect(204);
-      const after = await signIn('openid roles groups', 'scim.member');
+      const afterRoles = await signIn(undefined, 'scim.member');
       expect(
-        (after.access['realm_access'] as { roles: string[] } | undefined)
+        (afterRoles.access['realm_access'] as { roles: string[] } | undefined)
           ?.roles ?? [],
       ).not.toContain('finance-approver');
+      const after = await signIn('openid groups', 'scim.member');
       expect(after.access).not.toHaveProperty('groups');
     });
   });

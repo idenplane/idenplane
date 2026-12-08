@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * Composite roles, client roles on groups and the users list's filters,
@@ -35,22 +36,10 @@ describe('Composite roles and role search (e2e)', () => {
     }
   };
 
-  const passwordToken = async () => {
-    const res = await http()
-      .post(`/realms/${REALM}/protocol/openid-connect/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-      })
-      .expect(200);
-    return (res.body as { access_token: string }).access_token;
-  };
+  const userToken = async () =>
+    (await userTokens(app, { realm: REALM })).access_token;
   const claims = async () => {
-    const token = await passwordToken();
+    const token = await userToken();
     return JSON.parse(
       Buffer.from(token.split('.')[1], 'base64url').toString(),
     ) as {
@@ -159,7 +148,7 @@ describe('Composite roles and role search (e2e)', () => {
       ]);
     });
 
-    const token = await passwordToken();
+    const token = await userToken();
     const res = await http()
       .post(`/realms/${REALM}/protocol/openid-connect/token/introspect`)
       .type('form')

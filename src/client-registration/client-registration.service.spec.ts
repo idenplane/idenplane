@@ -437,6 +437,12 @@ describe('ClientRegistrationService', () => {
       expect(res['client_secret']).toBeUndefined();
     });
 
+    it('leaves the password grant, removed in 1.0, out of a stored registration', async () => {
+      stored['grantTypes'] = ['authorization_code', 'password'];
+      const res = await service.read(realm, clientId, auth(rat));
+      expect(res['grant_types']).toEqual(['authorization_code']);
+    });
+
     it('refuses a wrong or missing token, and another client’s id', async () => {
       for (const req of [auth('wrong'), {}]) {
         const err = await refusal(service.read(realm, clientId, req));

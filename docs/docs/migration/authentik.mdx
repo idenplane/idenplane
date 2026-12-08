@@ -296,7 +296,7 @@ Every other hasher is not carried over: the user is imported **without a passwor
 
 ### Upgrade to Argon2id on First Sign-In
 
-Idenplane checks an imported hash wherever a password is checked: the hosted login page, the password grant, the device login page, the account console and the admin console sign-in. On the first successful check, the hash is replaced with an Argon2id hash with Idenplane's current parameters; the user notices nothing. Imported Argon2 hashes with weaker parameters, or Argon2i/Argon2d, are replaced the same way.
+Idenplane checks an imported hash wherever a password is checked: the hosted login page, the device login page, the account console and the admin console sign-in. On the first successful check, the hash is replaced with an Argon2id hash with Idenplane's current parameters; the user notices nothing. Imported Argon2 hashes with weaker parameters, or Argon2i/Argon2d, are replaced the same way.
 
 ### Users Without a Password
 
@@ -443,7 +443,7 @@ Apps that use discovery only need the new issuer URL, client ID and secret. Take
 
 ### 6. MFA Re-enrolment
 
-MFA devices are not imported. Users who had TOTP, WebAuthn or other devices in Authentik sign in with their password only until they enrol again in Idenplane. If MFA must stay mandatory, turn on the realm's MFA requirement (`mfaRequired`, **Realm settings** > **Security**): on the hosted login page, a user without a second factor is then sent to the authenticator-app (TOTP) setup page after their password, and gets no session until they finish it. The password grant refuses such a user (`MFA setup required`) until they have enrolled through the browser. Tell users in advance.
+MFA devices are not imported. Users who had TOTP, WebAuthn or other devices in Authentik sign in with their password only until they enrol again in Idenplane. If MFA must stay mandatory, turn on the realm's MFA requirement (`mfaRequired`, **Realm settings** > **Security**): on the hosted login page, a user without a second factor is then sent to the authenticator-app (TOTP) setup page after their password, and gets no session until they finish it. Tell users in advance.
 
 ### 7. Test Sign-In
 
@@ -453,14 +453,6 @@ Before switching any app, sign in with a few migrated users on the hosted login 
 - a user who was imported without a password: sign-in fails with the usual invalid-credentials message until they use **forgot password** or an administrator sets one;
 - a user who signs in through each imported identity provider;
 - a public client (PKCE) and a confidential client.
-
-The password grant verifies imported hashes too, so a client with `password` in its `grantTypes` can script the check:
-
-```bash
-curl -s -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=password -d client_id=test-client \
-  -d username=alice -d password='<alice password>'
-```
 
 ### 8. Cut-Over
 

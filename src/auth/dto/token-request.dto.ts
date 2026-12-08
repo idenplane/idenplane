@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsEnum } from 'class-validator';
 
 export enum GrantTypeEnum {
-  PASSWORD = 'password',
   CLIENT_CREDENTIALS = 'client_credentials',
   REFRESH_TOKEN = 'refresh_token',
   AUTHORIZATION_CODE = 'authorization_code',
@@ -15,7 +14,6 @@ export class TokenRequestDto {
   @ApiProperty({
     description: 'OAuth2 grant type',
     enum: [
-      'password',
       'client_credentials',
       'refresh_token',
       'authorization_code',
@@ -39,18 +37,6 @@ export class TokenRequestDto {
     example: 'my-client-secret',
   })
   client_secret?: string;
-
-  @ApiPropertyOptional({
-    description: 'Username (for password grant)',
-    example: 'john',
-  })
-  username?: string;
-
-  @ApiPropertyOptional({
-    description: 'Password (for password grant)',
-    example: 'secret',
-  })
-  password?: string;
 
   @ApiPropertyOptional({
     description: 'Refresh token (for refresh_token grant)',
@@ -95,16 +81,4 @@ export class TokenRequestDto {
     example: 'openid profile email',
   })
   scope?: string;
-
-  @ApiPropertyOptional({
-    description: 'TOTP code (when MFA is required)',
-    example: '123456',
-  })
-  totp?: string;
-
-  @ApiPropertyOptional({
-    description:
-      'MFA token (when MFA is required, returned from initial auth attempt)',
-  })
-  mfa_token?: string;
 }

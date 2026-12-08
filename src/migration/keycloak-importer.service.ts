@@ -940,6 +940,16 @@ export class KeycloakImporterService {
         if (auth.warning) {
           report.warnings.push({ entity: 'client', message: auth.warning });
         }
+        // Direct Access Grants is Keycloak's password grant, which
+        // Idenplane removed in 1.0: nothing is mapped, and the report says so.
+        if (client.directAccessGrantsEnabled) {
+          report.warnings.push({
+            entity: 'client',
+            message:
+              `Client '${client.clientId}' has Direct Access Grants on: skipped, the password grant was removed in Idenplane 1.0. ` +
+              'Sign its users in with the authorization code grant and PKCE instead.',
+          });
+        }
         const exchange = keycloakTokenExchange(client);
         if (exchange.warning) {
           report.warnings.push({ entity: 'client', message: exchange.warning });
@@ -1534,7 +1544,8 @@ export class KeycloakImporterService {
   private mapKeycloakGrantTypes(client: KeycloakClient): string[] {
     const grants: string[] = [];
     if (client.standardFlowEnabled !== false) grants.push('authorization_code');
-    if (client.directAccessGrantsEnabled) grants.push('password');
+    // directAccessGrantsEnabled (the password grant) maps to nothing: see the
+    // warning in the client import.
     if (client.serviceAccountsEnabled) grants.push('client_credentials');
     grants.push('refresh_token');
     return grants;

@@ -231,6 +231,47 @@ describe('KeycloakImporterService', () => {
       });
     });
 
+    it('maps Direct Access Grants (the password grant, removed in 1.0) to nothing, and reports it skipped', async () => {
+      const report = await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clients: [
+            {
+              clientId: 'legacy-app',
+              publicClient: false,
+              redirectUris: ['http://localhost:3000/callback'],
+              standardFlowEnabled: true,
+              directAccessGrantsEnabled: true,
+            },
+          ],
+        },
+        { dryRun: false },
+      );
+
+      const created = prisma.client.create.mock.calls.find(
+        (c: any[]) => c[0].data.clientId === 'legacy-app',
+      );
+      expect(created[0].data.grantTypes).toEqual([
+        'authorization_code',
+        'refresh_token',
+      ]);
+      expect(report.warnings).toContainEqual({
+        entity: 'client',
+        message: expect.stringMatching(
+          /Client 'legacy-app' has Direct Access Grants on: skipped, the password grant was removed/,
+        ),
+      });
+    });
+
+    it('reports nothing for a client without Direct Access Grants', async () => {
+      const report = await service.importRealm(mockKeycloakExport, {
+        dryRun: false,
+      });
+      expect(
+        report.warnings.some((w) => w.message.includes('Direct Access Grants')),
+      ).toBe(false);
+    });
+
     it('should create realm with mapped settings', async () => {
       const report = await service.importRealm(mockKeycloakExport, {
         dryRun: false,

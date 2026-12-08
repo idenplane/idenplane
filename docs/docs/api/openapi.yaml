@@ -421,485 +421,10 @@ paths:
         '400':
           description: Invalid request or unsupported grant type
         '401':
-          description: Invalid client credentials or user credentials
-      summary: Token endpoint (password, client_credentials, refresh_token, authorization_code, device_code, api-key)
+          description: Invalid client credentials
+      summary: Token endpoint (authorization_code, refresh_token, client_credentials, device_code, token exchange, api-key, jwt-bearer)
       tags:
         - Authentication
-  /realms/{realmName}/protocol/openid-connect/mfa/sms:
-    post:
-      operationId: AuthController_mfaSms
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Code sent
-        '400':
-          description: Invalid mfa_token, or SMS not available for the user
-        '429':
-          description: Too many codes requested
-      summary: Send an SMS code for an MFA challenge (mfa_token)
-      tags:
-        - Authentication
-  /realms/{realmName}/protocol/openid-connect/mfa/email:
-    post:
-      operationId: AuthController_mfaEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Code sent
-        '400':
-          description: Invalid mfa_token, or email codes not available for the user
-        '429':
-          description: Too many codes requested
-      summary: Email a code for an MFA challenge (mfa_token)
-      tags:
-        - Authentication
-  /admin/realms/{realmName}/user-federation:
-    post:
-      operationId: UserFederationController_create
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateUserFederationDto'
-      responses:
-        '201':
-          description: User federation provider created
-        '400':
-          description: Bad request — invalid DTO
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-      security:
-        - admin-api-key: []
-      summary: Create a user federation provider
-      tags:
-        - User Federation
-    get:
-      operationId: UserFederationController_findAll
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Array of user federation providers in the realm
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-      security:
-        - admin-api-key: []
-      summary: List user federation providers
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}:
-    get:
-      operationId: UserFederationController_findOne
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: User federation provider details
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Get a user federation provider
-      tags:
-        - User Federation
-    put:
-      operationId: UserFederationController_update
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateUserFederationDto'
-      responses:
-        '200':
-          description: User federation provider updated
-        '400':
-          description: Bad request — invalid DTO
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Update a user federation provider
-      tags:
-        - User Federation
-    delete:
-      operationId: UserFederationController_remove
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: User federation provider deleted
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Delete a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/test-connection:
-    post:
-      operationId: UserFederationController_testConnection
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Connection test result
-        '400':
-          description: Connection failed — invalid config or unreachable host
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Test LDAP connection
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/sync:
-    post:
-      description: A full sync (default) adds the LDAP users that have no local user, updates the mapped attributes of linked users, disables linked users LDAP no longer returns (when removeMissing is "disable") and syncs the group mappers. mode=changed only reads the entries created or modified since the last successful sync, and disables no one.
-      operationId: UserFederationController_sync
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mode
-          required: false
-          in: query
-          schema:
-            enum:
-              - full
-              - changed
-            type: string
-      responses:
-        '201':
-          description: Sync finished; returns the counts (added, updated, disabled, skipped, failed, groups) and a message
-        '400':
-          description: Import is disabled for this provider, or an invalid mode
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-        '409':
-          description: A sync of this provider is already running
-        '502':
-          description: The LDAP connection, bind or search failed; the message says which and why
-      security:
-        - admin-api-key: []
-      summary: Run an LDAP sync now
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/mappers:
-    get:
-      operationId: UserFederationController_listMappers
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Array of mappers
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: List the mappers of a user federation provider
-      tags:
-        - User Federation
-    post:
-      operationId: UserFederationController_createMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateFederationMapperDto'
-      responses:
-        '201':
-          description: Mapper created
-        '400':
-          description: 'Invalid mapper: unknown type, unknown user attribute or invalid group mapper config'
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-        '409':
-          description: A mapper of that name exists
-      security:
-        - admin-api-key: []
-      summary: Add a mapper to a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/mappers/{mapperId}:
-    put:
-      operationId: UserFederationController_updateMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mapperId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateFederationMapperDto'
-      responses:
-        '200':
-          description: Mapper updated
-        '400':
-          description: Invalid mapper
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: Provider or mapper not found
-        '409':
-          description: A mapper of that name exists
-      security:
-        - admin-api-key: []
-      summary: Update a mapper of a user federation provider
-      tags:
-        - User Federation
-    delete:
-      operationId: UserFederationController_removeMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mapperId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Mapper deleted
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: Provider or mapper not found
-      security:
-        - admin-api-key: []
-      summary: Delete a mapper of a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/sessions:
-    get:
-      operationId: SessionsController_getRealmSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of active sessions
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List all active sessions in the realm
-      tags:
-        - Sessions
-  /admin/realms/{realmName}/users/{userId}/sessions:
-    get:
-      operationId: SessionsController_getUserSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of active sessions for the user
-        '401':
-          description: Unauthorized
-        '404':
-          description: User not found
-      security:
-        - admin-api-key: []
-      summary: List active sessions for a user
-      tags:
-        - Sessions
-    delete:
-      operationId: SessionsController_revokeAllUserSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: All user sessions revoked
-        '401':
-          description: Unauthorized
-        '404':
-          description: User not found
-      security:
-        - admin-api-key: []
-      summary: Revoke all sessions for a user
-      tags:
-        - Sessions
-  /admin/realms/{realmName}/sessions/{sessionId}:
-    delete:
-      operationId: SessionsController_revokeSession
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: type
-          required: true
-          in: query
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Session revoked
-        '401':
-          description: Unauthorized
-        '404':
-          description: Session not found
-      security:
-        - admin-api-key: []
-      summary: Revoke a specific session
-      tags:
-        - Sessions
   /admin/realms/{realmName}/service-accounts:
     post:
       operationId: ServiceAccountsController_create
@@ -2549,6 +2074,533 @@ paths:
       summary: Get service account user for a client
       tags:
         - Clients
+  /realms/{realmName}/step-up/challenge:
+    get:
+      operationId: StepUpController_challenge
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: acr
+          required: true
+          in: query
+          description: Required ACR value
+          schema:
+            type: string
+        - name: client_id
+          required: true
+          in: query
+          description: OAuth client_id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Challenge details (type, mfa_token) or satisfied status
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
+        '401':
+          description: Invalid or expired session token
+      summary: Initiate step-up authentication challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/sms:
+    post:
+      operationId: StepUpController_sendSms
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked number
+        '400':
+          description: SMS not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Send an SMS code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/email:
+    post:
+      operationId: StepUpController_sendEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked address
+        '400':
+          description: Email codes not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Email a code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/verify:
+    post:
+      operationId: StepUpController_verify
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Step-up verified; returns new ACR level and AMR
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or client not found
+        '401':
+          description: Invalid session, expired MFA token, or wrong credential
+      summary: Complete step-up verification
+      tags:
+        - Step-Up Authentication
+  /admin/realms/{realmName}/user-federation:
+    post:
+      operationId: UserFederationController_create
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserFederationDto'
+      responses:
+        '201':
+          description: User federation provider created
+        '400':
+          description: Bad request — invalid DTO
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+      security:
+        - admin-api-key: []
+      summary: Create a user federation provider
+      tags:
+        - User Federation
+    get:
+      operationId: UserFederationController_findAll
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Array of user federation providers in the realm
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+      security:
+        - admin-api-key: []
+      summary: List user federation providers
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/user-federation/{id}:
+    get:
+      operationId: UserFederationController_findOne
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User federation provider details
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Get a user federation provider
+      tags:
+        - User Federation
+    put:
+      operationId: UserFederationController_update
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserFederationDto'
+      responses:
+        '200':
+          description: User federation provider updated
+        '400':
+          description: Bad request — invalid DTO
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Update a user federation provider
+      tags:
+        - User Federation
+    delete:
+      operationId: UserFederationController_remove
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User federation provider deleted
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Delete a user federation provider
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/user-federation/{id}/test-connection:
+    post:
+      operationId: UserFederationController_testConnection
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Connection test result
+        '400':
+          description: Connection failed — invalid config or unreachable host
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Test LDAP connection
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/user-federation/{id}/sync:
+    post:
+      description: A full sync (default) adds the LDAP users that have no local user, updates the mapped attributes of linked users, disables linked users LDAP no longer returns (when removeMissing is "disable") and syncs the group mappers. mode=changed only reads the entries created or modified since the last successful sync, and disables no one.
+      operationId: UserFederationController_sync
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mode
+          required: false
+          in: query
+          schema:
+            enum:
+              - full
+              - changed
+            type: string
+      responses:
+        '201':
+          description: Sync finished; returns the counts (added, updated, disabled, skipped, failed, groups) and a message
+        '400':
+          description: Import is disabled for this provider, or an invalid mode
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+        '409':
+          description: A sync of this provider is already running
+        '502':
+          description: The LDAP connection, bind or search failed; the message says which and why
+      security:
+        - admin-api-key: []
+      summary: Run an LDAP sync now
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/user-federation/{id}/mappers:
+    get:
+      operationId: UserFederationController_listMappers
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Array of mappers
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: List the mappers of a user federation provider
+      tags:
+        - User Federation
+    post:
+      operationId: UserFederationController_createMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFederationMapperDto'
+      responses:
+        '201':
+          description: Mapper created
+        '400':
+          description: 'Invalid mapper: unknown type, unknown user attribute or invalid group mapper config'
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+        '409':
+          description: A mapper of that name exists
+      security:
+        - admin-api-key: []
+      summary: Add a mapper to a user federation provider
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/user-federation/{id}/mappers/{mapperId}:
+    put:
+      operationId: UserFederationController_updateMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mapperId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFederationMapperDto'
+      responses:
+        '200':
+          description: Mapper updated
+        '400':
+          description: Invalid mapper
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: Provider or mapper not found
+        '409':
+          description: A mapper of that name exists
+      security:
+        - admin-api-key: []
+      summary: Update a mapper of a user federation provider
+      tags:
+        - User Federation
+    delete:
+      operationId: UserFederationController_removeMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mapperId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Mapper deleted
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: Provider or mapper not found
+      security:
+        - admin-api-key: []
+      summary: Delete a mapper of a user federation provider
+      tags:
+        - User Federation
+  /admin/realms/{realmName}/sessions:
+    get:
+      operationId: SessionsController_getRealmSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of active sessions
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List all active sessions in the realm
+      tags:
+        - Sessions
+  /admin/realms/{realmName}/users/{userId}/sessions:
+    get:
+      operationId: SessionsController_getUserSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of active sessions for the user
+        '401':
+          description: Unauthorized
+        '404':
+          description: User not found
+      security:
+        - admin-api-key: []
+      summary: List active sessions for a user
+      tags:
+        - Sessions
+    delete:
+      operationId: SessionsController_revokeAllUserSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: All user sessions revoked
+        '401':
+          description: Unauthorized
+        '404':
+          description: User not found
+      security:
+        - admin-api-key: []
+      summary: Revoke all sessions for a user
+      tags:
+        - Sessions
+  /admin/realms/{realmName}/sessions/{sessionId}:
+    delete:
+      operationId: SessionsController_revokeSession
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: type
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Session revoked
+        '401':
+          description: Unauthorized
+        '404':
+          description: Session not found
+      security:
+        - admin-api-key: []
+      summary: Revoke a specific session
+      tags:
+        - Sessions
   /admin/realms/{realmName}/themes:
     post:
       operationId: ThemeController_create
@@ -2865,98 +2917,6 @@ paths:
       summary: Upload theme assets (logos, favicons, etc.)
       tags:
         - Themes
-  /realms/{realmName}/step-up/challenge:
-    get:
-      operationId: StepUpController_challenge
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: acr
-          required: true
-          in: query
-          description: Required ACR value
-          schema:
-            type: string
-        - name: client_id
-          required: true
-          in: query
-          description: OAuth client_id
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Challenge details (type, mfa_token) or satisfied status
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
-        '401':
-          description: Invalid or expired session token
-      summary: Initiate step-up authentication challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/sms:
-    post:
-      operationId: StepUpController_sendSms
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked number
-        '400':
-          description: SMS not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Send an SMS code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/email:
-    post:
-      operationId: StepUpController_sendEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked address
-        '400':
-          description: Email codes not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Email a code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/verify:
-    post:
-      operationId: StepUpController_verify
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Step-up verified; returns new ACR level and AMR
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or client not found
-        '401':
-          description: Invalid session, expired MFA token, or wrong credential
-      summary: Complete step-up verification
-      tags:
-        - Step-Up Authentication
   /realms/{realmName}/protocol/openid-connect/auth:
     get:
       operationId: OAuthController_authorize
@@ -17109,7 +17069,6 @@ components:
           type: string
           description: OAuth2 grant type
           enum:
-            - password
             - client_credentials
             - refresh_token
             - authorization_code
@@ -17125,14 +17084,6 @@ components:
           type: string
           description: Client secret
           example: my-client-secret
-        username:
-          type: string
-          description: Username (for password grant)
-          example: john
-        password:
-          type: string
-          description: Password (for password grant)
-          example: secret
         refresh_token:
           type: string
           description: Refresh token (for refresh_token grant)
@@ -17159,258 +17110,8 @@ components:
           type: string
           description: Requested scopes (space-separated)
           example: openid profile email
-        totp:
-          type: string
-          description: TOTP code (when MFA is required)
-          example: '123456'
-        mfa_token:
-          type: string
-          description: MFA token (when MFA is required, returned from initial auth attempt)
       required:
         - grant_type
-    CreateUserFederationDto:
-      type: object
-      properties:
-        name:
-          type: string
-        providerType:
-          type: string
-          default: ldap
-        enabled:
-          type: boolean
-          default: true
-        priority:
-          type: number
-          default: 0
-        connectionUrl:
-          type: string
-          example: ldap://localhost:389
-        bindDn:
-          type: string
-          example: cn=admin,dc=example,dc=com
-        bindCredential:
-          type: string
-          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
-        startTls:
-          type: boolean
-          default: false
-        connectionTimeout:
-          type: number
-          default: 5000
-        usersDn:
-          type: string
-          example: ou=users,dc=example,dc=com
-        userObjectClass:
-          type: string
-          default: inetOrgPerson
-        usernameLdapAttr:
-          type: string
-          default: uid
-        rdnLdapAttr:
-          type: string
-          default: uid
-        uuidLdapAttr:
-          type: string
-          default: entryUUID
-          example: objectGUID
-          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
-        searchFilter:
-          type: string
-        syncMode:
-          type: string
-          default: on_demand
-          enum:
-            - on_demand
-            - full
-            - changed
-          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
-        syncPeriod:
-          type: number
-          default: 3600
-          minimum: 60
-        importEnabled:
-          type: boolean
-          default: true
-        editMode:
-          type: string
-          default: READ_ONLY
-          enum:
-            - READ_ONLY
-            - WRITABLE
-          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
-        removeMissing:
-          type: string
-          default: disable
-          enum:
-            - disable
-            - ignore
-          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
-        pageSize:
-          type: number
-          default: 500
-          minimum: 1
-          maximum: 10000
-          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
-      required:
-        - name
-        - connectionUrl
-        - bindDn
-        - bindCredential
-        - usersDn
-    UpdateUserFederationDto:
-      type: object
-      properties:
-        name:
-          type: string
-        providerType:
-          type: string
-          default: ldap
-        enabled:
-          type: boolean
-          default: true
-        priority:
-          type: number
-          default: 0
-        connectionUrl:
-          type: string
-          example: ldap://localhost:389
-        bindDn:
-          type: string
-          example: cn=admin,dc=example,dc=com
-        bindCredential:
-          type: string
-          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
-        startTls:
-          type: boolean
-          default: false
-        connectionTimeout:
-          type: number
-          default: 5000
-        usersDn:
-          type: string
-          example: ou=users,dc=example,dc=com
-        userObjectClass:
-          type: string
-          default: inetOrgPerson
-        usernameLdapAttr:
-          type: string
-          default: uid
-        rdnLdapAttr:
-          type: string
-          default: uid
-        uuidLdapAttr:
-          type: string
-          default: entryUUID
-          example: objectGUID
-          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
-        searchFilter:
-          type: string
-        syncMode:
-          type: string
-          default: on_demand
-          enum:
-            - on_demand
-            - full
-            - changed
-          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
-        syncPeriod:
-          type: number
-          default: 3600
-          minimum: 60
-        importEnabled:
-          type: boolean
-          default: true
-        editMode:
-          type: string
-          default: READ_ONLY
-          enum:
-            - READ_ONLY
-            - WRITABLE
-          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
-        removeMissing:
-          type: string
-          default: disable
-          enum:
-            - disable
-            - ignore
-          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
-        pageSize:
-          type: number
-          default: 500
-          minimum: 1
-          maximum: 10000
-          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
-    CreateFederationMapperDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: department
-        mapperType:
-          type: string
-          enum:
-            - user-attribute-ldap-mapper
-            - group-ldap-mapper
-          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
-        ldapAttribute:
-          type: string
-          example: departmentNumber
-          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
-        userAttribute:
-          type: string
-          example: department
-          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
-        config:
-          type: object
-          example:
-            groupsDn: ou=groups,dc=example,dc=com
-            groupObjectClass: groupOfNames
-            groupNameLdapAttr: cn
-            retrieveStrategy: member
-            membershipAttrType: DN
-            nestedGroups: false
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
-      required:
-        - name
-        - mapperType
-    UpdateFederationMapperDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: department
-        mapperType:
-          type: string
-          enum:
-            - user-attribute-ldap-mapper
-            - group-ldap-mapper
-          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
-        ldapAttribute:
-          type: string
-          example: departmentNumber
-          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
-        userAttribute:
-          type: string
-          example: department
-          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
-        config:
-          type: object
-          example:
-            groupsDn: ou=groups,dc=example,dc=com
-            groupObjectClass: groupOfNames
-            groupNameLdapAttr: cn
-            retrieveStrategy: member
-            membershipAttrType: DN
-            nestedGroups: false
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
     CreateServiceAccountDto:
       type: object
       properties:
@@ -18145,7 +17846,7 @@ components:
           example:
             - authorization_code
             - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN). The password grant was removed in 1.0: password and urn:ietf:params:oauth:grant-type:mfa-otp are refused.'
           type: array
           items:
             type: string
@@ -18312,7 +18013,7 @@ components:
           example:
             - authorization_code
             - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN). The password grant was removed in 1.0: password and urn:ietf:params:oauth:grant-type:mfa-otp are refused.'
           type: array
           items:
             type: string
@@ -18428,6 +18129,249 @@ components:
           type: array
           items:
             type: string
+    CreateUserFederationDto:
+      type: object
+      properties:
+        name:
+          type: string
+        providerType:
+          type: string
+          default: ldap
+        enabled:
+          type: boolean
+          default: true
+        priority:
+          type: number
+          default: 0
+        connectionUrl:
+          type: string
+          example: ldap://localhost:389
+        bindDn:
+          type: string
+          example: cn=admin,dc=example,dc=com
+        bindCredential:
+          type: string
+          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
+        startTls:
+          type: boolean
+          default: false
+        connectionTimeout:
+          type: number
+          default: 5000
+        usersDn:
+          type: string
+          example: ou=users,dc=example,dc=com
+        userObjectClass:
+          type: string
+          default: inetOrgPerson
+        usernameLdapAttr:
+          type: string
+          default: uid
+        rdnLdapAttr:
+          type: string
+          default: uid
+        uuidLdapAttr:
+          type: string
+          default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
+        searchFilter:
+          type: string
+        syncMode:
+          type: string
+          default: on_demand
+          enum:
+            - on_demand
+            - full
+            - changed
+          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
+        syncPeriod:
+          type: number
+          default: 3600
+          minimum: 60
+        importEnabled:
+          type: boolean
+          default: true
+        editMode:
+          type: string
+          default: READ_ONLY
+          enum:
+            - READ_ONLY
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
+        removeMissing:
+          type: string
+          default: disable
+          enum:
+            - disable
+            - ignore
+          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
+        pageSize:
+          type: number
+          default: 500
+          minimum: 1
+          maximum: 10000
+          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
+      required:
+        - name
+        - connectionUrl
+        - bindDn
+        - bindCredential
+        - usersDn
+    UpdateUserFederationDto:
+      type: object
+      properties:
+        name:
+          type: string
+        providerType:
+          type: string
+          default: ldap
+        enabled:
+          type: boolean
+          default: true
+        priority:
+          type: number
+          default: 0
+        connectionUrl:
+          type: string
+          example: ldap://localhost:389
+        bindDn:
+          type: string
+          example: cn=admin,dc=example,dc=com
+        bindCredential:
+          type: string
+          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
+        startTls:
+          type: boolean
+          default: false
+        connectionTimeout:
+          type: number
+          default: 5000
+        usersDn:
+          type: string
+          example: ou=users,dc=example,dc=com
+        userObjectClass:
+          type: string
+          default: inetOrgPerson
+        usernameLdapAttr:
+          type: string
+          default: uid
+        rdnLdapAttr:
+          type: string
+          default: uid
+        uuidLdapAttr:
+          type: string
+          default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
+        searchFilter:
+          type: string
+        syncMode:
+          type: string
+          default: on_demand
+          enum:
+            - on_demand
+            - full
+            - changed
+          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
+        syncPeriod:
+          type: number
+          default: 3600
+          minimum: 60
+        importEnabled:
+          type: boolean
+          default: true
+        editMode:
+          type: string
+          default: READ_ONLY
+          enum:
+            - READ_ONLY
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
+        removeMissing:
+          type: string
+          default: disable
+          enum:
+            - disable
+            - ignore
+          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
+        pageSize:
+          type: number
+          default: 500
+          minimum: 1
+          maximum: 10000
+          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
+    CreateFederationMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: department
+        mapperType:
+          type: string
+          enum:
+            - user-attribute-ldap-mapper
+            - group-ldap-mapper
+          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
+        ldapAttribute:
+          type: string
+          example: departmentNumber
+          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
+        userAttribute:
+          type: string
+          example: department
+          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
+        config:
+          type: object
+          example:
+            groupsDn: ou=groups,dc=example,dc=com
+            groupObjectClass: groupOfNames
+            groupNameLdapAttr: cn
+            retrieveStrategy: member
+            membershipAttrType: DN
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
+      required:
+        - name
+        - mapperType
+    UpdateFederationMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: department
+        mapperType:
+          type: string
+          enum:
+            - user-attribute-ldap-mapper
+            - group-ldap-mapper
+          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
+        ldapAttribute:
+          type: string
+          example: departmentNumber
+          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
+        userAttribute:
+          type: string
+          example: department
+          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
+        config:
+          type: object
+          example:
+            groupsDn: ou=groups,dc=example,dc=com
+            groupObjectClass: groupOfNames
+            groupNameLdapAttr: cn
+            retrieveStrategy: member
+            membershipAttrType: DN
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
     CreateThemeDto:
       type: object
       properties:
@@ -19760,7 +19704,7 @@ components:
           description: Minimum score threshold for reCAPTCHA v3 (0-1)
         captchaOnLogin:
           type: boolean
-          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.'
+          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off.'
         captchaLoginAfterFailures:
           type: number
           default: 3
@@ -19828,7 +19772,7 @@ components:
           default:
             - authorization_code
             - refresh_token
-          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).'
+          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never token exchange).'
           items:
             type: string
             enum:
@@ -20252,7 +20196,7 @@ components:
           description: Minimum score threshold for reCAPTCHA v3 (0-1)
         captchaOnLogin:
           type: boolean
-          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.'
+          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off.'
         captchaLoginAfterFailures:
           type: number
           default: 3
@@ -20320,7 +20264,7 @@ components:
           default:
             - authorization_code
             - refresh_token
-          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).'
+          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never token exchange).'
           items:
             type: string
             enum:

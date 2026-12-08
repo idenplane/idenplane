@@ -1,4 +1,4 @@
-import { formEncode } from './shared-scenarios.js';
+import { formEncode, requestUserToken } from './shared-scenarios.js';
 import http from 'k6/http';
 import { check, group, sleep } from 'k6';
 import { Rate, Trend, Counter, Gauge } from 'k6/metrics';
@@ -294,13 +294,12 @@ export default function () {
     }
   });
 
-  // ─── Group 4: Password Grant (Login Flow) ──────────────────────────────────
+  // ─── Group 4: Login Flow (hosted login page, authorization code + PKCE) ────
 
   group('Login Flow', () => {
     const loginStart = Date.now();
 
-    const loginParams = formEncode({
-      grant_type: 'password',
+    const loginData = requestUserToken(oauthUrls.token, String(__VU), {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -308,21 +307,20 @@ export default function () {
       scope: 'openid',
     });
 
-    const loginRes = http.post(oauthUrls.token, loginParams.toString(), {
-      headers: getFormHeaders(),
-      tags: { operation: 'password_grant' },
-    });
-
     authFlowDuration.add(Date.now() - loginStart);
     apiResponseTime.add(Date.now() - loginStart, { endpoint: 'login' });
 
-    if (checkResponse(loginRes, 'login')) {
-      const loginData = JSON.parse(loginRes.body);
+    requestCounter.add(1, { context: 'login' });
+    errorRate.add(!loginData, { context: 'login' });
+    if (loginData) {
+      successCounter.add(1, { context: 'login' });
       check(loginData, {
         'has access_token': () => loginData.access_token !== undefined,
         'has refresh_token': () => loginData.refresh_token !== undefined,
         'has id_token': () => loginData.id_token !== undefined,
       });
+    } else {
+      failedCounter.add(1, { context: 'login' });
     }
   });
 
