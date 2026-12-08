@@ -10,7 +10,7 @@ const idenplaneColors = {
 
 const config: Config = {
   title: 'Idenplane',
-  tagline: 'Open-source authentication made simple',
+  tagline: 'Open-Source Identity & Access Management',
   favicon: 'img/icon.svg',
 
   // Published by .github/workflows/docs-pages.yml (GitHub Pages) from main,
@@ -47,6 +47,7 @@ const config: Config = {
           routeBasePath: '/',
         },
         blog: false,
+        sitemap: {},
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -87,11 +88,6 @@ const config: Config = {
         {
           href: 'https://github.com/idenplane/idenplane',
           label: 'GitHub',
-          position: 'right',
-        },
-        {
-          href: 'https://discord.gg/idenplane',
-          label: 'Discord',
           position: 'right',
         },
       ],
@@ -157,10 +153,6 @@ const config: Config = {
             {
               label: 'GitHub',
               href: 'https://github.com/idenplane/idenplane',
-            },
-            {
-              label: 'Discord',
-              href: 'https://discord.gg/idenplane',
             },
             {
               label: 'Twitter',

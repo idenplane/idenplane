@@ -1,0 +1,67 @@
+---
+id: express-sdk
+title: Express.js Integration
+description: Protect Express.js routes with the Idenplane JavaScript SDK
+---
+
+# Express.js Integration
+
+Use the Express middleware from `idenplane-sdk` to validate Bearer access tokens and make the verified user claims available to route handlers.
+
+## Installation
+
+```bash
+npm install idenplane-sdk jose express
+npm install -D @types/express @types/node
+```
+
+## Protecting API Routes
+
+Configure the middleware with your Idenplane server's base URL, realm name, and audience. Set `audience` to the client ID of the app that calls your API, or an array of client IDs if you accept tokens from multiple apps.
+
+```typescript
+import express from 'express';
+import { createIdenplaneMiddleware, getRolesFromToken } from 'idenplane-sdk/server';
+import type { IdenplaneRequest, IdenplaneServerConfig } from 'idenplane-sdk/server';
+
+const app = express();
+
+const config: IdenplaneServerConfig = {
+  issuerUrl: process.env.IDENPLANE_URL!,
+  realm: process.env.IDENPLANE_REALM!,
+  audience: process.env.IDENPLANE_CLIENT_ID!,
+};
+
+const requireAuth = createIdenplaneMiddleware(config);
+
+app.get('/health', (_req, res) => res.json({ ok: true }));
+
+app.get('/me', requireAuth, (req: IdenplaneRequest, res) => {
+  const user = req.user!;
+  res.json({
+    id: user.sub,
+    email: user.email,
+    name: user.name,
+    roles: getRolesFromToken(user),
+  });
+});
+```
+
+Call `/me` with an `Authorization: Bearer <access_token>` header. The middleware verifies the token against the realm's JWKS and checks its issuer, expiry, audience, and token type. It responds with `401` when the token is missing or invalid. The `/health` route stays public.
+
+## Role-Based Access
+
+Create middleware with `requiredRoles` for routes that need more than a valid token. The token must contain all the listed realm roles, or the middleware responds with `403`.
+
+```typescript
+const requireAdmin = createIdenplaneMiddleware({
+  ...config,
+  requiredRoles: ['admin'],
+});
+
+app.get('/admin', requireAdmin, (_req, res) => {
+  res.json({ ok: true });
+});
+```
+
+See the [JavaScript SDK guide](./javascript.mdx#verifying-tokens-on-your-server) for more on server-side verification.

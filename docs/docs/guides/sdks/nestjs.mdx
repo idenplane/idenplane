@@ -1,0 +1,91 @@
+---
+id: nestjs-sdk
+title: NestJS Integration
+description: Protect NestJS controller routes with the Idenplane JavaScript SDK
+---
+
+# NestJS Integration
+
+Use the NestJS guard from `idenplane-sdk` to validate Bearer access tokens on controller routes. The guard attaches the verified token payload to the request as `user`.
+
+## Installation
+
+In your NestJS application, install the SDK and its server-side token verification dependency.
+
+```bash
+npm install idenplane-sdk jose
+```
+
+## Idenplane Guard
+
+Configure the guard with your Idenplane server's base URL, realm name, and audience. Set `audience` to the client ID of the app that calls your API, or an array of client IDs if you accept tokens from multiple apps.
+
+```typescript title="src/auth/idenplane.guard.ts"
+import { createIdenplaneGuard } from 'idenplane-sdk/server';
+import type { IdenplaneServerConfig } from 'idenplane-sdk/server';
+
+const config: IdenplaneServerConfig = {
+  issuerUrl: process.env.IDENPLANE_URL!,
+  realm: process.env.IDENPLANE_REALM!,
+  audience: process.env.IDENPLANE_CLIENT_ID!,
+};
+
+export const IdenplaneGuard = createIdenplaneGuard(config);
+export const IdenplaneAdminGuard = createIdenplaneGuard({
+  ...config,
+  requiredRoles: ['admin'],
+});
+```
+
+The guard verifies the token against the realm's JWKS and checks its issuer, expiry, audience, and token type. Missing or invalid tokens result in `401`.
+
+## CurrentUser Decorator
+
+Use a parameter decorator to read the verified payload from the request in a guarded method.
+
+```typescript title="src/auth/current-user.decorator.ts"
+import { createParamDecorator } from '@nestjs/common';
+import type { ExecutionContext } from '@nestjs/common';
+import type { IdenplaneRequest } from 'idenplane-sdk/server';
+
+export const CurrentUser = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<IdenplaneRequest>().user,
+);
+```
+
+## Protecting Controller Routes
+
+Apply `@UseGuards` to a controller or method. The admin guard also checks that the token contains all the realm roles in `requiredRoles` and returns `403` if any are missing.
+
+```typescript title="src/users.controller.ts"
+import { Controller, Get, UseGuards } from '@nestjs/common';
+import { getRolesFromToken } from 'idenplane-sdk/server';
+import type { IdenplaneTokenPayload } from 'idenplane-sdk/server';
+import { CurrentUser } from './auth/current-user.decorator';
+import { IdenplaneAdminGuard, IdenplaneGuard } from './auth/idenplane.guard';
+
+@Controller('users')
+export class UsersController {
+  @Get('profile')
+  @UseGuards(IdenplaneGuard)
+  getProfile(@CurrentUser() user: IdenplaneTokenPayload) {
+    return {
+      id: user.sub,
+      email: user.email,
+      name: user.name,
+      roles: getRolesFromToken(user),
+    };
+  }
+
+  @Get('admin')
+  @UseGuards(IdenplaneAdminGuard)
+  getAdmin() {
+    return { ok: true };
+  }
+}
+```
+
+Register `UsersController` in your module's `controllers` array and send an `Authorization: Bearer <access_token>` header when calling either route.
+
+See the [JavaScript SDK guide](./javascript.mdx#verifying-tokens-on-your-server) for more on server-side verification.
