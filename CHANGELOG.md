@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-08
+
+The first stable release. From 1.0.0 the server follows Semantic Versioning: only a major release removes a feature or breaks the versioned admin API, the protocol endpoints or the configuration (see [Versioning and Support](docs/docs/project/versioning-and-support.md)). The admin API is versioned: every admin route also answers at `/api/v1/admin/...`, and `/admin/...` stays as the Keycloak-compatible path. Two features deprecated in 0.32.0 are removed: the OAuth 2.0 password grant (with its `mfa_otp` continuation) and the admin API's old paging names. The Go and Python SDKs list users again. No database migration: read _Before you upgrade_, and if you come from an older 0.x release, read every release's notes up to this one.
+
 ### Added
 
 - **The admin API is versioned: `/api/v1/admin/...`.** Every admin route under `/admin/...` now also answers at `/api/v1/admin/...`, the admin API's stable path from 1.0: within `/api/v1` it only changes in ways that keep clients working (new endpoints, optional parameters and response fields), and breaking changes follow the deprecation policy instead. It is the same API, not a copy: a request to `/api/v1/admin/x` is handled as `/admin/x`, with the same authentication, permissions, body limits, rate limits and responses, and the admin event trail records it under `/admin/x`. `/admin/...` keeps working unchanged and is not deprecated; it is the Keycloak-compatible path the admin console, the CLI, the MCP server and the SDKs use. Only the admin API is versioned: the OAuth, OpenID Connect and SAML endpoints, the well-known documents, SCIM, the account API, the hosted pages, health checks and `/metrics`, and the setup wizard and pending-registration endpoints keep their paths, and none of them answers under `/api/v1`. Swagger UI, `/api-json` and `openapi.yaml` list the admin endpoints at their `/api/v1` paths (once, not twice); a client generated from the document calls `/api/v1`. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-versioned-admin-api-apiv1).
@@ -24,6 +28,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Before you upgrade
 
+- **No database migration.** 1.0.0 adds no migration; the schema is the one 0.32.0 left.
 - **Move every client off the password grant first.** From 1.0 a `grant_type=password` request gets `400 unsupported_grant_type`, whatever the client. Sign users in with the authorization code grant and PKCE (the hosted login page, which also handles their second factor), use the device authorization grant for CLIs and devices without a convenient browser, and client credentials for a service acting for itself. No database migration is needed: a client stored with `password` (or the mfa-otp grant type) in its grant types keeps the row as it is, but the value grants nothing, the admin API leaves it out of what it returns, and the next save of the client drops it from the row. A script that sends the client's grant types back with `password` in them gets `400`.
 - **Clients must page with `first` and `max`.** A request that still sends `page`, `limit`, `offset`, `skip` or `take` to a paged admin list gets a `400`. Replace `page`/`limit` with `first` = (`page` - 1) × `limit` and `max` = `limit`, `offset` with `first`, `skip`/`take` with `first`/`max`, and `limit` alone with `max`. Scripts that call `idenplane user list --skip` or `--limit` must use `--first` and `--max`. Go and Python SDK code that set the `enabled` filter of the users list no longer compiles or runs; drop it (the server always refused it). The admin console, the CLI, the MCP server and the Go and Python SDKs of this release send `first`/`max`.
 
@@ -1879,7 +1884,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.32.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/idenplane/idenplane/releases/tag/v1.0.0
 [0.32.0]: https://github.com/idenplane/idenplane/releases/tag/v0.32.0
 [0.31.0]: https://github.com/idenplane/idenplane/releases/tag/v0.31.0
 [0.30.0]: https://github.com/idenplane/idenplane/releases/tag/v0.30.0
