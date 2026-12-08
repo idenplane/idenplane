@@ -9,6 +9,7 @@ import { registerHandlebarsHelpers } from '../src/theme/handlebars-helpers.js';
 import { VerificationService } from '../src/verification/verification.service.js';
 import { CryptoService } from '../src/crypto/crypto.service.js';
 import { EmailService } from '../src/email/email.service.js';
+import { userTokens } from './helpers/user-tokens';
 
 describe('Safe theme pages and realm-bound action links (e2e)', () => {
   let ctx: TestContext, owner: SeededRealm, foreign: SeededRealm;
@@ -87,9 +88,8 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     expect(submitted.status).toBe(302);
     expect(send).toHaveBeenCalled();
     const html = send.mock.calls.at(-1)![3] as string;
-    const escapedLink = /href="([^"]*reset-password\?token(?:=|&#x3D;)[^"]+)"/.exec(
-      html,
-    )?.[1];
+    const escapedLink =
+      /href="([^"]*reset-password\?token(?:=|&#x3D;)[^"]+)"/.exec(html)?.[1];
     expect(escapedLink).toBeTruthy();
     // Decode the attribute once; `&amp;` goes last so it cannot form new entities.
     const link = new URL(
@@ -100,17 +100,12 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     expect(form.text).toContain('name="confirmPassword"');
     const password = 'NewThemePassword123!';
     // A session opened with the old password, e.g. by whoever knew it.
-    const before = await request(ctx.app.getHttpServer())
-      .post(`/realms/${owner.name}/protocol/openid-connect/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
+    const before = {
+      body: await userTokens(ctx.app, {
+        realm: owner.name,
         username: owner.user.username,
-        password: 'TestPassword123!',
-      })
-      .expect(200);
+      }),
+    };
     expect(
       await ctx.prisma.session.count({ where: { userId: owner.user.id } }),
     ).toBeGreaterThan(0);

@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { withoutRemovedGrantTypes } from '../clients/grant-types.js';
 import { Prisma, type Client, type Realm } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { createLocalJWKSet, type JSONWebKeySet } from 'jose';
@@ -545,7 +546,7 @@ export class ClientRegistrationService {
       ...(client.postLogoutRedirectUris.length > 0
         ? { post_logout_redirect_uris: client.postLogoutRedirectUris }
         : {}),
-      grant_types: client.grantTypes,
+      grant_types: withoutRemovedGrantTypes(client.grantTypes),
       response_types: metadata.response_types ?? (usesCode ? ['code'] : []),
       token_endpoint_auth_method:
         client.tokenEndpointAuthMethod ??

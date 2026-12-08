@@ -4,13 +4,11 @@
  *
  * - `DPoP-Nonce`, `WWW-Authenticate`: DPoP (RFC 9449), the server's nonce
  *   and the DPoP challenge of a refusal.
- * - `Deprecation`, `Link`: a deprecated feature, such as the token
- *   endpoint's password grant, says when it was deprecated (RFC 9745) and
- *   links to the docs that explain it (`rel="deprecation"`).
+ *
+ * `Deprecation` and `Link` were exposed for the password grant's RFC 9745
+ * deprecation headers until 1.0 removed the grant.
  */
 export const CORS_EXPOSED_HEADERS: readonly string[] = [
   'DPoP-Nonce',
   'WWW-Authenticate',
-  'Deprecation',
-  'Link',
 ];

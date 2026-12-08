@@ -183,58 +183,80 @@ class TestGet:
 
 
 class TestList:
+    @staticmethod
+    def _page(users: list[dict[str, object]], total: int) -> dict[str, object]:
+        """The admin API's users list body."""
+        return {"users": users, "total": total}
+
     @responses.activate
     def test_returns_total_and_users(self) -> None:
         responses.add(
             responses.GET,
             USERS_URL,
-            json=[
-                {"id": "u-1", "username": "a"},
-                {"id": "u-2", "username": "b"},
-            ],
+            json=self._page(
+                [
+                    {"id": "u-1", "username": "a"},
+                    {"id": "u-2", "username": "b"},
+                ],
+                37,
+            ),
             status=200,
         )
 
         with _client() as client:
             result = client.users.list()
 
-        assert result["total"] == 2
+        # total is the server's count across all pages, not len(users).
+        assert result["total"] == 37
         assert len(result["users"]) == 2
         assert result["users"][0]["id"] == "u-1"
 
     @responses.activate
     def test_empty_list(self) -> None:
-        responses.add(responses.GET, USERS_URL, json=[], status=200)
+        responses.add(responses.GET, USERS_URL, json=self._page([], 0), status=200)
         with _client() as client:
             result = client.users.list()
         assert result["total"] == 0
         assert result["users"] == []
 
     @responses.activate
-    def test_sends_pagination_params(self) -> None:
+    def test_sends_pagination_as_first_max(self) -> None:
+        """page/limit go out as first/max: the server refuses page/limit."""
         responses.add(
             responses.GET,
             USERS_URL,
-            json=[],
+            json=self._page([], 0),
             status=200,
-            match=[matchers.query_param_matcher({"page": "3", "limit": "25"})],
+            match=[matchers.query_param_matcher({"first": "50", "max": "25"})],
         )
         with _client() as client:
             client.users.list(ListUsersOptions(page=3, limit=25))
         assert len(responses.calls) == 1
 
     @responses.activate
-    def test_default_pagination_is_page_one_limit_twenty(self) -> None:
-        """Defaults must match backend ListUsersQueryDto (page=1, limit=20)."""
+    def test_default_pagination_is_the_first_twenty(self) -> None:
         responses.add(
             responses.GET,
             USERS_URL,
-            json=[],
+            json=self._page([], 0),
             status=200,
-            match=[matchers.query_param_matcher({"page": "1", "limit": "20"})],
+            match=[matchers.query_param_matcher({"first": "0", "max": "20"})],
         )
         with _client() as client:
             client.users.list(ListUsersOptions())
+        assert len(responses.calls) == 1
+
+    @responses.activate
+    def test_out_of_range_page_and_limit_fall_back_to_defaults(self) -> None:
+        responses.add(
+            responses.GET,
+            USERS_URL,
+            json=self._page([], 0),
+            status=200,
+            match=[matchers.query_param_matcher({"first": "0", "max": "20"})],
+        )
+        with _client() as client:
+            client.users.list(ListUsersOptions(page=0, limit=0))
         assert len(responses.calls) == 1
 
     @responses.activate
@@ -242,19 +264,18 @@ class TestList:
         responses.add(
             responses.GET,
             USERS_URL,
-            json=[],
+            json=self._page([], 0),
             status=200,
             match=[
                 matchers.query_param_matcher(
                     {
-                        "page": "1",
-                        "limit": "20",
+                        "first": "0",
+                        "max": "20",
                         "username": "alice",
                         "email": "a@e.com",
                         "firstName": "Alice",
                         "lastName": "Smith",
                         "search": "ali",
-                        "enabled": "true",
                     }
                 )
             ],
@@ -267,21 +288,13 @@ class TestList:
                     first_name="Alice",
                     last_name="Smith",
                     search="ali",
-                    enabled=True,
                 )
             )
 
-    @responses.activate
-    def test_enabled_false_serialized(self) -> None:
-        responses.add(
-            responses.GET,
-            USERS_URL,
-            json=[],
-            status=200,
-            match=[matchers.query_param_matcher({"page": "1", "limit": "20", "enabled": "false"})],
-        )
-        with _client() as client:
-            client.users.list(ListUsersOptions(enabled=False))
+    def test_has_no_enabled_filter(self) -> None:
+        """The users list has no enabled filter (the server refused it)."""
+        with pytest.raises(TypeError):
+            ListUsersOptions(enabled=True)  # type: ignore[call-arg]
 
     @responses.activate
     def test_iso_timestamps_round_trip(self) -> None:
@@ -293,19 +306,22 @@ class TestList:
         responses.add(
             responses.GET,
             USERS_URL,
-            json=[
-                {
-                    "id": "u-1",
-                    "username": "alice",
-                    "email": "a@example.com",
-                    "firstName": "Alice",
-                    "lastName": "A",
-                    "enabled": True,
-                    "emailVerified": True,
-                    "createdAt": "2026-05-22T08:30:00.000Z",
-                    "updatedAt": "2026-05-22T09:00:00.000Z",
-                }
-            ],
+            json=self._page(
+                [
+                    {
+                        "id": "u-1",
+                        "username": "alice",
+                        "email": "a@example.com",
+                        "firstName": "Alice",
+                        "lastName": "A",
+                        "enabled": True,
+                        "emailVerified": True,
+                        "createdAt": "2026-05-22T08:30:00.000Z",
+                        "updatedAt": "2026-05-22T09:00:00.000Z",
+                    }
+                ],
+                1,
+            ),
             status=200,
         )
         with _client() as client:
@@ -319,10 +335,14 @@ class TestList:
         assert "createdTimestamp" not in user
         assert "updatedTimestamp" not in user
 
+    @pytest.mark.parametrize(
+        "body",
+        [[{"id": "u-1"}], {"oops": True}, {"users": [], "total": "3"}],
+    )
     @responses.activate
-    def test_non_array_response_raises(self) -> None:
-        responses.add(responses.GET, USERS_URL, json={"oops": True}, status=200)
-        with _client() as client, pytest.raises(IdenplaneError, match="JSON array"):
+    def test_unexpected_shape_raises(self, body: object) -> None:
+        responses.add(responses.GET, USERS_URL, json=body, status=200)
+        with _client() as client, pytest.raises(IdenplaneError, match="users, total"):
             client.users.list()
 
 

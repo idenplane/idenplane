@@ -2,6 +2,7 @@ import type { Params } from 'nestjs-pino';
 import { randomUUID } from 'crypto';
 import { SENSITIVE_BODY_FIELDS } from '../security/sensitive-body-fields.js';
 import { redactUrl } from './redact-url.js';
+import { unversionedAdminUrl } from '../http/admin-api-v1.js';
 
 /**
  * Which requests get an access-log line (LOG_ACCESS):
@@ -79,7 +80,7 @@ export function createLoggerConfig(): Params {
               ignore: (req: Request & { url?: string }) =>
                 req.url?.startsWith('/health') ||
                 req.url?.startsWith('/metrics') ||
-                req.url?.startsWith('/admin/metrics'),
+                unversionedAdminUrl(req.url ?? '').startsWith('/admin/metrics'),
             },
       // One line per request costs measurable throughput on the hottest
       // endpoints, so by default only failed requests are logged.

@@ -13,8 +13,7 @@ import { SmsService } from '../src/sms/sms.service.js';
 /**
  * SMS as a second factor through the real pages and APIs: a realm that
  * requires MFA lets a new user enrol a phone instead of an authenticator app,
- * later sign-ins accept a texted code, and step-up and the token API accept
- * one too. Codes only work for the sign-in they were sent for.
+ * later sign-ins accept a texted code, and step-up accepts one too. Codes only work for the sign-in they were sent for.
  */
 describe('SMS MFA screens (e2e)', () => {
   let app: INestApplication<App>;
@@ -294,61 +293,6 @@ describe('SMS MFA screens (e2e)', () => {
       status: 'success',
       amr: ['pwd', 'sms'],
     });
-  });
-
-  it('completes the token API challenge with a texted code', async () => {
-    const tokenUrl = `/realms/${REALM}/protocol/openid-connect/token`;
-    const challenge = await request(app.getHttpServer())
-      .post(tokenUrl)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      });
-    expect(challenge.status).toBe(401);
-    expect(challenge.body).toMatchObject({
-      error: 'mfa_required',
-      mfa_methods: ['sms', 'recovery'],
-    });
-    const mfaToken = challenge.body.mfa_token as string;
-
-    // Without client authentication no code is sent.
-    const anonymous = await request(app.getHttpServer())
-      .post(`/realms/${REALM}/protocol/openid-connect/mfa/sms`)
-      .type('form')
-      .send({ client_id: 'test-client', mfa_token: mfaToken });
-    expect(anonymous.status).toBeGreaterThanOrEqual(400);
-
-    const before = sent.length;
-    const sendRes = await request(app.getHttpServer())
-      .post(`/realms/${REALM}/protocol/openid-connect/mfa/sms`)
-      .type('form')
-      .send({
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        mfa_token: mfaToken,
-      });
-    expect(sendRes.status).toBe(200);
-    expect(sendRes.body.masked_phone).toBe('+20••••••5678');
-    expect(sent.length).toBe(before + 1);
-
-    const tokens = await request(app.getHttpServer())
-      .post(tokenUrl)
-      .type('form')
-      .send({
-        grant_type: 'mfa_otp',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        mfa_token: mfaToken,
-        mfa_method: 'sms',
-        otp: lastCode(),
-      });
-    expect(tokens.status).toBe(200);
-    expect(tokens.body).toHaveProperty('access_token');
   });
 
   it('refuses to switch SMS MFA on without a provider', async () => {

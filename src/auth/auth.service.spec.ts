@@ -96,12 +96,7 @@ const dbClient = {
   clientSecret: '$argon2id$hashed-secret',
   clientType: 'CONFIDENTIAL',
   enabled: true,
-  grantTypes: [
-    'password',
-    'client_credentials',
-    'refresh_token',
-    'authorization_code',
-  ],
+  grantTypes: ['client_credentials', 'refresh_token', 'authorization_code'],
   redirectUris: ['https://app.example.com/callback'],
   webOrigins: [],
   createdAt: new Date(),
@@ -176,7 +171,6 @@ describe('AuthService', () => {
     resetTotpFailures: jest.Mock;
   };
   let mfaService: Record<string, jest.Mock>;
-  let userFederationService: { authenticateViaFederation: jest.Mock };
   let backchannel: { notifySessionsEnded: jest.Mock };
   let usage: { record: jest.Mock };
   let networkContext: { captureNetworkContext: jest.Mock };
@@ -209,10 +203,6 @@ describe('AuthService', () => {
       recordTotpFailure: jest.fn().mockResolvedValue(undefined),
       resetTotpFailures: jest.fn().mockResolvedValue(undefined),
     };
-    const passwordPolicyService = {
-      isExpired: jest.fn().mockReturnValue(false),
-      validate: jest.fn().mockReturnValue({ valid: true, errors: [] }),
-    };
     mfaService = {
       isMfaEnabled: jest.fn().mockResolvedValue(false),
       isMfaRequired: jest.fn().mockReturnValue(false),
@@ -240,12 +230,6 @@ describe('AuthService', () => {
       getOidcClaimsForUser: jest.fn().mockResolvedValue({}),
     };
 
-    userFederationService = {
-      authenticateViaFederation: jest
-        .fn()
-        .mockResolvedValue({ authenticated: false }),
-    };
-
     backchannel = { notifySessionsEnded: jest.fn() };
     usage = { record: jest.fn().mockResolvedValue(undefined) };
     // Continuous verification's enrollment is the real one; its writes go
@@ -267,16 +251,14 @@ describe('AuthService', () => {
       jwkService as any,
       scopesService as any,
       bruteForceService as any,
-      passwordPolicyService as any,
       mfaService as any,
       protocolMapperExecutor as any,
       eventsService as any,
       metricsService as any,
       customAttributesService as any,
-      userFederationService as any,
       // Client authentication is the real ClientAuthenticator. Client secrets
       // go through ClientSecretService, which has its own spec; here it defers
-      // to the same crypto mock the user password uses.
+      // to the crypto mock.
       new ClientAuthenticator(
         lookups,
         {
@@ -289,18 +271,8 @@ describe('AuthService', () => {
         { enabled: false },
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
-      // PasswordVerificationService has its own spec; the user password
-      // check defers to the same crypto mock.
-      {
-        verifyUserPassword: (
-          user: { passwordHash: string },
-          password: string,
-        ) => crypto.verifyPassword(user.passwordHash, password),
-        equalizeTiming: async () => {},
-      } as any,
       usage as any,
       serviceAccounts as any,
-      undefined,
       undefined,
       undefined,
       backchannel as any,
@@ -348,6 +320,62 @@ describe('AuthService', () => {
     setupRefreshTokenCreate();
   }
 
+  /** An authorization code as the authorization endpoint stored it. */
+  const issuedCode = (overrides: Record<string, unknown> = {}) => ({
+    id: 'authcode-1',
+    code: 'valid-auth-code',
+    clientId: dbClient.id,
+    userId: dbUser.id,
+    redirectUri: 'https://app.example.com/callback',
+    scope: null as string | null,
+    nonce: null as string | null,
+    codeChallenge: null as string | null,
+    codeChallengeMethod: null as string | null,
+    acrValues: null as string | null,
+    satisfiedAcr: null as string | null,
+    amr: ['pwd'],
+    resource: [] as string[],
+    used: true,
+    expiresAt: new Date(Date.now() + 60_000),
+    createdAt: new Date(),
+    ...overrides,
+  });
+
+  /**
+   * A user's tokens through the authorization code grant, which stands in
+   * here for every grant that signs a user in (the password grant did
+   * before 1.0 removed it). `scope` and `resource` are the authorization
+   * request's, stored with the code; `body` adds token request parameters.
+   */
+  function codeGrant(
+    opts: {
+      scope?: string;
+      resource?: string[];
+      body?: Record<string, string>;
+      realm?: Realm;
+      ip?: string;
+      userAgent?: string;
+    } = {},
+  ) {
+    prisma.authorizationCode.update.mockResolvedValue(
+      issuedCode({ scope: opts.scope ?? null, resource: opts.resource ?? [] }),
+    );
+    prisma.user.findUnique.mockResolvedValue(dbUser);
+    return service.handleTokenRequest(
+      opts.realm ?? realm,
+      {
+        grant_type: 'authorization_code',
+        code: 'valid-auth-code',
+        client_id: 'my-client',
+        client_secret: 'correct-secret',
+        redirect_uri: 'https://app.example.com/callback',
+        ...opts.body,
+      },
+      opts.ip,
+      opts.userAgent,
+    );
+  }
+
   // -----------------------------------------------------------------------
   // Unsupported grant type
   // -----------------------------------------------------------------------
@@ -374,30 +402,22 @@ describe('AuthService', () => {
   // validateClient
   // -----------------------------------------------------------------------
 
-  describe('validateClient (via password grant)', () => {
+  describe('validateClient (via the client_credentials grant)', () => {
+    const cc = (body: Record<string, string>) =>
+      service.handleTokenRequest(realm, {
+        grant_type: 'client_credentials',
+        ...body,
+      });
+
     it('should throw invalid_client when client_id is missing', async () => {
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: '',
-          username: 'testuser',
-          password: 'pass',
-        }),
-        'invalid_client',
-        401,
-      );
+      await expectOAuthError(cc({ client_id: '' }), 'invalid_client', 401);
     });
 
     it('should throw invalid_client when client does not exist', async () => {
       prisma.client.findUnique.mockResolvedValue(null);
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'nonexistent',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'nonexistent', client_secret: 'secret' }),
         'invalid_client',
         401,
       );
@@ -410,13 +430,7 @@ describe('AuthService', () => {
       });
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'my-client', client_secret: 'secret' }),
         'invalid_client',
         401,
       );
@@ -427,13 +441,7 @@ describe('AuthService', () => {
       crypto.verifyPassword.mockResolvedValue(false);
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'wrong-secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'my-client', client_secret: 'wrong-secret' }),
         'invalid_client',
         401,
       );
@@ -446,13 +454,7 @@ describe('AuthService', () => {
       });
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'some-secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'my-client', client_secret: 'some-secret' }),
         'invalid_client',
         401,
       );
@@ -462,12 +464,7 @@ describe('AuthService', () => {
       prisma.client.findUnique.mockResolvedValue(dbClient);
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'my-client' }),
         'invalid_client',
         401,
       );
@@ -476,18 +473,12 @@ describe('AuthService', () => {
     it('should throw unauthorized_client when grant type is not allowed for the client', async () => {
       prisma.client.findUnique.mockResolvedValue({
         ...dbClient,
-        grantTypes: ['client_credentials'],
+        grantTypes: ['authorization_code'],
       });
       crypto.verifyPassword.mockResolvedValue(true);
 
       await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
+        cc({ client_id: 'my-client', client_secret: 'secret' }),
         'unauthorized_client',
         400,
       );
@@ -495,221 +486,172 @@ describe('AuthService', () => {
 
     it('should succeed for a valid confidential client', async () => {
       setupForTokenIssuance();
-      prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      const result = await service.handleTokenRequest(realm, {
-        grant_type: 'password',
+      const result = await cc({
         client_id: 'my-client',
         client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
         scope: 'openid',
       });
 
       expect(result.access_token).toBeDefined();
     });
 
-    it('includes acr in the access token (RFC 9068, finding #12)', async () => {
-      setupForTokenIssuance();
+    it('should not require client_secret for a public client (PKCE instead)', async () => {
+      setupForTokenIssuance(publicClient as any);
+      // The verifier hashes to the stored challenge.
+      crypto.sha256.mockImplementation((value: string) =>
+        value === 'the-verifier' ? 'aabbccdd' : FAKE_REFRESH_TOKEN_HASH,
+      );
+      prisma.authorizationCode.update.mockResolvedValue(
+        issuedCode({
+          clientId: publicClient.id,
+          codeChallenge: Buffer.from('aabbccdd', 'hex').toString('base64url'),
+          codeChallengeMethod: 'S256',
+        }),
+      );
       prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid',
+      const result = await service.handleTokenRequest(realm, {
+        grant_type: 'authorization_code',
+        code: 'valid-auth-code',
+        client_id: 'public-client',
+        redirect_uri: 'https://app.example.com/callback',
+        code_verifier: 'the-verifier',
       });
+
+      expect(result.access_token).toBeDefined();
+      // No client secret was checked.
+      expect(crypto.verifyPassword).not.toHaveBeenCalled();
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // The password grant, removed in 1.0
+  // -----------------------------------------------------------------------
+
+  describe('the password grant and its mfa_otp continuation, removed in 1.0', () => {
+    /** A client stored before 1.0 that still lists them. */
+    const legacyClient = {
+      ...dbClient,
+      grantTypes: [
+        ...dbClient.grantTypes,
+        'password',
+        'urn:ietf:params:oauth:grant-type:mfa-otp',
+      ],
+    };
+
+    /** Nothing about the client or any user was looked at. */
+    const expectNothingLookedUp = () => {
+      expect(prisma.client.findUnique).not.toHaveBeenCalled();
+      expect(prisma.client.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.findUnique).not.toHaveBeenCalled();
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+      expect(crypto.verifyPassword).not.toHaveBeenCalled();
+      expect(bruteForceService.checkIpLocked).not.toHaveBeenCalled();
+      expect(bruteForceService.checkLocked).not.toHaveBeenCalled();
+      expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
+      expect(bruteForceService.recordIpFailure).not.toHaveBeenCalled();
+      expect(mfaService.createMfaChallenge).not.toHaveBeenCalled();
+      expect(prisma.session.create).not.toHaveBeenCalled();
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    };
+
+    beforeEach(() => {
+      setupForTokenIssuance(legacyClient as typeof dbClient);
+      prisma.user.findUnique.mockResolvedValue(dbUser);
+      prisma.client.findUnique.mockClear();
+      crypto.verifyPassword.mockClear();
+    });
+
+    it.each([
+      'password',
+      'mfa_otp',
+      'urn:ietf:params:oauth:grant-type:mfa-otp',
+    ])(
+      'answers grant_type=%s unsupported_grant_type, before any client or user lookup',
+      async (grantType) => {
+        await expectOAuthError(
+          service.handleTokenRequest(
+            realm,
+            {
+              grant_type: grantType,
+              client_id: 'my-client',
+              client_secret: 'correct-secret',
+              username: 'testuser',
+              password: 'pass',
+              mfa_token: 'mfa-token',
+              otp: '123456',
+            },
+            '203.0.113.9',
+          ),
+          'unsupported_grant_type',
+          400,
+        );
+        expectNothingLookedUp();
+      },
+    );
+
+    it.each([
+      ['a public client', { client_id: 'public-client' }],
+      ['no client at all', {}],
+      ['an unknown client', { client_id: 'nobody', client_secret: 'x' }],
+    ])(
+      'answers the same for %s, whatever the credentials',
+      async (_label, client) => {
+        await expectOAuthError(
+          service.handleTokenRequest(realm, {
+            grant_type: 'password',
+            username: 'nobody',
+            password: 'wrong',
+            ...client,
+          }),
+          'unsupported_grant_type',
+          400,
+        );
+        expectNothingLookedUp();
+      },
+    );
+
+    it('answers the same with HTTP Basic client authentication', async () => {
+      const basic = Buffer.from('my-client:correct-secret').toString('base64');
+      await expectOAuthError(
+        service.handleTokenRequest(
+          realm,
+          { grant_type: 'password', username: 'testuser', password: 'pass' },
+          '203.0.113.9',
+          undefined,
+          { authorization: `Basic ${basic}` },
+        ),
+        'unsupported_grant_type',
+        400,
+      );
+      expectNothingLookedUp();
+    });
+
+    it('still lets a legacy client use the grants it keeps', async () => {
+      const result = await codeGrant({ scope: 'openid' });
+      expect(result.access_token).toBe(FAKE_ACCESS_TOKEN);
+    });
+  });
+
+  // -----------------------------------------------------------------------
+  // A user's sign-in (authorization_code standing in for every user grant)
+  // -----------------------------------------------------------------------
+
+  describe('a user sign-in', () => {
+    it('includes acr in the access token (RFC 9068, finding #12)', async () => {
+      setupForTokenIssuance();
+
+      await codeGrant({ scope: 'openid' });
 
       // signJwt is called for the access token first, then the id_token.
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       expect(accessTokenPayload).toHaveProperty('acr');
     });
 
-    it('should not require client_secret for a public client', async () => {
-      setupForTokenIssuance(publicClient as any);
-      prisma.user.findUnique.mockResolvedValue(dbUser);
-
-      const result = await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'public-client',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid',
-      });
-
-      expect(result.access_token).toBeDefined();
-      // verifyPassword called once for user password only, not for client
-      expect(crypto.verifyPassword).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  // -----------------------------------------------------------------------
-  // password grant
-  // -----------------------------------------------------------------------
-
-  describe('password grant', () => {
-    const passwordGrant = (password: string) =>
-      service.handleTokenRequest(
-        realm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password,
-        },
-        '127.0.0.1',
-      );
-
-    describe('by e-mail address', () => {
-      it('finds an LDAP-backed account by its address and binds with its username', async () => {
-        const ldapUser = {
-          ...dbUser,
-          username: 'ldap.alice',
-          email: 'alice@example.com',
-          passwordHash: null,
-          federationLink: 'ldap-demo',
-        };
-        setupValidClient();
-        prisma.user.findUnique.mockResolvedValue(null);
-        prisma.user.findMany.mockResolvedValue([ldapUser]);
-        bruteForceService.checkLocked.mockReturnValue({ locked: false });
-        userFederationService.authenticateViaFederation.mockResolvedValue({
-          authenticated: false,
-        });
-
-        await service
-          .handleTokenRequest(
-            realm,
-            {
-              grant_type: 'password',
-              client_id: 'my-client',
-              client_secret: 'correct-secret',
-              username: 'Alice@Example.com',
-              password: 'placeholder-pw',
-            },
-            '127.0.0.1',
-          )
-          .catch(() => undefined);
-
-        expect(
-          userFederationService.authenticateViaFederation,
-        ).toHaveBeenCalledWith(realm.id, 'ldap.alice', 'placeholder-pw');
-      });
-    });
-
-    describe('a locked account', () => {
-      const ldapUser = {
-        ...dbUser,
-        passwordHash: null,
-        federationLink: 'ldap-demo',
-      };
-
-      it('is refused before the LDAP bind, so the answer does not depend on the password', async () => {
-        setupValidClient();
-        prisma.user.findUnique.mockResolvedValue(ldapUser);
-        bruteForceService.checkLocked.mockReturnValue({
-          locked: true,
-          lockedUntil: new Date(Date.now() + 60_000),
-        });
-        userFederationService.authenticateViaFederation.mockResolvedValue({
-          authenticated: true,
-          userId: ldapUser.id,
-        });
-
-        const right = await passwordGrant('placeholder-right').catch((e) => e);
-        userFederationService.authenticateViaFederation.mockResolvedValue({
-          authenticated: false,
-        });
-        const wrong = await passwordGrant('placeholder-wrong').catch((e) => e);
-
-        expect(right).toBeInstanceOf(OAuthTokenError);
-        expect(wrong).toBeInstanceOf(OAuthTokenError);
-        expect(right.error).toBe(wrong.error);
-        expect(right.message).toBe(wrong.message);
-        expect(
-          userFederationService.authenticateViaFederation,
-        ).not.toHaveBeenCalled();
-      });
-
-      it('applies to a user renamed in LDAP, signing in with the new name', async () => {
-        setupValidClient();
-        prisma.user.findUnique.mockResolvedValue(null);
-        prisma.user.findMany.mockResolvedValue([]);
-        type Hooks = {
-          beforePasswordCheck: (u: unknown) => Promise<void> | void;
-          onWrongPassword: (u: unknown) => Promise<unknown>;
-        };
-        const renamed = (authenticated: boolean) =>
-          userFederationService.authenticateViaFederation.mockImplementation(
-            async (_r: string, _u: string, _p: string, hooks: Hooks) => {
-              await hooks.beforePasswordCheck(ldapUser);
-              if (!authenticated) await hooks.onWrongPassword(ldapUser);
-              return { authenticated, userId: ldapUser.id };
-            },
-          );
-
-        bruteForceService.checkLocked.mockReturnValue({ locked: true });
-        renamed(true);
-        await expectOAuthError(
-          passwordGrant('placeholder-right'),
-          'invalid_grant',
-          400,
-        );
-        expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
-
-        bruteForceService.checkLocked.mockReturnValue({ locked: false });
-        renamed(false);
-        await passwordGrant('placeholder-wrong').catch(() => undefined);
-        expect(bruteForceService.recordFailure).toHaveBeenCalledWith(
-          realm,
-          ldapUser.id,
-          expect.anything(),
-        );
-      });
-
-      it('is refused before the local password check', async () => {
-        setupValidClient();
-        prisma.user.findUnique.mockResolvedValue(dbUser);
-        bruteForceService.checkLocked.mockReturnValue({ locked: true });
-        crypto.verifyPassword.mockClear();
-
-        await expectOAuthError(
-          passwordGrant('placeholder-any'),
-          'invalid_grant',
-          400,
-        );
-        // Only the client secret was verified, never the user's password.
-        expect(crypto.verifyPassword).toHaveBeenCalledTimes(1);
-        expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
-      });
-    });
-
-    it('counts a failed LDAP bind as a brute-force failure', async () => {
-      setupValidClient();
-      prisma.user.findUnique.mockResolvedValue({
-        ...dbUser,
-        passwordHash: null,
-        federationLink: 'ldap-demo',
-      });
-
-      await expectOAuthError(
-        passwordGrant('placeholder-wrong'),
-        'invalid_grant',
-        400,
-      );
-      expect(bruteForceService.recordFailure).toHaveBeenCalledWith(
-        realm,
-        dbUser.id,
-        '127.0.0.1',
-      );
-    });
-
     it('signs in even when evicting older sessions at the cap fails', async () => {
       setupForTokenIssuance();
-      prisma.user.findUnique.mockResolvedValue(dbUser);
       prisma.session.findMany.mockResolvedValue([
         { id: 'old-1' },
         { id: 'old-2' },
@@ -718,18 +660,11 @@ describe('AuthService', () => {
         new Error('Transaction failed due to a write conflict or a deadlock'),
       );
 
-      const result = await service.handleTokenRequest(
-        { ...realm, maxSessionsPerUser: 2 } as typeof realm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-        },
-        '127.0.0.1',
-        'jest-agent',
-      );
+      const result = await codeGrant({
+        realm: { ...realm, maxSessionsPerUser: 2 } as typeof realm,
+        ip: '127.0.0.1',
+        userAgent: 'jest-agent',
+      });
 
       expect(result.refresh_token).toBe(FAKE_REFRESH_TOKEN_RAW);
       // One statement: the cascade removes the evicted sessions' tokens.
@@ -807,23 +742,14 @@ describe('AuthService', () => {
       });
     });
 
-    it('should return a valid token response for correct credentials', async () => {
+    it('should return a valid token response', async () => {
       setupForTokenIssuance();
-      prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      const result = await service.handleTokenRequest(
-        realm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-          scope: 'openid',
-        },
-        '127.0.0.1',
-        'jest-agent',
-      );
+      const result = await codeGrant({
+        scope: 'openid',
+        ip: '127.0.0.1',
+        userAgent: 'jest-agent',
+      });
 
       expect(result).toEqual(
         expect.objectContaining({
@@ -871,194 +797,20 @@ describe('AuthService', () => {
       // The user is counted as active this month (instance usage).
       expect(usage.record).toHaveBeenCalledWith(realm.id, dbUser.id);
     });
-
-    it('should throw invalid_request when username is missing', async () => {
-      setupValidClient();
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          password: 'pass',
-        }),
-        'invalid_request',
-        400,
-      );
-    });
-
-    it('should throw invalid_request when password is missing', async () => {
-      setupValidClient();
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-        }),
-        'invalid_request',
-        400,
-      );
-    });
-
-    it('should throw invalid_grant when user does not exist', async () => {
-      setupValidClient();
-      prisma.user.findUnique.mockResolvedValue(null);
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'nonexistent',
-          password: 'pass',
-        }),
-        'invalid_grant',
-        400,
-      );
-    });
-
-    it('should throw invalid_grant when user is disabled', async () => {
-      setupValidClient();
-      prisma.user.findUnique.mockResolvedValue({ ...dbUser, enabled: false });
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
-        'invalid_grant',
-        400,
-      );
-    });
-
-    it('should throw invalid_grant when user has no passwordHash', async () => {
-      setupValidClient();
-      prisma.user.findUnique.mockResolvedValue({
-        ...dbUser,
-        passwordHash: null,
-      });
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-        }),
-        'invalid_grant',
-        400,
-      );
-    });
-
-    it('should throw invalid_grant when password is incorrect', async () => {
-      prisma.client.findUnique.mockResolvedValue(dbClient);
-      prisma.user.findUnique.mockResolvedValue(dbUser);
-      // First call: client secret check (true), second: password check (false)
-      crypto.verifyPassword
-        .mockResolvedValueOnce(true)
-        .mockResolvedValueOnce(false);
-
-      await expectOAuthError(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'wrong-password',
-        }),
-        'invalid_grant',
-        400,
-      );
-      // A failed sign-in does not count as activity.
-      expect(usage.record).not.toHaveBeenCalled();
-    });
-
-    it('refuses a blocked IP with the generic invalid_grant, before the account is looked up', async () => {
-      prisma.client.findUnique.mockResolvedValue(dbClient);
-      prisma.user.findUnique.mockResolvedValue(dbUser);
-      crypto.verifyPassword.mockResolvedValue(true);
-      bruteForceService.checkIpLocked.mockResolvedValue({ locked: true });
-
-      await expectOAuthError(
-        service.handleTokenRequest(
-          realm,
-          {
-            grant_type: 'password',
-            client_id: 'my-client',
-            client_secret: 'correct-secret',
-            username: 'testuser',
-            password: 'correct-password',
-          },
-          '203.0.113.9',
-        ),
-        'invalid_grant',
-        400,
-      );
-      expect(bruteForceService.checkIpLocked).toHaveBeenCalledWith(
-        realm,
-        '203.0.113.9',
-      );
-      expect(prisma.user.findUnique).not.toHaveBeenCalled();
-      expect(bruteForceService.recordFailure).not.toHaveBeenCalled();
-    });
-
-    it('counts an unknown username towards the per-IP lockout', async () => {
-      prisma.client.findUnique.mockResolvedValue(dbClient);
-      prisma.user.findUnique.mockResolvedValue(null);
-      crypto.verifyPassword.mockResolvedValue(true);
-
-      await expectOAuthError(
-        service.handleTokenRequest(
-          realm,
-          {
-            grant_type: 'password',
-            client_id: 'my-client',
-            client_secret: 'correct-secret',
-            username: 'nobody',
-            password: 'whatever',
-          },
-          '203.0.113.9',
-        ),
-        'invalid_grant',
-        400,
-      );
-      expect(bruteForceService.recordIpFailure).toHaveBeenCalledWith(
-        realm,
-        '203.0.113.9',
-      );
-    });
   });
-
-  // -----------------------------------------------------------------------
-  // client_credentials grant
-  // -----------------------------------------------------------------------
 
   // A new session goes under continuous verification where the realm has
   // adaptive authentication on. Every grant that creates a session does it
-  // in issueTokens; the password grant stands for them here.
+  // in issueTokens; the authorization code grant stands for them here.
   describe('continuous verification of a new session', () => {
     const signIn = (signInRealm: Realm) => {
       setupForTokenIssuance();
-      prisma.user.findUnique.mockResolvedValue(dbUser);
-      return service.handleTokenRequest(
-        signInRealm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-          scope: 'openid',
-        },
-        '203.0.113.5',
-        'jest-agent',
-      );
+      return codeGrant({
+        realm: signInRealm,
+        scope: 'openid',
+        ip: '203.0.113.5',
+        userAgent: 'jest-agent',
+      });
     };
     const profileCreate = () =>
       (prisma as any).sessionRiskProfile.create as jest.Mock;
@@ -1567,183 +1319,6 @@ describe('AuthService', () => {
         await expectOAuthError(request(), 'unauthorized_client', 400);
         expect(jwkService.signJwt).not.toHaveBeenCalled();
       });
-    });
-  });
-
-  describe('mfa_otp grant and its email codes', () => {
-    const challenge = {
-      userId: dbUser.id,
-      realmId: realm.id,
-      clientId: 'my-client',
-    };
-    let emailOtp: { send: jest.Mock; canDeliver: jest.Mock };
-
-    const mfaOtp = (extra: Record<string, string>) =>
-      service.handleTokenRequest(
-        realm,
-        {
-          grant_type: 'mfa_otp',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          mfa_token: 'mfa-tok',
-          otp: '123456',
-          ...extra,
-        },
-        '127.0.0.1',
-      );
-
-    beforeEach(() => {
-      emailOtp = {
-        send: jest.fn().mockResolvedValue({
-          maskedEmail: 't••t@example.com',
-          expiresAt: new Date(Date.now() + 300_000),
-        }),
-        canDeliver: jest.fn().mockResolvedValue(true),
-      };
-      (service as any).emailOtp = emailOtp;
-      mfaService.validateMfaChallengeWithAttemptCheck = jest
-        .fn()
-        .mockResolvedValue(challenge);
-      mfaService.getMfaChallenge = jest.fn().mockResolvedValue(challenge);
-      mfaService.consumeMfaChallenge = jest.fn().mockResolvedValue(true);
-      mfaService.isEmailEnabled = jest.fn().mockResolvedValue(true);
-      mfaService.getEnrolledFactors = jest.fn().mockResolvedValue(['email']);
-      prisma.user.findUnique.mockResolvedValue(dbUser);
-    });
-
-    it('lists email codes among the methods of mfa_required', async () => {
-      await expect(
-        (service as any).availableMfaMethods(realm, dbUser.id),
-      ).resolves.toEqual(['email', 'recovery']);
-      emailOtp.canDeliver.mockResolvedValue(false);
-      await expect(
-        (service as any).availableMfaMethods(realm, dbUser.id),
-      ).resolves.toEqual(['recovery']);
-    });
-
-    it('emails a code bound to the challenge, as the sign-in page does', async () => {
-      setupValidClient();
-      const sent = await service.sendMfaEmail(
-        realm,
-        {
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          mfa_token: 'mfa-tok',
-        },
-        '127.0.0.1',
-      );
-      expect(sent).toEqual({
-        masked_email: 't••t@example.com',
-        expires_in: expect.any(Number),
-      });
-      expect(emailOtp.send).toHaveBeenCalledWith({
-        realm,
-        user: dbUser,
-        binding: 'mfa-login:mfa-tok',
-      });
-      // Reading the challenge to send a code spends no attempt.
-      expect(
-        mfaService.validateMfaChallengeWithAttemptCheck,
-      ).not.toHaveBeenCalled();
-    });
-
-    it.each([
-      ['another client', { ...challenge, clientId: 'other' }, 'invalid_grant'],
-      ['an unknown token', null, 'invalid_grant'],
-    ])('refuses to send for %s', async (_label, found, code) => {
-      setupValidClient();
-      mfaService.getMfaChallenge.mockResolvedValue(found);
-      await expectOAuthError(
-        service.sendMfaEmail(realm, {
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          mfa_token: 'mfa-tok',
-        }),
-        code,
-        400,
-      );
-      expect(emailOtp.send).not.toHaveBeenCalled();
-    });
-
-    it('refuses to send to a user without email codes', async () => {
-      setupValidClient();
-      mfaService.isEmailEnabled.mockResolvedValue(false);
-      await expectOAuthError(
-        service.sendMfaEmail(realm, {
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          mfa_token: 'mfa-tok',
-        }),
-        'invalid_request',
-        400,
-      );
-      expect(emailOtp.send).not.toHaveBeenCalled();
-    });
-
-    it('answers slow_down when the sending limits refuse', async () => {
-      setupValidClient();
-      const { EmailOtpError } =
-        await import('../auth-flow/email-otp.service.js');
-      emailOtp.send.mockRejectedValue(
-        new EmailOtpError('cooldown', 'Please wait'),
-      );
-      await expectOAuthError(
-        service.sendMfaEmail(realm, {
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          mfa_token: 'mfa-tok',
-        }),
-        'slow_down',
-        429,
-      );
-    });
-
-    it('checks mfa_method=email as an emailed code bound to the challenge, and clears the failures', async () => {
-      setupForTokenIssuance();
-      mfaService.verifySecondFactor.mockResolvedValue({
-        verified: true,
-        factor: 'email',
-      });
-
-      const tokens = await mfaOtp({ mfa_method: 'email' });
-
-      expect(tokens.access_token).toBeDefined();
-      expect(mfaService.verifySecondFactor).toHaveBeenCalledWith(dbUser.id, {
-        method: 'email',
-        code: '123456',
-        realmId: realm.id,
-        binding: 'mfa-login:mfa-tok',
-      });
-      expect(bruteForceService.resetTotpFailures).toHaveBeenCalledWith(
-        realm.id,
-        dbUser.id,
-      );
-    });
-
-    it('counts a wrong code towards the second-factor lockout', async () => {
-      setupValidClient();
-      await expectOAuthError(
-        mfaOtp({ mfa_method: 'email' }),
-        'invalid_grant',
-        400,
-      );
-      expect(bruteForceService.recordTotpFailure).toHaveBeenCalledWith(
-        realm,
-        dbUser.id,
-        '127.0.0.1',
-      );
-      expect(mfaService.consumeMfaChallenge).not.toHaveBeenCalled();
-    });
-
-    it('checks nothing while the user is locked out of second factors', async () => {
-      setupValidClient();
-      bruteForceService.checkTotpRateLimit.mockResolvedValue({
-        blocked: true,
-        remainingAttempts: 0,
-      });
-      await expectOAuthError(mfaOtp({}), 'invalid_grant', 400);
-      expect(mfaService.verifySecondFactor).not.toHaveBeenCalled();
-      expect(mfaService.consumeMfaChallenge).not.toHaveBeenCalled();
     });
   });
 
@@ -3520,18 +3095,7 @@ describe('AuthService', () => {
         .mockResolvedValueOnce(FAKE_ACCESS_TOKEN)
         .mockResolvedValueOnce(FAKE_ID_TOKEN);
 
-      const result = await service.handleTokenRequest(
-        realm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-          scope: 'openid',
-        },
-        '127.0.0.1',
-      );
+      const result = await codeGrant({ scope: 'openid' });
 
       expect(result.id_token).toBe(FAKE_ID_TOKEN);
       // signJwt should be called twice: access token + id token
@@ -3552,18 +3116,7 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue(dbUser);
       scopesService.hasOpenidScope.mockReturnValue(false);
 
-      const result = await service.handleTokenRequest(
-        realm,
-        {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-          scope: 'profile',
-        },
-        '127.0.0.1',
-      );
+      const result = await codeGrant({ scope: 'profile' });
 
       expect(result.id_token).toBeUndefined();
       // signJwt should be called only once (access token)
@@ -3623,13 +3176,7 @@ describe('AuthService', () => {
       scopesService.parseAndValidate.mockReturnValue([]);
       scopesService.toString.mockReturnValue('openid');
 
-      const result = await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-      });
+      const result = await codeGrant();
 
       expect(result.scope).toBe('openid');
       expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith(['openid']);
@@ -3641,16 +3188,9 @@ describe('AuthService', () => {
       prisma.user.findUnique.mockResolvedValue(dbUser);
       prisma.realmSigningKey.findFirst.mockResolvedValue(null);
 
-      await expect(
-        service.handleTokenRequest(realm, {
-          grant_type: 'password',
-          client_id: 'my-client',
-          client_secret: 'correct-secret',
-          username: 'testuser',
-          password: 'pass',
-          scope: 'openid',
-        }),
-      ).rejects.toThrow('No active signing key found for realm');
+      await expect(codeGrant({ scope: 'openid' })).rejects.toThrow(
+        'No active signing key found for realm',
+      );
     });
 
     it('should include realm_access and resource_access when roles scope grants them', async () => {
@@ -3679,14 +3219,7 @@ describe('AuthService', () => {
         },
       ]);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid roles',
-      });
+      await codeGrant({ scope: 'openid roles' });
 
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       expect(accessTokenPayload.realm_access).toEqual({
@@ -3712,14 +3245,7 @@ describe('AuthService', () => {
         },
       ]);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        // no scope parameter
-      });
+      await codeGrant();
 
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       expect(accessTokenPayload.realm_access).toEqual({
@@ -3744,14 +3270,7 @@ describe('AuthService', () => {
         },
       ]);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid profile',
-      });
+      await codeGrant({ scope: 'openid profile' });
 
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       // scope is provided and realm_access is NOT in allowedClaims, so roles excluded
@@ -3774,14 +3293,7 @@ describe('AuthService', () => {
         new Set(['sub', 'email', 'email_verified']),
       );
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid email',
-      });
+      await codeGrant({ scope: 'openid email' });
 
       expect(scopesService.parseAndValidate).toHaveBeenCalledWith(
         'openid email',
@@ -3812,14 +3324,7 @@ describe('AuthService', () => {
         .mockResolvedValueOnce(FAKE_ACCESS_TOKEN)
         .mockResolvedValueOnce(FAKE_ID_TOKEN);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid profile',
-      });
+      await codeGrant({ scope: 'openid profile' });
 
       // Called once for access token claims, once for id token claims
       expect(scopesService.getClaimsForScopes).toHaveBeenCalledTimes(2);
@@ -3831,14 +3336,7 @@ describe('AuthService', () => {
       scopesService.parseAndValidate.mockReturnValue(['openid', 'profile']);
       scopesService.toString.mockReturnValue('openid profile');
 
-      const result = await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid profile bogus',
-      });
+      const result = await codeGrant({ scope: 'openid profile bogus' });
 
       expect(result.scope).toBe('openid profile');
     });
@@ -3855,14 +3353,7 @@ describe('AuthService', () => {
       setupForTokenIssuance();
       prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid',
-      });
+      await codeGrant({ scope: 'openid' });
 
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       expect(accessTokenPayload.iss).toBe(
@@ -3878,14 +3369,7 @@ describe('AuthService', () => {
       setupForTokenIssuance();
       prisma.user.findUnique.mockResolvedValue(dbUser);
 
-      await service.handleTokenRequest(realm, {
-        grant_type: 'password',
-        client_id: 'my-client',
-        client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'pass',
-        scope: 'openid',
-      });
+      await codeGrant({ scope: 'openid' });
 
       const accessTokenPayload = jwkService.signJwt.mock.calls[0][0];
       expect(accessTokenPayload.iss).toBe(
@@ -3912,16 +3396,26 @@ describe('AuthService', () => {
       createdAt: new Date(),
       updatedAt: new Date(),
     });
-    const passwordRequest = (extra: Record<string, unknown> = {}) =>
-      service.handleTokenRequest(realm, {
-        grant_type: 'password',
+    /** A user's tokens; the resource is the authorization request's too. */
+    const userRequest = (extra: { resource?: string } = {}) =>
+      codeGrant({
+        scope: 'openid',
+        resource: extra.resource ? [extra.resource] : [],
+        body: extra.resource ? { resource: extra.resource } : {},
+      });
+    /** A service account's tokens: the token request's scope is checked. */
+    const serviceAccountRequest = (scope: string) => {
+      setupValidClient({
+        ...dbClient,
+        serviceAccountUserId: dbUser.id,
+      } as typeof dbClient);
+      return service.handleTokenRequest(realm, {
+        grant_type: 'client_credentials',
         client_id: 'my-client',
         client_secret: 'correct-secret',
-        username: 'testuser',
-        password: 'correct-password',
-        scope: 'openid',
-        ...extra,
-      } as Record<string, string>);
+        scope,
+      });
+    };
 
     beforeEach(() => {
       setupForTokenIssuance();
@@ -3931,7 +3425,7 @@ describe('AuthService', () => {
     });
 
     it('issues the same access token as before to a client without resource or audience mapper', async () => {
-      await passwordRequest();
+      await userRequest();
 
       const payload = accessPayload();
       // The client itself, as a string, and the scope as requested.
@@ -3956,7 +3450,7 @@ describe('AuthService', () => {
         }),
       ]);
 
-      await passwordRequest();
+      await userRequest();
 
       expect(accessPayload()['aud']).toEqual(['my-client', 'orders-api', API]);
       expect(accessPayload()['azp']).toBe('my-client');
@@ -3970,7 +3464,7 @@ describe('AuthService', () => {
         },
       ]);
 
-      await passwordRequest();
+      await userRequest();
 
       expect(accessPayload()['aud']).toBe('my-client');
     });
@@ -3980,7 +3474,7 @@ describe('AuthService', () => {
         audienceMapper({ 'included.client.audience': 'orders-api' }),
       ]);
 
-      await passwordRequest({ resource: API });
+      await userRequest({ resource: API });
 
       expect(prisma.client.findMany).toHaveBeenCalledWith({
         where: {
@@ -3999,25 +3493,20 @@ describe('AuthService', () => {
       expect(stored.resource).toEqual([API]);
     });
 
-    it('refuses a resource the realm has no resource server for, before checking the password', async () => {
+    it('refuses a resource the realm has no resource server for, before issuing anything', async () => {
       prisma.client.findMany.mockResolvedValue([]);
 
       await expectOAuthError(
-        passwordRequest({ resource: 'https://unknown.example.com' }),
+        userRequest({ resource: 'https://unknown.example.com' }),
         'invalid_target',
         400,
-      );
-      // Only the client secret was checked, not the user's password.
-      expect(crypto.verifyPassword).not.toHaveBeenCalledWith(
-        dbUser.passwordHash,
-        expect.anything(),
       );
       expect(jwkService.signJwt).not.toHaveBeenCalled();
     });
 
     it('refuses a resource that is not an absolute URI', async () => {
       await expectOAuthError(
-        passwordRequest({ resource: 'orders-api' }),
+        userRequest({ resource: 'orders-api' }),
         'invalid_target',
       );
       expect(prisma.client.findMany).not.toHaveBeenCalled();
@@ -4030,7 +3519,7 @@ describe('AuthService', () => {
       );
 
       await expectOAuthError(
-        passwordRequest({ scope: 'openid orders:write' }),
+        serviceAccountRequest('openid orders:write'),
         'invalid_scope',
         400,
       );
@@ -4049,7 +3538,7 @@ describe('AuthService', () => {
         'orders:read',
       ]);
 
-      const result = await passwordRequest({ scope: 'openid orders:read' });
+      const result = await serviceAccountRequest('openid orders:read');
 
       expect(accessPayload()['scope']).toBe('openid orders:read');
       expect(result.scope).toBe('openid orders:read');

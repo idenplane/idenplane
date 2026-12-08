@@ -121,8 +121,6 @@ A password step-up (`acr=urn:idenplane:acr:password` at `/realms/<realm>/step-up
 - When the CAPTCHA cannot be verified, the step-up is refused with `503` "Sign-in is temporarily unavailable. Please try again later."
 
 :::note What it does not cover
-The **password grant** (`grant_type=password` at the token endpoint) has no page to show a widget on, so it never asks for a CAPTCHA. It stays protected by the per-account lockout and the per-IP lockout.
-
 A page that shows the widget only after an account's failures also tells whoever tries that account that it has recent failures, and so that it exists. That person has usually caused those failures themselves, and their own IP needs the CAPTCHA by then too.
 :::
 

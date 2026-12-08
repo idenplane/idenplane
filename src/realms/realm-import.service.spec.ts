@@ -806,6 +806,64 @@ describe('RealmImportService', () => {
     });
   });
 
+  describe('the password grant, removed in 1.0', () => {
+    it('version 1: drops it from an imported client', async () => {
+      await service.importRealm({
+        ...validPayload,
+        clients: [
+          {
+            ...validPayload.clients[0],
+            grantTypes: ['authorization_code', 'password', 'refresh_token'],
+          },
+        ],
+      });
+
+      expect(prisma.client.create.mock.calls[0][0].data.grantTypes).toEqual([
+        'authorization_code',
+        'refresh_token',
+      ]);
+    });
+
+    it('version 2: drops it from an imported client and says so', async () => {
+      const autoMock = (target: Record<string, any>) =>
+        new Proxy(target, {
+          get: (obj, method: string) =>
+            (obj[method] ??= jest
+              .fn()
+              .mockResolvedValue({ id: `${method}-id`, count: 0 })),
+        });
+      const tx = new Proxy(prisma as unknown as Record<string, any>, {
+        get: (obj, model: string) =>
+          typeof obj[model] === 'function'
+            ? obj[model]
+            : autoMock((obj[model] ??= {})),
+      });
+      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) =>
+        fn(tx),
+      );
+
+      const result = (await service.importRealm({
+        version: 2,
+        realm: { name: 'imported-realm' },
+        clients: [
+          {
+            clientId: 'web',
+            redirectUris: [],
+            webOrigins: [],
+            grantTypes: ['password', 'authorization_code'],
+          },
+        ],
+      })) as { warnings: string[] };
+
+      expect(prisma.client.create.mock.calls[0][0].data.grantTypes).toEqual([
+        'authorization_code',
+      ]);
+      expect(result.warnings).toContainEqual(
+        expect.stringContaining('clients[0].grantTypes: password not imported'),
+      );
+    });
+  });
+
   describe('client scope names', () => {
     it('version 1: skips a scope whose name the admin API would refuse, and its assignments, with a warning', async () => {
       prisma.clientScope.create.mockImplementation(

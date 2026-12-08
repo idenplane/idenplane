@@ -21,16 +21,14 @@ export function registerUserCommands(program: Command): void {
     .requiredOption('--realm <realm>', 'Realm name')
     .option('--first <first>', 'Number of users to skip', '0')
     .option('--max <max>', 'Max users to return (up to 1000)', '50')
-    .option('--skip <skip>', 'Deprecated: use --first')
-    .option('--limit <limit>', 'Deprecated: use --max')
     .option('--search <query>', 'Search by username or email')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
       const client = new HttpClient();
       // The admin API pages with first/max.
       const query: Record<string, string> = {
-        first: opts.skip ?? opts.first,
-        max: opts.limit ?? opts.max,
+        first: opts.first,
+        max: opts.max,
       };
       if (opts.search) query.search = opts.search;
       const result = await client.get<UserListResponse>(

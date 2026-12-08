@@ -38,7 +38,7 @@ curl "http://localhost:3000/admin/system/usage?month=2026-10" \
 
 ```json
 {
-  "version": "0.32.0",
+  "version": "1.0.0",
   "generatedAt": "2026-11-01T06:00:00.000Z",
   "period": {
     "month": "2026-10",
@@ -109,7 +109,7 @@ curl "http://localhost:3000/admin/system/usage?month=2026-10" \
 A user is active in a month when, in that month (UTC), at least one of these happened to them:
 
 - **An interactive sign-in** that ends in an SSO session: password, passkey, magic link, a custom auth flow, or a sign-in through an identity provider (OpenID Connect, SAML, social). This is the moment the session is created, after the second factor if there is one.
-- **OAuth tokens issued for the user**: the authorization code, device code, password and `mfa_otp` grants, forward-auth, and **every token refresh**, offline tokens included. A user who stays signed in to an application through refresh tokens is active in every month the application refreshes.
+- **OAuth tokens issued for the user**: the authorization code and device code grants (up to 0.32.0 also the password and `mfa_otp` grants), forward-auth, and **every token refresh**, offline tokens included. A user who stays signed in to an application through refresh tokens is active in every month the application refreshes.
 
   :::note Background refreshes count
   A refresh counts even when no person is looking at the screen. A mobile or desktop app that refreshes its tokens in the background (to sync, or to keep a session alive) makes its user active in every month it does so, even if the user never opens it. This is how hosted identity services commonly count monthly active users. If you bill on this number, refresh only when the app is actually used, or tell your customers that a signed-in, background-refreshing app counts.

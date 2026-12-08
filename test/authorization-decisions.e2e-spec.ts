@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokenResponse } from './helpers/user-tokens';
 
 /**
  * Authorization decisions (0.21.0): an application asks the decision API
@@ -41,20 +42,32 @@ describe('Authorization decisions (e2e)', () => {
     return res.body.id as string;
   };
 
-  const passwordGrant = (
+  /**
+   * The user's tokens for the client (authorization code grant): the
+   * status and body of the token response, or of the authorization
+   * response when the client's policy refuses the user there.
+   */
+  const signIn = async (
     realm: string,
     client: { client_id: string; client_secret: string },
-  ) =>
-    api()
-      .post(TOKEN(realm))
-      .type('form')
-      .send({
-        ...client,
-        grant_type: 'password',
-        username: 'testuser',
-        password: 'TestPassword123!',
+    redirectUri?: string,
+  ): Promise<{ status: number; body: Record<string, unknown> }> => {
+    try {
+      const res = await userTokenResponse(app, {
+        realm,
+        clientId: client.client_id,
+        clientSecret: client.client_secret,
+        redirectUri,
         scope: 'openid',
       });
+      return { status: res.status, body: res.body as Record<string, unknown> };
+    } catch (err) {
+      const refused = /authorization error: (\S+)/.exec((err as Error).message);
+      if (!refused) throw err;
+      const error = new URL(refused[1]).searchParams.get('error');
+      return { status: 400, body: { error } };
+    }
+  };
 
   let userToken: string;
   let refreshToken: string;
@@ -130,7 +143,8 @@ describe('Authorization decisions (e2e)', () => {
       ],
     });
 
-    const tokens = await passwordGrant(REALM, testClient).expect(200);
+    const tokens = await signIn(REALM, testClient);
+    expect(tokens.status).toBe(200);
     userToken = tokens.body.access_token as string;
     refreshToken = tokens.body.refresh_token as string;
   }, 60_000);
@@ -213,7 +227,8 @@ describe('Authorization decisions (e2e)', () => {
     });
 
     it("refuses a token of another realm, and this realm's token in another", async () => {
-      const other = await passwordGrant(OTHER, testClient).expect(200);
+      const other = await signIn(OTHER, testClient);
+      expect(other.status).toBe(200);
       const res = await api()
         .post(DECISION)
         .send({
@@ -293,6 +308,8 @@ describe('Authorization decisions (e2e)', () => {
 
   describe('policies at token issuance (policyEnforcementMode)', () => {
     const gated = { client_id: 'gated', client_secret: '' };
+    const GATED_REDIRECT = 'https://app.example.com/callback';
+    const gatedSignIn = () => signIn(REALM, gated, GATED_REDIRECT);
 
     beforeAll(async () => {
       const res = await admin(api().post(CLIENTS))
@@ -300,7 +317,7 @@ describe('Authorization decisions (e2e)', () => {
           clientId: 'gated',
           clientType: 'CONFIDENTIAL',
           redirectUris: ['https://app.example.com/callback'],
-          grantTypes: ['authorization_code', 'password', 'refresh_token'],
+          grantTypes: ['authorization_code', 'refresh_token'],
           policyEnforcementMode: 'ENFORCING',
         })
         .expect(201);
@@ -322,8 +339,11 @@ describe('Authorization decisions (e2e)', () => {
     });
 
     it('ENFORCING refuses tokens when no policy permits the user', async () => {
-      const res = await passwordGrant(REALM, gated).expect(400);
-      expect(res.body.error).toBe('access_denied');
+      const res = await gatedSignIn();
+      expect(res).toMatchObject({
+        status: 400,
+        body: { error: 'access_denied' },
+      });
       const event = await ctx.prisma.loginEvent.findFirst({
         where: { realmId: seeded.realm.id, type: 'AUTHZ_DENIED' },
       });
@@ -338,14 +358,14 @@ describe('Authorization decisions (e2e)', () => {
         subjectConditions: [
           { field: 'subject.roles', operator: 'contains', value: 'editor' },
         ],
-        actionConditions: [
-          { field: 'action', operator: 'equals', value: 'token' },
-        ],
+        // No action condition: it permits the sign-in ('authorize') and
+        // the tokens ('token') alike.
         resourceConditions: [
           { field: 'resource.id', operator: 'equals', value: 'gated' },
         ],
       });
-      const res = await passwordGrant(REALM, gated).expect(200);
+      const res = await gatedSignIn();
+      expect(res.status).toBe(200);
       gatedRefresh = res.body.refresh_token as string;
     });
 
@@ -359,8 +379,11 @@ describe('Authorization decisions (e2e)', () => {
         ],
       });
 
-      const password = await passwordGrant(REALM, gated).expect(400);
-      expect(password.body.error).toBe('access_denied');
+      const signedIn = await gatedSignIn();
+      expect(signedIn).toMatchObject({
+        status: 400,
+        body: { error: 'access_denied' },
+      });
       const refreshed = await api()
         .post(TOKEN(REALM))
         .type('form')
@@ -373,14 +396,14 @@ describe('Authorization decisions (e2e)', () => {
       expect(refreshed.body.error).toBe('access_denied');
 
       // The policy is scoped to "gated": other clients are not affected.
-      await passwordGrant(REALM, testClient).expect(200);
+      expect((await signIn(REALM, testClient)).status).toBe(200);
     });
 
     it('PERMISSIVE refuses only on DENY', async () => {
       await admin(api().put(`${CLIENTS}/gated`))
         .send({ policyEnforcementMode: 'PERMISSIVE' })
         .expect(200);
-      await passwordGrant(REALM, gated).expect(400);
+      expect((await gatedSignIn()).status).toBe(400);
 
       await admin(
         api().delete(`${POLICIES}/${policyIds['block-testuser-on-gated']}`),
@@ -389,7 +412,7 @@ describe('Authorization decisions (e2e)', () => {
         api().delete(`${POLICIES}/${policyIds['editors-use-gated']}`),
       ).expect(204);
       // Nothing applies any more: PERMISSIVE issues, ENFORCING would not.
-      await passwordGrant(REALM, gated).expect(200);
+      expect((await gatedSignIn()).status).toBe(200);
     });
 
     it('is exported with the client', async () => {

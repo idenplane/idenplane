@@ -36,18 +36,6 @@ import {
   type VerifiedDpopProof,
 } from '../dpop/dpop-proof.js';
 
-/**
- * RFC 9745 `Deprecation` value for the password grant: a Structured Field
- * Date (`@` + Unix seconds). The grant was deprecated, following OAuth 2.1,
- * in 0.2.0, released 2026-03-26 (00:00:00 UTC). No removal release is set,
- * so no `Sunset` (RFC 8594) is sent.
- */
-export const PASSWORD_GRANT_DEPRECATION = '@1774483200';
-
-/** RFC 9745 §3: where the deprecation and the migration path are explained. */
-export const PASSWORD_GRANT_DEPRECATION_LINK =
-  '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"';
-
 @ApiTags('Authentication')
 @Controller('realms/:realmName/protocol/openid-connect')
 @UseGuards(RealmGuard)
@@ -63,7 +51,7 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({
     summary:
-      'Token endpoint (password, client_credentials, refresh_token, authorization_code, device_code, api-key)',
+      'Token endpoint (authorization_code, refresh_token, client_credentials, device_code, token exchange, api-key, jwt-bearer)',
   })
   @ApiResponse({ status: 200, description: 'Token issued successfully' })
   @ApiResponse({
@@ -72,7 +60,7 @@ export class AuthController {
   })
   @ApiResponse({
     status: 401,
-    description: 'Invalid client credentials or user credentials',
+    description: 'Invalid client credentials',
   })
   @ApiConsumes('application/x-www-form-urlencoded', 'application/json')
   @ApiBody({ type: TokenRequestDto })
@@ -87,11 +75,6 @@ export class AuthController {
   ) {
     res.set('Cache-Control', 'no-store');
     res.set('Pragma', 'no-cache');
-
-    if (body['grant_type'] === 'password') {
-      res.set('Deprecation', PASSWORD_GRANT_DEPRECATION);
-      res.set('Link', PASSWORD_GRANT_DEPRECATION_LINK);
-    }
 
     // RFC 9449 §8: where the realm requires server nonces, every answer
     // carries a fresh one for the client's next proof.
@@ -147,9 +130,8 @@ export class AuthController {
         });
         return;
       }
-      // Other HttpExceptions whose body already carries an `error` field — e.g.
-      // the `mfa_required` challenge response — are passed through verbatim so
-      // they keep their extra fields (such as `mfa_token`).
+      // Other HttpExceptions whose body already carries an `error` field are
+      // passed through verbatim, so they keep their extra fields.
       if (err instanceof HttpException) {
         const responseBody = err.getResponse();
         if (
@@ -186,99 +168,5 @@ export class AuthController {
         requireNonce: realm.dpopNonceRequired === true,
       },
     );
-  }
-
-  /**
-   * Text a code for an `mfa_required` challenge. Answer it with the mfa_otp
-   * grant and `mfa_method=sms`.
-   */
-  @Post('mfa/sms')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Send an SMS code for an MFA challenge (mfa_token)',
-  })
-  @ApiResponse({ status: 200, description: 'Code sent' })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid mfa_token, or SMS not available for the user',
-  })
-  @ApiResponse({ status: 429, description: 'Too many codes requested' })
-  @SkipThrottle()
-  @UseGuards(RateLimitGuard)
-  @RateLimitBy('ip', 'client')
-  async mfaSms(
-    @CurrentRealm() realm: Realm,
-    @Body() body: Record<string, string>,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    res.set('Cache-Control', 'no-store');
-    try {
-      return await this.authService.sendMfaSms(
-        realm,
-        body,
-        resolveClientIp(req),
-        {
-          authorization: req.headers['authorization'],
-          clientCert: this.clientCertificates.fromRequest(req),
-        },
-      );
-    } catch (err) {
-      if (err instanceof OAuthTokenError) {
-        res.status(err.httpStatus).json({
-          error: err.code,
-          ...(err.description ? { error_description: err.description } : {}),
-        });
-        return;
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * Email a code for an `mfa_required` challenge to a user who turned
-   * email codes on. Answer it with the mfa_otp grant and `mfa_method=email`.
-   */
-  @Post('mfa/email')
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: 'Email a code for an MFA challenge (mfa_token)',
-  })
-  @ApiResponse({ status: 200, description: 'Code sent' })
-  @ApiResponse({
-    status: 400,
-    description: 'Invalid mfa_token, or email codes not available for the user',
-  })
-  @ApiResponse({ status: 429, description: 'Too many codes requested' })
-  @SkipThrottle()
-  @UseGuards(RateLimitGuard)
-  @RateLimitBy('ip', 'client')
-  async mfaEmail(
-    @CurrentRealm() realm: Realm,
-    @Body() body: Record<string, string>,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ) {
-    res.set('Cache-Control', 'no-store');
-    try {
-      return await this.authService.sendMfaEmail(
-        realm,
-        body,
-        resolveClientIp(req),
-        {
-          authorization: req.headers['authorization'],
-          clientCert: this.clientCertificates.fromRequest(req),
-        },
-      );
-    } catch (err) {
-      if (err instanceof OAuthTokenError) {
-        res.status(err.httpStatus).json({
-          error: err.code,
-          ...(err.description ? { error_description: err.description } : {}),
-        });
-        return;
-      }
-      throw err;
-    }
   }
 }

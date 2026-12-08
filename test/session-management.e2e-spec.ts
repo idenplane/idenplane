@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 describe('Session Management API (e2e)', () => {
   let app: INestApplication<App>;
@@ -22,18 +23,9 @@ describe('Session Management API (e2e)', () => {
   const withKey = (req: request.Test) =>
     req.set(API_KEY_HEADER, TEST_ADMIN_API_KEY);
 
-  /** Helper: perform a password grant and return the token response body. */
-  const doPasswordGrant = async () => {
-    const res = await adminRequest()
-      .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-      })
-      .expect(200);
+  /** Helper: sign the user in (authorization code grant) and return the token response body. */
+  const doSignIn = async () => {
+    const res = { body: await userTokens(app, { realm: REALM_NAME }) };
 
     expect(res.body).toHaveProperty('access_token');
     expect(res.body).toHaveProperty('refresh_token');
@@ -72,9 +64,9 @@ describe('Session Management API (e2e)', () => {
   // ─── 1. LOGIN CREATES A SESSION ───────────────────────────
 
   describe('Login creates a session', () => {
-    it('password grant should create an OAuth session visible in admin API', async () => {
-      // Perform a password grant to create a session
-      await doPasswordGrant();
+    it('a sign-in should create an OAuth session visible in admin API', async () => {
+      // Sign in to create a session
+      await doSignIn();
 
       // Query the admin sessions endpoint
       const res = await withKey(
@@ -86,7 +78,8 @@ describe('Session Management API (e2e)', () => {
 
       // At least one session should belong to our test user
       const userSession = res.body.find(
-        (s: { userId: string }) => s.userId === seeded.user.id,
+        (s: { userId: string; type: string }) =>
+          s.userId === seeded.user.id && s.type === 'oauth',
       );
       expect(userSession).toBeDefined();
       expect(userSession).toHaveProperty('type', 'oauth');
@@ -119,8 +112,8 @@ describe('Session Management API (e2e)', () => {
   describe('Logout endpoint', () => {
     let refreshToken: string;
 
-    it('should obtain tokens via password grant', async () => {
-      const tokens = await doPasswordGrant();
+    it('should obtain tokens by signing in', async () => {
+      const tokens = await doSignIn();
       refreshToken = tokens.refresh_token;
     });
 
@@ -144,8 +137,8 @@ describe('Session Management API (e2e)', () => {
   describe('Revoke all user sessions via admin API', () => {
     let refreshToken: string;
 
-    it('should obtain tokens via password grant', async () => {
-      const tokens = await doPasswordGrant();
+    it('should obtain tokens by signing in', async () => {
+      const tokens = await doSignIn();
       refreshToken = tokens.refresh_token;
     });
 

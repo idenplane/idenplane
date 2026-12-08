@@ -63,19 +63,11 @@ import {
   type PaginationOptions,
 } from '../common/dto/pagination.dto.js';
 
-/** GET /upgrade/history: 10 by default, up to 100; `limit` is deprecated. */
-const UPGRADE_HISTORY_PAGE: PaginationOptions = {
-  defaultMax: 10,
-  maxCap: 100,
-  aliases: 'limit',
-};
+/** GET /upgrade/history: 10 by default, up to 100. */
+const UPGRADE_HISTORY_PAGE: PaginationOptions = { defaultMax: 10, maxCap: 100 };
 
-/** GET /upgrade/audit: 20 by default, up to 100; `limit` is deprecated. */
-const UPGRADE_AUDIT_PAGE: PaginationOptions = {
-  defaultMax: 20,
-  maxCap: 100,
-  aliases: 'limit',
-};
+/** GET /upgrade/audit: 20 by default, up to 100. */
+const UPGRADE_AUDIT_PAGE: PaginationOptions = { defaultMax: 20, maxCap: 100 };
 
 class UpgradeRequestDto {
   @ApiProperty({ description: 'Target version, e.g. "0.4.0"' })

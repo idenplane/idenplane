@@ -26,6 +26,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 const REALM = 'e2e-bc-logout-admin';
 const EVENT = 'http://schemas.openid.net/event/backchannel-logout';
@@ -57,24 +58,14 @@ describe('Back-channel logout on administrative sign-out (e2e)', () => {
     sid: string;
     refreshToken: string;
   }> => {
-    const res = await http()
-      .post(`/realms/${REALM}/protocol/openid-connect/token`)
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      })
-      .expect(200);
+    const body = await userTokens(app, { realm: REALM, scope: 'openid' });
     // The ID token and the access token both carry the session id.
-    const token = (res.body.id_token ?? res.body.access_token) as string;
+    const token = body.id_token ?? body.access_token;
     const sid = decodeJwt(token)['sid'];
     expect(typeof sid).toBe('string');
     return {
       sid: sid as string,
-      refreshToken: res.body.refresh_token as string,
+      refreshToken: body.refresh_token as string,
     };
   };
 
@@ -379,10 +370,14 @@ describe('Back-channel logout on administrative sign-out (e2e)', () => {
   it("the user's own logout reaches every client with a URI when no token records its client", async () => {
     await quietlyClearSessions();
     const { sid, refreshToken } = await signInTokens();
-    // A refresh token from before tokens recorded their client.
+    // A refresh token from before tokens recorded their client, and no
+    // authorization code left to name it either.
     await ctx.prisma.refreshToken.updateMany({
       where: { sessionId: sid },
       data: { clientId: null },
+    });
+    await ctx.prisma.authorizationCode.deleteMany({
+      where: { userId: seeded.user.id },
     });
 
     await http()
@@ -390,8 +385,8 @@ describe('Back-channel logout on administrative sign-out (e2e)', () => {
       .send({ refresh_token: refreshToken })
       .expect(204);
 
-    // No authorization code either (a password grant): every client of the
-    // realm with a back-channel URI is told, each naming the session.
+    // No authorization code either: every client of the realm with a
+    // back-channel URI is told, each naming the session.
     const tokens = await waitForTokens(2);
     expect(tokens.map((t) => t.path).sort()).toEqual(['/unused', '/used']);
     for (const t of tokens) {

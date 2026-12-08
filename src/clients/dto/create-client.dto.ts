@@ -184,7 +184,7 @@ export class CreateClientDto {
   @ApiPropertyOptional({
     example: ['authorization_code', 'client_credentials'],
     description:
-      'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.',
+      'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN). The password grant was removed in 1.0: password and urn:ietf:params:oauth:grant-type:mfa-otp are refused.',
     type: [String],
   })
   @IsOptional()

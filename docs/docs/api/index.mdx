@@ -20,7 +20,18 @@ Your host:  https://auth.example.com
 
 ## API Versions
 
-The admin API is `/admin/...`, and it is not versioned before 1.0: nothing is served under `/api/v1`, and its responses carry no `Deprecation` or `Sunset` header. Breaking changes to it follow the [deprecation policy](../project/versioning-and-support.md#deprecation), with at least one minor release of notice in the CHANGELOG.
+The admin API is versioned. `/api/v1/admin/...` is its stable path, and the OpenAPI document lists the admin endpoints there:
+
+```bash
+curl "http://localhost:3000/api/v1/admin/realms" \
+  -H "x-admin-api-key: $ADMIN_API_KEY"
+```
+
+Every `/api/v1/admin/...` endpoint also answers, unchanged, at the same path without `/api/v1`: `/admin/realms` above is the same request, handled by the same code with the same authentication and response. `/admin/...` is the Keycloak-compatible path. The admin console, the CLI, the MCP server and the SDKs use it, and it is not deprecated. The examples in these pages use either one.
+
+Within `/api/v1` the admin API changes only in ways that keep clients working: new endpoints, new optional parameters and new response fields can appear, so ignore fields you do not know. Breaking changes follow the [deprecation policy](../project/versioning-and-support.md#deprecation) and are not made in `/api/v1`. See [The versioned admin API](../project/versioning-and-support.md#the-versioned-admin-api-apiv1) for what it covers and what it promises.
+
+Only the admin API is versioned. The OAuth 2.0, OpenID Connect and SAML endpoints (`/realms/{realm}/...`), the well-known documents, SCIM (`/scim/v2/...`), the account API, the hosted pages, health checks and `/metrics` keep their own paths, and nothing of them is served under `/api/v1`.
 
 ## Swagger/OpenAPI
 
@@ -39,19 +50,19 @@ Without a running server, use [`openapi.yaml`](https://github.com/idenplane/iden
 
 ## Authentication
 
-Every Admin API endpoint (`/admin/...`) needs one of these:
+Every Admin API endpoint (`/api/v1/admin/...`, or `/admin/...`) needs one of these:
 
 - **The admin API key**, the `ADMIN_API_KEY` the server was started with, in the `x-admin-api-key` header:
 
   ```bash
-  curl "http://localhost:3000/admin/realms" \
+  curl "http://localhost:3000/api/v1/admin/realms" \
     -H "x-admin-api-key: $ADMIN_API_KEY"
   ```
 
 - **An admin user's access token**, the one the admin console signs in with, as a bearer token:
 
   ```bash
-  curl "http://localhost:3000/admin/realms" \
+  curl "http://localhost:3000/api/v1/admin/realms" \
     -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN"
   ```
 
@@ -172,7 +183,7 @@ Since 0.32.0 every paged list of the admin API uses one convention, Keycloak's:
 | `first` | How many items to skip (an offset). Default `0`. |
 | `max` | How many items to return, from `1` up to the endpoint's limit. The default and the limit are per endpoint (table below). |
 
-Both are non-negative whole numbers (`max` at least 1). Anything else, a `max` over the endpoint's limit, or a `first` over 2147483647 is refused with `400`, listing every bad value:
+Both are non-negative whole numbers (`max` at least 1). Anything else, a `max` over the endpoint's limit, a `first` over 2147483647, or one of the paging names removed in 1.0 (below) is refused with `400`, listing every bad value:
 
 ```json
 {
@@ -184,18 +195,18 @@ Both are non-negative whole numbers (`max` at least 1). Anything else, a `max` o
 
 The response of each endpoint keeps its shape: some return a plain array, some an object with a `total`.
 
-| Endpoint | Default `max` | Largest `max` | Response | Deprecated aliases |
-|---|---|---|---|---|
-| `GET /admin/realms/{realm}/users` | 20 | 1000 | `{"users": [...], "total": 150}` | `page` (from 1), `limit` |
-| `GET /admin/realms/{realm}/users/{id}/consents/history` | 20 | 100 | `{"history": [...], "total": 12, "page": 1, "pageSize": 20}` (`page` is the page `first` falls on) | `page` (from 1), `limit` |
-| `GET /admin/realms/{realm}/events`, `.../admin-events` | 100 | 1000 | A plain array, without a total | |
-| `GET /admin/realms/{realm}/events/login/export`, `.../events/admin/export` | 1000 | 10000 | A JSON or CSV file | `offset`, `limit` |
-| `GET /admin/realms/{realm}/nhi/audit-logs` | 100 | 1000 | A plain array, without a total | |
-| `GET /admin/realms/{realm}/webhooks/{id}/deliveries` (newest first) | 100 | 1000 | A plain array, without a total | |
-| `GET /admin/realms/{realm}/risk-assessments`, `.../continuous-verification/events`, `.../continuous-verification/session-profiles`, `.../session-risk` | 50 | 200 | `{"items": [...], "total": 87, "first": 0, "max": 50}` | |
-| `GET /realms/{realm}/registration/pending` | 20 | 1000 | `{"users": [...], "total": 3}` | `skip`, `take` |
-| `GET /admin/upgrade/history` | 10 | 100 | A plain array | `limit` |
-| `GET /admin/upgrade/audit` | 20 | 100 | `{"entries": [...], "total": 5}` (`total` counts the entries returned) | `limit` |
+| Endpoint | Default `max` | Largest `max` | Response |
+|---|---|---|---|
+| `GET /admin/realms/{realm}/users` | 20 | 1000 | `{"users": [...], "total": 150}` |
+| `GET /admin/realms/{realm}/users/{id}/consents/history` | 20 | 100 | `{"history": [...], "total": 12, "page": 1, "pageSize": 20}` (`page` is the page `first` falls on) |
+| `GET /admin/realms/{realm}/events`, `.../admin-events` | 100 | 1000 | A plain array, without a total |
+| `GET /admin/realms/{realm}/events/login/export`, `.../events/admin/export` | 1000 | 10000 | A JSON or CSV file |
+| `GET /admin/realms/{realm}/nhi/audit-logs` | 100 | 1000 | A plain array, without a total |
+| `GET /admin/realms/{realm}/webhooks/{id}/deliveries` (newest first) | 100 | 1000 | A plain array, without a total |
+| `GET /admin/realms/{realm}/risk-assessments`, `.../continuous-verification/events`, `.../continuous-verification/session-profiles`, `.../session-risk` | 50 | 200 | `{"items": [...], "total": 87, "first": 0, "max": 50}` |
+| `GET /realms/{realm}/registration/pending` | 20 | 1000 | `{"users": [...], "total": 3}` |
+| `GET /admin/upgrade/history` | 10 | 100 | A plain array |
+| `GET /admin/upgrade/audit` | 20 | 100 | `{"entries": [...], "total": 5}` (`total` counts the entries returned) |
 
 ```bash
 GET /admin/realms/master/users?first=50&max=50
@@ -204,18 +215,26 @@ GET /admin/realms/master/events?first=100&max=100
 
 To read every item of a list without a total, request pages until one comes back shorter than `max`.
 
-### Deprecated aliases
+### Removed aliases
 
-Endpoints that used other names before 0.32.0 still accept them, mapped onto `first`/`max`, so existing clients keep working. They are deprecated and **will be removed in 1.0**, with the versioned `/api/v1`:
+From 0.32.0 to 1.0, endpoints that used other names before accepted them as deprecated aliases. **1.0 removed them**: every paged list refuses `page`, `limit`, `offset`, `skip` and `take` with a `400`, even next to `first`/`max`, so an old client gets an error instead of the wrong page:
 
-| Alias | Means |
+```json
+{
+  "statusCode": 400,
+  "message": ["page is not supported: use first and max"],
+  "error": "Bad Request"
+}
+```
+
+To move a client over:
+
+| Old names | Send instead |
 |---|---|
 | `page` (from 1) and `limit` | `first` = (`page` - 1) × `limit`, `max` = `limit` |
 | `offset` and `limit` | `first` = `offset`, `max` = `limit` |
 | `skip` and `take` | `first` = `skip`, `max` = `take` |
 | `limit` (upgrade history and audit) | `max` = `limit` |
-
-An alias is validated like the name it stands for (`limit` over the endpoint's limit is a `400`). When a request sends both, the canonical name wins: `?first=10&page=3` starts at 10. An endpoint reads only its own aliases (the users list still refuses `skip` with a `400`, as before).
 
 ### Not paged
 

@@ -8,6 +8,8 @@ import {
   type TestContext,
 } from './setup';
 import { BruteForceService } from '../src/brute-force/brute-force.service.js';
+import { Browser, csrfFrom } from './helpers/browser';
+import { ensureThemeViews, userTokenResponse } from './helpers/user-tokens';
 
 describe('Brute-Force Protection (e2e)', () => {
   let app: INestApplication<App>;
@@ -16,36 +18,42 @@ describe('Brute-Force Protection (e2e)', () => {
 
   const REALM_NAME = 'e2e-brute-force-realm';
   const API_KEY_HEADER = 'x-admin-api-key';
-  const TOKEN_URL = `/realms/${REALM_NAME}/protocol/openid-connect/token`;
 
   const withKey = (req: request.Test) =>
     req.set(API_KEY_HEADER, TEST_ADMIN_API_KEY);
 
-  /** Helper: attempt a password grant with bad credentials. */
-  const failedLogin = () =>
-    request(app.getHttpServer())
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'WrongPassword999!',
-      });
+  /** Helper: a sign-in on the hosted login page with a wrong password. */
+  const failedLogin = async () => {
+    ensureThemeViews(app);
+    const browser = new Browser(app as INestApplication<App>);
+    const page = await browser.get(`/realms/${REALM_NAME}/login`);
+    const res = await browser.post(`/realms/${REALM_NAME}/login`, {
+      username: 'testuser',
+      password: 'WrongPassword999!',
+      _csrf: csrfFrom(page.text),
+    });
+    // Refused: back to the login page with the error, and no SSO session.
+    expect(res.status).toBe(302);
+    expect(res.headers['location']).toMatch(/\/login\?.*error=/);
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    return res;
+  };
 
-  /** Helper: attempt a password grant with correct credentials. */
-  const successfulLogin = () =>
-    request(app.getHttpServer())
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-      });
+  /**
+   * Helper: a sign-in with the right password (authorization code grant):
+   * the token response, or 401 when the login page refuses the user.
+   */
+  const successfulLogin = async (): Promise<{
+    status: number;
+    body: Record<string, unknown>;
+  }> => {
+    try {
+      const res = await userTokenResponse(app, { realm: REALM_NAME });
+      return { status: res.status, body: res.body as Record<string, unknown> };
+    } catch {
+      return { status: 401, body: { error: 'access_denied' } };
+    }
+  };
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -59,8 +67,8 @@ describe('Brute-Force Protection (e2e)', () => {
       data: {
         bruteForceEnabled: true,
         maxLoginFailures: 3,
-        lockoutDuration: 2,       // 2-second lockout for fast tests
-        failureResetTime: 300,    // 5-minute window
+        lockoutDuration: 2, // 2-second lockout for fast tests
+        failureResetTime: 300, // 5-minute window
         permanentLockoutAfter: 0, // disabled
       },
     });
@@ -94,8 +102,7 @@ describe('Brute-Force Protection (e2e)', () => {
     it('should record failure attempts without locking', async () => {
       // Two failures (below threshold of 3)
       for (let i = 0; i < 2; i++) {
-        const res = await failedLogin();
-        expect([400, 401]).toContain(res.status);
+        await failedLogin();
       }
     });
 
@@ -121,8 +128,7 @@ describe('Brute-Force Protection (e2e)', () => {
     it('should reject logins with 401 for wrong password', async () => {
       // Exhaust the failure quota (maxLoginFailures = 3)
       for (let i = 0; i < 3; i++) {
-        const res = await failedLogin();
-        expect([400, 401]).toContain(res.status);
+        await failedLogin();
       }
     });
 

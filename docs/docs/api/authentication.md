@@ -25,8 +25,6 @@ The following parameters are supported based on the grant type:
 | `grant_type` | Yes | The OAuth grant type |
 | `client_id` | Conditional | The client identifier (every grant but the API key grant) |
 | `client_secret` | Conditional | Required for confidential clients |
-| `username` | Conditional | Required for password grant |
-| `password` | Conditional | Required for password grant |
 | `code` | Conditional | Required for authorization_code grant |
 | `redirect_uri` | Conditional | Required for authorization_code grant |
 | `code_verifier` | Conditional | Required for PKCE authorization_code |
@@ -111,23 +109,6 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 
 A refused key is `invalid_grant` (400); a used-up rate limit or quota is `invalid_grant` with status 429 and `Retry-After` / `X-RateLimit-*` headers.
 
-#### Resource Owner Password Credentials Grant
-
-:::caution Deprecation Notice
-The password grant is deprecated by OAuth 2.1 and will be removed in Idenplane 1.0 (no date yet). Please migrate to the authorization_code grant with PKCE. Its responses carry `Deprecation` and `Link` headers (see [Response Headers](#response-headers) and the [migration path](../guides/authentication.mdx#password-grant-deprecated)).
-:::
-
-```bash
-curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token" \
-  -H "Content-Type: application/x-www-form-urlencoded" \
-  -d "grant_type=password" \
-  -d "client_id=my-app" \
-  -d "client_secret=secret123" \
-  -d "username=user@example.com" \
-  -d "password=secretpassword" \
-  -d "scope=openid profile email"
-```
-
 #### Refresh Token Grant
 
 ```bash
@@ -148,7 +129,7 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
 | `invalid_scope` | A requested scope is not allowed: a client scope of the realm not assigned to the client, or beyond an API key's scopes |
 | `invalid_target` | A `resource` is not an absolute URI, names no resource server of the realm, or is not covered by the grant (RFC 8707) |
 | `unauthorized_client` | Client not authorized for this grant type |
-| `unsupported_grant_type` | Grant type not supported |
+| `unsupported_grant_type` | Grant type not supported, including `password` and `mfa_otp`, removed in 1.0 (see [Password grant (removed in 1.0)](../guides/authentication.mdx#password-grant-deprecated)) |
 | `authorization_pending` | Device code flow - authorization pending |
 | `slow_down` | Device code flow - polling too fast |
 
@@ -160,8 +141,6 @@ curl -X POST "http://localhost:3000/realms/master/protocol/openid-connect/token"
   "error_description": "The authorization code has expired"
 }
 ```
-
-When a user has MFA, the password grant answers `mfa_required` with an `mfa_token`; the client then sends the code with the `mfa_otp` grant. See [MFA](../guides/mfa.mdx).
 
 ### Scopes
 
@@ -176,14 +155,7 @@ Cache-Control: no-store
 Pragma: no-cache
 ```
 
-For the deprecated password grant, on tokens and on errors alike ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)):
-
-```http
-Deprecation: @1774483200
-Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"
-```
-
-`Deprecation` is a Structured Field Date (`@` and Unix seconds): 2026-03-26, when 0.2.0 deprecated the grant. 1.0, which removes the grant, has no date yet, so no `Sunset` header is sent. Up to 0.30.0 the value was `true` and a `Warning: 299` header came with it; `Warning` is no longer sent. See [Password Grant (Deprecated)](../guides/authentication.mdx#password-grant-deprecated).
+Up to 0.32.0, answers to the password grant also carried `Deprecation` and `Link` headers (RFC 9745). 1.0 removed the grant, and the token endpoint sends no deprecation headers any more.
 
 ## Token Response Fields
 

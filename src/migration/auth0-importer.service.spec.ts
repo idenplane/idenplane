@@ -199,6 +199,38 @@ describe('Auth0ImporterService', () => {
     expect(deviceAppCall[0].data.grantTypes).not.toContain('device_code');
   });
 
+  it('drops the password grant (removed in 1.0), with a warning', async () => {
+    const report = await service.importData(
+      {
+        clients: [
+          {
+            client_id: 'legacy-native',
+            name: 'Legacy Native',
+            grant_types: ['password', 'authorization_code', 'refresh_token'],
+            token_endpoint_auth_method: 'client_secret_post',
+          },
+        ],
+      } as Auth0Export,
+      { dryRun: false, targetRealm: 'test' },
+    );
+
+    expect(prisma.client.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          clientId: 'legacy-native',
+          grantTypes: ['authorization_code', 'refresh_token'],
+        }),
+      }),
+    );
+    const warning = report.warnings.find((w) =>
+      w.message.includes("Client 'legacy-native'"),
+    );
+    expect(warning).toEqual({
+      entity: 'client',
+      message: expect.stringContaining('were not imported: password'),
+    });
+  });
+
   it('drops grant types Idenplane does not support, with a warning', async () => {
     const report = await service.importData(
       {

@@ -14,7 +14,7 @@
   "settings.captchaOnRegistration": "Enable CAPTCHA on registration",
   "settings.captchaOnLogin": "Require CAPTCHA on sign-in after failed attempts",
   "settings.failuresBeforeCaptcha": "Failed sign-ins before CAPTCHA",
-  "settings.failuresBeforeCaptchaHint": "Counted per client IP and per account, within the brute-force failure window. The hosted sign-in page shows the CAPTCHA only from then on. The password grant (API) cannot show one and stays protected by the lockouts.",
+  "settings.failuresBeforeCaptchaHint": "Counted per client IP and per account, within the brute-force failure window. The hosted sign-in page shows the CAPTCHA only from then on.",
   "settings.captchaOnReset": "Require CAPTCHA on the forgot-password page",
   "settings.provider": "Provider",
   "settings.siteKey": "Site Key",

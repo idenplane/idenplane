@@ -73,7 +73,6 @@ const boundClient = {
   clientType: 'CONFIDENTIAL',
   enabled: true,
   grantTypes: [
-    'password',
     'client_credentials',
     'refresh_token',
     'authorization_code',
@@ -122,7 +121,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
   let getScopeMappers: jest.Mock;
   let enrichToken: jest.Mock;
   let mfaService: Record<string, jest.Mock>;
-  let smsOtp: { sendCode: jest.Mock };
 
   beforeEach(() => {
     prisma = createMockPrismaService();
@@ -133,9 +131,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
     mfaService = {
       isMfaEnabled: jest.fn().mockResolvedValue(false),
       isMfaRequired: jest.fn().mockReturnValue(false),
-      validateMfaChallengeWithAttemptCheck: jest.fn(),
-      verifySecondFactor: jest.fn(),
-      consumeMfaChallenge: jest.fn().mockResolvedValue(true),
     };
     const crypto = {
       verifyPassword: jest.fn().mockResolvedValue(true),
@@ -160,13 +155,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
           ? { clientId: client.clientId, method, bindToCertificate: false }
           : { rejected: 'unknown certificate' },
     });
-    smsOtp = {
-      sendCode: jest.fn().mockResolvedValue({
-        maskedPhone: '+1 ••• •• 42',
-        expiresAt: new Date(Date.now() + 300_000),
-        resendAvailableAt: new Date(Date.now() + 30_000),
-      }),
-    };
 
     prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
     prisma.userRole.findMany.mockResolvedValue([]);
@@ -190,7 +178,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
         recordTotpFailure: jest.fn().mockResolvedValue(undefined),
         resetTotpFailures: jest.fn().mockResolvedValue(undefined),
       } as any,
-      { isExpired: jest.fn().mockReturnValue(false) } as any,
       mfaService as any,
       { executeMappers } as any,
       { recordLoginEvent: jest.fn().mockResolvedValue(undefined) } as any,
@@ -199,7 +186,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
         authTokenIssuedTotal: { inc: jest.fn() },
       } as any,
       { getOidcClaimsForUser: jest.fn().mockResolvedValue({}) } as any,
-      { authenticateViaFederation: jest.fn() } as any,
       new ClientAuthenticator(
         lookups,
         {
@@ -210,18 +196,10 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
         { enabled: true },
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
-      // The user password check (PasswordVerificationService has its own
-      // spec) defers to the same crypto mock.
-      {
-        verifyUserPassword: (user: { passwordHash: string }, pw: string) =>
-          crypto.verifyPassword(user.passwordHash, pw),
-        equalizeTiming: async () => {},
-      } as any,
       { record: jest.fn().mockResolvedValue(undefined) } as any,
       {} as any,
       undefined,
       { enrichToken } as any,
-      smsOtp as any,
     );
   });
 
@@ -242,12 +220,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
     string,
     (client: typeof boundClient) => Record<string, string>
   > = {
-    password: (client) => ({
-      grant_type: 'password',
-      username: 'testuser',
-      password: 'pw',
-      ...secretOf(client),
-    }),
     client_credentials: (client) => ({
       grant_type: 'client_credentials',
       ...secretOf(client),
@@ -307,23 +279,6 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
       return {
         grant_type: DEVICE_GRANT,
         device_code: 'dev-code',
-        ...secretOf(client),
-      };
-    },
-    mfa_otp: (client) => {
-      mfaService.validateMfaChallengeWithAttemptCheck.mockResolvedValue({
-        userId: dbUser.id,
-        realmId: realm.id,
-        clientId: client.clientId,
-      });
-      mfaService.verifySecondFactor.mockResolvedValue({
-        verified: true,
-        factor: 'otp',
-      });
-      return {
-        grant_type: 'mfa_otp',
-        mfa_token: 'mfa-token',
-        otp: '123456',
         ...secretOf(client),
       };
     },
@@ -417,7 +372,7 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
       useClient(publicBoundClient);
       await service.handleTokenRequest(
         realm,
-        grants.password(publicBoundClient),
+        grants.device_code(publicBoundClient),
         undefined,
         undefined,
         proof(),
@@ -429,7 +384,7 @@ describe('DPoP-bound access tokens (RFC 9449)', () => {
       useClient(boundClient);
       await service.handleTokenRequest(
         realm,
-        grants.password(boundClient),
+        grants.authorization_code(boundClient),
         undefined,
         undefined,
         proof(),

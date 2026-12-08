@@ -3,7 +3,8 @@
  *
  * Tests OAuth2 token issuance across multiple grant types:
  * - Client Credentials Grant (machine-to-machine)
- * - Password Grant (user authentication)
+ * - Authorization Code Grant with PKCE, signing in on the hosted login page
+ *   (user authentication; 1.0 removed the password grant)
  * - Refresh Token Grant (token renewal)
  *
  * This script measures token issuance performance and validates token structure
@@ -28,7 +29,7 @@
 import {
   buildOAuthUrls,
   requestClientCredentialsToken,
-  requestPasswordToken,
+  requestUserToken,
   refreshToken,
   checkResponse,
   FORM_HEADERS,
@@ -52,11 +53,11 @@ import { check, group, sleep } from 'k6';
 // ─── Custom Metrics ────────────────────────────────────────────────────────────
 
 const clientCredentialsSuccessRate = new Rate('client_credentials_success');
-const passwordGrantSuccessRate = new Rate('password_grant_success');
+const authorizationCodeSuccessRate = new Rate('authorization_code_success');
 const refreshTokenSuccessRate = new Rate('refresh_token_success');
 
 const clientCredentialsDuration = new Trend('client_credentials_duration');
-const passwordGrantDuration = new Trend('password_grant_duration');
+const authorizationCodeDuration = new Trend('authorization_code_duration');
 const refreshTokenDuration = new Trend('refresh_token_duration');
 
 const tokensIssued = new Counter('tokens_issued_total');
@@ -84,10 +85,10 @@ export const options = {
     'http_req_duration': ['p(95)<500', 'p(99)<1000'],
     'http_req_failed': ['rate<0.05'],
     'client_credentials_success': ['rate>0.98'],
-    'password_grant_success': ['rate>0.95'],
+    'authorization_code_success': ['rate>0.95'],
     'refresh_token_success': ['rate>0.95'],
     'client_credentials_duration': ['p(95)<200'],
-    'password_grant_duration': ['p(95)<300'],
+    'authorization_code_duration': ['p(95)<800'],
     'refresh_token_duration': ['p(95)<200'],
   },
   summaryTimeUnit: 'ms',
@@ -146,7 +147,7 @@ export default function () {
   const urls = buildOAuthUrls(REALM_NAME, TARGET_URL);
 
   // Track this VU's tokens
-  let tokensForThisVU = { password: null, clientCreds: null };
+  let tokensForThisVU = { user: null, clientCreds: null };
 
   // ─── Scenario 1: Client Credentials Grant ────────────────────────────────────
 
@@ -178,12 +179,12 @@ export default function () {
     tokensForThisVU.clientCreds = tokenResponse;
   });
 
-  // ─── Scenario 2: Password Grant ─────────────────────────────────────────────
+  // ─── Scenario 2: Authorization Code Grant (hosted login, PKCE) ──────────────
 
-  group('Password Grant', () => {
+  group('Authorization Code Grant', () => {
     const startTime = Date.now();
 
-    const tokenResponse = requestPasswordToken(urls.token, `pwd-${vuId}`, {
+    const tokenResponse = requestUserToken(urls.token, `code-${vuId}`, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -191,15 +192,15 @@ export default function () {
       scope: 'openid',
     });
 
-    passwordGrantDuration.add(Date.now() - startTime);
+    authorizationCodeDuration.add(Date.now() - startTime);
 
     if (tokenResponse) {
-      passwordGrantSuccessRate.add(1);
-      tokensIssued.add(1, { grant_type: 'password' });
+      authorizationCodeSuccessRate.add(1);
+      tokensIssued.add(1, { grant_type: 'authorization_code' });
 
-      validateAccessToken(tokenResponse, 'password');
-      validateRefreshToken(tokenResponse, 'password');
-      validateIdToken(tokenResponse, 'password');
+      validateAccessToken(tokenResponse, 'authorization_code');
+      validateRefreshToken(tokenResponse, 'authorization_code');
+      validateIdToken(tokenResponse, 'authorization_code');
 
       // Verify token can be used immediately
       const userinfoRes = http.get(urls.userinfo, {
@@ -208,16 +209,16 @@ export default function () {
 
       checkResponse(userinfoRes, 'token_usability_check', { vu_id: vuId });
     } else {
-      passwordGrantSuccessRate.add(0);
+      authorizationCodeSuccessRate.add(0);
     }
 
-    tokensForThisVU.password = tokenResponse;
+    tokensForThisVU.user = tokenResponse;
   });
 
   // ─── Scenario 3: Refresh Token Grant ─────────────────────────────────────────
 
-  // Only attempt refresh if we have a password grant token
-  if (tokensForThisVU.password && tokensForThisVU.password.refresh_token) {
+  // Only attempt refresh if the user signed in
+  if (tokensForThisVU.user && tokensForThisVU.user.refresh_token) {
     group('Refresh Token Grant', () => {
       // Simulate token reuse by trying to refresh after some delay
       // In a real scenario, tokens would be reused over time
@@ -226,7 +227,7 @@ export default function () {
       const refreshResponse = refreshToken(
         urls.token,
         `refresh-${vuId}`,
-        tokensForThisVU.password.refresh_token
+        tokensForThisVU.user.refresh_token
       );
 
       refreshTokenDuration.add(Date.now() - startTime);
@@ -239,10 +240,10 @@ export default function () {
         validateRefreshToken(refreshResponse, 'refresh_token');
 
         // Verify refresh token was rotated (new refresh token should be different)
-        if (refreshResponse.refresh_token !== tokensForThisVU.password.refresh_token) {
+        if (refreshResponse.refresh_token !== tokensForThisVU.user.refresh_token) {
           check(refreshResponse, {
             'refresh_token was rotated': () =>
-              refreshResponse.refresh_token !== tokensForThisVU.password.refresh_token,
+              refreshResponse.refresh_token !== tokensForThisVU.user.refresh_token,
           });
         }
       } else {
@@ -275,7 +276,7 @@ export default function () {
   // Verify that the same credentials produce different tokens (due to JWT generation)
   if (__VU % 50 === 0) {
     group('Token Uniqueness Check', () => {
-      const token1 = requestPasswordToken(urls.token, `reuse-${vuId}-1`, {
+      const token1 = requestUserToken(urls.token, `reuse-${vuId}-1`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -283,7 +284,7 @@ export default function () {
         scope: 'openid',
       });
 
-      const token2 = requestPasswordToken(urls.token, `reuse-${vuId}-2`, {
+      const token2 = requestUserToken(urls.token, `reuse-${vuId}-2`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -315,7 +316,7 @@ export function setup() {
   console.log(`Starting token issuance load test against ${TARGET_URL}`);
   console.log(`Realm: ${REALM_NAME}`);
   console.log(`VUs: ${VUS}, Duration: ${DURATION}`);
-  console.log('Testing grant types: client_credentials, password, refresh_token');
+  console.log('Testing grant types: client_credentials, authorization_code, refresh_token');
 
   return { targetUrl: TARGET_URL, realmName: REALM_NAME };
 }

@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * Refresh-token rotation against a real database: one refresh token is
@@ -19,21 +20,8 @@ describe('Refresh token rotation (e2e)', () => {
   };
 
   const signIn = async () =>
-    (
-      (
-        await request(app.getHttpServer())
-          .post(TOKEN)
-          .type('form')
-          .send({
-            ...client,
-            grant_type: 'password',
-            username: 'testuser',
-            password: 'TestPassword123!',
-            scope: 'openid profile',
-          })
-          .expect(200)
-      ).body as { refresh_token: string }
-    ).refresh_token;
+    (await userTokens(app, { realm: REALM, scope: 'openid profile' }))
+      .refresh_token as string;
 
   const refresh = (refresh_token: string, extra: Record<string, string> = {}) =>
     request(app.getHttpServer())

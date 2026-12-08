@@ -19,9 +19,7 @@ Idenplane supports the following OAuth 2.0 flows:
 | [Device Authorization](#device-authorization-grant) | CLI tools, Smart TVs | High |
 | [Refresh Token](#refreshing-tokens) | Token renewal | High |
 
-:::caution Password Grant Deprecated
-The Resource Owner Password Credentials grant is deprecated by OAuth 2.1 and will be removed in Idenplane 1.0. Please migrate to the Authorization Code + PKCE flow. See [Password Grant (Deprecated)](#password-grant-deprecated) for the response headers and the migration path.
-:::
+The password grant was removed in 1.0: see [Password grant (removed in 1.0)](#password-grant-deprecated) for what to use instead.
 
 ---
 
@@ -554,26 +552,19 @@ class TokenManager {
 
 ---
 
-## Password Grant (Deprecated)
+## Password grant (removed in 1.0) {#password-grant-deprecated}
 
-The Resource Owner Password Credentials grant (`grant_type=password` at the token endpoint) is deprecated since 0.2.0 (released 2026-03-26), following OAuth 2.1 and the OAuth 2.0 Security Best Current Practice ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)): the application collects the user's password itself, so the user cannot sign in with a passkey, a security key or an identity provider, and every application that uses it handles the password.
+The Resource Owner Password Credentials grant (`grant_type=password` at the token endpoint) was deprecated in 0.2.0, following OAuth 2.1 and the OAuth 2.0 Security Best Current Practice ([RFC 9700](https://www.rfc-editor.org/rfc/rfc9700)), and **1.0 removed it**, together with its second-factor continuation (the `mfa_otp` grant and `POST /realms/:realm/protocol/openid-connect/mfa/sms` and `/mfa/email`). With it, the application collected the user's password itself, so the user could not sign in with a passkey, a security key or an identity provider.
 
-It still works in every 0.x release. **It will be removed in 1.0**: from 1.0 on, the token endpoint no longer accepts `grant_type=password`, whatever the client's grant types say. 1.0 has no release date yet. The removal follows the [deprecation policy](../project/versioning-and-support.md#deprecation): 0.32.0 announced it, and the 1.0 CHANGELOG entry lists it under **Removed** and **Before you upgrade**. Move every client off the grant (see the table below) before you upgrade to 1.0.
+Since 1.0:
 
-Every answer of the token endpoint to a password grant, tokens or an error, says so in its headers:
+- The token endpoint answers `grant_type=password` (and `mfa_otp`) with `400` `{"error": "unsupported_grant_type"}`, whatever the client's grant types say, before the client is authenticated or any user is looked up. No `Deprecation` or `Link` header is sent any more.
+- Discovery no longer lists `password` in `grant_types_supported`.
+- A client can no longer list `password` or `urn:ietf:params:oauth:grant-type:mfa-otp` in its grant types: the admin API refuses them with `400` (dynamic client registration never allowed them).
+- A client stored before 1.0 that still lists `password` keeps working for its other grants: the admin API leaves `password` out of what it returns, and the next save of the client drops it.
+- A realm import (also a version 1 export) drops `password` from a client's grant types and warns. The Keycloak importer imports no grant for `directAccessGrantsEnabled` and reports it as skipped; the Auth0 importer reports `password` as a grant type it did not import.
 
-```http
-Deprecation: @1774483200
-Link: <https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"
-```
-
-- `Deprecation` ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)) is a Structured Field Date, `@` and Unix seconds: `@1774483200` is 2026-03-26 00:00:00 UTC, the day 0.2.0 deprecated the grant.
-- `Link` with `rel="deprecation"` points to this section.
-- There is no `Sunset` header ([RFC 8594](https://www.rfc-editor.org/rfc/rfc8594)): it carries a date, and 1.0, the release that removes the grant, has none yet.
-
-Browser clients of an allowed origin can read both headers (they are in CORS `Access-Control-Expose-Headers`).
-
-Up to 0.30.0 the token endpoint sent `Deprecation: true` (the syntax of the drafts before RFC 9745) and a `Warning: 299` header. `Warning` is obsolete ([RFC 9111 §5.5](https://www.rfc-editor.org/rfc/rfc9111#section-5.5)) and no longer sent.
+Up to 0.32.0 the grant still worked, and its answers carried `Deprecation: @1774483200` and a `Link` to this section ([RFC 9745](https://www.rfc-editor.org/rfc/rfc9745)).
 
 **Moving off the password grant:**
 
@@ -582,8 +573,7 @@ Up to 0.30.0 the token endpoint sent `Deprecation: true` (the syntax of the draf
 | Web, single-page or mobile app that signs a user in | [Authorization Code + PKCE](#authorization-code-flow): the user signs in on Idenplane's login page, with every method and second factor the realm offers |
 | CLI tool, TV or other device without a convenient browser | [Device Authorization Grant](#device-authorization-grant) |
 | Service acting for itself, without a user | [Client Credentials Grant](#client-credentials-grant) |
-
-When the application no longer uses it, remove `password` from the client's grant types, so that the client cannot be used to test passwords.
+| Service calling another API for a user it already has a token of | [Token exchange](token-exchange.mdx) |
 
 ---
 
@@ -668,7 +658,7 @@ function getAcrStrength(acr: string): number {
 
 ## Username or e-mail address
 
-The login page (also for the device verification page), the password grant (`username`) and the admin console accept the account's username or its e-mail address:
+The login page (also for the device verification page) and the admin console accept the account's username or its e-mail address:
 
 1. The account whose username is exactly what was typed is used first.
 2. Otherwise, an identifier containing `@` is matched against e-mail addresses, ignoring case, and is used only when exactly one account of the realm has that address. Two accounts whose addresses differ only in case can then sign in with their usernames only.

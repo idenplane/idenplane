@@ -13,6 +13,7 @@ import {
   SmsOtpService,
   SMS_OTP_MAX_ATTEMPTS,
 } from '../src/sms/sms-otp.service.js';
+import { authorizeAsUser } from './helpers/user-tokens';
 
 /**
  * SMS as a second factor, at the service level (the screens come later):
@@ -74,22 +75,11 @@ describe('SMS MFA core (e2e)', () => {
     expect(await smsOtp.getEnrolledPhone(seeded.user.id)).toBe(PHONE);
   });
 
-  it('makes the password grant demand a second factor from an SMS-only user', async () => {
-    const res = await request(app.getHttpServer())
-      .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      });
-
-    expect(res.status).toBe(401);
-    expect(res.body.error).toBe('mfa_required');
-    expect(res.body).not.toHaveProperty('access_token');
+  it('makes the hosted sign-in demand a second factor from an SMS-only user', async () => {
+    // The password alone gets no code: the sign-in stops at the second factor.
+    await expect(
+      authorizeAsUser(app, { realm: REALM_NAME, scope: 'openid' }),
+    ).rejects.toThrow(/sign-in did not reach/);
   });
 
   it('reports the SMS factor in the admin MFA status', async () => {

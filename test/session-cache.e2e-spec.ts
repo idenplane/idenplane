@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type TestContext } from './setup';
 import { CacheBusService } from '../src/cache/cache-bus.service';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * A user's token is good only while its session exists. Introspection and
@@ -33,18 +34,9 @@ describe('Session existence cache (e2e)', () => {
   };
 
   const login = async () => {
-    const res = await request(app.getHttpServer())
-      .post(`${base}/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid profile',
-      })
-      .expect(200);
+    const res = {
+      body: await userTokens(app, { realm: REALM, scope: 'openid profile' }),
+    };
     return res.body as { access_token: string; session_state: string };
   };
   const introspect = async (token: string) =>

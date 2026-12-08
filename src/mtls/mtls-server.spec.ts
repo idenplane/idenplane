@@ -34,11 +34,11 @@ describe('isMtlsUpgradePath', () => {
 
 describe('isMtlsAliasPath', () => {
   it.each(['mfa/sms', 'mfa/email'])(
-    'serves the %s step of the mfa_otp grant',
+    'no longer serves %s, removed with the password grant in 1.0',
     (step) => {
       expect(
         isMtlsAliasPath(`/realms/acme/protocol/openid-connect/${step}`),
-      ).toBe(true);
+      ).toBe(false);
     },
   );
 

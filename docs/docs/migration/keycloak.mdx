@@ -196,7 +196,7 @@ A user is skipped when a user with the same username already exists in the targe
 
 ## Password Migration
 
-Users keep their Keycloak password: Idenplane imports the hash and checks it on sign-in, on the hosted login page and with the password grant alike. On the first successful sign-in the hash is replaced with an Argon2id hash, transparently; the user notices nothing.
+Users keep their Keycloak password: Idenplane imports the hash and checks it on sign-in, on the hosted login page. On the first successful sign-in the hash is replaced with an Argon2id hash, transparently; the user notices nothing.
 
 The imported password counts as used for the realm's password history (`passwordHistoryCount`): a user cannot "change" it to the same password, at the first change or the next ones (since 0.13.0).
 
@@ -325,7 +325,7 @@ Users that came from an LDAP provider (`federationLink`) stay linked to the impo
 | `publicClient` | Public client flag |
 | `standardFlowEnabled` | Authorization code flow |
 | `implicitFlowEnabled` | Implicit flow |
-| `directAccessGrantsEnabled` | Direct access grants |
+| `directAccessGrantsEnabled` | Not imported: Idenplane removed the password grant in 1.0. A client with it on is reported as skipped in `warnings` |
 | `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
 | `attributes."require.pushed.authorization.requests"` | `requirePushedAuthorizationRequests` (since 0.29.0; see [pushed authorization requests](/guides/pushed-authorization-requests)) |
 | `attributes["dpop.bound.access.tokens"]` | `requireDpopBoundTokens` ([DPoP](../guides/dpop.mdx)): `"true"` turns it on |
@@ -477,39 +477,7 @@ curl -X GET "http://localhost:3000/admin/realms/my-realm/users?max=1" \
 
 ### 2. Test Authentication
 
-Sign in through the browser login (`/realms/{realm}/protocol/openid-connect/auth`) with a client you created, using a few migrated users. The password grant checks imported hashes the same way as the login page, and either one moves the hash to Argon2id on the first successful sign-in.
-
-If the realm has a client that allows the password grant, you can also script the check:
-
-```typescript
-async function testMigration(realm: string, testUsers: string[]) {
-  const results: { user: string; success: boolean }[] = [];
-
-  for (const username of testUsers) {
-    try {
-      const response = await fetch(
-        `http://localhost:3000/realms/${realm}/protocol/openid-connect/token`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: new URLSearchParams({
-            username,
-            password: 'the-users-password', // placeholder: the user's real password
-            grant_type: 'password',
-            client_id: 'my-app', // a client with "password" in its grantTypes
-          }),
-        }
-      );
-
-      results.push({ user: username, success: response.ok });
-    } catch {
-      results.push({ user: username, success: false });
-    }
-  }
-
-  return results;
-}
-```
+Sign in through the browser login (`/realms/{realm}/protocol/openid-connect/auth`) with a client you created, using a few migrated users. The login page checks imported hashes and moves each one to Argon2id on the first successful sign-in. (The password grant, which some migration scripts used for this check, was removed in Idenplane 1.0.)
 
 ### 3. Update Client Configurations
 

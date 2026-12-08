@@ -60,29 +60,7 @@ The user gets 10 recovery codes with their first factor. They are shown once; sa
 
 After the password, a user with a second factor sees the second-factor page (`/realms/{realm}/totp`) and enters a code from the app, a texted code, or a recovery code. Applications using the authorization code flow need no extra code for this: the redirect back to the application happens after the second factor.
 
-### Token API (password grant)
-
-With the password grant, a user with MFA gets an `mfa_required` error instead of tokens:
-
-```json
-{
-  "error": "mfa_required",
-  "mfa_token": "…",
-  "mfa_methods": ["totp", "recovery"]
-}
-```
-
-Answer it with the `mfa_otp` grant, authenticating the client as for the first request:
-
-```bash
-curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=mfa_otp -d client_id=my-app -d client_secret=… \
-  -d mfa_token=${MFA_TOKEN} -d otp=123456
-```
-
-`otp` takes a code from the authenticator app or a recovery code. For a texted code, add `mfa_method=sms`, for an emailed code `mfa_method=email` (see [SMS](#sms-text-message-codes) and [Email codes](#email-codes)). A wrong code returns `invalid_grant` and counts towards the user's second-factor lockout, as on the sign-in page; while the user is locked out, no code is checked. The `mfa_token` allows a limited number of attempts and expires after a few minutes.
-
-`mfa_methods` lists `totp`, `sms` and `email` for the factors the user has (and can receive), then `recovery`. A passkey or security key is never listed: see [Security keys and passkeys](#security-keys-and-passkeys-webauthn).
+The token API's MFA challenge (`mfa_required`, the `mfa_otp` grant and `POST .../protocol/openid-connect/mfa/sms` and `/mfa/email`) went away with the password grant in 1.0: see [Password grant (removed in 1.0)](./authentication.mdx#password-grant-deprecated).
 
 ---
 
@@ -107,32 +85,6 @@ Changing the number follows the same steps. The old number keeps working until t
 ### Signing in
 
 On the second-factor page, a user with a phone presses **Send code** and enters the texted code. A user who has both an app and a phone can switch between them. The ID token's `amr` claim is `["pwd", "sms"]` after a texted code and `["pwd", "otp"]` after an app or recovery code. Both reach the `urn:idenplane:acr:mfa` level.
-
-### Token API (password grant)
-
-The `mfa_required` response lists the factors the user can answer with:
-
-```json
-{
-  "error": "mfa_required",
-  "mfa_token": "…",
-  "mfa_methods": ["totp", "sms", "recovery"]
-}
-```
-
-To use SMS, request a code for that challenge, then answer it with `mfa_method=sms`:
-
-```bash
-# 1. Text a code (authenticate the client exactly as for the token request)
-curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/mfa/sms" \
-  -d client_id=my-app -d client_secret=… -d mfa_token=${MFA_TOKEN}
-# → { "masked_phone": "+20••••••5678", "expires_in": 300, "resend_after": 30 }
-
-# 2. Answer the challenge
-curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=mfa_otp -d client_id=my-app -d client_secret=… \
-  -d mfa_token=${MFA_TOKEN} -d mfa_method=sms -d otp=123456
-```
 
 ### Step-up
 
@@ -166,7 +118,7 @@ With `webAuthnMfaEnabled` on (and passkeys on, `webAuthnEnabled`), a user's pass
 
 Users add and remove passkeys and security keys in the account console (**Passkeys**). Admins see them under the user's **Security** tab (and `webauthn` in `GET .../mfa/status` `methods`).
 
-`webAuthnMfaEnabled` is on for realms created from 0.27.0. Realms created before keep it off, so their users who registered a passkey for passwordless sign-in are not suddenly asked for it after their password: turn it on in **Realm settings → Security → WebAuthn** or with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. The token API's password grant cannot answer with a security key, and `mfa_methods` does not list one. A WebAuthn assertion signs the origin it was made for, and Idenplane accepts only its own origin (the realm's relying party): the browser or the operating system lets only a page of that origin, or an app associated with that domain, ask the authenticator for it. A password-grant client is by definition not Idenplane's own page (it collects the password itself), so an assertion it could obtain would not verify, and accepting one made for another origin would let any site that tricks the user into touching their key replay it. The MFA step-up endpoints, which do accept an assertion bound to an `mfa_token`, are for a browser session on Idenplane's origin and need its session cookie. A user whose only second factor is a security key answers `mfa_required` with a recovery code, or the application moves to the browser sign-in (authorization code with PKCE), where the key works.
+`webAuthnMfaEnabled` is on for realms created from 0.27.0. Realms created before keep it off, so their users who registered a passkey for passwordless sign-in are not suddenly asked for it after their password: turn it on in **Realm settings → Security → WebAuthn** or with `PATCH /admin/realms/{realm}` and `{"webAuthnMfaEnabled": true}`. A WebAuthn assertion signs the origin it was made for, and Idenplane accepts only its own origin (the realm's relying party): the browser or the operating system lets only a page of that origin, or an app associated with that domain, ask the authenticator for it. The MFA step-up endpoints, which accept an assertion bound to an `mfa_token`, are for a browser session on Idenplane's origin and need its session cookie.
 
 ---
 
@@ -192,22 +144,6 @@ Protections (shared with the `email_otp` flow step):
 - **Sending limits.** A resend needs a 30-second wait; at most 5 codes per sign-in and 10 per user in 15 minutes.
 - **Lockout.** A wrong code at sign-in counts towards the second-factor lockout like a wrong authenticator code.
 
-**Token API (password grant).** `mfa_required` lists `email` in `mfa_methods` for a user who turned email codes on (and has an address the realm can send to). Request a code for the challenge, then answer it with `mfa_method=email`; the client authenticates as for the token request:
-
-```bash
-# 1. Email a code
-curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/mfa/email" \
-  -d client_id=my-app -d client_secret=… -d mfa_token=${MFA_TOKEN}
-# → { "masked_email": "j•••@example.com", "expires_in": 300 }
-
-# 2. Answer the challenge
-curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/token" \
-  -d grant_type=mfa_otp -d client_id=my-app -d client_secret=… \
-  -d mfa_token=${MFA_TOKEN} -d mfa_method=email -d otp=123456
-```
-
-The code is bound to that `mfa_token`, as on the sign-in page, with the same limits (a refused send answers `429` `slow_down`). A wrong code counts towards the second-factor lockout. `amr` is `["pwd", "otp"]`.
-
 ---
 
 ## Recovery Codes
@@ -219,7 +155,6 @@ Recovery codes provide a fallback mechanism when users lose access to their auth
 A recovery code is entered wherever a second factor is asked for:
 
 - on the second-factor page during browser sign-in;
-- as the `otp` of the `mfa_otp` grant (see [Token API](#token-api-password-grant));
 - in a step-up, with `"method": "recovery"`.
 
 Codes are 8 hexadecimal characters, and each one works once. There is no endpoint to regenerate them: a user who has used up their codes removes and re-enrols the factor, which issues a new set.
@@ -369,16 +304,6 @@ Tell users to keep recovery codes offline, for example printed or in a password 
 ### Monitor Account Activity
 
 MFA events are recorded in the realm's events (when `eventsEnabled` is on) and can be sent to a webhook: `user.mfa_challenge`, `user.mfa_verify` and `user.mfa_verify_error`. See [Webhooks](./webhooks.mdx).
-
----
-
-## Error Codes
-
-| Where | Response | Meaning |
-|------|-------------|--------|
-| Token endpoint | `mfa_required` with `mfa_token` | The user has a second factor; answer with the `mfa_otp` grant |
-| Token endpoint | `invalid_grant`, "Invalid OTP code" | Wrong code; try again with the same `mfa_token` |
-| Token endpoint | `invalid_grant`, "Invalid or expired MFA token, or too many failed attempts" | Start the sign-in again |
 
 ---
 

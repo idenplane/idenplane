@@ -28,7 +28,7 @@
 
 import {
   buildOAuthUrls,
-  requestPasswordToken,
+  requestUserToken,
   requestClientCredentialsToken,
   introspectToken,
   revokeToken,
@@ -134,7 +134,7 @@ export default function () {
 
   group('Valid Token Introspection', () => {
     // Obtain a fresh token
-    const tokenResponse = requestPasswordToken(urls.token, `introspect-${vuId}-1`, {
+    const tokenResponse = requestUserToken(urls.token, `introspect-${vuId}-1`, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -195,7 +195,7 @@ export default function () {
   if (vuId % 10 === 0) {
     group('Revoked Token Introspection', () => {
       // Get a token
-      const tokenResponse = requestPasswordToken(urls.token, `revoked-${vuId}`, {
+      const tokenResponse = requestUserToken(urls.token, `revoked-${vuId}`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -275,7 +275,7 @@ export default function () {
   if (vuId % 25 === 0) {
     group('Introspection with Invalid Client', () => {
       // Get a valid token first
-      const tokenResponse = requestPasswordToken(urls.token, `invalid-client-${vuId}`, {
+      const tokenResponse = requestUserToken(urls.token, `invalid-client-${vuId}`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -313,7 +313,7 @@ export default function () {
       // Get multiple tokens
       const tokens = [];
       for (let i = 0; i < 3; i++) {
-        const token = requestPasswordToken(urls.token, `multi-${vuId}-${i}`, {
+        const token = requestUserToken(urls.token, `multi-${vuId}-${i}`, {
           client_id: TEST_CLIENT_ID,
           client_secret: TEST_CLIENT_SECRET,
           username: TEST_USERNAME,

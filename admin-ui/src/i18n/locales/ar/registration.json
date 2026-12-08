@@ -14,7 +14,7 @@
   "settings.captchaOnRegistration": "تفعيل CAPTCHA عند التسجيل",
   "settings.captchaOnLogin": "اشتراط CAPTCHA عند تسجيل الدخول بعد محاولات فاشلة",
   "settings.failuresBeforeCaptcha": "عدد محاولات الدخول الفاشلة قبل CAPTCHA",
-  "settings.failuresBeforeCaptchaHint": "تُحسب لكل عنوان IP للعميل ولكل حساب، ضمن نافذة إخفاقات الحماية من هجمات التخمين. لا تعرض صفحة تسجيل الدخول المستضافة CAPTCHA إلا بعد بلوغ هذا العدد. لا يمكن لمنحة كلمة المرور (API) عرضه، فتبقى محمية بالقفل.",
+  "settings.failuresBeforeCaptchaHint": "تُحسب لكل عنوان IP للعميل ولكل حساب، ضمن نافذة إخفاقات الحماية من هجمات التخمين. لا تعرض صفحة تسجيل الدخول المستضافة CAPTCHA إلا بعد بلوغ هذا العدد.",
   "settings.captchaOnReset": "اشتراط CAPTCHA في صفحة نسيان كلمة المرور",
   "settings.provider": "المزوّد",
   "settings.siteKey": "مفتاح الموقع",

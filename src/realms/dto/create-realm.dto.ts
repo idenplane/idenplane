@@ -839,7 +839,7 @@ export class CreateRealmDto {
 
   @ApiPropertyOptional({
     description:
-      "Ask for the realm's CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.",
+      "Ask for the realm's CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off.",
   })
   @IsOptional()
   @IsBoolean()
@@ -984,7 +984,7 @@ export class CreateRealmDto {
     enum: [...REGISTRATION_GRANT_TYPES],
     default: DEFAULT_REGISTRATION_GRANT_TYPES,
     description:
-      'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).',
+      'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never token exchange).',
   })
   @IsOptional()
   @IsArray()

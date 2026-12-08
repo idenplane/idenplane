@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 describe('MFA (TOTP) flows (e2e)', () => {
   let app: INestApplication<App>;
@@ -49,38 +50,22 @@ describe('MFA (TOTP) flows (e2e)', () => {
     });
   });
 
-  // ─── PASSWORD GRANT WITHOUT MFA ─────────────────────────────
+  // ─── SIGN-IN WITHOUT MFA ────────────────────────────────────
 
-  describe('Password grant without MFA', () => {
-    it('POST /realms/:name/protocol/openid-connect/token — should succeed with valid credentials', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+  describe('Sign-in without MFA', () => {
+    it('signs in on the login page and gets tokens with valid credentials', async () => {
+      const tokens = await userTokens(app, { realm: REALM_NAME });
 
-      expect(res.body).toHaveProperty('access_token');
-      expect(res.body).toHaveProperty('refresh_token');
-      expect(res.body).toHaveProperty('token_type', 'Bearer');
-      expect(res.body).toHaveProperty('expires_in');
+      expect(tokens).toHaveProperty('access_token');
+      expect(tokens).toHaveProperty('refresh_token');
+      expect(tokens).toHaveProperty('token_type', 'Bearer');
+      expect(tokens).toHaveProperty('expires_in');
     });
 
-    it('POST /realms/:name/protocol/openid-connect/token — should fail with wrong password', async () => {
-      await request(app.getHttpServer())
-        .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'WrongPassword!',
-        })
-        .expect(400);
+    it('refuses a wrong password', async () => {
+      await expect(
+        userTokens(app, { realm: REALM_NAME, password: 'WrongPassword!' }),
+      ).rejects.toThrow(/sign-in did not reach/);
     });
   });
 
@@ -115,23 +100,14 @@ describe('MFA (TOTP) flows (e2e)', () => {
     });
   });
 
-  // ─── PASSWORD GRANT STILL WORKS AFTER MFA DISABLE ─────────
+  // ─── SIGN-IN STILL WORKS AFTER MFA DISABLE ─────────────────
 
-  describe('Password grant still works after MFA disable', () => {
-    it('POST /realms/:name/protocol/openid-connect/token — should still succeed after MFA reset', async () => {
-      const res = await request(app.getHttpServer())
-        .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+  describe('Sign-in still works after MFA disable', () => {
+    it('still gets tokens after the MFA reset', async () => {
+      const tokens = await userTokens(app, { realm: REALM_NAME });
 
-      expect(res.body).toHaveProperty('access_token');
-      expect(res.body).toHaveProperty('token_type', 'Bearer');
+      expect(tokens).toHaveProperty('access_token');
+      expect(tokens).toHaveProperty('token_type', 'Bearer');
     });
   });
 });

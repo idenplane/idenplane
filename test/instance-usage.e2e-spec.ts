@@ -8,6 +8,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 import { UsageRetentionService } from '../src/usage/usage-retention.service';
 
 /**
@@ -57,19 +58,7 @@ describe('Instance usage (e2e)', () => {
   const rowOf = (body: { realms: RealmRow[] }, id: string) =>
     body.realms.find((r) => r.id === id);
 
-  const passwordGrant = () =>
-    request(app.getHttpServer())
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      })
-      .expect(200);
+  const signIn = () => userTokens(app, { realm: REALM_NAME, scope: 'openid' });
 
   const pad = (n: number) => String(n).padStart(2, '0');
   const now = new Date();
@@ -137,8 +126,8 @@ describe('Instance usage (e2e)', () => {
   });
 
   it('counts a user once per month, whatever the number of grants', async () => {
-    const first = await passwordGrant();
-    await passwordGrant();
+    const first = await signIn();
+    await signIn();
     await request(app.getHttpServer())
       .post(TOKEN_URL)
       .type('form')
@@ -146,7 +135,7 @@ describe('Instance usage (e2e)', () => {
         grant_type: 'refresh_token',
         client_id: 'test-client',
         client_secret: 'test-client-secret',
-        refresh_token: first.body.refresh_token as string,
+        refresh_token: first.refresh_token as string,
       })
       .expect(200);
 

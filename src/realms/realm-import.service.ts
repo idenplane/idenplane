@@ -32,6 +32,7 @@ import {
   type ValidatedImport,
 } from './export/realm-import.validator.js';
 import { importV1, v1Clients } from './export/realm-import.v1.js';
+import { withoutRemovedGrantTypes } from '../clients/grant-types.js';
 import { userLocaleProblem } from '../theme/i18n.service.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
 import {
@@ -705,6 +706,12 @@ export class RealmImportService {
     for (const [i, c] of clients.entries()) {
       const key = c['clientId'] as string;
       const data = createData(spec['Client'], c);
+      // The password grant, removed in 1.0 (the validator warned).
+      if (Array.isArray(data['grantTypes'])) {
+        data['grantTypes'] = withoutRemovedGrantTypes(
+          data['grantTypes'] as string[],
+        );
+      }
       if (Array.isArray(data['webOrigins'])) {
         data['webOrigins'] = (data['webOrigins'] as string[]).filter(
           (o) => o !== '*',

@@ -186,6 +186,11 @@ if [ "$TARGET" = idenplane ]; then
     TEST_CLIENT_ID="$CLIENT_ID" TEST_USERNAME="$USERNAME" TEST_PASSWORD="$PASSWORD" \
     bash "$ROOT/benchmarks/scripts/seed-benchmark-realm.sh")"
   CLIENT_SECRET="$(printf '%s\n' "$seeded" | sed -n 's/^TEST_CLIENT_SECRET=//p')"
+  # Idenplane 1.0 removed the password grant: like Zitadel, it runs no
+  # `password` scenario, and introspection checks a client_credentials token.
+  INTROSPECT_TOKEN_GRANT=client_credentials
+  UNSUPPORTED=password
+  NOTES="no password grant (removed in 1.0): introspection checks a client_credentials token, not a user token"
 elif [ -f "$HERE/seed/$TARGET.sh" ]; then
   # The seed creates the client and user through the server's own API and
   # prints KEY=VALUE lines saying where its endpoints are and what it cannot

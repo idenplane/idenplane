@@ -82,7 +82,7 @@ Creates a new realm. Requires `super-admin` role.
 | `recaptchaSiteKey`, `recaptchaSecretKey` | string | No | reCAPTCHA v3 keys (the secret is encrypted at rest) |
 | `hcaptchaSiteKey`, `hcaptchaSecretKey` | string | No | hCaptcha keys (the secret is encrypted at rest) |
 | `captchaScoreThreshold` | number | No | Lowest reCAPTCHA v3 score accepted, 0 to 1 (default `0.5`) |
-| `captchaOnLogin` | boolean | No | Ask for the CAPTCHA on the hosted sign-in page once the client IP or the account has `captchaLoginAfterFailures` failed sign-ins within `failureResetTime`. Needs a complete provider, like `captchaEnabled`. Default: on when the realm is created with a complete provider, off otherwise. The password grant is not affected. See [CAPTCHA on sign-in](/guides/registration-captcha#captcha-on-sign-in) |
+| `captchaOnLogin` | boolean | No | Ask for the CAPTCHA on the hosted sign-in page once the client IP or the account has `captchaLoginAfterFailures` failed sign-ins within `failureResetTime`. Needs a complete provider, like `captchaEnabled`. Default: on when the realm is created with a complete provider, off otherwise. See [CAPTCHA on sign-in](/guides/registration-captcha#captcha-on-sign-in) |
 | `captchaLoginAfterFailures` | integer | No | Failed sign-ins before the sign-in page asks for the CAPTCHA, 1 to 100 (default `3`) |
 | `captchaOnResetPassword` | boolean | No | Ask for the CAPTCHA on every use of the hosted forgot-password page (default `false`). Needs a complete provider |
 | `passwordMinLength` | integer | No | Minimum password length (default `8`) |

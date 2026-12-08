@@ -18,8 +18,8 @@ const OIDC = `/realms/${REALM}/protocol/openid-connect`;
 /**
  * The only paths the certificate listener serves: the RFC 8705 §5
  * `mtls_endpoint_aliases` (token, introspection, revocation, userinfo, device
- * authorization, pushed authorization requests) plus discovery, the JWKS a client needs to use them, and
- * the MFA SMS and email endpoints that complete the mfa_otp grant.
+ * authorization, pushed authorization requests) plus discovery and the JWKS
+ * a client needs to use them.
  * Everything else, admin API and login pages included, is 404 here.
  */
 export const MTLS_ALIAS_PATHS: readonly RegExp[] = [
@@ -33,10 +33,6 @@ export const MTLS_ALIAS_PATHS: readonly RegExp[] = [
   // the token endpoint, certificate methods included.
   new RegExp(`^${OIDC}/ext/par/request$`),
   new RegExp(`^${OIDC}/certs$`),
-  // Texts the code a password grant's mfa_required challenge is answered
-  // with, so a certificate-authenticated client can complete mfa_otp here.
-  new RegExp(`^${OIDC}/mfa/sms$`),
-  new RegExp(`^${OIDC}/mfa/email$`),
 ];
 
 /**

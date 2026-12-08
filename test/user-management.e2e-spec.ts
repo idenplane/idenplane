@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { authorizeAsUser, userTokenResponse } from './helpers/user-tokens';
 
 describe('User Management API (e2e)', () => {
   let app: INestApplication<App>;
@@ -44,15 +45,13 @@ describe('User Management API (e2e)', () => {
 
   it('POST /admin/realms/:name/users — should create a new user', async () => {
     const res = await withKey(
-      adminRequest()
-        .post(`/admin/realms/${REALM_NAME}/users`)
-        .send({
-          username: 'mgmt-user',
-          email: 'mgmt-user@example.com',
-          firstName: 'Management',
-          lastName: 'User',
-          password: 'MgmtPass123!',
-        }),
+      adminRequest().post(`/admin/realms/${REALM_NAME}/users`).send({
+        username: 'mgmt-user',
+        email: 'mgmt-user@example.com',
+        firstName: 'Management',
+        lastName: 'User',
+        password: 'MgmtPass123!',
+      }),
     ).expect(201);
 
     expect(res.body).toHaveProperty('id');
@@ -66,13 +65,11 @@ describe('User Management API (e2e)', () => {
 
   it('POST /admin/realms/:name/users — accepts emailVerified', async () => {
     const res = await withKey(
-      adminRequest()
-        .post(`/admin/realms/${REALM_NAME}/users`)
-        .send({
-          username: 'verified-user',
-          email: 'verified-user@example.com',
-          emailVerified: true,
-        }),
+      adminRequest().post(`/admin/realms/${REALM_NAME}/users`).send({
+        username: 'verified-user',
+        email: 'verified-user@example.com',
+        emailVerified: true,
+      }),
     ).expect(201);
 
     expect(res.body).toHaveProperty('emailVerified', true);
@@ -99,9 +96,7 @@ describe('User Management API (e2e)', () => {
 
   it('GET /admin/realms/:name/users/:id — should return the user', async () => {
     const res = await withKey(
-      adminRequest().get(
-        `/admin/realms/${REALM_NAME}/users/${createdUserId}`,
-      ),
+      adminRequest().get(`/admin/realms/${REALM_NAME}/users/${createdUserId}`),
     ).expect(200);
 
     expect(res.body).toHaveProperty('id', createdUserId);
@@ -144,40 +139,33 @@ describe('User Management API (e2e)', () => {
   it('PUT /admin/realms/:name/users/:id/reset-password — should reset password', async () => {
     await withKey(
       adminRequest()
-        .put(`/admin/realms/${REALM_NAME}/users/${createdUserId}/reset-password`)
+        .put(
+          `/admin/realms/${REALM_NAME}/users/${createdUserId}/reset-password`,
+        )
         .send({ password: 'NewPass456!' }),
     ).expect(204);
   });
 
   // ─── 7. OLD PASSWORD FAILS AFTER RESET ────────────────────
 
-  it('password grant with old password should fail after reset', async () => {
-    const res = await adminRequest()
-      .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
+  it('sign-in with the old password should fail after reset', async () => {
+    await expect(
+      authorizeAsUser(app, {
+        realm: REALM_NAME,
         username: 'mgmt-user',
         password: 'MgmtPass123!',
-      });
-
-    // Should fail — either 401 or 400 depending on implementation
-    expect([400, 401]).toContain(res.status);
+      }),
+    ).rejects.toThrow(/sign-in did not reach/);
   });
 
   // ─── 8. NEW PASSWORD WORKS AFTER RESET ────────────────────
 
-  it('password grant with new password should succeed after reset', async () => {
-    const res = await adminRequest()
-      .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'mgmt-user',
-        password: 'NewPass456!',
-      });
+  it('sign-in with the new password should succeed after reset', async () => {
+    const res = await userTokenResponse(app, {
+      realm: REALM_NAME,
+      username: 'mgmt-user',
+      password: 'NewPass456!',
+    });
 
     expect(res.status).toBe(200);
     expect(res.body).toHaveProperty('access_token');
@@ -188,12 +176,10 @@ describe('User Management API (e2e)', () => {
 
   it('POST /admin/realms/:name/roles — should create a realm role', async () => {
     const res = await withKey(
-      adminRequest()
-        .post(`/admin/realms/${REALM_NAME}/roles`)
-        .send({
-          name: 'mgmt-role',
-          description: 'Role for user-management E2E tests',
-        }),
+      adminRequest().post(`/admin/realms/${REALM_NAME}/roles`).send({
+        name: 'mgmt-role',
+        description: 'Role for user-management E2E tests',
+      }),
     ).expect(201);
 
     expect(res.body).toHaveProperty('id');
@@ -285,9 +271,7 @@ describe('User Management API (e2e)', () => {
 
     // Verify user is gone
     await withKey(
-      adminRequest().get(
-        `/admin/realms/${REALM_NAME}/users/${createdUserId}`,
-      ),
+      adminRequest().get(`/admin/realms/${REALM_NAME}/users/${createdUserId}`),
     ).expect(404);
   });
 });

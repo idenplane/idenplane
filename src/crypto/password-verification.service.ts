@@ -30,8 +30,7 @@ export interface PasswordCheck {
 /**
  * Checks a user's password against whatever hash is stored for them: the
  * single place every password sign-in goes through (hosted login page,
- * custom flows, the password grant, the device login page, the expired
- * password page).
+ * custom flows, the device login page, the expired password page).
  *
  * Dispatches on the stored format, never on what the caller expects:
  * Argon2 (`$argon2…`), bcrypt (`$2a$`/`$2b$`/`$2y$`), PBKDF2 with an

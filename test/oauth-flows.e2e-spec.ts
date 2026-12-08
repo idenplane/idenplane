@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
+import { userTokenResponse, userTokens } from './helpers/user-tokens';
 
 describe('OAuth2 / OIDC Token Flows (e2e)', () => {
   let app: INestApplication<App>;
@@ -50,22 +51,15 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
     });
   });
 
-  // ─── 2. PASSWORD GRANT ────────────────────────────────────────
+  // ─── 2. AUTHORIZATION CODE GRANT (hosted login) ──────────────
 
-  describe('Password Grant', () => {
+  describe('Authorization Code Grant', () => {
     it('should return access_token, refresh_token, and id_token when scope=openid', async () => {
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const res = await userTokenResponse(app, {
+        realm: REALM_NAME,
+        scope: 'openid',
+      });
+      expect(res.status).toBe(200);
 
       expect(res.body).toHaveProperty('access_token');
       expect(res.body).toHaveProperty('refresh_token');
@@ -77,10 +71,10 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
     });
   });
 
-  // ─── 3. PASSWORD GRANT — INVALID PASSWORD ────────────────────
+  // ─── 3. PASSWORD GRANT — REMOVED IN 1.0 ──────────────────────
 
-  describe('Password Grant — invalid password', () => {
-    it('should return 401 for wrong password', async () => {
+  describe('Password Grant (removed in 1.0)', () => {
+    it('answers unsupported_grant_type, even with the right password', async () => {
       const res = await request(app.getHttpServer())
         .post(TOKEN_URL)
         .type('form')
@@ -89,31 +83,13 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
           client_id: 'test-client',
           client_secret: 'test-client-secret',
           username: 'testuser',
-          password: 'WrongPassword999!',
+          password: 'TestPassword123!',
           scope: 'openid',
         })
         .expect(400);
 
-      expect(res.body).toHaveProperty('error');
-    });
-  });
-
-  // ─── 4. PASSWORD GRANT — MISSING USERNAME ─────────────────────
-
-  describe('Password Grant — missing username', () => {
-    it('should return 400 when username is not provided', async () => {
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          password: 'TestPassword123!',
-        })
-        .expect(400);
-
-      expect(res.body).toHaveProperty('error');
+      expect(res.body).toHaveProperty('error', 'unsupported_grant_type');
+      expect(res.body).not.toHaveProperty('access_token');
     });
   });
 
@@ -121,19 +97,10 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
 
   describe('Refresh Token Grant', () => {
     it('should exchange a refresh_token for new tokens (rotation)', async () => {
-      // Step 1: obtain tokens via password grant
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      // Step 1: obtain tokens with the authorization code grant
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const originalRefreshToken = tokenRes.body.refresh_token;
       expect(originalRefreshToken).toBeDefined();
@@ -164,18 +131,9 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
   describe('Token Introspection', () => {
     it('should return active=true with claims for a valid access_token', async () => {
       // Obtain a token
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const accessToken = tokenRes.body.access_token;
 
@@ -183,7 +141,11 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
       const introspectRes = await request(app.getHttpServer())
         .post(INTROSPECT_URL)
         .type('form')
-        .send({ token: accessToken, client_id: 'test-client', client_secret: 'test-client-secret' })
+        .send({
+          token: accessToken,
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+        })
         .expect(200);
 
       expect(introspectRes.body).toHaveProperty('active', true);
@@ -197,18 +159,9 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
   describe('Token Revocation', () => {
     it('should revoke a token so introspection returns active=false', async () => {
       // Obtain a token
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const tokenRes = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       const accessToken = tokenRes.body.access_token;
 
@@ -216,14 +169,22 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
       await request(app.getHttpServer())
         .post(REVOKE_URL)
         .type('form')
-        .send({ token: accessToken, client_id: 'test-client', client_secret: 'test-client-secret' })
+        .send({
+          token: accessToken,
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+        })
         .expect(200);
 
       // Introspect — should now be inactive
       const introspectRes = await request(app.getHttpServer())
         .post(INTROSPECT_URL)
         .type('form')
-        .send({ token: accessToken, client_id: 'test-client', client_secret: 'test-client-secret' })
+        .send({
+          token: accessToken,
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+        })
         .expect(200);
 
       expect(introspectRes.body).toHaveProperty('active', false);
@@ -235,18 +196,12 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
   describe('Userinfo Endpoint', () => {
     it('should return user claims when called with a valid Bearer token', async () => {
       // Obtain a token with profile and email scopes so userinfo returns those claims
-      const tokenRes = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
+      const tokenRes = {
+        body: await userTokens(app, {
+          realm: REALM_NAME,
           scope: 'openid profile email',
-        })
-        .expect(200);
+        }),
+      };
 
       const accessToken = tokenRes.body.access_token;
 

@@ -12,12 +12,13 @@ import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 
 /**
  * Users imported from a Keycloak realm export sign in with the password they
- * had in Keycloak, on the hosted login page and with the password grant, and
- * their hash is moved to Argon2id on that first sign-in.
+ * had in Keycloak on the hosted login page, and their hash is moved to
+ * Argon2id on that first sign-in.
  *
  * Before 0.11.0 the login page threw on a Keycloak PBKDF2 hash (and showed
- * argon2's error text), the password grant checked Argon2 only, and the
- * importer labelled every credential pbkdf2-sha256, so SHA-512 never worked.
+ * argon2's error text), the password grant (removed in 1.0) checked Argon2
+ * only, and the importer labelled every credential pbkdf2-sha256, so
+ * SHA-512 never worked.
  */
 describe('Migrated Keycloak users sign in (e2e)', () => {
   let app: INestApplication<App>;
@@ -26,13 +27,10 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
 
   const REALM = 'e2e-migrated-logins';
   const REDIRECT_URI = 'http://localhost:3000/callback';
-  const TOKEN_URL = `/realms/${REALM}/protocol/openid-connect/token`;
   // Test passwords only; never real credentials.
   const PASSWORDS: Record<string, string> = {
     'kc-sha256-page': 'kc-sha256-example-1',
     'kc-sha512-page': 'kc-sha512-example-1',
-    'kc-sha256-grant': 'kc-sha256-example-2',
-    'kc-sha512-grant': 'kc-sha512-example-2',
     'kc-legacy-sha512': 'kc-legacy-example-3',
     'kc-lockout': 'kc-lockout-example-4',
   };
@@ -91,15 +89,6 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
   const userRow = (username: string) =>
     ctx.prisma.user.findUniqueOrThrow({
       where: { realmId_username: { realmId: seeded.realm.id, username } },
-    });
-
-  const passwordGrant = (username: string, password: string) =>
-    request(app.getHttpServer()).post(TOKEN_URL).type('form').send({
-      grant_type: 'password',
-      client_id: 'test-client',
-      client_secret: 'test-client-secret',
-      username,
-      password,
     });
 
   const signInOnPage = async (username: string, password: string) => {
@@ -177,22 +166,6 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
               ),
             ),
             keycloakUser(
-              'kc-sha256-grant',
-              keycloakCredential(
-                PASSWORDS['kc-sha256-grant'],
-                'pbkdf2-sha256',
-                27500,
-              ),
-            ),
-            keycloakUser(
-              'kc-sha512-grant',
-              keycloakCredential(
-                PASSWORDS['kc-sha512-grant'],
-                'pbkdf2-sha512',
-                210000,
-              ),
-            ),
-            keycloakUser(
               'kc-legacy-sha512',
               legacyCredential(PASSWORDS['kc-legacy-sha512'], 27500),
             ),
@@ -220,7 +193,7 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
       });
     expect(res.status).toBe(200);
     expect(res.body.errors).toEqual([]);
-    expect(res.body.summary.users.created).toBe(7);
+    expect(res.body.summary.users.created).toBe(5);
     expect(res.body.warnings).toEqual(
       expect.arrayContaining([
         expect.objectContaining({
@@ -286,42 +259,14 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
     });
   });
 
-  describe.each([
-    ['PBKDF2-SHA256', 'kc-sha256-grant'],
-    ['PBKDF2-SHA512', 'kc-sha512-grant'],
-  ])('password grant, %s', (_label, username) => {
-    it('a wrong password is invalid_grant', async () => {
-      const res = await passwordGrant(username, WRONG);
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('invalid_grant');
-      expect(res.body.error_description).toBe('Invalid credentials');
-      await ctx.prisma.loginFailure.deleteMany({
-        where: { realmId: seeded.realm.id },
-      });
-    });
-
-    it('the Keycloak password gets tokens and the hash becomes Argon2id', async () => {
-      const res = await passwordGrant(username, PASSWORDS[username]);
-      expect(res.status).toBe(200);
-      expect(res.body.access_token).toBeTruthy();
-
-      const row = await userRow(username);
-      expect(row.passwordAlgorithm).toBe('argon2');
-      expect(row.passwordHash).toMatch(/^\$argon2id\$/);
-
-      const again = await passwordGrant(username, PASSWORDS[username]);
-      expect(again.status).toBe(200);
-    });
-  });
-
   describe('lockout and brute-force protection with a migrated hash', () => {
     const username = 'kc-lockout';
 
     it('wrong passwords are counted and lock the account', async () => {
       const user = await userRow(username);
       for (let i = 0; i < 3; i++) {
-        const res = await passwordGrant(username, WRONG);
-        expect(res.status).toBe(400);
+        const res = await signInOnPage(username, WRONG);
+        expect(loginErrorOf(res)).toBe('Invalid credentials');
       }
       const failures = await ctx.prisma.loginFailure.count({
         where: { realmId: seeded.realm.id, userId: user.id },
@@ -329,11 +274,7 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
       expect(failures).toBeGreaterThanOrEqual(3);
     });
 
-    it('a locked account refuses the right password everywhere, and the hash is not upgraded', async () => {
-      const grant = await passwordGrant(username, PASSWORDS[username]);
-      expect(grant.status).toBe(400);
-      expect(grant.body.error_description).toMatch(/locked/i);
-
+    it('a locked account refuses the right password, and the hash is not upgraded', async () => {
       const page = await signInOnPage(username, PASSWORDS[username]);
       expect(loginErrorOf(page)).toMatch(/locked/i);
 
@@ -353,9 +294,13 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
       });
 
       // One wrong attempt, then the right one: the counter is reset.
-      expect((await passwordGrant(username, WRONG)).status).toBe(400);
-      const ok = await passwordGrant(username, PASSWORDS[username]);
-      expect(ok.status).toBe(200);
+      expect(loginErrorOf(await signInOnPage(username, WRONG))).toBe(
+        'Invalid credentials',
+      );
+      const ok = await signInOnPage(username, PASSWORDS[username]);
+      expect(
+        new URL(ok.headers['location'] as string).searchParams.get('code'),
+      ).toBeTruthy();
       expect(
         await ctx.prisma.loginFailure.count({
           where: { realmId: seeded.realm.id, userId: user.id },

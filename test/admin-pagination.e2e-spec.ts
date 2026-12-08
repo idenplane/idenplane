@@ -10,8 +10,9 @@ import {
 
 /**
  * One pagination convention for the admin API (0.32.0): `first`/`max` on
- * every paged list, validated the same way, with the names each endpoint
- * used before kept as deprecated aliases.
+ * every paged list, validated the same way. The names some endpoints used
+ * before (page/limit, offset/limit, skip/take, limit) were deprecated
+ * aliases until 1.0 and are refused now, on every paged list.
  */
 describe('Admin API pagination (e2e)', () => {
   let app: INestApplication<App>;
@@ -33,6 +34,10 @@ describe('Admin API pagination (e2e)', () => {
     const res = await get(path).expect(400);
     expect(res.body.message).toEqual(expect.arrayContaining([message]));
   }
+
+  /** Asserts that `name` (a paging name removed in 1.0) is refused. */
+  const expectRemoved = (path: string, name: string) =>
+    expect400(path, `${name} is not supported: use first and max`);
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -85,7 +90,7 @@ describe('Admin API pagination (e2e)', () => {
     await ctx.cleanup();
   });
 
-  // ─── Users (page/limit aliases) ─────────────────────────────
+  // ─── Users ──────────────────────────────────────────────────
 
   describe('GET /users', () => {
     let all: string[];
@@ -114,19 +119,13 @@ describe('Admin API pagination (e2e)', () => {
       expect(res.body.total).toBe(6);
     });
 
-    it('still accepts the deprecated page/limit', async () => {
-      const res = await get(`${base}/users?page=2&limit=2`).expect(200);
-      expect(ids(res.body.users)).toEqual(all.slice(2, 4));
-      const limitOnly = await get(`${base}/users?limit=3`).expect(200);
-      expect(ids(limitOnly.body.users)).toEqual(all.slice(0, 3));
-    });
-
-    it('lets first/max win over page/limit', async () => {
-      const res = await get(
-        `${base}/users?first=1&max=1&page=3&limit=3`,
-      ).expect(200);
-      expect(ids(res.body.users)).toEqual(all.slice(1, 2));
-    });
+    it.each(['page', 'limit', 'offset', 'skip', 'take'])(
+      'refuses the removed %s, even next to first/max',
+      async (name) => {
+        await expectRemoved(`${base}/users?${name}=2`, name);
+        await expectRemoved(`${base}/users?first=0&max=2&${name}=2`, name);
+      },
+    );
 
     it('keeps the filters working next to first/max', async () => {
       const res = await get(
@@ -142,10 +141,6 @@ describe('Admin API pagination (e2e)', () => {
         `${base}/users?max=1001`,
         'max must not be greater than 1000',
       );
-      await expect400(
-        `${base}/users?limit=1001`,
-        'limit must not be greater than 1000',
-      );
     });
 
     it.each([
@@ -153,17 +148,12 @@ describe('Admin API pagination (e2e)', () => {
       ['first=abc', 'first must be an integer'],
       ['max=0', 'max must not be less than 1'],
       ['max=2.5', 'max must be an integer'],
-      ['page=0', 'page must not be less than 1'],
     ])('refuses %s', async (query, message) => {
       await expect400(`${base}/users?${query}`, message);
     });
-
-    it('still refuses a paging name it never had (skip)', async () => {
-      await get(`${base}/users?skip=1`).expect(400);
-    });
   });
 
-  // ─── A user's consent history (page/limit aliases) ──────────
+  // ─── A user's consent history ───────────────────────────────
 
   describe('GET /users/:id/consents/history', () => {
     const path = () => `${base}/users/${seeded.user.id}/consents/history`;
@@ -178,9 +168,9 @@ describe('Admin API pagination (e2e)', () => {
       });
     });
 
-    it('still accepts page/limit', async () => {
-      const res = await get(`${path()}?page=3&limit=10`).expect(200);
-      expect(res.body).toMatchObject({ page: 3, pageSize: 10 });
+    it('refuses the removed page/limit instead of ignoring them', async () => {
+      await expectRemoved(`${path()}?page=3&limit=10`, 'page');
+      await expectRemoved(`${path()}?page=3&limit=10`, 'limit');
     });
 
     it('caps max at 100', async () => {
@@ -210,6 +200,11 @@ describe('Admin API pagination (e2e)', () => {
       await expect400(`${base}/events?max=abc`, 'max must be an integer');
     });
 
+    it('refuses the paging names it never had instead of ignoring them', async () => {
+      await expectRemoved(`${base}/events?limit=2`, 'limit');
+      await expectRemoved(`${base}/admin-events?offset=2`, 'offset');
+    });
+
     it('pages admin events with first/max', async () => {
       const full = await get(`${base}/admin-events`).expect(200);
       expect(full.body).toHaveLength(4);
@@ -222,20 +217,19 @@ describe('Admin API pagination (e2e)', () => {
     });
   });
 
-  // ─── Event exports (offset/limit aliases) ───────────────────
+  // ─── Event exports ──────────────────────────────────────────
 
   describe('GET /events/login/export', () => {
     const path = `${base}/events/login/export`;
 
-    it('pages with first/max and the deprecated offset/limit', async () => {
+    it('pages with first/max and refuses the removed offset/limit', async () => {
       const full = await get(path).expect(200);
       expect(full.body).toHaveLength(5);
       const canonical = await get(`${path}?first=1&max=2`).expect(200);
       expect(ids(canonical.body)).toEqual(ids(full.body).slice(1, 3));
-      const alias = await get(`${path}?offset=1&limit=2`).expect(200);
-      expect(ids(alias.body)).toEqual(ids(full.body).slice(1, 3));
-      const both = await get(`${path}?first=0&offset=3&max=1`).expect(200);
-      expect(ids(both.body)).toEqual(ids(full.body).slice(0, 1));
+      await expectRemoved(`${path}?offset=1&limit=2`, 'offset');
+      await expectRemoved(`${path}?first=0&offset=3&max=1`, 'offset');
+      await expectRemoved(`${path}?limit=2`, 'limit');
     });
 
     it('keeps the 10000 cap', async () => {
@@ -244,19 +238,16 @@ describe('Admin API pagination (e2e)', () => {
         `${path}?max=10001`,
         'max must not be greater than 10000',
       );
-      await expect400(
-        `${path}?limit=10001`,
-        'limit must not be greater than 10000',
-      );
-      await expect400(`${path}?offset=-1`, 'offset must be an integer');
+      await expect400(`${path}?first=-1`, 'first must be an integer');
     });
 
     it('applies to the admin events export too', async () => {
       await get(`${base}/events/admin/export?first=0&max=1`).expect(200);
       await expect400(
-        `${base}/events/admin/export?limit=0`,
-        'limit must not be less than 1',
+        `${base}/events/admin/export?max=0`,
+        'max must not be less than 1',
       );
+      await expectRemoved(`${base}/events/admin/export?limit=1`, 'limit');
     });
   });
 
@@ -279,6 +270,7 @@ describe('Admin API pagination (e2e)', () => {
         'max must not be greater than 200',
       );
       await expect400(`${base}/${list}?first=-1`, 'first must be an integer');
+      await expectRemoved(`${base}/${list}?page=2`, 'page');
     });
   });
 
@@ -294,6 +286,7 @@ describe('Admin API pagination (e2e)', () => {
         `${base}/nhi/audit-logs?max=1001`,
         'max must not be greater than 1000',
       );
+      await expectRemoved(`${base}/nhi/audit-logs?limit=5`, 'limit');
     });
   });
 
@@ -343,54 +336,56 @@ describe('Admin API pagination (e2e)', () => {
         `${base}/webhooks/${webhookId}/deliveries?max=1001`,
         'max must not be greater than 1000',
       );
+      await expectRemoved(
+        `${base}/webhooks/${webhookId}/deliveries?skip=1`,
+        'skip',
+      );
     });
   });
 
-  // ─── Pending registrations (skip/take aliases) ──────────────
+  // ─── Pending registrations ──────────────────────────────────
 
   describe('GET /realms/:realm/registration/pending', () => {
     const path = `/realms/${REALM}/registration/pending`;
 
-    it('accepts first/max and the deprecated skip/take', async () => {
+    it('accepts first/max and refuses the removed skip/take', async () => {
       const res = await get(`${path}?first=0&max=5`).expect(200);
       expect(res.body).toMatchObject({ users: [], total: 0 });
-      await get(`${path}?skip=0&take=5`).expect(200);
+      await expectRemoved(`${path}?skip=0&take=5`, 'skip');
+      await expectRemoved(`${path}?skip=0&take=5`, 'take');
     });
 
     it('caps max at 1000 and refuses bad values', async () => {
       await expect400(`${path}?max=1001`, 'max must not be greater than 1000');
-      await expect400(
-        `${path}?take=1001`,
-        'take must not be greater than 1000',
-      );
-      await expect400(`${path}?skip=-3`, 'skip must be an integer');
+      await expect400(`${path}?first=-3`, 'first must be an integer');
     });
   });
 
-  // ─── Upgrade history and audit (limit alias) ────────────────
+  // ─── Upgrade history and audit ──────────────────────────────
 
   describe('GET /admin/upgrade/history and /audit', () => {
-    it('accept max and the deprecated limit, up to 100', async () => {
+    it('accept max up to 100 and refuse the removed limit', async () => {
       const history = await get('/admin/upgrade/history?max=100').expect(200);
       expect(Array.isArray(history.body)).toBe(true);
-      await get('/admin/upgrade/history?limit=5&first=0').expect(200);
-      const audit = await get('/admin/upgrade/audit?limit=100').expect(200);
+      const audit = await get('/admin/upgrade/audit?max=100').expect(200);
       expect(audit.body).toHaveProperty('entries');
       expect(audit.body).toHaveProperty('total');
+      await expectRemoved('/admin/upgrade/history?limit=5&first=0', 'limit');
+      await expectRemoved('/admin/upgrade/audit?limit=100', 'limit');
     });
 
     it('refuse what they used to clamp or ignore', async () => {
       await expect400(
-        '/admin/upgrade/history?limit=101',
-        'limit must not be greater than 100',
+        '/admin/upgrade/history?max=101',
+        'max must not be greater than 100',
       );
       await expect400(
         '/admin/upgrade/audit?max=500',
         'max must not be greater than 100',
       );
       await expect400(
-        '/admin/upgrade/history?limit=abc',
-        'limit must be an integer',
+        '/admin/upgrade/history?max=abc',
+        'max must be an integer',
       );
     });
   });

@@ -5,10 +5,25 @@ export const DEVICE_CODE_GRANT_TYPE =
   'urn:ietf:params:oauth:grant-type:device_code';
 
 /**
- * The second-factor continuation of a `password` grant that answered
- * `mfa_required`. A `password` client may use it without listing it.
+ * Grant types 1.0 removed: the resource owner password credentials grant
+ * (deprecated by OAuth 2.1 since 0.2.0) and its second-factor continuation.
+ * The token endpoint answers them `unsupported_grant_type`; a client may no
+ * longer list them. A client stored before 1.0 may still have them in its
+ * `grantTypes`: they grant nothing, the admin API leaves them out of what it
+ * returns, and they are dropped the next time the client is saved.
  */
-export const MFA_OTP_GRANT_TYPE = 'urn:ietf:params:oauth:grant-type:mfa-otp';
+export const REMOVED_GRANT_TYPES: readonly string[] = [
+  'password',
+  'urn:ietf:params:oauth:grant-type:mfa-otp',
+  'mfa_otp',
+];
+
+/** `grantTypes` without the {@link REMOVED_GRANT_TYPES}. */
+export function withoutRemovedGrantTypes(
+  grantTypes: readonly string[],
+): string[] {
+  return grantTypes.filter((g) => !REMOVED_GRANT_TYPES.includes(g));
+}
 
 /**
  * Token exchange (RFC 8693): a confidential client exchanges an access token
@@ -25,7 +40,6 @@ export const TOKEN_EXCHANGE_GRANT_TYPE =
 export const SUPPORTED_GRANT_TYPES = [
   'authorization_code',
   'client_credentials',
-  'password',
   'refresh_token',
   DEVICE_CODE_GRANT_TYPE,
   TOKEN_EXCHANGE_GRANT_TYPE,
@@ -37,15 +51,15 @@ export const SUPPORTED_GRANT_TYPES = [
 
 /**
  * What a client's `grantTypes` may list when it is written through the
- * admin API: the supported grant types, and the names the token endpoint
- * also honours on a client: `device_code` (the short alias older versions
- * stored, issue #503) and the MFA continuation. A stored value outside
- * this list is still read as before; it only cannot be written again.
+ * admin API: the supported grant types, and `device_code` (the short alias
+ * of the device grant older versions stored, issue #503), which the token
+ * endpoint also honours on a client. A stored value outside this list is
+ * still read as before; it only cannot be written again (but see
+ * {@link REMOVED_GRANT_TYPES}).
  */
 export const CLIENT_GRANT_TYPES: readonly string[] = [
   ...SUPPORTED_GRANT_TYPES,
   'device_code',
-  MFA_OTP_GRANT_TYPE,
 ];
 
 /**

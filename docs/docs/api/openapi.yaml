@@ -8,7 +8,7 @@ info:
 
     ## Authentication
 
-    Admin endpoints (`/admin/...`) take either:
+    Admin endpoints (`/api/v1/admin/...`) take either:
     1. **The admin API key**: the `x-admin-api-key` header.
     2. **An admin user's access token**: `Authorization: Bearer <token>`.
 
@@ -16,7 +16,7 @@ info:
 
     ## Versioning
 
-    The admin API is served under `/admin/...`. See *Versioning and Support* in the documentation.
+    The admin API is versioned: `/api/v1/admin/...` is its stable path, and this document lists the admin endpoints there. Every one of them is also served, unchanged, at the same path without `/api/v1` (`/admin/...`), the Keycloak-compatible path that the admin console, the CLI and the SDKs use. The other endpoints (OAuth, OpenID Connect, SAML, SCIM, account and hosted pages) are not versioned. See *Versioning and Support* in the documentation.
 
     ## Pagination
 
@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 0.32.0
+  version: 1.0.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -203,7 +203,7 @@ paths:
       summary: Backchannel logout (RFC 7009bis)
       tags:
         - Tokens
-  /admin/realms/{realmName}/custom-attributes:
+  /api/v1/admin/realms/{realmName}/custom-attributes:
     post:
       operationId: CustomAttributesController_create
       parameters:
@@ -250,7 +250,7 @@ paths:
       summary: List all custom attribute definitions for a realm
       tags:
         - Custom Attributes
-  /admin/realms/{realmName}/custom-attributes/{attributeId}:
+  /api/v1/admin/realms/{realmName}/custom-attributes/{attributeId}:
     get:
       operationId: CustomAttributesController_findOne
       parameters:
@@ -335,7 +335,7 @@ paths:
       summary: Delete a custom attribute definition
       tags:
         - Custom Attributes
-  /admin/realms/{realmName}/users/{userId}/attributes:
+  /api/v1/admin/realms/{realmName}/users/{userId}/attributes:
     get:
       operationId: UserAttributesController_getAttributes
       parameters:
@@ -421,486 +421,11 @@ paths:
         '400':
           description: Invalid request or unsupported grant type
         '401':
-          description: Invalid client credentials or user credentials
-      summary: Token endpoint (password, client_credentials, refresh_token, authorization_code, device_code, api-key)
+          description: Invalid client credentials
+      summary: Token endpoint (authorization_code, refresh_token, client_credentials, device_code, token exchange, api-key, jwt-bearer)
       tags:
         - Authentication
-  /realms/{realmName}/protocol/openid-connect/mfa/sms:
-    post:
-      operationId: AuthController_mfaSms
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Code sent
-        '400':
-          description: Invalid mfa_token, or SMS not available for the user
-        '429':
-          description: Too many codes requested
-      summary: Send an SMS code for an MFA challenge (mfa_token)
-      tags:
-        - Authentication
-  /realms/{realmName}/protocol/openid-connect/mfa/email:
-    post:
-      operationId: AuthController_mfaEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Code sent
-        '400':
-          description: Invalid mfa_token, or email codes not available for the user
-        '429':
-          description: Too many codes requested
-      summary: Email a code for an MFA challenge (mfa_token)
-      tags:
-        - Authentication
-  /admin/realms/{realmName}/user-federation:
-    post:
-      operationId: UserFederationController_create
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateUserFederationDto'
-      responses:
-        '201':
-          description: User federation provider created
-        '400':
-          description: Bad request — invalid DTO
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-      security:
-        - admin-api-key: []
-      summary: Create a user federation provider
-      tags:
-        - User Federation
-    get:
-      operationId: UserFederationController_findAll
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Array of user federation providers in the realm
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-      security:
-        - admin-api-key: []
-      summary: List user federation providers
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}:
-    get:
-      operationId: UserFederationController_findOne
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: User federation provider details
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Get a user federation provider
-      tags:
-        - User Federation
-    put:
-      operationId: UserFederationController_update
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateUserFederationDto'
-      responses:
-        '200':
-          description: User federation provider updated
-        '400':
-          description: Bad request — invalid DTO
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Update a user federation provider
-      tags:
-        - User Federation
-    delete:
-      operationId: UserFederationController_remove
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: User federation provider deleted
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Delete a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/test-connection:
-    post:
-      operationId: UserFederationController_testConnection
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Connection test result
-        '400':
-          description: Connection failed — invalid config or unreachable host
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: Test LDAP connection
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/sync:
-    post:
-      description: A full sync (default) adds the LDAP users that have no local user, updates the mapped attributes of linked users, disables linked users LDAP no longer returns (when removeMissing is "disable") and syncs the group mappers. mode=changed only reads the entries created or modified since the last successful sync, and disables no one.
-      operationId: UserFederationController_sync
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mode
-          required: false
-          in: query
-          schema:
-            enum:
-              - full
-              - changed
-            type: string
-      responses:
-        '201':
-          description: Sync finished; returns the counts (added, updated, disabled, skipped, failed, groups) and a message
-        '400':
-          description: Import is disabled for this provider, or an invalid mode
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-        '409':
-          description: A sync of this provider is already running
-        '502':
-          description: The LDAP connection, bind or search failed; the message says which and why
-      security:
-        - admin-api-key: []
-      summary: Run an LDAP sync now
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/mappers:
-    get:
-      operationId: UserFederationController_listMappers
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Array of mappers
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-      security:
-        - admin-api-key: []
-      summary: List the mappers of a user federation provider
-      tags:
-        - User Federation
-    post:
-      operationId: UserFederationController_createMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateFederationMapperDto'
-      responses:
-        '201':
-          description: Mapper created
-        '400':
-          description: 'Invalid mapper: unknown type, unknown user attribute or invalid group mapper config'
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: User federation provider not found
-        '409':
-          description: A mapper of that name exists
-      security:
-        - admin-api-key: []
-      summary: Add a mapper to a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/user-federation/{id}/mappers/{mapperId}:
-    put:
-      operationId: UserFederationController_updateMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mapperId
-          required: true
-          in: path
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateFederationMapperDto'
-      responses:
-        '200':
-          description: Mapper updated
-        '400':
-          description: Invalid mapper
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: Provider or mapper not found
-        '409':
-          description: A mapper of that name exists
-      security:
-        - admin-api-key: []
-      summary: Update a mapper of a user federation provider
-      tags:
-        - User Federation
-    delete:
-      operationId: UserFederationController_removeMapper
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: id
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: mapperId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Mapper deleted
-        '401':
-          description: Unauthorized — missing or invalid admin API key
-        '404':
-          description: Provider or mapper not found
-      security:
-        - admin-api-key: []
-      summary: Delete a mapper of a user federation provider
-      tags:
-        - User Federation
-  /admin/realms/{realmName}/sessions:
-    get:
-      operationId: SessionsController_getRealmSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of active sessions
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List all active sessions in the realm
-      tags:
-        - Sessions
-  /admin/realms/{realmName}/users/{userId}/sessions:
-    get:
-      operationId: SessionsController_getUserSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of active sessions for the user
-        '401':
-          description: Unauthorized
-        '404':
-          description: User not found
-      security:
-        - admin-api-key: []
-      summary: List active sessions for a user
-      tags:
-        - Sessions
-    delete:
-      operationId: SessionsController_revokeAllUserSessions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: userId
-          required: true
-          in: path
-          schema:
-            type: string
-      responses:
-        '204':
-          description: All user sessions revoked
-        '401':
-          description: Unauthorized
-        '404':
-          description: User not found
-      security:
-        - admin-api-key: []
-      summary: Revoke all sessions for a user
-      tags:
-        - Sessions
-  /admin/realms/{realmName}/sessions/{sessionId}:
-    delete:
-      operationId: SessionsController_revokeSession
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: sessionId
-          required: true
-          in: path
-          schema:
-            type: string
-        - name: type
-          required: true
-          in: query
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Session revoked
-        '401':
-          description: Unauthorized
-        '404':
-          description: Session not found
-      security:
-        - admin-api-key: []
-      summary: Revoke a specific session
-      tags:
-        - Sessions
-  /admin/realms/{realmName}/service-accounts:
+  /api/v1/admin/realms/{realmName}/service-accounts:
     post:
       operationId: ServiceAccountsController_create
       parameters:
@@ -947,7 +472,7 @@ paths:
       summary: List service accounts in a realm
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}:
     get:
       operationId: ServiceAccountsController_findOne
       parameters:
@@ -1034,7 +559,7 @@ paths:
       summary: Delete a service account
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}/api-keys:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}/api-keys:
     post:
       operationId: ServiceAccountsController_createApiKey
       parameters:
@@ -1095,7 +620,7 @@ paths:
       summary: List API keys for a service account
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}:
     put:
       description: Fields left out keep their value; null clears one. The secret does not change.
       operationId: ServiceAccountsController_updateApiKey
@@ -1136,7 +661,7 @@ paths:
       summary: Change an API key's name, scopes, expiry and restrictions
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}/revoke:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}/revoke:
     post:
       operationId: ServiceAccountsController_revokeApiKey
       parameters:
@@ -1168,7 +693,7 @@ paths:
       summary: Revoke an API key
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}/rotate:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}/api-keys/{keyId}/rotate:
     post:
       operationId: ServiceAccountsController_rotateApiKey
       parameters:
@@ -1200,7 +725,7 @@ paths:
       summary: Rotate an API key (creates new key, keeps old active for grace period)
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/service-accounts/{id}/metrics:
+  /api/v1/admin/realms/{realmName}/service-accounts/{id}/metrics:
     get:
       operationId: ServiceAccountsController_getUsageMetrics
       parameters:
@@ -1227,7 +752,7 @@ paths:
       summary: Get usage metrics for a service account
       tags:
         - Service Accounts
-  /admin/realms/{realmName}/nhi:
+  /api/v1/admin/realms/{realmName}/nhi:
     post:
       operationId: NhiController_create
       parameters:
@@ -1276,7 +801,7 @@ paths:
       summary: List NHI identities in a realm
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/devices/bulk-register:
+  /api/v1/admin/realms/{realmName}/nhi/devices/bulk-register:
     post:
       operationId: NhiController_bulkRegistration
       parameters:
@@ -1304,7 +829,7 @@ paths:
       summary: Bulk register devices for fleet management
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/device-certificates:
+  /api/v1/admin/realms/{realmName}/nhi/device-certificates:
     post:
       operationId: NhiController_generateDeviceCertificate
       parameters:
@@ -1332,7 +857,7 @@ paths:
       summary: Generate a device certificate (self-signed)
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies:
+  /api/v1/admin/realms/{realmName}/nhi/credential-policies:
     post:
       operationId: NhiController_createPolicy
       parameters:
@@ -1381,7 +906,7 @@ paths:
       summary: List credential rotation policies in a realm
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies/{policyId}:
+  /api/v1/admin/realms/{realmName}/nhi/credential-policies/{policyId}:
     get:
       operationId: NhiController_getPolicy
       parameters:
@@ -1470,7 +995,7 @@ paths:
       summary: Delete a credential rotation policy
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/credential-policies/{policyId}/rotation-status:
+  /api/v1/admin/realms/{realmName}/nhi/credential-policies/{policyId}/rotation-status:
     get:
       operationId: NhiController_getPolicyRotationStatus
       parameters:
@@ -1497,7 +1022,7 @@ paths:
       summary: Get rotation status for all credentials under a policy
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/rotation-status:
+  /api/v1/admin/realms/{realmName}/nhi/rotation-status:
     get:
       operationId: NhiController_getRotationStatusSummary
       parameters:
@@ -1517,7 +1042,7 @@ paths:
       summary: Get summary of all credentials requiring rotation in the realm
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/audit-logs:
+  /api/v1/admin/realms/{realmName}/nhi/audit-logs:
     get:
       operationId: NhiController_queryAuditLogs
       parameters:
@@ -1606,7 +1131,7 @@ paths:
       summary: Clear NHI audit logs
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}:
+  /api/v1/admin/realms/{realmName}/nhi/{id}:
     get:
       operationId: NhiController_findOne
       parameters:
@@ -1695,7 +1220,7 @@ paths:
       summary: Delete an NHI identity (its credentials and OAuth client too)
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/suspend:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/suspend:
     post:
       operationId: NhiController_suspend
       parameters:
@@ -1722,7 +1247,7 @@ paths:
       summary: Suspend an NHI identity
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/reactivate:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/reactivate:
     post:
       operationId: NhiController_reactivate
       parameters:
@@ -1751,7 +1276,7 @@ paths:
       summary: Reactivate a suspended NHI identity
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/decommission:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/decommission:
     post:
       operationId: NhiController_decommission
       parameters:
@@ -1778,7 +1303,7 @@ paths:
       summary: Decommission an NHI identity (revokes all credentials)
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/credentials:
     post:
       operationId: NhiController_createCredential
       parameters:
@@ -1839,7 +1364,7 @@ paths:
       summary: List credentials for an NHI identity
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/revoke:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/revoke:
     post:
       operationId: NhiController_revokeCredential
       parameters:
@@ -1871,7 +1396,7 @@ paths:
       summary: Revoke a credential
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/rotate:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/credentials/{credentialId}/rotate:
     post:
       operationId: NhiController_rotateCredential
       parameters:
@@ -1913,7 +1438,7 @@ paths:
       summary: Rotate a credential. An API key is replaced and revoked at once; a certificate credential is replaced and the old one keeps authenticating for the overlap (rotationGraceUntil).
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/oauth-client:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/oauth-client:
     post:
       operationId: NhiController_ensureOAuthClient
       parameters:
@@ -2004,7 +1529,7 @@ paths:
       summary: Delete the identity's OAuth client. Its access tokens stop introspecting as active.
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/certificate:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/certificate:
     post:
       operationId: NhiController_setCertificate
       parameters:
@@ -2037,7 +1562,7 @@ paths:
       summary: Set certificate for an NHI identity
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/nhi/{id}/stats:
+  /api/v1/admin/realms/{realmName}/nhi/{id}/stats:
     get:
       operationId: NhiController_getUsageStats
       parameters:
@@ -2064,7 +1589,7 @@ paths:
       summary: Get usage statistics for an NHI identity
       tags:
         - NHI Identities
-  /admin/realms/{realmName}/webhooks:
+  /api/v1/admin/realms/{realmName}/webhooks:
     post:
       operationId: WebhooksController_create
       parameters:
@@ -2111,7 +1636,7 @@ paths:
       summary: List webhooks in a realm
       tags:
         - Webhooks
-  /admin/realms/{realmName}/webhooks/event-types:
+  /api/v1/admin/realms/{realmName}/webhooks/event-types:
     get:
       description: Each entry has the event `type`, its `category` (login, registration, admin, nhi) and a `description`. A webhook's `eventTypes` can also hold a wildcard such as `user.*`, or `*`.
       operationId: WebhooksController_eventTypes
@@ -2132,7 +1657,7 @@ paths:
       summary: List the event types a webhook can subscribe to
       tags:
         - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}:
+  /api/v1/admin/realms/{realmName}/webhooks/{id}:
     get:
       operationId: WebhooksController_findOne
       parameters:
@@ -2253,7 +1778,7 @@ paths:
       summary: Delete a webhook
       tags:
         - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}/test:
+  /api/v1/admin/realms/{realmName}/webhooks/{id}/test:
     post:
       operationId: WebhooksController_test
       parameters:
@@ -2280,7 +1805,7 @@ paths:
       summary: Send a test event to the webhook
       tags:
         - Webhooks
-  /admin/realms/{realmName}/webhooks/{id}/deliveries:
+  /api/v1/admin/realms/{realmName}/webhooks/{id}/deliveries:
     get:
       operationId: WebhooksController_deliveries
       parameters:
@@ -2327,7 +1852,7 @@ paths:
       summary: List delivery logs for a webhook
       tags:
         - Webhooks
-  /admin/realms/{realmName}/clients:
+  /api/v1/admin/realms/{realmName}/clients:
     post:
       operationId: ClientsController_create
       parameters:
@@ -2374,7 +1899,7 @@ paths:
       summary: List clients in a realm
       tags:
         - Clients
-  /admin/realms/{realmName}/clients/{clientId}:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}:
     get:
       operationId: ClientsController_findOne
       parameters:
@@ -2495,7 +2020,7 @@ paths:
       summary: Delete a client
       tags:
         - Clients
-  /admin/realms/{realmName}/clients/{clientId}/regenerate-secret:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/regenerate-secret:
     post:
       operationId: ClientsController_regenerateSecret
       parameters:
@@ -2522,7 +2047,7 @@ paths:
       summary: Regenerate client secret
       tags:
         - Clients
-  /admin/realms/{realmName}/clients/{clientId}/service-account-user:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/service-account-user:
     get:
       operationId: ClientsController_getServiceAccount
       parameters:
@@ -2549,7 +2074,534 @@ paths:
       summary: Get service account user for a client
       tags:
         - Clients
-  /admin/realms/{realmName}/themes:
+  /realms/{realmName}/step-up/challenge:
+    get:
+      operationId: StepUpController_challenge
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: acr
+          required: true
+          in: query
+          description: Required ACR value
+          schema:
+            type: string
+        - name: client_id
+          required: true
+          in: query
+          description: OAuth client_id
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Challenge details (type, mfa_token) or satisfied status
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
+        '401':
+          description: Invalid or expired session token
+      summary: Initiate step-up authentication challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/sms:
+    post:
+      operationId: StepUpController_sendSms
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked number
+        '400':
+          description: SMS not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Send an SMS code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/email:
+    post:
+      operationId: StepUpController_sendEmail
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Code sent; returns the masked address
+        '400':
+          description: Email codes not available, or too many codes requested
+        '401':
+          description: Invalid session or MFA token
+      summary: Email a code for an MFA step-up challenge
+      tags:
+        - Step-Up Authentication
+  /realms/{realmName}/step-up/verify:
+    post:
+      operationId: StepUpController_verify
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Step-up verified; returns new ACR level and AMR
+        '400':
+          description: Bad request — missing parameters, unsupported ACR, or client not found
+        '401':
+          description: Invalid session, expired MFA token, or wrong credential
+      summary: Complete step-up verification
+      tags:
+        - Step-Up Authentication
+  /api/v1/admin/realms/{realmName}/user-federation:
+    post:
+      operationId: UserFederationController_create
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateUserFederationDto'
+      responses:
+        '201':
+          description: User federation provider created
+        '400':
+          description: Bad request — invalid DTO
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+      security:
+        - admin-api-key: []
+      summary: Create a user federation provider
+      tags:
+        - User Federation
+    get:
+      operationId: UserFederationController_findAll
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Array of user federation providers in the realm
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+      security:
+        - admin-api-key: []
+      summary: List user federation providers
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/user-federation/{id}:
+    get:
+      operationId: UserFederationController_findOne
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User federation provider details
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Get a user federation provider
+      tags:
+        - User Federation
+    put:
+      operationId: UserFederationController_update
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateUserFederationDto'
+      responses:
+        '200':
+          description: User federation provider updated
+        '400':
+          description: Bad request — invalid DTO
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Update a user federation provider
+      tags:
+        - User Federation
+    delete:
+      operationId: UserFederationController_remove
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: User federation provider deleted
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Delete a user federation provider
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/user-federation/{id}/test-connection:
+    post:
+      operationId: UserFederationController_testConnection
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '201':
+          description: Connection test result
+        '400':
+          description: Connection failed — invalid config or unreachable host
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: Test LDAP connection
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/user-federation/{id}/sync:
+    post:
+      description: A full sync (default) adds the LDAP users that have no local user, updates the mapped attributes of linked users, disables linked users LDAP no longer returns (when removeMissing is "disable") and syncs the group mappers. mode=changed only reads the entries created or modified since the last successful sync, and disables no one.
+      operationId: UserFederationController_sync
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mode
+          required: false
+          in: query
+          schema:
+            enum:
+              - full
+              - changed
+            type: string
+      responses:
+        '201':
+          description: Sync finished; returns the counts (added, updated, disabled, skipped, failed, groups) and a message
+        '400':
+          description: Import is disabled for this provider, or an invalid mode
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+        '409':
+          description: A sync of this provider is already running
+        '502':
+          description: The LDAP connection, bind or search failed; the message says which and why
+      security:
+        - admin-api-key: []
+      summary: Run an LDAP sync now
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/user-federation/{id}/mappers:
+    get:
+      operationId: UserFederationController_listMappers
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Array of mappers
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+      security:
+        - admin-api-key: []
+      summary: List the mappers of a user federation provider
+      tags:
+        - User Federation
+    post:
+      operationId: UserFederationController_createMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateFederationMapperDto'
+      responses:
+        '201':
+          description: Mapper created
+        '400':
+          description: 'Invalid mapper: unknown type, unknown user attribute or invalid group mapper config'
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: User federation provider not found
+        '409':
+          description: A mapper of that name exists
+      security:
+        - admin-api-key: []
+      summary: Add a mapper to a user federation provider
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/user-federation/{id}/mappers/{mapperId}:
+    put:
+      operationId: UserFederationController_updateMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mapperId
+          required: true
+          in: path
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateFederationMapperDto'
+      responses:
+        '200':
+          description: Mapper updated
+        '400':
+          description: Invalid mapper
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: Provider or mapper not found
+        '409':
+          description: A mapper of that name exists
+      security:
+        - admin-api-key: []
+      summary: Update a mapper of a user federation provider
+      tags:
+        - User Federation
+    delete:
+      operationId: UserFederationController_removeMapper
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: id
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: mapperId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Mapper deleted
+        '401':
+          description: Unauthorized — missing or invalid admin API key
+        '404':
+          description: Provider or mapper not found
+      security:
+        - admin-api-key: []
+      summary: Delete a mapper of a user federation provider
+      tags:
+        - User Federation
+  /api/v1/admin/realms/{realmName}/sessions:
+    get:
+      operationId: SessionsController_getRealmSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of active sessions
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List all active sessions in the realm
+      tags:
+        - Sessions
+  /api/v1/admin/realms/{realmName}/users/{userId}/sessions:
+    get:
+      operationId: SessionsController_getUserSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of active sessions for the user
+        '401':
+          description: Unauthorized
+        '404':
+          description: User not found
+      security:
+        - admin-api-key: []
+      summary: List active sessions for a user
+      tags:
+        - Sessions
+    delete:
+      operationId: SessionsController_revokeAllUserSessions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: userId
+          required: true
+          in: path
+          schema:
+            type: string
+      responses:
+        '204':
+          description: All user sessions revoked
+        '401':
+          description: Unauthorized
+        '404':
+          description: User not found
+      security:
+        - admin-api-key: []
+      summary: Revoke all sessions for a user
+      tags:
+        - Sessions
+  /api/v1/admin/realms/{realmName}/sessions/{sessionId}:
+    delete:
+      operationId: SessionsController_revokeSession
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: sessionId
+          required: true
+          in: path
+          schema:
+            type: string
+        - name: type
+          required: true
+          in: query
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Session revoked
+        '401':
+          description: Unauthorized
+        '404':
+          description: Session not found
+      security:
+        - admin-api-key: []
+      summary: Revoke a specific session
+      tags:
+        - Sessions
+  /api/v1/admin/realms/{realmName}/themes:
     post:
       operationId: ThemeController_create
       parameters:
@@ -2598,7 +2650,7 @@ paths:
       summary: List all themes for a realm
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/built-in:
+  /api/v1/admin/realms/{realmName}/themes/built-in:
     get:
       operationId: ThemeController_getBuiltInThemes
       parameters:
@@ -2617,7 +2669,7 @@ paths:
       summary: List available built-in themes
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/{themeId}:
+  /api/v1/admin/realms/{realmName}/themes/{themeId}:
     get:
       operationId: ThemeController_findOne
       parameters:
@@ -2711,7 +2763,7 @@ paths:
       summary: Delete a theme
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/{themeId}/publish:
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/publish:
     post:
       operationId: ThemeController_publish
       parameters:
@@ -2741,7 +2793,7 @@ paths:
       summary: Publish a theme
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/{themeId}/versions:
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/versions:
     get:
       operationId: ThemeController_getVersions
       parameters:
@@ -2769,7 +2821,7 @@ paths:
       summary: Get version history for a theme
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/{themeId}/restore/{version}:
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/restore/{version}:
     post:
       operationId: ThemeController_restore
       parameters:
@@ -2805,7 +2857,7 @@ paths:
       summary: Restore a theme to a specific version
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/preview:
+  /api/v1/admin/realms/{realmName}/themes/preview:
     post:
       operationId: ThemeController_renderPreview
       parameters:
@@ -2835,7 +2887,7 @@ paths:
       summary: Render theme preview HTML (for live preview in Theme Builder)
       tags:
         - Themes
-  /admin/realms/{realmName}/themes/assets/upload:
+  /api/v1/admin/realms/{realmName}/themes/assets/upload:
     post:
       operationId: ThemeController_uploadAssets
       parameters:
@@ -2865,98 +2917,6 @@ paths:
       summary: Upload theme assets (logos, favicons, etc.)
       tags:
         - Themes
-  /realms/{realmName}/step-up/challenge:
-    get:
-      operationId: StepUpController_challenge
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: acr
-          required: true
-          in: query
-          description: Required ACR value
-          schema:
-            type: string
-        - name: client_id
-          required: true
-          in: query
-          description: OAuth client_id
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Challenge details (type, mfa_token) or satisfied status
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or MFA not enrolled
-        '401':
-          description: Invalid or expired session token
-      summary: Initiate step-up authentication challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/sms:
-    post:
-      operationId: StepUpController_sendSms
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked number
-        '400':
-          description: SMS not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Send an SMS code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/email:
-    post:
-      operationId: StepUpController_sendEmail
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Code sent; returns the masked address
-        '400':
-          description: Email codes not available, or too many codes requested
-        '401':
-          description: Invalid session or MFA token
-      summary: Email a code for an MFA step-up challenge
-      tags:
-        - Step-Up Authentication
-  /realms/{realmName}/step-up/verify:
-    post:
-      operationId: StepUpController_verify
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '201':
-          description: Step-up verified; returns new ACR level and AMR
-        '400':
-          description: Bad request — missing parameters, unsupported ACR, or client not found
-        '401':
-          description: Invalid session, expired MFA token, or wrong credential
-      summary: Complete step-up verification
-      tags:
-        - Step-Up Authentication
   /realms/{realmName}/protocol/openid-connect/auth:
     get:
       operationId: OAuthController_authorize
@@ -3011,7 +2971,7 @@ paths:
       summary: Pushed authorization request endpoint (RFC 9126)
       tags:
         - OAuth
-  /admin/realms/{realm}/risk-assessments:
+  /api/v1/admin/realms/{realm}/risk-assessments:
     get:
       operationId: RiskAssessmentController_listAssessments
       parameters:
@@ -3076,7 +3036,7 @@ paths:
       summary: List recent risk assessments for a realm
       tags:
         - Risk Assessments
-  /admin/realms/{realm}/risk-assessments/dashboard:
+  /api/v1/admin/realms/{realm}/risk-assessments/dashboard:
     get:
       operationId: RiskAssessmentController_getDashboard
       parameters:
@@ -3097,7 +3057,7 @@ paths:
       summary: Risk score distribution and anomaly trends
       tags:
         - Risk Assessments
-  /admin/realms/{realm}/risk-assessments/{id}:
+  /api/v1/admin/realms/{realm}/risk-assessments/{id}:
     get:
       operationId: RiskAssessmentController_getAssessment
       parameters:
@@ -3172,7 +3132,7 @@ paths:
       summary: Verify a magic link token
       tags:
         - Magic Link
-  /admin/realms/{realmName}/identity-providers:
+  /api/v1/admin/realms/{realmName}/identity-providers:
     post:
       operationId: IdentityProvidersController_create
       parameters:
@@ -3219,7 +3179,7 @@ paths:
       summary: List identity providers
       tags:
         - Identity Providers
-  /admin/realms/{realmName}/identity-providers/saml-metadata:
+  /api/v1/admin/realms/{realmName}/identity-providers/saml-metadata:
     post:
       operationId: IdentityProvidersController_readSamlMetadata
       parameters:
@@ -3247,7 +3207,7 @@ paths:
       summary: Read SAML IdP metadata (pasted or from a URL) into samlConfig fields; stores nothing
       tags:
         - Identity Providers
-  /admin/realms/{realmName}/identity-providers/{alias}:
+  /api/v1/admin/realms/{realmName}/identity-providers/{alias}:
     get:
       operationId: IdentityProvidersController_findByAlias
       parameters:
@@ -3332,7 +3292,7 @@ paths:
       summary: Delete identity provider
       tags:
         - Identity Providers
-  /admin/realms/{realmName}/identity-providers/{alias}/mappers:
+  /api/v1/admin/realms/{realmName}/identity-providers/{alias}/mappers:
     get:
       operationId: IdpMappersController_list
       parameters:
@@ -3396,7 +3356,7 @@ paths:
       summary: Add a mapper to an identity provider
       tags:
         - Identity Providers
-  /admin/realms/{realmName}/identity-providers/{alias}/mappers/{mapperId}:
+  /api/v1/admin/realms/{realmName}/identity-providers/{alias}/mappers/{mapperId}:
     get:
       operationId: IdpMappersController_get
       parameters:
@@ -3501,7 +3461,7 @@ paths:
       summary: Delete a mapper of an identity provider
       tags:
         - Identity Providers
-  /admin/realms/{realmName}/roles:
+  /api/v1/admin/realms/{realmName}/roles:
     post:
       operationId: RolesController_createRealmRole
       parameters:
@@ -3548,7 +3508,7 @@ paths:
       summary: List realm roles
       tags:
         - Roles
-  /admin/realms/{realmName}/roles/{roleName}:
+  /api/v1/admin/realms/{realmName}/roles/{roleName}:
     get:
       operationId: RolesController_findRealmRole
       parameters:
@@ -3669,7 +3629,7 @@ paths:
       summary: Delete a realm role
       tags:
         - Roles
-  /admin/realms/{realmName}/roles/{roleName}/composites:
+  /api/v1/admin/realms/{realmName}/roles/{roleName}/composites:
     get:
       description: Direct members only, realm and client roles (a client role has `client.clientId`). The role is composite when the list is not empty.
       operationId: RolesController_getRealmRoleComposites
@@ -3764,7 +3724,7 @@ paths:
       summary: Remove roles from a composite realm role
       tags:
         - Roles
-  /admin/realms/{realmName}/clients/{clientId}/roles:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/roles:
     post:
       operationId: RolesController_createClientRole
       parameters:
@@ -3825,7 +3785,7 @@ paths:
       summary: List client roles
       tags:
         - Roles
-  /admin/realms/{realmName}/clients/{clientId}/roles/{roleName}:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/roles/{roleName}:
     get:
       operationId: RolesController_findClientRole
       parameters:
@@ -3966,7 +3926,7 @@ paths:
       summary: Delete a client role
       tags:
         - Roles
-  /admin/realms/{realmName}/clients/{clientId}/roles/{roleName}/composites:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/roles/{roleName}/composites:
     get:
       operationId: RolesController_getClientRoleComposites
       parameters:
@@ -4075,7 +4035,7 @@ paths:
       summary: Remove roles from a composite client role
       tags:
         - Roles
-  /admin/realms/{realmName}/users/{userId}/role-mappings/effective:
+  /api/v1/admin/realms/{realmName}/users/{userId}/role-mappings/effective:
     get:
       description: 'Every realm and client role the user holds: assigned directly, through their groups (and those groups'' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`.'
       operationId: RolesController_getUserEffectiveRoles
@@ -4103,7 +4063,7 @@ paths:
       summary: A user's effective roles
       tags:
         - Roles
-  /admin/realms/{realmName}/users/{userId}/role-mappings/realm:
+  /api/v1/admin/realms/{realmName}/users/{userId}/role-mappings/realm:
     post:
       operationId: RolesController_assignRealmRoles
       parameters:
@@ -4196,7 +4156,7 @@ paths:
       summary: Remove realm roles from a user
       tags:
         - Roles
-  /admin/realms/{realmName}/users/{userId}/role-mappings/clients/{clientId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}/role-mappings/clients/{clientId}:
     post:
       operationId: RolesController_assignClientRoles
       parameters:
@@ -4304,7 +4264,7 @@ paths:
       summary: Remove client roles from a user
       tags:
         - Roles
-  /admin/realms/{realmName}/groups:
+  /api/v1/admin/realms/{realmName}/groups:
     post:
       operationId: GroupsController_create
       parameters:
@@ -4351,7 +4311,7 @@ paths:
       summary: List all groups
       tags:
         - Groups
-  /admin/realms/{realmName}/groups/{groupId}:
+  /api/v1/admin/realms/{realmName}/groups/{groupId}:
     get:
       operationId: GroupsController_findById
       parameters:
@@ -4438,7 +4398,7 @@ paths:
       summary: Delete a group
       tags:
         - Groups
-  /admin/realms/{realmName}/groups/{groupId}/members:
+  /api/v1/admin/realms/{realmName}/groups/{groupId}/members:
     get:
       operationId: GroupsController_getMembers
       parameters:
@@ -4465,7 +4425,7 @@ paths:
       summary: List group members
       tags:
         - Groups
-  /admin/realms/{realmName}/users/{userId}/groups/{groupId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}/groups/{groupId}:
     post:
       operationId: GroupsController_addUserToGroupPost
       parameters:
@@ -4559,7 +4519,7 @@ paths:
       summary: Remove user from group
       tags:
         - Groups
-  /admin/realms/{realmName}/users/{userId}/groups:
+  /api/v1/admin/realms/{realmName}/users/{userId}/groups:
     get:
       operationId: GroupsController_getUserGroups
       parameters:
@@ -4586,7 +4546,7 @@ paths:
       summary: List user's groups
       tags:
         - Groups
-  /admin/realms/{realmName}/groups/{groupId}/role-mappings:
+  /api/v1/admin/realms/{realmName}/groups/{groupId}/role-mappings:
     get:
       operationId: GroupsController_getGroupRoles
       parameters:
@@ -4679,7 +4639,7 @@ paths:
       summary: Remove roles from group
       tags:
         - Groups
-  /admin/realms/{realmName}/groups/{groupId}/role-mappings/clients/{clientId}:
+  /api/v1/admin/realms/{realmName}/groups/{groupId}/role-mappings/clients/{clientId}:
     get:
       operationId: GroupsController_getGroupClientRoles
       parameters:
@@ -4788,7 +4748,7 @@ paths:
       summary: Remove client roles from a group
       tags:
         - Groups
-  /admin/realms/{realmName}/consent-categories:
+  /api/v1/admin/realms/{realmName}/consent-categories:
     get:
       operationId: ConsentCategoriesController_findAll
       parameters:
@@ -4842,7 +4802,7 @@ paths:
       summary: Create a consent category
       tags:
         - Consent Categories
-  /admin/realms/{realmName}/consent-categories/{categoryId}:
+  /api/v1/admin/realms/{realmName}/consent-categories/{categoryId}:
     get:
       operationId: ConsentCategoriesController_findOne
       parameters:
@@ -4927,7 +4887,7 @@ paths:
       summary: Delete a consent category
       tags:
         - Consent Categories
-  /admin/realms/{realmName}/consent-categories/{categoryId}/stats:
+  /api/v1/admin/realms/{realmName}/consent-categories/{categoryId}/stats:
     get:
       operationId: ConsentCategoriesController_stats
       parameters:
@@ -4954,7 +4914,7 @@ paths:
       summary: Get usage statistics for a consent category
       tags:
         - Consent Categories
-  /admin/realms/{realmName}/consent-categories/portal/active:
+  /api/v1/admin/realms/{realmName}/consent-categories/portal/active:
     get:
       operationId: ConsentCategoriesController_getPortalCategories
       parameters:
@@ -4974,7 +4934,7 @@ paths:
       summary: Get categories shown in the account portal
       tags:
         - Consent Categories
-  /admin/secrets/keys:
+  /api/v1/admin/secrets/keys:
     get:
       description: The active key, the decrypt-only keys and the KMS data keys, by key id. Never returns key material.
       operationId: SecretsKeysController_keys
@@ -4991,7 +4951,7 @@ paths:
       summary: List the keys that encrypt stored secrets
       tags:
         - Secrets at rest
-  /admin/secrets/reencrypt:
+  /api/v1/admin/secrets/reencrypt:
     post:
       description: Starts a background job that moves every stored secret not under the active key to it, in batches; resumable (values already moved are skipped). With dryRun, only reports how many values each key holds. Follow it with GET /admin/secrets/reencrypt on any instance (the job state is in the database). The same job runs from the container with `npm run secrets:reencrypt`.
       operationId: SecretsKeysController_start
@@ -5034,7 +4994,7 @@ paths:
       summary: Progress and result of the re-encryption job
       tags:
         - Secrets at rest
-  /admin/realms/{realmName}/brute-force/locked-users:
+  /api/v1/admin/realms/{realmName}/brute-force/locked-users:
     get:
       operationId: BruteForceController_getLockedUsers
       parameters:
@@ -5054,7 +5014,7 @@ paths:
       summary: List locked users in a realm
       tags:
         - Brute Force Protection
-  /admin/realms/{realmName}/brute-force/users/{userId}/unlock:
+  /api/v1/admin/realms/{realmName}/brute-force/users/{userId}/unlock:
     post:
       operationId: BruteForceController_unlockUser
       parameters:
@@ -5081,7 +5041,7 @@ paths:
       summary: Unlock a locked user
       tags:
         - Brute Force Protection
-  /admin/realms/{realmName}/brute-force/blocked-ips:
+  /api/v1/admin/realms/{realmName}/brute-force/blocked-ips:
     get:
       operationId: BruteForceController_getBlockedIps
       parameters:
@@ -5101,7 +5061,7 @@ paths:
       summary: List IP addresses blocked by the per-IP lockout
       tags:
         - Brute Force Protection
-  /admin/realms/{realmName}/brute-force/blocked-ips/{ip}/unblock:
+  /api/v1/admin/realms/{realmName}/brute-force/blocked-ips/{ip}/unblock:
     post:
       operationId: BruteForceController_unblockIp
       parameters:
@@ -5128,7 +5088,7 @@ paths:
       summary: Unblock an IP address blocked by the per-IP lockout
       tags:
         - Brute Force Protection
-  /admin/realms/{realmName}/attack-detection/brute-force/users/{userId}:
+  /api/v1/admin/realms/{realmName}/attack-detection/brute-force/users/{userId}:
     post:
       operationId: BruteForceAttackDetectionController_unlockUser
       parameters:
@@ -5155,7 +5115,7 @@ paths:
       summary: Unlock a locked user (Keycloak-compatible path)
       tags:
         - Brute Force Protection
-  /admin/realms/{realmName}/users/{userId}/mfa/status:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/status:
     get:
       operationId: MfaController_getMfaStatus
       parameters:
@@ -5182,7 +5142,7 @@ paths:
       summary: Check if user has MFA enabled
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa:
     delete:
       operationId: MfaController_resetMfa
       parameters:
@@ -5217,7 +5177,7 @@ paths:
       summary: 'Reset a user''s MFA: second factors, recovery codes and passkeys'
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa/passkeys:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/passkeys:
     get:
       operationId: MfaController_listPasskeys
       parameters:
@@ -5244,7 +5204,7 @@ paths:
       summary: List a user's passkeys (WebAuthn credentials)
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa/passkeys/{credentialId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/passkeys/{credentialId}:
     delete:
       operationId: MfaController_removePasskey
       parameters:
@@ -5276,7 +5236,7 @@ paths:
       summary: Remove one passkey of a user
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa/totp:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/totp:
     delete:
       operationId: MfaController_resetTotp
       parameters:
@@ -5303,7 +5263,7 @@ paths:
       summary: Reset/disable TOTP MFA for a user
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa/email:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/email:
     delete:
       operationId: MfaController_resetEmail
       parameters:
@@ -5330,7 +5290,7 @@ paths:
       summary: Turn off a user's email codes (second factor)
       tags:
         - MFA
-  /admin/realms/{realmName}/users/{userId}/mfa/sms:
+  /api/v1/admin/realms/{realmName}/users/{userId}/mfa/sms:
     delete:
       operationId: MfaController_resetSms
       parameters:
@@ -5357,7 +5317,7 @@ paths:
       summary: Remove a user's SMS phone (second factor)
       tags:
         - MFA
-  /admin/auth/demo-info:
+  /api/v1/admin/auth/demo-info:
     get:
       description: 'Returns the demo credentials so the login page can prefill them, but only when DEMO_MODE=true. On normal self-hosted installs this returns { demo: false } and exposes nothing.'
       operationId: AdminAuthController_getDemoInfo
@@ -5370,7 +5330,7 @@ paths:
       summary: Demo-mode login hint
       tags:
         - Admin Auth
-  /admin/auth/login:
+  /api/v1/admin/auth/login:
     post:
       description: 'With a second factor set up, returns `{ mfa_required, mfa_token, methods }` and no token: finish with POST /admin/auth/login/mfa or /login/passkey. Without one, returns the token; `mfa_enrolment_required` means MFA is required for every admin and the token only reaches enrolment.'
       operationId: AdminAuthController_login
@@ -5393,7 +5353,7 @@ paths:
       summary: Admin login
       tags:
         - Admin Auth
-  /admin/auth/login/mfa:
+  /api/v1/admin/auth/login/mfa:
     post:
       operationId: AdminAuthController_loginMfa
       parameters: []
@@ -5415,7 +5375,7 @@ paths:
       summary: 'Admin login, second step: authenticator or recovery code'
       tags:
         - Admin Auth
-  /admin/auth/login/passkey/options:
+  /api/v1/admin/auth/login/passkey/options:
     post:
       operationId: AdminAuthController_loginPasskeyOptions
       parameters: []
@@ -5433,7 +5393,7 @@ paths:
       summary: 'Admin login, second step: passkey request options'
       tags:
         - Admin Auth
-  /admin/auth/login/passkey:
+  /api/v1/admin/auth/login/passkey:
     post:
       operationId: AdminAuthController_loginPasskey
       parameters: []
@@ -5453,7 +5413,7 @@ paths:
       summary: 'Admin login, second step: passkey'
       tags:
         - Admin Auth
-  /admin/auth/step-up:
+  /api/v1/admin/auth/step-up:
     post:
       description: Returns a new token with a fresh auth_time, for actions that need a recent MFA check. The token it replaces is revoked.
       operationId: AdminAuthController_stepUp
@@ -5476,7 +5436,7 @@ paths:
       summary: Verify your second factor again (step-up)
       tags:
         - Admin Auth
-  /admin/auth/step-up/passkey/options:
+  /api/v1/admin/auth/step-up/passkey/options:
     post:
       operationId: AdminAuthController_stepUpPasskeyOptions
       parameters: []
@@ -5488,7 +5448,7 @@ paths:
       summary: Passkey request options for a step-up
       tags:
         - Admin Auth
-  /admin/auth/step-up/passkey:
+  /api/v1/admin/auth/step-up/passkey:
     post:
       operationId: AdminAuthController_stepUpPasskey
       parameters: []
@@ -5506,7 +5466,7 @@ paths:
       summary: Verify your passkey again (step-up)
       tags:
         - Admin Auth
-  /admin/auth/login-with-api-key:
+  /api/v1/admin/auth/login-with-api-key:
     post:
       operationId: AdminAuthController_loginWithApiKey
       parameters: []
@@ -5526,7 +5486,7 @@ paths:
       summary: Exchange admin API key for a session token
       tags:
         - Admin Auth
-  /admin/auth/refresh:
+  /api/v1/admin/auth/refresh:
     get:
       operationId: AdminAuthController_refresh
       parameters: []
@@ -5540,7 +5500,7 @@ paths:
       summary: Rehydrate admin session from httpOnly cookie
       tags:
         - Admin Auth
-  /admin/auth/logout:
+  /api/v1/admin/auth/logout:
     post:
       operationId: AdminAuthController_logout
       parameters: []
@@ -5554,7 +5514,7 @@ paths:
       summary: Admin logout – revoke current token
       tags:
         - Admin Auth
-  /admin/auth/me:
+  /api/v1/admin/auth/me:
     get:
       operationId: AdminAuthController_getMe
       parameters: []
@@ -5568,7 +5528,7 @@ paths:
       summary: Get the signed-in admin, its roles and scope
       tags:
         - Admin Auth
-  /admin/auth/permissions:
+  /api/v1/admin/auth/permissions:
     get:
       description: 'For a scoped admin API key: its permissions, realms, expiry and name. For an admin user or the static admin API key: what its role amounts to.'
       operationId: AdminAuthController_getPermissions
@@ -5583,7 +5543,7 @@ paths:
       summary: The caller's admin permissions and realms
       tags:
         - Admin Auth
-  /admin/admin-accounts:
+  /api/v1/admin/admin-accounts:
     get:
       operationId: AdminAccountsController_list
       parameters: []
@@ -5598,7 +5558,7 @@ paths:
       summary: List admin accounts with their roles and realm assignments
       tags:
         - Admin Accounts
-  /admin/admin-accounts/{userId}/realms:
+  /api/v1/admin/admin-accounts/{userId}/realms:
     get:
       operationId: AdminAccountsController_getRealms
       parameters:
@@ -5648,7 +5608,7 @@ paths:
       summary: Replace the realms a realm-admin manages
       tags:
         - Admin Accounts
-  /admin/auth/mfa:
+  /api/v1/admin/auth/mfa:
     get:
       operationId: AdminMfaController_status
       parameters: []
@@ -5661,7 +5621,7 @@ paths:
       summary: Your second factors and the MFA requirement
       tags:
         - Admin MFA
-  /admin/auth/mfa/totp:
+  /api/v1/admin/auth/mfa/totp:
     post:
       description: Returns the secret, an otpauth:// URL and a QR code. Nothing is active until POST /admin/auth/mfa/totp/activate.
       operationId: AdminMfaController_startTotp
@@ -5687,7 +5647,7 @@ paths:
       summary: Remove your authenticator app
       tags:
         - Admin MFA
-  /admin/auth/mfa/totp/activate:
+  /api/v1/admin/auth/mfa/totp/activate:
     post:
       description: For a first factor, returns the recovery codes (shown once) and a new token with MFA claims.
       operationId: AdminMfaController_activateTotp
@@ -5707,7 +5667,7 @@ paths:
       summary: Activate the authenticator app with its first code
       tags:
         - Admin MFA
-  /admin/auth/mfa/passkeys/options:
+  /api/v1/admin/auth/mfa/passkeys/options:
     post:
       operationId: AdminMfaController_passkeyOptions
       parameters: []
@@ -5720,7 +5680,7 @@ paths:
       summary: WebAuthn creation options for a new passkey
       tags:
         - Admin MFA
-  /admin/auth/mfa/passkeys:
+  /api/v1/admin/auth/mfa/passkeys:
     post:
       description: For a first factor, returns the recovery codes (shown once) and a new token with MFA claims.
       operationId: AdminMfaController_registerPasskey
@@ -5740,7 +5700,7 @@ paths:
       summary: Register a passkey
       tags:
         - Admin MFA
-  /admin/auth/mfa/passkeys/{id}:
+  /api/v1/admin/auth/mfa/passkeys/{id}:
     delete:
       operationId: AdminMfaController_removePasskey
       parameters:
@@ -5758,7 +5718,7 @@ paths:
       summary: Remove one of your passkeys
       tags:
         - Admin MFA
-  /admin/auth/mfa/recovery-codes:
+  /api/v1/admin/auth/mfa/recovery-codes:
     post:
       description: The old codes stop working. The new ones are shown once.
       operationId: AdminMfaController_regenerateRecoveryCodes
@@ -5772,7 +5732,7 @@ paths:
       summary: Replace your recovery codes
       tags:
         - Admin MFA
-  /admin/admin-mfa/policy:
+  /api/v1/admin/admin-mfa/policy:
     get:
       operationId: AdminMfaManagementController_policy
       parameters: []
@@ -5808,7 +5768,7 @@ paths:
       summary: Require (or stop requiring) a second factor for every admin
       tags:
         - Admin MFA
-  /admin/admin-accounts/{userId}/mfa:
+  /api/v1/admin/admin-accounts/{userId}/mfa:
     delete:
       description: Removes the TOTP, passkeys and recovery codes; the admin signs in with the password and enrols again. Allowed with the admin API key. Always recorded as an admin event.
       operationId: AdminMfaManagementController_reset
@@ -5829,7 +5789,7 @@ paths:
       summary: Reset an admin's second factors (break-glass)
       tags:
         - Admin MFA
-  /admin/api-keys:
+  /api/v1/admin/api-keys:
     get:
       operationId: AdminApiKeysController_list
       parameters: []
@@ -5865,7 +5825,7 @@ paths:
       summary: Create a scoped admin API key
       tags:
         - Admin API Keys
-  /admin/api-keys/{id}:
+  /api/v1/admin/api-keys/{id}:
     patch:
       description: Name, description, allowed addresses, or an earlier expiry. Permissions and realms never change, an expiry never moves later, and a scoped key only sets addresses it is itself limited to.
       operationId: AdminApiKeysController_update
@@ -5896,7 +5856,7 @@ paths:
       summary: Edit a scoped admin API key
       tags:
         - Admin API Keys
-  /admin/api-keys/{id}/rotate:
+  /api/v1/admin/api-keys/{id}/rotate:
     post:
       description: Returns the new key once, in `key` (same id, prefix, power and expiry). The old secret stops at once, or after `gracePeriodSeconds` (at most a day).
       operationId: AdminApiKeysController_rotate
@@ -5925,7 +5885,7 @@ paths:
       summary: Rotate the secret of a scoped admin API key
       tags:
         - Admin API Keys
-  /admin/api-keys/{id}/revoke:
+  /api/v1/admin/api-keys/{id}/revoke:
     post:
       operationId: AdminApiKeysController_revoke
       parameters:
@@ -5943,7 +5903,7 @@ paths:
       summary: Revoke a scoped admin API key at once
       tags:
         - Admin API Keys
-  /admin/realms:
+  /api/v1/admin/realms:
     post:
       operationId: RealmsController_create
       parameters: []
@@ -5980,7 +5940,7 @@ paths:
       summary: List the realms the caller may read
       tags:
         - Realms
-  /admin/realms/themes:
+  /api/v1/admin/realms/themes:
     get:
       operationId: RealmsController_getThemes
       parameters: []
@@ -5994,7 +5954,7 @@ paths:
       summary: List available themes
       tags:
         - Realms
-  /admin/realms/{realmName}:
+  /api/v1/admin/realms/{realmName}:
     get:
       operationId: RealmsController_findOne
       parameters:
@@ -6097,7 +6057,7 @@ paths:
       summary: Delete a realm
       tags:
         - Realms
-  /admin/realms/{realmName}/export:
+  /api/v1/admin/realms/{realmName}/export:
     get:
       description: 'Exports the realm configuration in format version 2: every realm and client setting, flows and their bindings, scopes, roles, groups and their role mappings, identity providers, federation, certificate trust, organizations, webhooks and the other configuration tables. Never exported: signing keys, user credentials, sessions, tokens and event logs.'
       operationId: RealmsController_exportRealm
@@ -8794,7 +8754,7 @@ paths:
       summary: Export a realm to JSON, optionally with encrypted credentials
       tags:
         - Realms
-  /admin/realms/import:
+  /api/v1/admin/realms/import:
     post:
       description: 'Imports a realm export (format version 2, or version 1 as before). The whole file is validated first; a 400 lists every problem with its path. The import runs in one transaction: on any failure nothing is created, and with overwrite=true the existing realm is kept. The request body may be up to 10 MB (other endpoints: 100 KB); a larger one gets a 413.'
       operationId: RealmsController_importRealm
@@ -10177,7 +10137,7 @@ paths:
       summary: Import a realm from JSON
       tags:
         - Realms
-  /admin/realms/{realmName}/smtp/test:
+  /api/v1/admin/realms/{realmName}/smtp/test:
     post:
       description: Sends a test message to the realm's own sender address through the configured email provider.
       operationId: RealmsController_testSmtp
@@ -10203,7 +10163,7 @@ paths:
       summary: Test the email configuration
       tags:
         - Realms
-  /admin/realms/{realmName}/email/test:
+  /api/v1/admin/realms/{realmName}/email/test:
     post:
       operationId: RealmsController_sendTestEmail
       parameters:
@@ -10228,7 +10188,7 @@ paths:
       summary: Send a test email
       tags:
         - Realms
-  /admin/realms/{realmName}/keys:
+  /api/v1/admin/realms/{realmName}/keys:
     get:
       description: 'The keys the realm publishes in its JWKS, the current signing keys first and a key the rotation schedule published ahead of time (status next) last. Each algorithm (RS256, ES256, EdDSA) has its own current key; the SAML metadata has the RS256 keys only. No key material: the public keys are in the JWKS.'
       operationId: RealmSigningKeysController_list
@@ -10248,7 +10208,7 @@ paths:
       summary: List a realm's signing keys
       tags:
         - Realms
-  /admin/realms/{realmName}/keys/rotation:
+  /api/v1/admin/realms/{realmName}/keys/rotation:
     get:
       description: 'The rotation settings (signingKeyRotationDays, signingKeyPrePublishHours, signingKeyRetainDays: set them with PUT /admin/realms/{realm}), the retention that applies, when the next key is published and when it starts signing, and when each previous key is retired.'
       operationId: RealmSigningKeysController_schedule
@@ -10268,7 +10228,7 @@ paths:
       summary: A realm's signing key rotation schedule
       tags:
         - Realms
-  /admin/realms/{realmName}/keys/rotate:
+  /api/v1/admin/realms/{realmName}/keys/rotate:
     post:
       description: 'Adds a new key of the given algorithm (RS256 by default; ES256 or EdDSA), which signs every token of that algorithm from now on, and every SAML response for RS256 (a key of the algorithm the rotation schedule published ahead of time is dropped; the schedule counts from the new key). For an algorithm the realm has no key of yet, this adds its first key. The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key of the algorithm is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).'
       operationId: RealmSigningKeysController_rotate
@@ -10296,7 +10256,7 @@ paths:
       summary: Rotate a realm's signing key
       tags:
         - Realms
-  /admin/realms/{realmName}/keys/{kid}:
+  /api/v1/admin/realms/{realmName}/keys/{kid}:
     delete:
       description: 'Deletes a key that no longer signs, private half included: it leaves the JWKS and SAML metadata, and nothing it signed verifies any more. The current RS256 key cannot be retired: rotate first. The current ES256 or EdDSA key can, when it is the last key of its algorithm and neither the realm default nor a client chooses that algorithm: the realm then stops signing with it.'
       operationId: RealmSigningKeysController_retire
@@ -10578,7 +10538,7 @@ paths:
       summary: Clear the answers of a wizard in progress
       tags:
         - Setup Wizard
-  /admin/realms/{realmName}/users:
+  /api/v1/admin/realms/{realmName}/users:
     post:
       operationId: UsersController_create
       parameters:
@@ -10632,23 +10592,6 @@ paths:
             minimum: 1
             maximum: 1000
             default: 20
-            type: integer
-        - name: page
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `first` (1-based page: first = (page - 1) * max).'
-          deprecated: true
-          schema:
-            minimum: 1
-            type: integer
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            minimum: 1
-            maximum: 1000
             type: integer
         - name: exact
           required: false
@@ -10716,7 +10659,7 @@ paths:
       summary: List users in a realm
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}:
     get:
       operationId: UsersController_findOne
       parameters:
@@ -10837,7 +10780,7 @@ paths:
       summary: Delete a user
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/reset-password:
+  /api/v1/admin/realms/{realmName}/users/{userId}/reset-password:
     put:
       operationId: UsersController_resetPassword
       parameters:
@@ -10872,7 +10815,7 @@ paths:
       summary: Set a user password
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/send-verification-email:
+  /api/v1/admin/realms/{realmName}/users/{userId}/send-verification-email:
     post:
       operationId: UsersController_sendVerificationEmail
       parameters:
@@ -10899,7 +10842,7 @@ paths:
       summary: Send or resend verification email to a user
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/offline-sessions:
+  /api/v1/admin/realms/{realmName}/users/{userId}/offline-sessions:
     get:
       operationId: UsersController_getOfflineSessions
       parameters:
@@ -10926,7 +10869,7 @@ paths:
       summary: List offline sessions for a user
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/offline-sessions/{tokenId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}/offline-sessions/{tokenId}:
     delete:
       operationId: UsersController_revokeOfflineSession
       parameters:
@@ -10958,7 +10901,7 @@ paths:
       summary: Revoke an offline session
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/consents:
+  /api/v1/admin/realms/{realmName}/users/{userId}/consents:
     get:
       operationId: UsersController_getUserConsents
       parameters:
@@ -11011,7 +10954,7 @@ paths:
       summary: Revoke all of a user's stored consents (after-compromise lockout)
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/consents/history:
+  /api/v1/admin/realms/{realmName}/users/{userId}/consents/history:
     get:
       operationId: UsersController_getUserConsentHistory
       parameters:
@@ -11044,23 +10987,6 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
-        - name: page
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `first` (1-based page: first = (page - 1) * max).'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 1
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
       responses:
         '200':
           description: User consent history
@@ -11075,7 +11001,7 @@ paths:
       summary: Get consent history for a user
       tags:
         - Users
-  /admin/realms/{realmName}/users/{userId}/consents/{clientId}:
+  /api/v1/admin/realms/{realmName}/users/{userId}/consents/{clientId}:
     delete:
       operationId: UsersController_revokeUserConsentForClient
       parameters:
@@ -11211,7 +11137,7 @@ paths:
       summary: Delete a registered client (RFC 7592)
       tags:
         - Client Registration
-  /admin/realms/{realmName}/clients-initial-access:
+  /api/v1/admin/realms/{realmName}/clients-initial-access:
     post:
       description: 'The response carries the token itself (`token`), the only time it is shown: only its SHA-256 is stored. Send it as `Authorization: Bearer <token>` to the registration endpoint. Each registration uses one of its `count` uses.'
       operationId: InitialAccessTokensController_create
@@ -11253,7 +11179,7 @@ paths:
       summary: List the realm’s initial access tokens (without the tokens)
       tags:
         - Client Registration
-  /admin/realms/{realmName}/clients-initial-access/{id}:
+  /api/v1/admin/realms/{realmName}/clients-initial-access/{id}:
     delete:
       operationId: InitialAccessTokensController_remove
       parameters:
@@ -11278,7 +11204,7 @@ paths:
       summary: Revoke an initial access token
       tags:
         - Client Registration
-  /admin/realms/{realmName}/clients/{clientId}/tls-certificates:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/tls-certificates:
     get:
       operationId: ClientTlsCertificatesController_list
       parameters:
@@ -11336,7 +11262,7 @@ paths:
       summary: Register a certificate for self_signed_tls_client_auth
       tags:
         - Clients
-  /admin/realms/{realmName}/clients/{clientId}/tls-certificates/{id}:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/tls-certificates/{id}:
     get:
       operationId: ClientTlsCertificatesController_get
       parameters:
@@ -11391,7 +11317,7 @@ paths:
       summary: Remove a registered TLS certificate
       tags:
         - Clients
-  /admin/realms/{realmName}/tls-trust-anchors:
+  /api/v1/admin/realms/{realmName}/tls-trust-anchors:
     get:
       operationId: RealmTlsTrustAnchorsController_list
       parameters:
@@ -11437,7 +11363,7 @@ paths:
       summary: Add a trust anchor for tls_client_auth
       tags:
         - Realms
-  /admin/realms/{realmName}/tls-trust-anchors/{id}:
+  /api/v1/admin/realms/{realmName}/tls-trust-anchors/{id}:
     get:
       operationId: RealmTlsTrustAnchorsController_get
       parameters:
@@ -11482,7 +11408,7 @@ paths:
       summary: Remove a trust anchor
       tags:
         - Realms
-  /admin/realms/{realmName}/tls-revoked-certificates:
+  /api/v1/admin/realms/{realmName}/tls-revoked-certificates:
     get:
       operationId: TlsRevokedCertificatesController_list
       parameters:
@@ -11526,7 +11452,7 @@ paths:
       summary: Revoke a client certificate
       tags:
         - Realms
-  /admin/realms/{realmName}/tls-revoked-certificates/{id}:
+  /api/v1/admin/realms/{realmName}/tls-revoked-certificates/{id}:
     get:
       operationId: TlsRevokedCertificatesController_get
       parameters:
@@ -11752,7 +11678,7 @@ paths:
       summary: Finish a SAML sign-in in the browser that started it
       tags:
         - Identity Broker
-  /admin/realms/{realmName}/organizations:
+  /api/v1/admin/realms/{realmName}/organizations:
     post:
       operationId: OrganizationsController_create
       parameters:
@@ -11799,7 +11725,7 @@ paths:
       summary: List all organizations in a realm
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}:
     get:
       operationId: OrganizationsController_findOne
       parameters:
@@ -11884,7 +11810,7 @@ paths:
       summary: Delete an organization
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/members:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/members:
     get:
       operationId: OrganizationsController_listMembers
       parameters:
@@ -11945,7 +11871,7 @@ paths:
       summary: Add a user to an organization
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/members/{userId}:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/members/{userId}:
     put:
       operationId: OrganizationsController_updateMemberRole
       parameters:
@@ -12014,7 +11940,7 @@ paths:
       summary: Remove a user from an organization
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/invitations:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/invitations:
     get:
       operationId: OrganizationsController_listInvitations
       parameters:
@@ -12076,7 +12002,7 @@ paths:
       summary: Create an invitation to an organization
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/invitations/{invitationId}:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/invitations/{invitationId}:
     delete:
       description: 'Deletes an invitation that has not been accepted: its link stops working.'
       operationId: OrganizationsController_revokeInvitation
@@ -12111,7 +12037,7 @@ paths:
       summary: Revoke an invitation
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/invitations/{token}/accept:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/invitations/{token}/accept:
     post:
       description: Invited users accept invitations themselves from the link in the invitation email (the account console); this is for an application that accepts on their behalf.
       operationId: OrganizationsController_acceptInvitation
@@ -12144,7 +12070,7 @@ paths:
       summary: Accept an invitation on behalf of its user (supply userId in body)
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/verify-domain/initiate:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/verify-domain/initiate:
     post:
       operationId: OrganizationsController_initiateDomainVerification
       parameters:
@@ -12179,7 +12105,7 @@ paths:
       summary: Get the DNS TXT record to publish for domain verification
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/verify-domain:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/verify-domain:
     post:
       operationId: OrganizationsController_verifyDomain
       parameters:
@@ -12214,7 +12140,7 @@ paths:
       summary: Verify domain ownership via DNS TXT lookup
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/sso-connections:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/sso-connections:
     get:
       operationId: OrganizationsController_listSsoConnections
       parameters:
@@ -12275,7 +12201,7 @@ paths:
       summary: Create an SSO connection for an organization
       tags:
         - Organizations
-  /admin/realms/{realmName}/organizations/{slug}/sso-connections/{connectionId}:
+  /api/v1/admin/realms/{realmName}/organizations/{slug}/sso-connections/{connectionId}:
     get:
       operationId: OrganizationsController_getSsoConnection
       parameters:
@@ -12375,7 +12301,7 @@ paths:
       summary: Delete an SSO connection
       tags:
         - Organizations
-  /admin/realms/{realmName}/client-scopes:
+  /api/v1/admin/realms/{realmName}/client-scopes:
     get:
       operationId: ClientScopesController_findAll
       parameters:
@@ -12422,7 +12348,7 @@ paths:
       summary: Create a client scope
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/client-scopes/{scopeId}:
+  /api/v1/admin/realms/{realmName}/client-scopes/{scopeId}:
     get:
       operationId: ClientScopesController_findOne
       parameters:
@@ -12507,7 +12433,7 @@ paths:
       summary: Delete a client scope
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/client-scopes/{scopeId}/protocol-mappers:
+  /api/v1/admin/realms/{realmName}/client-scopes/{scopeId}/protocol-mappers:
     get:
       operationId: ClientScopesController_getMappers
       parameters:
@@ -12562,7 +12488,7 @@ paths:
       summary: Add a protocol mapper to a scope
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/client-scopes/{scopeId}/protocol-mappers/{mapperId}:
+  /api/v1/admin/realms/{realmName}/client-scopes/{scopeId}/protocol-mappers/{mapperId}:
     put:
       operationId: ClientScopesController_updateMapper
       parameters:
@@ -12625,7 +12551,7 @@ paths:
       summary: Delete a protocol mapper
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/clients/{clientId}/default-client-scopes:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/default-client-scopes:
     get:
       operationId: ClientScopesController_getDefaultScopes
       parameters:
@@ -12686,7 +12612,7 @@ paths:
       summary: Assign a default scope to a client
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/clients/{clientId}/default-client-scopes/{scopeId}:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/default-client-scopes/{scopeId}:
     delete:
       operationId: ClientScopesController_removeDefaultScope
       parameters:
@@ -12718,7 +12644,7 @@ paths:
       summary: Remove a default scope from a client
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/clients/{clientId}/optional-client-scopes:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/optional-client-scopes:
     get:
       operationId: ClientScopesController_getOptionalScopes
       parameters:
@@ -12779,7 +12705,7 @@ paths:
       summary: Assign an optional scope to a client
       tags:
         - Client Scopes
-  /admin/realms/{realmName}/clients/{clientId}/optional-client-scopes/{scopeId}:
+  /api/v1/admin/realms/{realmName}/clients/{clientId}/optional-client-scopes/{scopeId}:
     delete:
       operationId: ClientScopesController_removeOptionalScope
       parameters:
@@ -13048,7 +12974,7 @@ paths:
       summary: Readiness check (database + memory + redis)
       tags:
         - Health
-  /admin/realms/{realmName}/events:
+  /api/v1/admin/realms/{realmName}/events:
     get:
       operationId: EventsController_getLoginEvents
       parameters:
@@ -13132,7 +13058,7 @@ paths:
       summary: Clear login events
       tags:
         - Events
-  /admin/realms/{realmName}/events/login/export:
+  /api/v1/admin/realms/{realmName}/events/login/export:
     get:
       operationId: EventsController_exportLoginEvents
       parameters:
@@ -13159,23 +13085,6 @@ paths:
             minimum: 1
             maximum: 10000
             default: 1000
-            type: integer
-        - name: offset
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `first`.'
-          deprecated: true
-          schema:
-            minimum: 0
-            type: integer
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            minimum: 1
-            maximum: 10000
             type: integer
         - name: format
           required: false
@@ -13233,7 +13142,7 @@ paths:
       summary: Export login events as JSON or CSV
       tags:
         - Events
-  /admin/realms/{realmName}/admin-events:
+  /api/v1/admin/realms/{realmName}/admin-events:
     get:
       operationId: EventsController_getAdminEvents
       parameters:
@@ -13293,7 +13202,7 @@ paths:
       summary: Query admin events
       tags:
         - Events
-  /admin/realms/{realmName}/admin-events/verify:
+  /api/v1/admin/realms/{realmName}/admin-events/verify:
     get:
       description: Every admin event is chained to the one before it by a SHA-256 hash. This walks the chain from its anchor (where retention or a clear cut it) to its head and reports the first row that was changed (modified), deleted, inserted or reordered (linkage), and rows missing at the end (truncated). pending counts events not hashed yet (the backfill of events recorded before 0.23.0). Keep head.hash somewhere else to catch a rewrite of the whole chain.
       operationId: EventsController_verifyAdminEvents
@@ -13314,7 +13223,7 @@ paths:
       summary: Verify the realm's admin event hash chain
       tags:
         - Events
-  /admin/realms/{realmName}/events/admin/export:
+  /api/v1/admin/realms/{realmName}/events/admin/export:
     get:
       operationId: EventsController_exportAdminEvents
       parameters:
@@ -13341,23 +13250,6 @@ paths:
             minimum: 1
             maximum: 10000
             default: 1000
-            type: integer
-        - name: offset
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `first`.'
-          deprecated: true
-          schema:
-            minimum: 0
-            type: integer
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            minimum: 1
-            maximum: 10000
             type: integer
         - name: format
           required: false
@@ -13415,7 +13307,7 @@ paths:
       summary: Export admin events as JSON or CSV
       tags:
         - Events
-  /admin/realms/{realmName}/audit-streams:
+  /api/v1/admin/realms/{realmName}/audit-streams:
     post:
       operationId: EventsController_createStream
       parameters:
@@ -13462,7 +13354,7 @@ paths:
       summary: List audit log streams for a realm
       tags:
         - Events
-  /admin/realms/{realmName}/audit-streams/{id}:
+  /api/v1/admin/realms/{realmName}/audit-streams/{id}:
     get:
       operationId: EventsController_getStream
       parameters:
@@ -13549,7 +13441,7 @@ paths:
       summary: Delete an audit log stream
       tags:
         - Events
-  /admin/metrics:
+  /api/v1/admin/metrics:
     get:
       operationId: MetricsController_getMetrics
       parameters: []
@@ -13580,7 +13472,7 @@ paths:
       summary: Prometheus metrics, with the metrics token (METRICS_TOKEN)
       tags:
         - Metrics
-  /admin/realms/{realmName}/saml-service-providers:
+  /api/v1/admin/realms/{realmName}/saml-service-providers:
     post:
       operationId: SamlSpAdminController_create
       parameters:
@@ -13627,7 +13519,7 @@ paths:
       summary: List SAML service providers
       tags:
         - SAML Service Providers
-  /admin/realms/{realmName}/saml-service-providers/metadata:
+  /api/v1/admin/realms/{realmName}/saml-service-providers/metadata:
     post:
       operationId: SamlSpAdminController_readMetadata
       parameters:
@@ -13655,7 +13547,7 @@ paths:
       summary: Read SAML service provider metadata (pasted or from a URL) into service provider fields; stores nothing
       tags:
         - SAML Service Providers
-  /admin/realms/{realmName}/saml-service-providers/{id}:
+  /api/v1/admin/realms/{realmName}/saml-service-providers/{id}:
     get:
       operationId: SamlSpAdminController_findOne
       parameters:
@@ -13742,7 +13634,7 @@ paths:
       summary: Delete a SAML service provider
       tags:
         - SAML Service Providers
-  /admin/realms/{realmName}/users/{userId}/impersonate:
+  /api/v1/admin/realms/{realmName}/users/{userId}/impersonate:
     post:
       description: 'Generates access/refresh tokens for the target user with impersonation claims. The resulting tokens carry an `act.sub` claim (RFC 8693) identifying the admin, and an `impersonated: true` claim. Requires impersonation to be enabled on the realm. The admin identity is derived from the authenticated session, not the request body.'
       operationId: ImpersonationController_startImpersonation
@@ -13770,7 +13662,7 @@ paths:
       summary: Start user impersonation
       tags:
         - Impersonation
-  /admin/realms/{realmName}/impersonation/end:
+  /api/v1/admin/realms/{realmName}/impersonation/end:
     post:
       description: Revokes the impersonation session tokens and marks the session as ended. Logs an IMPERSONATION_END event. The admin identity is derived from the authenticated session.
       operationId: ImpersonationController_endImpersonation
@@ -13799,7 +13691,7 @@ paths:
       summary: End an impersonation session
       tags:
         - Impersonation
-  /admin/realms/{realmName}/stats:
+  /api/v1/admin/realms/{realmName}/stats:
     get:
       operationId: StatsController_getStats
       parameters:
@@ -13819,7 +13711,7 @@ paths:
       summary: Get dashboard statistics for a realm
       tags:
         - Stats
-  /admin/realms/{realmName}/stats/consents:
+  /api/v1/admin/realms/{realmName}/stats/consents:
     get:
       operationId: StatsController_getConsentStats
       parameters:
@@ -13839,7 +13731,7 @@ paths:
       summary: Get consent statistics for a realm
       tags:
         - Stats
-  /admin/realms/{realmName}/stats/failed-login-heatmap:
+  /api/v1/admin/realms/{realmName}/stats/failed-login-heatmap:
     get:
       operationId: StatsController_getFailedLoginHeatmap
       parameters:
@@ -13859,7 +13751,7 @@ paths:
       summary: Get a day-of-week x hour heatmap of failed logins for a realm
       tags:
         - Stats
-  /admin/system/usage:
+  /api/v1/admin/system/usage:
     get:
       description: Monthly active users (distinct users who authenticated in the calendar month, UTC), user accounts and realms, for the whole instance and per realm. Defaults to the current month; pass `month=YYYY-MM` for a past one. Counted from a dedicated activity table, not from login events, so event settings and retention do not affect it. Months older than USAGE_ACTIVITY_RETENTION_MONTHS (default 13) are deleted and reported with period.pruned = true.
       operationId: UsageController_getUsage
@@ -13890,7 +13782,7 @@ paths:
       summary: 'Get instance usage: monthly active users, users and realms'
       tags:
         - System
-  /admin/realms/{realmName}/policies:
+  /api/v1/admin/realms/{realmName}/policies:
     post:
       operationId: AuthorizationController_create
       parameters:
@@ -13937,7 +13829,7 @@ paths:
       summary: List all ABAC policies in a realm
       tags:
         - Authorization (ABAC Policies)
-  /admin/realms/{realmName}/policies/{id}:
+  /api/v1/admin/realms/{realmName}/policies/{id}:
     get:
       operationId: AuthorizationController_findOne
       parameters:
@@ -14024,7 +13916,7 @@ paths:
       summary: Delete an ABAC policy
       tags:
         - Authorization (ABAC Policies)
-  /admin/realms/{realmName}/policies/evaluate:
+  /api/v1/admin/realms/{realmName}/policies/evaluate:
     post:
       description: 'Evaluates all enabled policies in the realm and returns a final ALLOW/DENY decision together with reasoning (which policies matched and why). A testing tool: the caller supplies the whole subject, so it can try a policy against any attributes. Applications ask `POST /realms/{realm}/authz/decision` instead, where the server builds the subject from the user; `decide` here does the same for a stored user.'
       operationId: AuthorizationController_evaluate
@@ -14053,7 +13945,7 @@ paths:
       summary: Evaluate all realm policies for a given request
       tags:
         - Authorization (ABAC Policies)
-  /admin/realms/{realmName}/policies/decide:
+  /api/v1/admin/realms/{realmName}/policies/decide:
     post:
       description: 'Builds the subject from the user (attributes, roles, groups, organizations) exactly as the application decision API (`POST /realms/{realm}/authz/decision`) does, without token claims, and returns the decision (PERMIT, DENY or NOT_APPLICABLE), the deciding policy ids and the subject that was evaluated. With `clientId`, that client''s scoped policies apply too. Unlike `evaluate`, the subject cannot be made up: use `evaluate` to try a policy against any attributes.'
       operationId: AuthorizationController_decide
@@ -14082,7 +13974,7 @@ paths:
       summary: Decide for a stored user, as the decision API does
       tags:
         - Authorization (ABAC Policies)
-  /admin/realms/{realmName}/policies/{id}/test:
+  /api/v1/admin/realms/{realmName}/policies/{id}/test:
     post:
       description: Evaluates only the specified policy and returns detailed condition results. Useful for debugging policy logic without considering other realm policies.
       operationId: AuthorizationController_test
@@ -14147,7 +14039,7 @@ paths:
       summary: Authorization decision for a user (applications)
       tags:
         - Authorization decisions
-  /admin/plugins:
+  /api/v1/admin/plugins:
     get:
       operationId: PluginsController_list
       parameters: []
@@ -14161,7 +14053,7 @@ paths:
       summary: List all installed plugins
       tags:
         - Plugins
-  /admin/plugins/{name}:
+  /api/v1/admin/plugins/{name}:
     get:
       operationId: PluginsController_getOne
       parameters:
@@ -14202,7 +14094,7 @@ paths:
       summary: Uninstall a plugin
       tags:
         - Plugins
-  /admin/plugins/{name}/enable:
+  /api/v1/admin/plugins/{name}/enable:
     post:
       operationId: PluginsController_enable
       parameters:
@@ -14223,7 +14115,7 @@ paths:
       summary: Enable a plugin
       tags:
         - Plugins
-  /admin/plugins/{name}/disable:
+  /api/v1/admin/plugins/{name}/disable:
     post:
       operationId: PluginsController_disable
       parameters:
@@ -14244,7 +14136,7 @@ paths:
       summary: Disable a plugin
       tags:
         - Plugins
-  /admin/realms/{realm}/auth-flows:
+  /api/v1/admin/realms/{realm}/auth-flows:
     post:
       operationId: AuthFlowController_create
       parameters:
@@ -14293,7 +14185,7 @@ paths:
       summary: List all authentication flows for a realm
       tags:
         - Authentication Flows
-  /admin/realms/{realm}/auth-flows/bindings:
+  /api/v1/admin/realms/{realm}/auth-flows/bindings:
     get:
       description: Returns `{runtimeEnabled, authFlowsEnabled, browserFlowId, clients:[{id, clientId, name, authFlowId}]}`. `runtimeEnabled` reflects the AUTH_FLOW_RUNTIME_ENABLED server flag; while it is false, bindings are stored but login ignores them.
       operationId: AuthFlowController_getBindings
@@ -14338,7 +14230,7 @@ paths:
       summary: Update the realm's flow bindings
       tags:
         - Authentication Flows
-  /admin/realms/{realm}/auth-flows/{id}:
+  /api/v1/admin/realms/{realm}/auth-flows/{id}:
     get:
       operationId: AuthFlowController_findOne
       parameters:
@@ -14428,7 +14320,7 @@ paths:
       summary: Delete an authentication flow
       tags:
         - Authentication Flows
-  /admin/realms/{realm}/auth-flows/{id}/validate:
+  /api/v1/admin/realms/{realm}/auth-flows/{id}/validate:
     post:
       description: Returns `{valid, errors:[{path, code, message}]}`. Read-only; useful for flows saved before the stricter rules.
       operationId: AuthFlowController_validate
@@ -14455,7 +14347,7 @@ paths:
       summary: Validate a stored authentication flow
       tags:
         - Authentication Flows
-  /admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}:
+  /api/v1/admin/realms/{realm}/auth-flows/{id}/assign-client/{clientId}:
     put:
       description: The flow is the `:id` path parameter. A body `authFlowId`, if sent, must equal it. Flow and client must both belong to the realm, and the flow must pass validation.
       operationId: AuthFlowController_assignToClient
@@ -14529,7 +14421,7 @@ paths:
       summary: Remove a client's binding to this flow
       tags:
         - Authentication Flows
-  /admin/realms/{realm}/auth-flows/seed-defaults:
+  /api/v1/admin/realms/{realm}/auth-flows/seed-defaults:
     post:
       operationId: AuthFlowController_seedDefaults
       parameters:
@@ -14549,7 +14441,7 @@ paths:
       summary: Seed the three built-in default flows for this realm
       tags:
         - Authentication Flows
-  /admin/system/version:
+  /api/v1/admin/system/version:
     get:
       description: Returns the application version, the schema version derived from the last applied Prisma migration, and the names of any unapplied migrations.
       operationId: SystemVersionController_getVersion
@@ -14564,7 +14456,7 @@ paths:
       summary: Get system version and database schema status
       tags:
         - System
-  /admin/migration/keycloak:
+  /api/v1/admin/migration/keycloak:
     post:
       operationId: MigrationController_importKeycloak
       parameters: []
@@ -14586,7 +14478,7 @@ paths:
       summary: Import from Keycloak realm export JSON
       tags:
         - Migration
-  /admin/migration/auth0:
+  /api/v1/admin/migration/auth0:
     post:
       operationId: MigrationController_importAuth0
       parameters: []
@@ -14608,7 +14500,7 @@ paths:
       summary: Import from Auth0 Management API export
       tags:
         - Migration
-  /admin/migration/zitadel:
+  /api/v1/admin/migration/zitadel:
     post:
       operationId: MigrationController_importZitadel
       parameters: []
@@ -14630,7 +14522,7 @@ paths:
       summary: Import from a hand-assembled Zitadel Management API export
       tags:
         - Migration
-  /admin/migration/authentik:
+  /api/v1/admin/migration/authentik:
     post:
       operationId: MigrationController_importAuthentik
       parameters: []
@@ -14772,23 +14664,6 @@ paths:
             minimum: 1
             maximum: 1000
             default: 20
-        - name: skip
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `first`.'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 0
-        - name: take
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 1000
       responses:
         '200':
           description: List of pending registrations
@@ -15495,7 +15370,7 @@ paths:
       summary: Execute bulk operations
       tags:
         - SCIM 2.0
-  /admin/realms/{realmName}/scim/tokens:
+  /api/v1/admin/realms/{realmName}/scim/tokens:
     post:
       operationId: ScimProvisioningController_createToken
       parameters:
@@ -15538,7 +15413,7 @@ paths:
       summary: Get all SCIM tokens for the realm
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/tokens/{tokenId}:
+  /api/v1/admin/realms/{realmName}/scim/tokens/{tokenId}:
     get:
       operationId: ScimProvisioningController_getToken
       parameters:
@@ -15587,7 +15462,7 @@ paths:
       summary: Delete a SCIM token
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/tokens/{tokenId}/revoke:
+  /api/v1/admin/realms/{realmName}/scim/tokens/{tokenId}/revoke:
     put:
       operationId: ScimProvisioningController_revokeToken
       parameters:
@@ -15612,7 +15487,7 @@ paths:
       summary: Revoke a SCIM token
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/tokens/{tokenId}/enable:
+  /api/v1/admin/realms/{realmName}/scim/tokens/{tokenId}/enable:
     put:
       operationId: ScimProvisioningController_enableToken
       parameters:
@@ -15637,7 +15512,7 @@ paths:
       summary: Enable a SCIM token
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/tokens/{tokenId}/disable:
+  /api/v1/admin/realms/{realmName}/scim/tokens/{tokenId}/disable:
     put:
       operationId: ScimProvisioningController_disableToken
       parameters:
@@ -15662,7 +15537,7 @@ paths:
       summary: Disable a SCIM token
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/attribute-mappings:
+  /api/v1/admin/realms/{realmName}/scim/attribute-mappings:
     get:
       operationId: ScimProvisioningController_getAttributeMappings
       parameters:
@@ -15708,7 +15583,7 @@ paths:
       summary: Create a SCIM attribute mapping
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/attribute-mappings/{mappingId}:
+  /api/v1/admin/realms/{realmName}/scim/attribute-mappings/{mappingId}:
     delete:
       operationId: ScimProvisioningController_deleteAttributeMapping
       parameters:
@@ -15731,7 +15606,7 @@ paths:
       summary: Delete a SCIM attribute mapping
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/scim/status:
+  /api/v1/admin/realms/{realmName}/scim/status:
     get:
       operationId: ScimProvisioningController_getStatus
       parameters:
@@ -15749,7 +15624,7 @@ paths:
       summary: Get SCIM provisioning status for the realm
       tags:
         - SCIM Provisioning (Admin)
-  /admin/realms/{realmName}/continuous-verification/events:
+  /api/v1/admin/realms/{realmName}/continuous-verification/events:
     get:
       operationId: ContinuousVerificationController_listRiskEvents
       parameters:
@@ -15820,7 +15695,7 @@ paths:
       summary: List recent continuous risk events for a realm
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/dashboard:
+  /api/v1/admin/realms/{realmName}/continuous-verification/dashboard:
     get:
       operationId: ContinuousVerificationController_getDashboard
       parameters:
@@ -15841,7 +15716,7 @@ paths:
       summary: Continuous risk distribution and trends across active sessions
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/events/{id}:
+  /api/v1/admin/realms/{realmName}/continuous-verification/events/{id}:
     get:
       operationId: ContinuousVerificationController_getRiskEvent
       parameters:
@@ -15867,7 +15742,7 @@ paths:
       summary: Get a single continuous risk event with signal breakdown
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/session-profiles:
+  /api/v1/admin/realms/{realmName}/continuous-verification/session-profiles:
     get:
       operationId: ContinuousVerificationController_listSessionProfiles
       parameters:
@@ -15928,7 +15803,7 @@ paths:
       summary: List session risk profiles for a realm
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/session-profiles/{sessionId}:
+  /api/v1/admin/realms/{realmName}/continuous-verification/session-profiles/{sessionId}:
     get:
       operationId: ContinuousVerificationController_getSessionProfile
       parameters:
@@ -15954,7 +15829,7 @@ paths:
       summary: Get session risk profile with full signal details
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/device-posture/{sessionId}:
+  /api/v1/admin/realms/{realmName}/continuous-verification/device-posture/{sessionId}:
     get:
       operationId: ContinuousVerificationController_getDevicePosture
       parameters:
@@ -15980,7 +15855,7 @@ paths:
       summary: Get device posture records for a session
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/network-context/{sessionId}:
+  /api/v1/admin/realms/{realmName}/continuous-verification/network-context/{sessionId}:
     get:
       operationId: ContinuousVerificationController_getNetworkContext
       parameters:
@@ -16006,7 +15881,7 @@ paths:
       summary: Get network context records for a session
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/behavioral/{userId}:
+  /api/v1/admin/realms/{realmName}/continuous-verification/behavioral/{userId}:
     get:
       operationId: ContinuousVerificationController_getBehavioralBiometrics
       parameters:
@@ -16032,7 +15907,7 @@ paths:
       summary: Get behavioral biometrics profile and recent samples for a user
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/user/{userId}/summary:
+  /api/v1/admin/realms/{realmName}/continuous-verification/user/{userId}/summary:
     get:
       operationId: ContinuousVerificationController_getUserRiskSummary
       parameters:
@@ -16058,7 +15933,7 @@ paths:
       summary: Get continuous verification summary for a user
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/device-posture:
+  /api/v1/admin/realms/{realmName}/continuous-verification/device-posture:
     post:
       operationId: ContinuousVerificationController_recordDevicePosture
       parameters:
@@ -16142,7 +16017,7 @@ paths:
       summary: Record device posture from SDK client
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/behavioral/samples:
+  /api/v1/admin/realms/{realmName}/continuous-verification/behavioral/samples:
     post:
       operationId: ContinuousVerificationController_recordBehavioralSamples
       parameters:
@@ -16208,7 +16083,7 @@ paths:
       summary: Record behavioral biometric samples from SDK client
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/continuous-verification/network-context:
+  /api/v1/admin/realms/{realmName}/continuous-verification/network-context:
     post:
       operationId: ContinuousVerificationController_recordNetworkContext
       parameters:
@@ -16265,7 +16140,7 @@ paths:
       summary: Record network context from SDK client
       tags:
         - Continuous Verification
-  /admin/realms/{realmName}/risk-policies:
+  /api/v1/admin/realms/{realmName}/risk-policies:
     post:
       operationId: RiskPolicyController_create
       parameters:
@@ -16308,7 +16183,7 @@ paths:
       summary: List all continuous risk policies in a realm
       tags:
         - Continuous Verification (Risk Policies)
-  /admin/realms/{realmName}/risk-policies/{id}:
+  /api/v1/admin/realms/{realmName}/risk-policies/{id}:
     get:
       operationId: RiskPolicyController_findOne
       parameters:
@@ -16389,7 +16264,7 @@ paths:
       summary: Delete a continuous risk policy
       tags:
         - Continuous Verification (Risk Policies)
-  /admin/realms/{realmName}/risk-policies/{id}/toggle:
+  /api/v1/admin/realms/{realmName}/risk-policies/{id}/toggle:
     patch:
       description: Toggles the enabled state of the specified policy.
       operationId: RiskPolicyController_toggle
@@ -16417,7 +16292,7 @@ paths:
       summary: Enable or disable a continuous risk policy
       tags:
         - Continuous Verification (Risk Policies)
-  /admin/realms/{realmName}/risk-policies/{id}/priority:
+  /api/v1/admin/realms/{realmName}/risk-policies/{id}/priority:
     patch:
       description: Updates the priority value of the specified policy.
       operationId: RiskPolicyController_reorder
@@ -16445,7 +16320,7 @@ paths:
       summary: Reorder a continuous risk policy by changing its priority
       tags:
         - Continuous Verification (Risk Policies)
-  /admin/realms/{realmName}/session-risk:
+  /api/v1/admin/realms/{realmName}/session-risk:
     get:
       operationId: SessionRiskController_listSessionProfiles
       parameters:
@@ -16506,7 +16381,7 @@ paths:
       summary: List session risk profiles for a realm
       tags:
         - Session Risk
-  /admin/realms/{realmName}/session-risk/dashboard:
+  /api/v1/admin/realms/{realmName}/session-risk/dashboard:
     get:
       operationId: SessionRiskController_getDashboard
       parameters:
@@ -16527,7 +16402,7 @@ paths:
       summary: Session risk distribution and trends
       tags:
         - Session Risk
-  /admin/realms/{realmName}/session-risk/{sessionId}:
+  /api/v1/admin/realms/{realmName}/session-risk/{sessionId}:
     get:
       operationId: SessionRiskController_getSessionProfile
       parameters:
@@ -16553,7 +16428,7 @@ paths:
       summary: Get a single session risk profile with event history
       tags:
         - Session Risk
-  /admin/realms/{realmName}/session-risk/{sessionId}/evaluate:
+  /api/v1/admin/realms/{realmName}/session-risk/{sessionId}/evaluate:
     post:
       description: Evaluates an OAuth session of the realm now. A session without a risk profile (signed in before continuous verification was on) gets one, and the scheduler re-evaluates it from then on while the realm has adaptive authentication on.
       operationId: SessionRiskController_triggerReevaluation
@@ -16580,7 +16455,7 @@ paths:
       summary: Trigger immediate risk re-evaluation for a session
       tags:
         - Session Risk
-  /admin/upgrade:
+  /api/v1/admin/upgrade:
     post:
       operationId: UpgradeController_startUpgrade
       parameters: []
@@ -16608,7 +16483,7 @@ paths:
       summary: Start an upgrade to a target version
       tags:
         - Upgrade
-  /admin/upgrade/status:
+  /api/v1/admin/upgrade/status:
     get:
       operationId: UpgradeController_getUpgradeStatus
       parameters: []
@@ -16624,7 +16499,7 @@ paths:
       summary: Get the most recent upgrade status
       tags:
         - Upgrade
-  /admin/upgrade/history:
+  /api/v1/admin/upgrade/history:
     get:
       operationId: UpgradeController_getUpgradeHistory
       parameters:
@@ -16646,15 +16521,6 @@ paths:
             minimum: 1
             maximum: 100
             default: 10
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
       responses:
         '200':
           description: Array of upgrade audit entries
@@ -16667,7 +16533,7 @@ paths:
       summary: Get upgrade history
       tags:
         - Upgrade
-  /admin/upgrade/audit:
+  /api/v1/admin/upgrade/audit:
     get:
       operationId: UpgradeController_getUpgradeAudit
       parameters:
@@ -16689,15 +16555,6 @@ paths:
             minimum: 1
             maximum: 100
             default: 20
-        - name: limit
-          required: false
-          in: query
-          description: 'Deprecated alias, removed in 1.0: use `max`.'
-          deprecated: true
-          schema:
-            type: integer
-            minimum: 1
-            maximum: 100
       responses:
         '200':
           description: Audit entries response with total count
@@ -16710,7 +16567,7 @@ paths:
       summary: Get upgrade audit entries for CLI
       tags:
         - Upgrade
-  /admin/upgrade/rollback/capability:
+  /api/v1/admin/upgrade/rollback/capability:
     get:
       operationId: UpgradeController_checkRollbackCapability
       parameters: []
@@ -16724,7 +16581,7 @@ paths:
       summary: Check if rollback is possible
       tags:
         - Upgrade
-  /admin/upgrade/rollback:
+  /api/v1/admin/upgrade/rollback:
     post:
       operationId: UpgradeController_executeRollback
       parameters: []
@@ -16752,7 +16609,7 @@ paths:
       summary: Execute rollback to previous version
       tags:
         - Upgrade
-  /admin/upgrade/pre-validation:
+  /api/v1/admin/upgrade/pre-validation:
     get:
       operationId: UpgradeController_runPreValidation
       parameters: []
@@ -16766,7 +16623,7 @@ paths:
       summary: Run pre-upgrade validation checks
       tags:
         - Upgrade
-  /admin/upgrade/health:
+  /api/v1/admin/upgrade/health:
     get:
       operationId: UpgradeController_runHealthCheck
       parameters: []
@@ -16780,7 +16637,7 @@ paths:
       summary: Run post-upgrade health checks
       tags:
         - Upgrade
-  /admin/upgrade/config-compatibility:
+  /api/v1/admin/upgrade/config-compatibility:
     get:
       operationId: UpgradeController_checkConfigCompatibility
       parameters:
@@ -16800,7 +16657,7 @@ paths:
       summary: Check configuration compatibility for a version
       tags:
         - Upgrade
-  /admin/upgrade/{upgradeId}:
+  /api/v1/admin/upgrade/{upgradeId}:
     get:
       operationId: UpgradeController_getUpgradeState
       parameters:
@@ -16822,7 +16679,7 @@ paths:
       summary: Get upgrade state by ID
       tags:
         - Upgrade
-  /admin/realms/{realmName}/proxy-applications:
+  /api/v1/admin/realms/{realmName}/proxy-applications:
     post:
       description: Returns the callback URL to register on the OAuth client, and whether it already is.
       operationId: ProxyApplicationsController_create
@@ -16874,7 +16731,7 @@ paths:
       summary: List proxy applications in a realm
       tags:
         - Proxy Applications
-  /admin/realms/{realmName}/proxy-applications/{slug}:
+  /api/v1/admin/realms/{realmName}/proxy-applications/{slug}:
     get:
       operationId: ProxyApplicationsController_findOne
       parameters:
@@ -16963,7 +16820,7 @@ paths:
       summary: Delete a proxy application
       tags:
         - Proxy Applications
-  /admin/realms/{realmName}/proxy-applications/{slug}/revoke-sessions:
+  /api/v1/admin/realms/{realmName}/proxy-applications/{slug}/revoke-sessions:
     post:
       description: Forces all users back through login on their next request, without deleting the application.
       operationId: ProxyApplicationsController_revokeSessions
@@ -17109,7 +16966,6 @@ components:
           type: string
           description: OAuth2 grant type
           enum:
-            - password
             - client_credentials
             - refresh_token
             - authorization_code
@@ -17125,14 +16981,6 @@ components:
           type: string
           description: Client secret
           example: my-client-secret
-        username:
-          type: string
-          description: Username (for password grant)
-          example: john
-        password:
-          type: string
-          description: Password (for password grant)
-          example: secret
         refresh_token:
           type: string
           description: Refresh token (for refresh_token grant)
@@ -17159,258 +17007,8 @@ components:
           type: string
           description: Requested scopes (space-separated)
           example: openid profile email
-        totp:
-          type: string
-          description: TOTP code (when MFA is required)
-          example: '123456'
-        mfa_token:
-          type: string
-          description: MFA token (when MFA is required, returned from initial auth attempt)
       required:
         - grant_type
-    CreateUserFederationDto:
-      type: object
-      properties:
-        name:
-          type: string
-        providerType:
-          type: string
-          default: ldap
-        enabled:
-          type: boolean
-          default: true
-        priority:
-          type: number
-          default: 0
-        connectionUrl:
-          type: string
-          example: ldap://localhost:389
-        bindDn:
-          type: string
-          example: cn=admin,dc=example,dc=com
-        bindCredential:
-          type: string
-          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
-        startTls:
-          type: boolean
-          default: false
-        connectionTimeout:
-          type: number
-          default: 5000
-        usersDn:
-          type: string
-          example: ou=users,dc=example,dc=com
-        userObjectClass:
-          type: string
-          default: inetOrgPerson
-        usernameLdapAttr:
-          type: string
-          default: uid
-        rdnLdapAttr:
-          type: string
-          default: uid
-        uuidLdapAttr:
-          type: string
-          default: entryUUID
-          example: objectGUID
-          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
-        searchFilter:
-          type: string
-        syncMode:
-          type: string
-          default: on_demand
-          enum:
-            - on_demand
-            - full
-            - changed
-          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
-        syncPeriod:
-          type: number
-          default: 3600
-          minimum: 60
-        importEnabled:
-          type: boolean
-          default: true
-        editMode:
-          type: string
-          default: READ_ONLY
-          enum:
-            - READ_ONLY
-            - WRITABLE
-          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
-        removeMissing:
-          type: string
-          default: disable
-          enum:
-            - disable
-            - ignore
-          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
-        pageSize:
-          type: number
-          default: 500
-          minimum: 1
-          maximum: 10000
-          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
-      required:
-        - name
-        - connectionUrl
-        - bindDn
-        - bindCredential
-        - usersDn
-    UpdateUserFederationDto:
-      type: object
-      properties:
-        name:
-          type: string
-        providerType:
-          type: string
-          default: ldap
-        enabled:
-          type: boolean
-          default: true
-        priority:
-          type: number
-          default: 0
-        connectionUrl:
-          type: string
-          example: ldap://localhost:389
-        bindDn:
-          type: string
-          example: cn=admin,dc=example,dc=com
-        bindCredential:
-          type: string
-          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
-        startTls:
-          type: boolean
-          default: false
-        connectionTimeout:
-          type: number
-          default: 5000
-        usersDn:
-          type: string
-          example: ou=users,dc=example,dc=com
-        userObjectClass:
-          type: string
-          default: inetOrgPerson
-        usernameLdapAttr:
-          type: string
-          default: uid
-        rdnLdapAttr:
-          type: string
-          default: uid
-        uuidLdapAttr:
-          type: string
-          default: entryUUID
-          example: objectGUID
-          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
-        searchFilter:
-          type: string
-        syncMode:
-          type: string
-          default: on_demand
-          enum:
-            - on_demand
-            - full
-            - changed
-          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
-        syncPeriod:
-          type: number
-          default: 3600
-          minimum: 60
-        importEnabled:
-          type: boolean
-          default: true
-        editMode:
-          type: string
-          default: READ_ONLY
-          enum:
-            - READ_ONLY
-            - WRITABLE
-          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
-        syncRegistrations:
-          type: boolean
-          default: false
-          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
-        removeMissing:
-          type: string
-          default: disable
-          enum:
-            - disable
-            - ignore
-          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
-        pageSize:
-          type: number
-          default: 500
-          minimum: 1
-          maximum: 10000
-          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
-    CreateFederationMapperDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: department
-        mapperType:
-          type: string
-          enum:
-            - user-attribute-ldap-mapper
-            - group-ldap-mapper
-          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
-        ldapAttribute:
-          type: string
-          example: departmentNumber
-          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
-        userAttribute:
-          type: string
-          example: department
-          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
-        config:
-          type: object
-          example:
-            groupsDn: ou=groups,dc=example,dc=com
-            groupObjectClass: groupOfNames
-            groupNameLdapAttr: cn
-            retrieveStrategy: member
-            membershipAttrType: DN
-            nestedGroups: false
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
-      required:
-        - name
-        - mapperType
-    UpdateFederationMapperDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: department
-        mapperType:
-          type: string
-          enum:
-            - user-attribute-ldap-mapper
-            - group-ldap-mapper
-          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
-        ldapAttribute:
-          type: string
-          example: departmentNumber
-          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
-        userAttribute:
-          type: string
-          example: department
-          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
-        config:
-          type: object
-          example:
-            groupsDn: ou=groups,dc=example,dc=com
-            groupObjectClass: groupOfNames
-            groupNameLdapAttr: cn
-            retrieveStrategy: member
-            membershipAttrType: DN
-            nestedGroups: false
-          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
     CreateServiceAccountDto:
       type: object
       properties:
@@ -18145,7 +17743,7 @@ components:
           example:
             - authorization_code
             - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN). The password grant was removed in 1.0: password and urn:ietf:params:oauth:grant-type:mfa-otp are refused.'
           type: array
           items:
             type: string
@@ -18312,7 +17910,7 @@ components:
           example:
             - authorization_code
             - client_credentials
-          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN) and urn:ietf:params:oauth:grant-type:mfa-otp.'
+          description: 'Grant types the client may use: those in discovery grant_types_supported, plus device_code (alias of the device grant URN). The password grant was removed in 1.0: password and urn:ietf:params:oauth:grant-type:mfa-otp are refused.'
           type: array
           items:
             type: string
@@ -18428,6 +18026,249 @@ components:
           type: array
           items:
             type: string
+    CreateUserFederationDto:
+      type: object
+      properties:
+        name:
+          type: string
+        providerType:
+          type: string
+          default: ldap
+        enabled:
+          type: boolean
+          default: true
+        priority:
+          type: number
+          default: 0
+        connectionUrl:
+          type: string
+          example: ldap://localhost:389
+        bindDn:
+          type: string
+          example: cn=admin,dc=example,dc=com
+        bindCredential:
+          type: string
+          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
+        startTls:
+          type: boolean
+          default: false
+        connectionTimeout:
+          type: number
+          default: 5000
+        usersDn:
+          type: string
+          example: ou=users,dc=example,dc=com
+        userObjectClass:
+          type: string
+          default: inetOrgPerson
+        usernameLdapAttr:
+          type: string
+          default: uid
+        rdnLdapAttr:
+          type: string
+          default: uid
+        uuidLdapAttr:
+          type: string
+          default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
+        searchFilter:
+          type: string
+        syncMode:
+          type: string
+          default: on_demand
+          enum:
+            - on_demand
+            - full
+            - changed
+          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
+        syncPeriod:
+          type: number
+          default: 3600
+          minimum: 60
+        importEnabled:
+          type: boolean
+          default: true
+        editMode:
+          type: string
+          default: READ_ONLY
+          enum:
+            - READ_ONLY
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
+        removeMissing:
+          type: string
+          default: disable
+          enum:
+            - disable
+            - ignore
+          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
+        pageSize:
+          type: number
+          default: 500
+          minimum: 1
+          maximum: 10000
+          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
+      required:
+        - name
+        - connectionUrl
+        - bindDn
+        - bindCredential
+        - usersDn
+    UpdateUserFederationDto:
+      type: object
+      properties:
+        name:
+          type: string
+        providerType:
+          type: string
+          default: ldap
+        enabled:
+          type: boolean
+          default: true
+        priority:
+          type: number
+          default: 0
+        connectionUrl:
+          type: string
+          example: ldap://localhost:389
+        bindDn:
+          type: string
+          example: cn=admin,dc=example,dc=com
+        bindCredential:
+          type: string
+          description: LDAP bind password. Stored encrypted and returned as "••••••"; sending that value back on update keeps the stored password.
+        startTls:
+          type: boolean
+          default: false
+        connectionTimeout:
+          type: number
+          default: 5000
+        usersDn:
+          type: string
+          example: ou=users,dc=example,dc=com
+        userObjectClass:
+          type: string
+          default: inetOrgPerson
+        usernameLdapAttr:
+          type: string
+          default: uid
+        rdnLdapAttr:
+          type: string
+          default: uid
+        uuidLdapAttr:
+          type: string
+          default: entryUUID
+          example: objectGUID
+          description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
+        searchFilter:
+          type: string
+        syncMode:
+          type: string
+          default: on_demand
+          enum:
+            - on_demand
+            - full
+            - changed
+          description: 'on_demand: only when an admin triggers a sync. full: a full sync every syncPeriod seconds. changed: every syncPeriod seconds, a sync of the entries created or modified since the last successful sync (a full sync when there was none).'
+        syncPeriod:
+          type: number
+          default: 3600
+          minimum: 60
+        importEnabled:
+          type: boolean
+          default: true
+        editMode:
+          type: string
+          default: READ_ONLY
+          enum:
+            - READ_ONLY
+            - WRITABLE
+          description: 'READ_ONLY: Idenplane never writes to LDAP. WRITABLE: profile changes of linked users (the attributes their mappers map), password changes and resets are written to LDAP first, as the bind DN; when LDAP refuses, nothing changes locally. WRITABLE needs ldaps:// or startTls. Keycloak''s UNSYNCED mode is not supported.'
+        syncRegistrations:
+          type: boolean
+          default: false
+          description: 'Keycloak''s "sync registrations", for a WRITABLE provider: a user created in the realm (admin API, self-registration, SCIM) first gets an entry under usersDn, with the mapped attributes and the password, and is linked to it; deleting a linked user deletes the entry, and a username change renames it (modify DN when the username is the RDN). Each is done in LDAP first; if LDAP refuses, nothing changes locally. With several such providers, the first by priority gets new users. Off: Idenplane never creates, deletes or renames entries.'
+        removeMissing:
+          type: string
+          default: disable
+          enum:
+            - disable
+            - ignore
+          description: 'What a full sync does with linked users that LDAP no longer returns: disable them (they are never deleted) or leave them as they are.'
+        pageSize:
+          type: number
+          default: 500
+          minimum: 1
+          maximum: 10000
+          description: Page size of the LDAP paged results control (RFC 2696) used by searches.
+    CreateFederationMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: department
+        mapperType:
+          type: string
+          enum:
+            - user-attribute-ldap-mapper
+            - group-ldap-mapper
+          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
+        ldapAttribute:
+          type: string
+          example: departmentNumber
+          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
+        userAttribute:
+          type: string
+          example: department
+          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
+        config:
+          type: object
+          example:
+            groupsDn: ou=groups,dc=example,dc=com
+            groupObjectClass: groupOfNames
+            groupNameLdapAttr: cn
+            retrieveStrategy: member
+            membershipAttrType: DN
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
+      required:
+        - name
+        - mapperType
+    UpdateFederationMapperDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: department
+        mapperType:
+          type: string
+          enum:
+            - user-attribute-ldap-mapper
+            - group-ldap-mapper
+          description: 'user-attribute-ldap-mapper: an LDAP attribute to a user field or custom attribute. group-ldap-mapper: LDAP groups to realm groups and memberships.'
+        ldapAttribute:
+          type: string
+          example: departmentNumber
+          description: 'The LDAP attribute read. For a group mapper, the membership attribute: member (default), uniqueMember, memberUid, or memberOf.'
+        userAttribute:
+          type: string
+          example: department
+          description: 'Attribute mappers: email, firstName, lastName, or the name of a custom attribute of the realm. Not used by group mappers.'
+        config:
+          type: object
+          example:
+            groupsDn: ou=groups,dc=example,dc=com
+            groupObjectClass: groupOfNames
+            groupNameLdapAttr: cn
+            retrieveStrategy: member
+            membershipAttrType: DN
+            nestedGroups: false
+          description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
     CreateThemeDto:
       type: object
       properties:
@@ -19760,7 +19601,7 @@ components:
           description: Minimum score threshold for reCAPTCHA v3 (0-1)
         captchaOnLogin:
           type: boolean
-          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.'
+          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off.'
         captchaLoginAfterFailures:
           type: number
           default: 3
@@ -19828,7 +19669,7 @@ components:
           default:
             - authorization_code
             - refresh_token
-          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).'
+          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never token exchange).'
           items:
             type: string
             enum:
@@ -20252,7 +20093,7 @@ components:
           description: Minimum score threshold for reCAPTCHA v3 (0-1)
         captchaOnLogin:
           type: boolean
-          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off. The password grant is not affected.'
+          description: 'Ask for the realm''s CAPTCHA on the hosted sign-in page once the client IP or the account has captchaLoginAfterFailures failed sign-ins within failureResetTime. Uses the provider and keys configured for registration (required when true). Default for a new realm: on when it is created with a complete CAPTCHA provider configuration, off otherwise; realms created before 0.18.0 have it off.'
         captchaLoginAfterFailures:
           type: number
           default: 3
@@ -20320,7 +20161,7 @@ components:
           default:
             - authorization_code
             - refresh_token
-          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never password or token exchange).'
+          description: 'Registration policy: the grant types a registered client may use (authorization_code, refresh_token, client_credentials and the device grant; never token exchange).'
           items:
             type: string
             enum:
@@ -21224,7 +21065,7 @@ components:
       properties:
         version:
           type: string
-          example: 0.32.0
+          example: 1.0.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'

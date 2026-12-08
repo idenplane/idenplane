@@ -253,8 +253,7 @@ func TestUserServiceGetServerError(t *testing.T) {
 }
 
 // TestUserServiceList tests listing users with pagination. The SDK must send
-// page/limit (not first/max), since the backend's ListUsersQueryDto only
-// understands those.
+// first/max: since 1.0 the server refuses page/limit with a 400.
 func TestUserServiceList(t *testing.T) {
 	server := mockUsersServer(map[string]func(w http.ResponseWriter, r *http.Request){
 		"GET /admin/realms/test-realm/users": func(w http.ResponseWriter, r *http.Request) {
@@ -264,19 +263,19 @@ func TestUserServiceList(t *testing.T) {
 			if username := query.Get("username"); username != "testuser" {
 				t.Errorf("Expected username filter 'testuser', got '%s'", username)
 			}
-			if page := query.Get("page"); page != "1" {
-				t.Errorf("Expected page='1', got '%s'", page)
+			// Page 3 of 10: first = (3 - 1) * 10.
+			if got := query.Get("first"); got != "20" {
+				t.Errorf("Expected first='20', got '%s'", got)
 			}
-			if limit := query.Get("limit"); limit != "10" {
-				t.Errorf("Expected limit='10', got '%s'", limit)
+			if got := query.Get("max"); got != "10" {
+				t.Errorf("Expected max='10', got '%s'", got)
 			}
-			// The legacy first/max names must NOT be sent — backend ignores them
-			// (silent-failure pagination bug fixed in this commit).
-			if got := query.Get("first"); got != "" {
-				t.Errorf("Unexpected 'first' param: %q", got)
-			}
-			if got := query.Get("max"); got != "" {
-				t.Errorf("Unexpected 'max' param: %q", got)
+			// The names removed in 1.0, and the enabled filter the users
+			// list never had, must not be sent: the server refuses them.
+			for _, name := range []string{"page", "limit", "enabled"} {
+				if query.Has(name) {
+					t.Errorf("Unexpected %q param: %q", name, query.Get(name))
+				}
 			}
 
 			w.Header().Set("Content-Type", "application/json")
@@ -308,7 +307,7 @@ func TestUserServiceList(t *testing.T) {
 
 	params := ListUsersParams{
 		Username: "testuser",
-		Page:     1,
+		Page:     3,
 		Limit:    10,
 	}
 
@@ -327,17 +326,16 @@ func TestUserServiceList(t *testing.T) {
 }
 
 // TestUserServiceListDefaultPagination asserts that an empty ListUsersParams
-// falls back to the backend defaults (page=1, limit=20 — matching
-// ListUsersQueryDto in users.controller.ts).
+// asks for the server's first page of 20 (first=0, max=20).
 func TestUserServiceListDefaultPagination(t *testing.T) {
 	server := mockUsersServer(map[string]func(w http.ResponseWriter, r *http.Request){
 		"GET /admin/realms/test-realm/users": func(w http.ResponseWriter, r *http.Request) {
 			query := r.URL.Query()
-			if page := query.Get("page"); page != "1" {
-				t.Errorf("Expected default page='1', got '%s'", page)
+			if got := query.Get("first"); got != "0" {
+				t.Errorf("Expected default first='0', got '%s'", got)
 			}
-			if limit := query.Get("limit"); limit != "20" {
-				t.Errorf("Expected default limit='20', got '%s'", limit)
+			if got := query.Get("max"); got != "20" {
+				t.Errorf("Expected default max='20', got '%s'", got)
 			}
 			w.Header().Set("Content-Type", "application/json")
 			json.NewEncoder(w).Encode(map[string]any{"users": []map[string]any{}, "total": 0})
@@ -445,13 +443,11 @@ func TestUserServiceListWithFilters(t *testing.T) {
 		ClientSecret: "test-secret",
 	})
 
-	enabled := true
 	params := ListUsersParams{
 		Email:     "test@example.com",
 		FirstName: "John",
 		LastName:  "Doe",
 		Search:    "john",
-		Enabled:   &enabled,
 		Page:      1,
 		Limit:     20,
 	}

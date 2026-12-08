@@ -8,7 +8,7 @@ description: Idenplane assessed against OWASP ASVS 5.0.0 Level 2, requirement by
 
 This is a self-assessment of the Idenplane server, admin console and themes against the [OWASP Application Security Verification Standard 5.0.0](https://github.com/OWASP/ASVS/releases/tag/v5.0.0_release), **Level 2**. It covers every Level 1 and Level 2 requirement (253), taken from the official release CSV.
 
-- **Version assessed:** 0.10.0, November 2026, updated for 0.11.0. Rows changed by 0.11.0 (admin console MFA, stronger recovery codes, SAML request verification, V3.7.2, V7.1.1, V7.3.2, V10.4.1, V10.4.8) are updated and say "FIXED in 0.11.0".
+- **Version assessed:** 0.10.0, November 2026, updated for 0.11.0. Rows changed by 0.11.0 (admin console MFA, stronger recovery codes, SAML request verification, V3.7.2, V7.1.1, V7.3.2, V10.4.1, V10.4.8) are updated and say "FIXED in 0.11.0". V10.4.4 is updated for 1.0.0, which removed the password grant ("FIXED in 1.0.0").
 - **Method:** each verdict comes from reading the code, not the docs. Evidence is a file and line, a test, or configuration. Requirements about documentation were judged against what the docs actually say.
 - **Not a certification.** Nobody outside the project has reviewed it. Treat it as a map of where the controls are and where they are missing.
 - **Machine-readable copy:** [asvs-5.0-l2-assessment.csv](pathname:///security/asvs-5.0-l2-assessment.csv), one row per requirement with the requirement text, status, evidence, notes and recommendation.
@@ -38,7 +38,7 @@ Idenplane terminates TLS at a reverse proxy, so transport requirements about the
 | V7 Session Management | 8 | 9 | 1 | 0 | 18 |
 | V8 Authorization | 5 | 2 | 0 | 0 | 7 |
 | V9 Self-contained Tokens | 6 | 1 | 0 | 0 | 7 |
-| V10 OAuth and OIDC | 12 | 11 | 1 | 5 | 29 |
+| V10 OAuth and OIDC | 13 | 10 | 1 | 5 | 29 |
 | V11 Cryptography | 10 | 3 | 1 | 0 | 14 |
 | V12 Secure Communication | 2 | 3 | 1 | 3 | 9 |
 | V13 Configuration | 4 | 9 | 0 | 0 | 13 |
@@ -46,7 +46,13 @@ Idenplane terminates TLS at a reverse proxy, so transport requirements about the
 | V15 Secure Coding and Architecture | 6 | 5 | 2 | 0 | 13 |
 | V16 Security Logging and Error Handling | 8 | 6 | 1 | 1 | 16 |
 | V17 WebRTC | 0 | 0 | 0 | 7 | 7 |
-| **All** | **117** | **88** | **19** | **29** | **253** |
+| **All** | **118** | **87** | **19** | **29** | **253** |
+
+### Fixed in 1.0.0
+
+| Requirement | Fix | Test |
+|---|---|---|
+| V10.4.4 | The password grant (and its `mfa_otp` continuation) is removed: the token endpoint answers `unsupported_grant_type` before any client or user lookup, discovery no longer lists it, and a client can no longer list it. | `src/auth/auth.service.spec.ts`, `test/oauth-grant-types.e2e-spec.ts` |
 
 ### Fixed in 0.11.0
 
@@ -64,7 +70,7 @@ The assessment found these gaps and 0.10.0 closes them, with tests:
 | Requirement | Fix | Test |
 |---|---|---|
 | V6.3.1, V2.4.1 | Brute-force protection is on for new realms, with a temporary, progressive lockout. See [secure defaults](./secure-defaults.md). | `test/secure-realm-defaults.e2e-spec.ts`, `src/realms/realm-security-defaults.spec.ts` |
-| V6.3.1 | The password grant checked an LDAP user's password before the lockout, so a locked account answered differently for the right password. The lockout is now checked first on every path, and failed LDAP binds count. | `auth.service.spec.ts` "a locked account" |
+| V6.3.1 | The password grant checked an LDAP user's password before the lockout, so a locked account answered differently for the right password. The lockout is now checked first on every path, and failed LDAP binds count. (1.0 removed the password grant.) | `auth.service.spec.ts` "a locked account" (removed with the grant in 1.0) |
 | V16.3.1 | Login and admin events are recorded for new realms. | `realms.service.spec.ts` |
 | V16.3.3 | Every temporary lockout is logged, not only permanent ones. | — |
 | V9.2.2, V10.3.1 | userinfo, introspection and the session-events WebSocket accepted any JWT the realm signed, including ID tokens, logout tokens and (in master) admin tokens. They now accept only access tokens. | `tokens.service.spec.ts`, `session-events.gateway.spec.ts` |
@@ -305,7 +311,7 @@ Every row below has its own recommendation.
 | V10.4.1 | 1 | Pass | src/common/redirect-uri.utils.ts (matchesRedirectUri); src/common/redirect-uri.utils.spec.ts; src/common/redirect-uri.property.spec.ts; test/redirect-uri-exact.e2e-spec.ts | FIXED in 0.11.0: exact string comparison, loopback port excepted (RFC 8252); fragments refused; wildcards refused at registration. Clients that had `/*` entries before the upgrade keep them through the per-client `allowInsecureWildcardRedirectUris` opt-in, reported by `/admin/upgrade/health` (`wildcard_redirect_uris`) until an admin turns it off. |
 | V10.4.2 | 1 | Pass | src/auth/auth.service.ts (atomic single use, replay revokes the session); test/oidc-conformance.e2e-spec.ts |  |
 | V10.4.3 | 1 | Pass | src/oauth/oauth.service.ts:133 (60 s) |  |
-| V10.4.4 | 1 | Partial | src/clients/dto/create-client.dto.ts:157-160 | No implicit flow; the password grant can still be enabled per client. **Recommendation:** Allowlist grantTypes; gate password (S). |
+| V10.4.4 | 1 | Pass | src/clients/grant-types.ts (CLIENT_GRANT_TYPES, REMOVED_GRANT_TYPES); src/auth/auth.service.ts (handleTokenRequest) | FIXED in 1.0.0: no implicit flow, and the password grant is removed: the token endpoint answers `unsupported_grant_type` and a client cannot list it. A client may list only the grant types the server supports. |
 | V10.4.5 | 1 | Pass | src/auth/auth.service.ts:820-940; test/refresh-rotation.e2e-spec.ts | Rotation with reuse detection. |
 | V10.4.6 | 2 | Partial | src/oauth/oauth.service.ts:71-86 | S256 only; required for public clients only. **Recommendation:** Realm flag to require PKCE for every client (S). |
 | V10.4.7 | 2 | N/A |  | No dynamic client registration. |

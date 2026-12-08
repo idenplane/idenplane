@@ -10,6 +10,8 @@
 
 import http from 'k6/http';
 import { check } from 'k6';
+import crypto from 'k6/crypto';
+import encoding from 'k6/encoding';
 import { Rate, Trend, Gauge, Counter } from 'k6/metrics';
 
 // ─── Custom Metrics ────────────────────────────────────────────────────────────
@@ -249,32 +251,174 @@ export function parseFormBody(body) {
 
 // ─── OAuth Operations ─────────────────────────────────────────────────────────
 
+/** Where the authorization server sends the code: one of the client's redirect URIs. */
+export const TEST_REDIRECT_URI = __ENV.TEST_REDIRECT_URI || 'http://localhost/callback';
+
+const HTML_ENTITIES = {
+  '&amp;': '&',
+  '&quot;': '"',
+  '&#x27;': "'",
+  '&#39;': "'",
+  '&lt;': '<',
+  '&gt;': '>',
+  '&#x3D;': '=',
+  '&#x60;': '`',
+  '&#x2F;': '/',
+};
+
+/** Decode the entities Handlebars escapes, in one pass. */
+function decodeEntities(s) {
+  return s.replace(/&(?:amp|quot|#x27|#39|lt|gt|#x3D|#x60|#x2F);/g, (e) => HTML_ENTITIES[e]);
+}
+
+/** The hidden inputs of the page's first POST form (CSRF token, OAuth parameters). */
+function hiddenFields(html) {
+  const start = html.search(/<form[^>]*method="POST"/i);
+  const scope = start >= 0 ? html.slice(start, html.indexOf('</form>', start)) : html;
+  const out = {};
+  const re = /<input type="hidden" name="([^"]+)" value="([^"]*)"/g;
+  let m;
+  while ((m = re.exec(scope)) !== null) out[m[1]] = decodeEntities(m[2]);
+  return out;
+}
+
+/** The action of the page's first POST form, or null. */
+function formAction(html) {
+  const m = /<form[^>]*method="POST"[^>]*action="([^"]+)"/i.exec(html);
+  return m ? decodeEntities(m[1]) : null;
+}
+
 /**
- * Request a new token using password grant.
+ * One browser request. Cookies are kept by hand in `jar` (name → value): the
+ * hosted pages set `Secure` cookies, which k6's own jar will not send back
+ * over plain http. Redirects are never followed: the caller decides.
+ */
+function browse(method, url, body, jar, tags) {
+  const cookie = Object.keys(jar)
+    .map((k) => `${k}=${jar[k]}`)
+    .join('; ');
+  const headers = body ? { ...FORM_HEADERS } : {};
+  if (cookie) headers.Cookie = cookie;
+  const res = http.request(method, url, body || null, {
+    headers,
+    redirects: 0,
+    jar: new http.CookieJar(),
+    tags,
+  });
+  for (const name of Object.keys(res.cookies || {})) {
+    for (const c of res.cookies[name]) {
+      const expired = c.value === '' || c.max_age < 0 || (c.expires > 0 && c.expires < Date.now());
+      if (expired) delete jar[name];
+      else jar[name] = c.value;
+    }
+  }
+  return res;
+}
+
+/**
+ * Signs the user in the way a browser does since 1.0 removed the password
+ * grant: the authorization code flow with PKCE, through the hosted login
+ * page. GET /auth, follow to the login page, post its form (with its CSRF
+ * token and hidden fields), and follow until the redirect URI.
+ *
+ * `options.password === null` posts the form without a password.
+ *
+ * @returns {{code: string|null, codeVerifier: string, redirectUri: string, res: Object}}
+ *   `code` is null when the sign-in did not end at the redirect URI with one
+ *   (`res` is the last response).
+ */
+export function signInOnLoginPage(tokenUrl, options = {}) {
+  const origin = tokenUrl.match(/^https?:\/\/[^/]+/)[0];
+  const oidcPath = tokenUrl.slice(origin.length).replace(/\/token$/, '');
+  const realmPath = oidcPath.replace(/\/protocol\/openid-connect$/, '');
+  const redirectUri = options.redirect_uri || TEST_REDIRECT_URI;
+  const codeVerifier = encoding.b64encode(crypto.randomBytes(32), 'rawurl');
+  const state = encoding.b64encode(crypto.randomBytes(12), 'rawurl');
+  const tags = options.tags || {};
+  const jar = {};
+  // A relative Location, or an absolute one on the server's own BASE_URL:
+  // the path, on the URL the load is sent to.
+  const absolute = (location) => {
+    const m = /^https?:\/\/[^/]+(\/.*)?$/.exec(location);
+    return origin + (m ? m[1] || '/' : location);
+  };
+
+  const query = formEncode({
+    client_id: options.client_id || TEST_CLIENT_ID,
+    redirect_uri: redirectUri,
+    response_type: 'code',
+    scope: options.scope || 'openid',
+    state,
+    nonce: encoding.b64encode(crypto.randomBytes(12), 'rawurl'),
+    code_challenge: crypto.sha256(codeVerifier, 'base64rawurl'),
+    code_challenge_method: 'S256',
+  });
+  let res = browse('GET', `${origin}${oidcPath}/auth?${query}`, null, jar, { ...tags, step: 'authorize' });
+  let posted = false;
+  for (let hop = 0; hop < 10; hop++) {
+    const location = res.headers['Location'];
+    if (location && location.indexOf(redirectUri) === 0) {
+      const params = parseForm(location.slice(location.indexOf('?') + 1));
+      const code = params.get('state') === state ? params.get('code') || null : null;
+      return { code, codeVerifier, redirectUri, res };
+    }
+    if (res.status >= 300 && res.status < 400 && location) {
+      res = browse('GET', absolute(location), null, jar, { ...tags, step: 'redirect' });
+      continue;
+    }
+    if (res.status === 200 && !posted && /name="password"/.test(String(res.body))) {
+      posted = true;
+      const html = String(res.body);
+      const password = options.password === null ? undefined : options.password || TEST_PASSWORD;
+      const fields = { ...hiddenFields(html), username: options.username || TEST_USERNAME, password };
+      res = browse('POST', absolute(formAction(html) || `${realmPath}/login`), formEncode(fields), jar, {
+        ...tags,
+        step: 'login',
+      });
+      continue;
+    }
+    break;
+  }
+  return { code: null, codeVerifier, redirectUri, res };
+}
+
+/**
+ * A user's tokens: {@link signInOnLoginPage}, then the code redeemed at the
+ * token endpoint (authorization_code grant with the PKCE verifier).
  * @param {string} tokenUrl - Token endpoint URL
  * @param {string} vuId - Virtual user identifier
- * @param {Object} options - Additional options (scope, client_id, etc.)
+ * @param {Object} options - client_id, client_secret, username, password, scope, redirect_uri
  * @returns {Object|null} Token response or null on failure
  */
-export function requestPasswordToken(tokenUrl, vuId, options = {}) {
-  const params = formEncode({
-    grant_type: 'password',
-    client_id: options.client_id || TEST_CLIENT_ID,
-    client_secret: options.client_secret || TEST_CLIENT_SECRET,
-    username: options.username || TEST_USERNAME,
-    password: options.password || TEST_PASSWORD,
-    scope: options.scope || 'openid',
-  });
-
+export function requestUserToken(tokenUrl, vuId, options = {}) {
   const startTime = Date.now();
-  const res = http.post(tokenUrl, params.toString(), {
-    headers: FORM_HEADERS,
-    tags: { operation: 'password_grant', vu_id: vuId },
-  });
+  const signIn = signInOnLoginPage(tokenUrl, { ...options, tags: { operation: 'sign_in', vu_id: vuId } });
+  if (!signIn.code) {
+    errorRate.add(1, { context: 'sign_in', status: signIn.res.status, vu_id: vuId });
+    check(signIn.res, { 'sign_in: reached the redirect URI with a code': () => false });
+    tokenIssuanceDuration.add(Date.now() - startTime);
+    return null;
+  }
+
+  const res = http.post(
+    tokenUrl,
+    formEncode({
+      grant_type: 'authorization_code',
+      code: signIn.code,
+      redirect_uri: signIn.redirectUri,
+      code_verifier: signIn.codeVerifier,
+      client_id: options.client_id || TEST_CLIENT_ID,
+      client_secret: options.client_secret || TEST_CLIENT_SECRET,
+    }),
+    {
+      headers: FORM_HEADERS,
+      tags: { operation: 'authorization_code', vu_id: vuId },
+    },
+  );
 
   tokenIssuanceDuration.add(Date.now() - startTime);
 
-  if (checkResponse(res, 'password_grant', { vu_id: vuId })) {
+  if (checkResponse(res, 'authorization_code_grant', { vu_id: vuId })) {
     const body = JSON.parse(res.body);
     tokenStore.set(vuId, {
       access_token: body.access_token,
@@ -440,8 +584,8 @@ export function getOrRefreshToken(tokenUrl, vuId, refreshData) {
     if (refreshed) return refreshed;
   }
 
-  // Otherwise, request a new password token
-  return requestPasswordToken(tokenUrl, vuId);
+  // Otherwise, sign in again
+  return requestUserToken(tokenUrl, vuId);
 }
 
 /**

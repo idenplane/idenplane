@@ -9,6 +9,7 @@ import {
   type TestContext,
 } from './setup';
 import { CacheBusService } from '../src/cache/cache-bus.service';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * Rotating a realm's signing key through the admin API, against a real
@@ -42,18 +43,9 @@ describe('Signing key rotation (e2e)', () => {
   };
 
   const signIn = async () => {
-    const res = await http()
-      .post(`${OIDC}/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      })
-      .expect(200);
+    const res = {
+      body: await userTokens(app, { realm: REALM, scope: 'openid' }),
+    };
     return {
       access: res.body.access_token as string,
       id: res.body.id_token as string,

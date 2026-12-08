@@ -441,7 +441,6 @@ export class Auth0ImporterService {
     const map: Record<string, string> = {
       authorization_code: 'authorization_code',
       client_credentials: 'client_credentials',
-      password: 'password',
       refresh_token: 'refresh_token',
       'urn:ietf:params:oauth:grant-type:device_code':
         'urn:ietf:params:oauth:grant-type:device_code',
