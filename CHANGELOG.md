@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Documentation
+
+- The docs homepage no longer shows unsupported claims ("SOC2 Ready", "500+ Enterprise Users").
+
 ## [1.0.0] - 2026-12-08
 
 The first stable release. From 1.0.0 the server follows Semantic Versioning: only a major release removes a feature or breaks the versioned admin API, the protocol endpoints or the configuration (see [Versioning and Support](docs/docs/project/versioning-and-support.md)). The admin API is versioned: every admin route also answers at `/api/v1/admin/...`, and `/admin/...` stays as the Keycloak-compatible path. Two features deprecated in 0.32.0 are removed: the OAuth 2.0 password grant (with its `mfa_otp` continuation) and the admin API's old paging names. The Go and Python SDKs list users again. No database migration: read _Before you upgrade_, and if you come from an older 0.x release, read every release's notes up to this one.
