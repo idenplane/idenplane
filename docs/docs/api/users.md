@@ -28,8 +28,6 @@ Returns a paginated list of users in the realm, oldest first. Paging is `first`/
 |-----------|------|---------|-------------|
 | `first` | integer | 0 | Users to skip |
 | `max` | integer | 20 | Users to return, at most 1000 |
-| `page` | integer | 1 | Deprecated (removed in 1.0): page number, `first` = (`page` - 1) × `max` |
-| `limit` | integer | 20 | Deprecated (removed in 1.0): same as `max` |
 | `search` | string | - | Free-text search across username, email, firstName, lastName |
 | `username` | string | - | Filter by username (case-insensitive contains) |
 | `email` | string | - | Filter by email (case-insensitive contains) |

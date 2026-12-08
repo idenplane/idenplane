@@ -191,8 +191,9 @@ with Client(Config.from_env()) as client:
     # Read
     user = client.users.get("user-id-123")
 
-    # List with filters and pagination (page is 1-based, limit defaults to 20)
-    result = client.users.list(ListUsersOptions(page=1, limit=25, search="alice", enabled=True))
+    # List with filters and pagination (page is 1-based, limit defaults to 20;
+    # sent as the admin API's first/max). total counts every matching user.
+    result = client.users.list(ListUsersOptions(page=1, limit=25, search="alice"))
     print(result["total"], "users")
     for u in result["users"]:
         print(u["username"])

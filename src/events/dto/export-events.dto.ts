@@ -5,7 +5,7 @@ import { EVENTS_EXPORT_PAGE } from '../events-pagination.js';
 
 /**
  * Query of the event exports. Pagination is `first`/`max` (1000 by
- * default, up to 10000); `offset`/`limit` are deprecated aliases.
+ * default, up to 10000).
  */
 export class ExportEventsQueryDto extends PaginationQuery(EVENTS_EXPORT_PAGE) {
   @ApiPropertyOptional({

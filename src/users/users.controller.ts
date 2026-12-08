@@ -38,18 +38,13 @@ import {
   type PaginationOptions,
 } from '../common/dto/pagination.dto.js';
 
-/** GET /users: 20 by default, up to 1000; `page`/`limit` are deprecated. */
-export const USERS_PAGE: PaginationOptions = {
-  defaultMax: 20,
-  maxCap: 1000,
-  aliases: 'page',
-};
+/** GET /users: 20 by default, up to 1000. */
+export const USERS_PAGE: PaginationOptions = { defaultMax: 20, maxCap: 1000 };
 
 /** GET /users/:id/consents/history: 20 by default, up to 100. */
 export const CONSENT_HISTORY_PAGE: PaginationOptions = {
   defaultMax: 20,
   maxCap: 100,
-  aliases: 'page',
 };
 
 class ListUsersQueryDto extends PaginationQuery(USERS_PAGE) {

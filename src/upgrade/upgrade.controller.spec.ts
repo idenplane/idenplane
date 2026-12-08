@@ -207,7 +207,7 @@ describe('UpgradeController', () => {
       expect(result).toEqual(mockHistory);
     });
 
-    // first/max (and the deprecated limit) are validated by @Pagination;
+    // first/max are validated by @Pagination;
     // the resolved page reaches the service as (max, first).
     it('passes the resolved page to the service', async () => {
       mockRollbackService.getUpgradeHistory.mockResolvedValue([]);

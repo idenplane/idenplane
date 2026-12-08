@@ -73,9 +73,9 @@ class UpdateUserRequest(TypedDict, total=False):
 class ListUsersOptions:
     """Filters and pagination for :meth:`UserService.list`.
 
-    ``page`` is 1-based and ``limit`` defaults to 20 to match the backend
-    (``ListUsersQueryDto`` in ``users.controller.ts``). The backend computes
-    ``skip = (page - 1) * limit`` internally.
+    ``page`` is 1-based and ``limit`` (the page size) defaults to 20, the
+    server's default. They are sent as the admin API's ``first``/``max``:
+    ``first = (page - 1) * limit``, ``max = limit``.
     """
 
     page: int = 1
@@ -85,13 +85,14 @@ class ListUsersOptions:
     first_name: str | None = None
     last_name: str | None = None
     search: str | None = None
-    enabled: bool | None = None
 
     def to_query(self) -> dict[str, str]:
         """Render options as a flat query-parameter mapping."""
+        page = max(self.page, 1)
+        limit = self.limit if self.limit >= 1 else 20
         params: dict[str, str] = {
-            "page": str(self.page),
-            "limit": str(self.limit),
+            "first": str((page - 1) * limit),
+            "max": str(limit),
         }
         if self.username:
             params["username"] = self.username
@@ -103,8 +104,6 @@ class ListUsersOptions:
             params["lastName"] = self.last_name
         if self.search:
             params["search"] = self.search
-        if self.enabled is not None:
-            params["enabled"] = "true" if self.enabled else "false"
         return params
 
 
@@ -238,9 +237,9 @@ class UserService:
     def list(self, opts: ListUsersOptions | None = None) -> ListUsersResult:
         """List users with optional filters/pagination.
 
-        The Idenplane admin API returns a JSON array. We wrap that into a
-        :class:`ListUsersResult` so callers see ``total`` and ``users``
-        rather than juggling indexing.
+        The admin API answers ``{"users": [...], "total": n}``: ``users`` is
+        the requested page and ``total`` counts every matching user, across
+        all pages.
         """
         params = opts.to_query() if opts is not None else None
         resp = self._do_request("GET", self._users_url(), params=params)
@@ -254,18 +253,20 @@ class UserService:
                 body=resp.text,
             ) from exc
 
-        if not isinstance(data, list):
+        items = data.get("users") if isinstance(data, dict) else None
+        total = data.get("total") if isinstance(data, dict) else None
+        if not isinstance(items, list) or not isinstance(total, int):
             raise IdenplaneError(
-                "list users: response was not a JSON array",
+                "list users: response was not a {users, total} object",
                 status_code=resp.status_code,
                 body=resp.text,
             )
 
         users: list[User] = []
-        for item in data:
+        for item in items:
             if isinstance(item, dict):
                 users.append(item)  # type: ignore[arg-type]
-        return {"total": len(users), "users": users}
+        return {"total": total, "users": users}
 
     def update(self, user_id: str, req: UpdateUserRequest) -> User:
         """Apply a partial update to ``user_id``.

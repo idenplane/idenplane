@@ -183,7 +183,8 @@ Every admin-API call (`Users`, `Roles`, `Groups`) is authenticated with `Config.
 // Get
 user, err := client.Users.Get(ctx, "user-id-123")
 
-// List with filters and pagination (page is 1-based, limit defaults to 20)
+// List with filters and pagination (page is 1-based, limit defaults to 20;
+// sent as the admin API's first/max)
 users, total, err := client.Users.List(ctx, idenplane.ListUsersParams{
 	Search: "alice",
 	Page:   1,
