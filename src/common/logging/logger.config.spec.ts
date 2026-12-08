@@ -61,6 +61,19 @@ describe('access log (LOG_ACCESS)', () => {
     expect(accessLogLevel('all', 200)).toBe('info');
   });
 
+  it('never logs probes and metrics scrapes, at either admin path', () => {
+    const { autoLogging } = createLoggerConfig().pinoHttp as {
+      autoLogging: { ignore: (req: { url?: string }) => boolean };
+    };
+    const ignored = (url: string) => autoLogging.ignore({ url });
+    expect(ignored('/health/ready')).toBe(true);
+    expect(ignored('/metrics')).toBe(true);
+    expect(ignored('/admin/metrics')).toBe(true);
+    expect(ignored('/api/v1/admin/metrics')).toBe(true);
+    expect(ignored('/admin/realms')).toBe(false);
+    expect(ignored('/api/v1/admin/realms')).toBe(false);
+  });
+
   describe('through pino-http', () => {
     const env = { ...process.env };
     afterEach(() => {

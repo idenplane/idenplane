@@ -20,7 +20,18 @@ Your host:  https://auth.example.com
 
 ## API Versions
 
-The admin API is `/admin/...`, and it is not versioned before 1.0: nothing is served under `/api/v1`, and its responses carry no `Deprecation` or `Sunset` header. Breaking changes to it follow the [deprecation policy](../project/versioning-and-support.md#deprecation), with at least one minor release of notice in the CHANGELOG.
+The admin API is versioned. `/api/v1/admin/...` is its stable path, and the OpenAPI document lists the admin endpoints there:
+
+```bash
+curl "http://localhost:3000/api/v1/admin/realms" \
+  -H "x-admin-api-key: $ADMIN_API_KEY"
+```
+
+Every `/api/v1/admin/...` endpoint also answers, unchanged, at the same path without `/api/v1`: `/admin/realms` above is the same request, handled by the same code with the same authentication and response. `/admin/...` is the Keycloak-compatible path. The admin console, the CLI, the MCP server and the SDKs use it, and it is not deprecated. The examples in these pages use either one.
+
+Within `/api/v1` the admin API changes only in ways that keep clients working: new endpoints, new optional parameters and new response fields can appear, so ignore fields you do not know. Breaking changes follow the [deprecation policy](../project/versioning-and-support.md#deprecation) and are not made in `/api/v1`. See [The versioned admin API](../project/versioning-and-support.md#the-versioned-admin-api-apiv1) for what it covers and what it promises.
+
+Only the admin API is versioned. The OAuth 2.0, OpenID Connect and SAML endpoints (`/realms/{realm}/...`), the well-known documents, SCIM (`/scim/v2/...`), the account API, the hosted pages, health checks and `/metrics` keep their own paths, and nothing of them is served under `/api/v1`.
 
 ## Swagger/OpenAPI
 
@@ -39,19 +50,19 @@ Without a running server, use [`openapi.yaml`](https://github.com/idenplane/iden
 
 ## Authentication
 
-Every Admin API endpoint (`/admin/...`) needs one of these:
+Every Admin API endpoint (`/api/v1/admin/...`, or `/admin/...`) needs one of these:
 
 - **The admin API key**, the `ADMIN_API_KEY` the server was started with, in the `x-admin-api-key` header:
 
   ```bash
-  curl "http://localhost:3000/admin/realms" \
+  curl "http://localhost:3000/api/v1/admin/realms" \
     -H "x-admin-api-key: $ADMIN_API_KEY"
   ```
 
 - **An admin user's access token**, the one the admin console signs in with, as a bearer token:
 
   ```bash
-  curl "http://localhost:3000/admin/realms" \
+  curl "http://localhost:3000/api/v1/admin/realms" \
     -H "Authorization: Bearer $ADMIN_ACCESS_TOKEN"
   ```
 

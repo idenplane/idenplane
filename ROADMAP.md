@@ -19,7 +19,7 @@ Everything planned for 0.10.0 shipped in [0.10.0](CHANGELOG.md#0100---2026-11-16
 
 Releases since then (0.10.1 to 0.14.1) are in the [CHANGELOG](CHANGELOG.md).
 
-The OAuth 2.0 password grant, deprecated since 0.2.0 and listed here as under consideration for removal, is removed in 1.0 (see [Versioning and Support](docs/docs/project/versioning-and-support.md#deprecation)).
+The OAuth 2.0 password grant, deprecated since 0.2.0 and listed here as under consideration for removal, is removed in 1.0 (see [Versioning and Support](docs/docs/project/versioning-and-support.md#deprecation)). 1.0 also versions the admin API under `/api/v1` (see [The versioned admin API](docs/docs/project/versioning-and-support.md#the-versioned-admin-api-apiv1)) and removes the deprecated paging names.
 
 ## Next
 
@@ -30,10 +30,6 @@ No feature release is planned right now; releases continue with fixes and depend
 ### Independent security audit (under consideration, seeking funding)
 
 An external audit of the server by an independent security firm. A good audit costs more than a single-maintainer project can pay, so this depends on funding. Grant programmes for open-source security are the most likely source. Until an audit has happened, Idenplane makes no claim to have been audited.
-
-### Versioned admin API (with 1.0, under consideration)
-
-`/admin/...` is the admin API and is not versioned before 1.0; its breaking changes follow the deprecation policy. A versioned admin API may come with 1.0. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10).
 
 ### Certificate revocation checks for mTLS (under consideration)
 

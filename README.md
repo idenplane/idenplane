@@ -113,7 +113,7 @@ Most identity solutions are either too complex to self-host (Java, heavy runtime
 | **Redis Support** | Optional Redis shared by instances for the cache, revoked tokens and rate limits (Sentinel support for HA) |
 | **PostgreSQL** | PostgreSQL 16+, self-hosted or managed (RDS, Aurora, Cloud SQL, Azure, Supabase, Neon) |
 | **Guided Upgrades** | Pre-flight validation, automatic pre-upgrade backup, and rollback on failure — opt-in, see [Upgrading](https://docs.idenplane.com/deployment/upgrading) |
-| **Admin API Stability** | `/admin/...` is the admin API and is not versioned before 1.0; breaking changes are announced in the CHANGELOG at least one minor release ahead ([details](docs/docs/project/versioning-and-support.md#the-admin-api-is-not-versioned-before-10)) |
+| **Admin API Stability** | `/api/v1/admin/...` is the versioned admin API (the same routes also answer at `/admin/...`); within `/api/v1` changes keep existing clients working, and breaking changes follow the deprecation policy ([details](docs/docs/project/versioning-and-support.md#the-versioned-admin-api-apiv1)) |
 | **CORS Management** | Dynamic origin validation with two-level caching (in-process + Redis) |
 | **Realm Theming** | Custom logos, colors, and CSS per realm for login, consent, account, and email pages |
 
