@@ -50,6 +50,7 @@ import {
   registerFormBodyParser,
 } from './common/http/body-parsers.js';
 import { applySecurityHeaders } from './common/security/http-security-headers.js';
+import { registerAdminApiV1Alias } from './common/http/admin-api-v1.js';
 import { RequestInputPipe } from './common/pipes/request-input.pipe.js';
 
 /** Known-insecure / placeholder values that must never reach production. */
@@ -198,6 +199,11 @@ async function bootstrap() {
 
   app.useLogger(app.get(Logger));
 
+  // The versioned admin API: /api/v1/admin/... is served as /admin/...
+  // (common/http/admin-api-v1.ts). First, so every middleware, guard and
+  // interceptor after it sees the same /admin path for both.
+  registerAdminApiV1Alias(app);
+
   // ── CORS — must be enabled before any other middleware so that OPTIONS
   // preflight requests are handled immediately and never fall through to
   // route-matching (which would produce a 404).
@@ -323,11 +329,11 @@ async function bootstrap() {
   // When TRUSTED_PROXIES is not set we leave "trust proxy" at its default
   // (false), so Express never touches X-Forwarded-For.
 
-  // URI versioning (/api/v{N}/...). No controller declares a version, so
-  // every route, the admin API under /admin/... included, is served
-  // unversioned and nothing is served under /api/v{N}. The admin API stays
-  // unversioned before 1.0 (docs: Versioning and Support); this stays on so
-  // a versioned API can be added without changing the bootstrap.
+  // URI versioning (/api/v{N}/...). No controller declares a version: the
+  // admin API's /api/v1 is the alias registered above, not a Nest version,
+  // and every other route is served unversioned only. This stays on so a
+  // later version of a controller can be declared without changing the
+  // bootstrap.
   app.enableVersioning(API_VERSIONING);
 
   // helmet (CSP, HSTS, COOP, CORP, ...) and Permissions-Policy; shared with

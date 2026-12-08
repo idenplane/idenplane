@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Added
+
+- **The admin API is versioned: `/api/v1/admin/...`.** Every admin route under `/admin/...` now also answers at `/api/v1/admin/...`, the admin API's stable path from 1.0: within `/api/v1` it only changes in ways that keep clients working (new endpoints, optional parameters and response fields), and breaking changes follow the deprecation policy instead. It is the same API, not a copy: a request to `/api/v1/admin/x` is handled as `/admin/x`, with the same authentication, permissions, body limits, rate limits and responses, and the admin event trail records it under `/admin/x`. `/admin/...` keeps working unchanged and is not deprecated; it is the Keycloak-compatible path the admin console, the CLI, the MCP server and the SDKs use. Only the admin API is versioned: the OAuth, OpenID Connect and SAML endpoints, the well-known documents, SCIM, the account API, the hosted pages, health checks and `/metrics`, and the setup wizard and pending-registration endpoints keep their paths, and none of them answers under `/api/v1`. Swagger UI, `/api-json` and `openapi.yaml` list the admin endpoints at their `/api/v1` paths (once, not twice); a client generated from the document calls `/api/v1`. See [Versioning and Support](docs/docs/project/versioning-and-support.md#the-versioned-admin-api-apiv1).
+
 ## [0.32.0] - 2026-12-08
 
 The last release before 1.0. The admin API pages every list the same way, with Keycloak's `first` and `max` (the old names are deprecated aliases until 1.0, and each list now has a page-size limit). OIDC tokens can carry the user's groups through Keycloak's group membership mapper, and roles mapped to a SCIM group are documented and tested. The password grant is announced for removal in 1.0, with a warning in the admin console. The JS SDK's silent refresh gets DPoP-bound tokens, and the admin console no longer replaces typed demo credentials and shows the server's reason on 26 more pages. No database migration: read _Before you upgrade_.

@@ -1,6 +1,7 @@
 import { createRequire } from 'node:module';
 import type { IncomingMessage } from 'node:http';
 import { APP_VERSION } from '../versioning/app-version.js';
+import { unversionedAdminUrl } from '../common/http/admin-api-v1.js';
 import {
   redactUrl,
   SECRET_QUERY_PARAM_NAMES,
@@ -56,9 +57,12 @@ const REDACTED_QUERY_PARAMS = [
 /** Incoming requests that get no span: probes and metrics scrapes. */
 const UNTRACED_PATHS = ['/health', '/metrics', '/admin/metrics'];
 
-/** Whether an incoming request is a probe or a scrape, not worth a trace. */
+/**
+ * Whether an incoming request is a probe or a scrape, not worth a trace
+ * (`/api/v1/admin/metrics` too: the admin API's versioned path).
+ */
 export function isUntracedRequest(url: string | undefined): boolean {
-  const path = (url ?? '').split('?', 1)[0].toLowerCase();
+  const path = unversionedAdminUrl((url ?? '').split('?', 1)[0].toLowerCase());
   return UNTRACED_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
 }
 

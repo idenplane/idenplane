@@ -79,9 +79,22 @@ Where a deprecated feature is an HTTP request, its responses say so in headers t
 
 Browser clients of an allowed origin can read them (they are CORS-exposed). Today only the token endpoint's password grant sends them, with no `Sunset`: 1.0, which removes the grant, has no date yet. The obsolete `Warning` header ([RFC 9111 §5.5](https://www.rfc-editor.org/rfc/rfc9111#section-5.5)) is not used; up to 0.30.0 the password grant sent `Warning: 299` and `Deprecation: true`.
 
-### The admin API is not versioned before 1.0
+### The versioned admin API (`/api/v1`)
 
-`/admin/...` is the admin API, and it stays the admin API until 1.0. It has no version in its path, and nothing is served under `/api/v1`. A breaking change to it follows the policy above, like any other feature: it is announced in the CHANGELOG, the old behaviour keeps working for at least one more minor release, and the release that changes it says so under **Before you upgrade**. A versioned admin API may come with 1.0.
+From 1.0 the admin API is versioned: `/api/v1/admin/...` is its stable, documented path. Every admin route is served there: realms, users, groups, roles, clients, identity providers, events and admin events, keys, webhooks, organizations, NHI, migration and import, plugins, upgrades, the system endpoints and the admin console's own `/admin/auth/...`. The [API reference](../api/index.mdx) (`/api`, `/api-json` and `openapi.yaml`) lists the admin endpoints at their `/api/v1` paths.
+
+`/api/v1` covers the admin API only. These keep their paths and are not served under `/api/v1`:
+
+- the OAuth 2.0, OpenID Connect and SAML endpoints (`/realms/{realm}/protocol/...`), the well-known documents, the token, device and broker endpoints;
+- SCIM (`/scim/v2/...`), the account console and API, and the hosted login, registration and consent pages;
+- health checks and `/metrics`;
+- the few admin endpoints outside `/admin`: the setup wizard (`/setup-wizard/...`) and the review of pending registrations and the registration fields (`/realms/{realm}/registration/...`).
+
+`/admin/...` stays. It is the same API, not a copy: a request to `/api/v1/admin/x` is handled as `/admin/x`, by the same route, with the same authentication, permissions, body limits, rate limits and responses, and it is recorded in the admin event trail under its `/admin/x` path. `/admin/...` is the Keycloak-compatible path that the admin console, the CLI, the MCP server and the SDKs use, and it is not deprecated. New clients should use `/api/v1/admin/...`.
+
+What the version promises: within `/api/v1` the admin API changes only in ways that keep existing clients working. A release can add endpoints, optional parameters and response fields (ignore fields you do not know). Removing or renaming an endpoint, a parameter or a field, making a parameter required or changing what a response means is a breaking change. It is deprecated first, under the policy above, and is not made in `/api/v1`. The exception is the one above: a feature that cannot be kept without leaving users exposed. Everything else on this page, such as the deprecation of the password grant, applies to both paths alike.
+
+Before 1.0 the admin API had no version in its path, nothing was served under `/api/v1`, and breaking changes to it followed the deprecation policy with at least one minor release of notice.
 
 Up to 0.29.0, successful `/admin/...` responses carried `Deprecation` and `Sunset` headers (a 2027 deprecation date and a 2028 sunset) although no versioned admin API existed to move to. 0.30.0 stopped sending them: the admin API is not deprecated.
 

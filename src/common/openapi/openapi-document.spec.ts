@@ -6,6 +6,7 @@ import {
   declarePathParameters,
   pathParameterProblems,
   pathTemplateParameters,
+  versionAdminPaths,
 } from './openapi-document.js';
 
 const documentWith = (paths: Record<string, unknown>) =>
@@ -98,5 +99,50 @@ describe('path parameters', () => {
     const committed = load(readFileSync(file, 'utf8')) as OpenAPIObject;
     expect(Object.keys(committed.paths).length).toBeGreaterThan(100);
     expect(pathParameterProblems(committed)).toEqual([]);
+  });
+});
+
+describe('versioned admin paths', () => {
+  it('documents the admin API under /api/v1 and nothing else there', () => {
+    const users = { get: { summary: 'List users' } };
+    const doc = versionAdminPaths(
+      documentWith({
+        '/health': { get: {} },
+        '/admin/realms': { get: {} },
+        '/admin/realms/{realmName}/users': users,
+        '/administrators': { get: {} },
+        '/realms/{realmName}/protocol/openid-connect/token': { post: {} },
+        '/realms/{realmName}/registration/admin/pending': { get: {} },
+      }),
+    );
+    expect(Object.keys(doc.paths)).toEqual([
+      '/health',
+      '/api/v1/admin/realms',
+      '/api/v1/admin/realms/{realmName}/users',
+      '/administrators',
+      '/realms/{realmName}/protocol/openid-connect/token',
+      '/realms/{realmName}/registration/admin/pending',
+    ]);
+    expect(doc.paths['/api/v1/admin/realms/{realmName}/users']).toBe(users);
+  });
+
+  it('the committed openapi.yaml lists every admin path once, under /api/v1', () => {
+    const file = join(
+      __dirname,
+      '..',
+      '..',
+      '..',
+      'docs',
+      'docs',
+      'api',
+      'openapi.yaml',
+    );
+    const paths = Object.keys(
+      (load(readFileSync(file, 'utf8')) as OpenAPIObject).paths,
+    );
+    const versioned = paths.filter((p) => p.startsWith('/api/v1/'));
+    expect(versioned.length).toBeGreaterThan(100);
+    expect(versioned.every((p) => p.startsWith('/api/v1/admin/'))).toBe(true);
+    expect(paths.filter((p) => /^\/admin(\/|$)/.test(p))).toEqual([]);
   });
 });
