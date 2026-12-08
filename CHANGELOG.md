@@ -9,6 +9,18 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Removed
+
+- **The deprecated paging names of the admin API.** 0.32.0 gave every paged list Keycloak's `first` and `max` and kept the names some lists used before as deprecated aliases until 1.0: `page`/`limit` (users, a user's consent history), `offset`/`limit` (the event exports), `skip`/`take` (pending registrations) and `limit` (upgrade history and audit). They are gone: every paged list now refuses `page`, `limit`, `offset`, `skip` and `take` with a `400` (`page is not supported: use first and max`), even next to `first`/`max`. Lists that never had these names refuse them too, instead of ignoring them, so an old client gets an error rather than the wrong page. `/api` no longer documents them. The CLI's deprecated `idenplane user list --skip` and `--limit` are removed as well: use `--first` and `--max`. See [Pagination](docs/docs/api/index.mdx#removed-aliases).
+
+### Fixed
+
+- **The Go and Python SDKs list users again.** `client.Users.List` (Go) and `client.users.list` (Python) sent `page`/`limit`, the deprecated names removed in this release, and could send an `enabled` filter that the users list never had and refused with `400`. They now send `first`/`max`, computed from the same `Page`/`Limit` (`page`/`limit` in Python) options, which keep their meaning (1-based page, page size 20 by default), so callers need no change. The `enabled` option is removed from both (`ListUsersParams.Enabled`, `ListUsersOptions(enabled=...)`): every request that used it failed. Python's `users.list` also read the response as a plain array, while the server answers `{"users": [...], "total": n}`, so it failed on every call; it reads that object now, and `total` is the server's count across all pages rather than the length of the page. The Java, Android, iOS and JavaScript SDKs have no users list and are not affected.
+
+### Before you upgrade
+
+- **Clients must page with `first` and `max`.** A request that still sends `page`, `limit`, `offset`, `skip` or `take` to a paged admin list gets a `400`. Replace `page`/`limit` with `first` = (`page` - 1) × `limit` and `max` = `limit`, `offset` with `first`, `skip`/`take` with `first`/`max`, and `limit` alone with `max`. Scripts that call `idenplane user list --skip` or `--limit` must use `--first` and `--max`. Go and Python SDK code that set the `enabled` filter of the users list no longer compiles or runs; drop it (the server always refused it). The admin console, the CLI, the MCP server and the Go and Python SDKs of this release send `first`/`max`.
+
 ## [0.32.0] - 2026-12-08
 
 The last release before 1.0. The admin API pages every list the same way, with Keycloak's `first` and `max` (the old names are deprecated aliases until 1.0, and each list now has a page-size limit). OIDC tokens can carry the user's groups through Keycloak's group membership mapper, and roles mapped to a SCIM group are documented and tested. The password grant is announced for removal in 1.0, with a warning in the admin console. The JS SDK's silent refresh gets DPoP-bound tokens, and the admin console no longer replaces typed demo credentials and shows the server's reason on 26 more pages. No database migration: read _Before you upgrade_.

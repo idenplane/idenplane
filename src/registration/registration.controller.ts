@@ -49,15 +49,8 @@ import {
   UpdateRegistrationFieldDto,
 } from './dto/registration-field.dto.js';
 
-/**
- * GET /registration/pending: 20 by default, up to 1000; `skip`/`take` are
- * deprecated aliases.
- */
-const PENDING_PAGE: PaginationOptions = {
-  defaultMax: 20,
-  maxCap: 1000,
-  aliases: 'skip',
-};
+/** GET /registration/pending: 20 by default, up to 1000. */
+const PENDING_PAGE: PaginationOptions = { defaultMax: 20, maxCap: 1000 };
 
 @ApiTags('Registration')
 @Controller('realms/:realmName/registration')

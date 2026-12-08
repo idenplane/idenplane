@@ -5,7 +5,7 @@ import {
   MAX_FIRST,
   Pagination,
   PaginationQuery,
-  paginationQueryNames,
+  REMOVED_PAGINATION_NAMES,
   resolvePagination,
   type PageRequest,
   type PaginationOptions,
@@ -102,163 +102,44 @@ describe('resolvePagination', () => {
     ).toEqual(['first must be an integer', 'max must not be less than 1']);
   });
 
-  it('ignores aliases the endpoint does not accept', () => {
+  it.each(REMOVED_PAGINATION_NAMES.map((name) => [name]))(
+    'refuses the removed name %s',
+    (name) => {
+      expect(errorsOf(() => resolvePagination({ [name]: '2' }, plain))).toEqual(
+        [`${name} is not supported: use first and max`],
+      );
+    },
+  );
+
+  it('refuses a removed name even next to first/max or empty', () => {
     expect(
-      resolvePagination({ page: '3', limit: '10', offset: '5' }, plain),
-    ).toEqual({ first: 0, max: 50 });
+      errorsOf(() =>
+        resolvePagination({ first: '0', max: '10', page: '' }, plain),
+      ),
+    ).toEqual(['page is not supported: use first and max']);
   });
 
-  describe('page/limit aliases', () => {
-    const opts: PaginationOptions = {
-      defaultMax: 20,
-      maxCap: 100,
-      aliases: 'page',
-    };
-
-    it('maps page and limit onto first and max', () => {
-      expect(resolvePagination({ page: '3', limit: '10' }, opts)).toEqual({
-        first: 20,
-        max: 10,
-      });
-      expect(resolvePagination({ page: '1' }, opts)).toEqual({
-        first: 0,
-        max: 20,
-      });
-      expect(resolvePagination({ page: '2' }, opts)).toEqual({
-        first: 20,
-        max: 20,
-      });
-      expect(resolvePagination({ limit: '5' }, opts)).toEqual({
-        first: 0,
-        max: 5,
-      });
-    });
-
-    it('lets the canonical names win', () => {
-      expect(
-        resolvePagination(
-          { first: '7', max: '3', page: '5', limit: '50' },
-          opts,
-        ),
-      ).toEqual({ first: 7, max: 3 });
-      // page with a canonical max: pages of max
-      expect(resolvePagination({ page: '3', max: '4' }, opts)).toEqual({
-        first: 8,
-        max: 4,
-      });
-    });
-
-    it('validates the aliases like the canonical names', () => {
-      expect(errorsOf(() => resolvePagination({ page: '0' }, opts))).toEqual([
-        'page must not be less than 1',
-      ]);
-      expect(errorsOf(() => resolvePagination({ limit: '101' }, opts))).toEqual(
-        ['limit must not be greater than 100'],
-      );
-      expect(errorsOf(() => resolvePagination({ limit: 'x' }, opts))).toEqual([
-        'limit must be an integer',
-      ]);
-    });
-  });
-
-  describe('offset/limit aliases', () => {
-    const opts: PaginationOptions = {
-      defaultMax: 1000,
-      maxCap: 10000,
-      aliases: 'offset',
-    };
-
-    it('maps offset and limit onto first and max', () => {
-      expect(resolvePagination({ offset: '30', limit: '15' }, opts)).toEqual({
-        first: 30,
-        max: 15,
-      });
-    });
-
-    it('lets the canonical names win', () => {
-      expect(
-        resolvePagination(
-          { first: '1', offset: '30', max: '2', limit: '15' },
-          opts,
-        ),
-      ).toEqual({ first: 1, max: 2 });
-    });
-
-    it('refuses limit over the cap and a negative offset', () => {
-      expect(
-        errorsOf(() => resolvePagination({ limit: '10001' }, opts)),
-      ).toEqual(['limit must not be greater than 10000']);
-      expect(errorsOf(() => resolvePagination({ offset: '-1' }, opts))).toEqual(
-        ['offset must be an integer'],
-      );
-    });
-  });
-
-  describe('skip/take aliases', () => {
-    const opts: PaginationOptions = {
-      defaultMax: 20,
-      maxCap: 1000,
-      aliases: 'skip',
-    };
-
-    it('maps skip and take onto first and max', () => {
-      expect(resolvePagination({ skip: '40', take: '10' }, opts)).toEqual({
-        first: 40,
-        max: 10,
-      });
-    });
-
-    it('refuses take=0', () => {
-      expect(errorsOf(() => resolvePagination({ take: '0' }, opts))).toEqual([
-        'take must not be less than 1',
-      ]);
-    });
-  });
-
-  describe('limit alias', () => {
-    const opts: PaginationOptions = {
-      defaultMax: 10,
-      maxCap: 100,
-      aliases: 'limit',
-    };
-
-    it('maps limit onto max', () => {
-      expect(resolvePagination({ limit: '30' }, opts)).toEqual({
-        first: 0,
-        max: 30,
-      });
-      expect(resolvePagination({ limit: '30', max: '5' }, opts)).toEqual({
-        first: 0,
-        max: 5,
-      });
-    });
-
-    it('refuses limit over the cap', () => {
-      expect(errorsOf(() => resolvePagination({ limit: '500' }, opts))).toEqual(
-        ['limit must not be greater than 100'],
-      );
-    });
-  });
-});
-
-describe('paginationQueryNames', () => {
-  it('lists the canonical names and the endpoint aliases', () => {
-    expect(paginationQueryNames(plain)).toEqual(['first', 'max']);
-    expect(paginationQueryNames({ ...plain, aliases: 'skip' })).toEqual([
-      'first',
-      'max',
-      'skip',
-      'take',
+  it('lists every removed name and bad value at once', () => {
+    expect(
+      errorsOf(() =>
+        resolvePagination({ page: '3', limit: '10', max: '0' }, plain),
+      ),
+    ).toEqual([
+      'page is not supported: use first and max',
+      'limit is not supported: use first and max',
+      'max must not be less than 1',
     ]);
+  });
+
+  it('leaves the other query parameters alone', () => {
+    expect(
+      resolvePagination({ search: 'x', type: 'LOGIN', max: '5' }, plain),
+    ).toEqual({ first: 0, max: 5 });
   });
 });
 
 describe('@Pagination', () => {
-  const opts: PaginationOptions = {
-    defaultMax: 20,
-    maxCap: 100,
-    aliases: 'page',
-  };
+  const opts: PaginationOptions = { defaultMax: 20, maxCap: 100 };
 
   class Probe {
     list(@Pagination(opts) page: PageRequest) {
@@ -284,7 +165,7 @@ describe('@Pagination', () => {
 
   it('resolves the page from the request query', () => {
     const { factory: fn, data } = factory();
-    expect(fn(data, ctx({ page: '2', limit: '10', search: 'x' }))).toEqual({
+    expect(fn(data, ctx({ first: '10', max: '10', search: 'x' }))).toEqual({
       first: 10,
       max: 10,
     });
@@ -293,6 +174,7 @@ describe('@Pagination', () => {
   it('answers 400 on a bad value', () => {
     const { factory: fn, data } = factory();
     expect(() => fn(data, ctx({ max: '101' }))).toThrow(BadRequestException);
+    expect(() => fn(data, ctx({ page: '2' }))).toThrow(BadRequestException);
   });
 });
 
@@ -303,36 +185,34 @@ describe('PaginationQuery', () => {
     transform: true,
   });
 
-  class ListQuery extends PaginationQuery({
-    defaultMax: 20,
-    maxCap: 1000,
-    aliases: 'page',
-  }) {}
+  class ListQuery extends PaginationQuery({ defaultMax: 20, maxCap: 1000 }) {}
 
   const validate = (value: Record<string, string>) =>
     pipe.transform(value, { type: 'query', metatype: ListQuery });
 
-  it('lets the canonical names and this endpoint aliases through', async () => {
-    await expect(
-      validate({ first: '1', max: '2', page: '3', limit: '4' }),
-    ).resolves.toBeInstanceOf(ListQuery);
-  });
-
-  it('still refuses the aliases of other endpoints', async () => {
-    await expect(validate({ skip: '1' })).rejects.toThrow(BadRequestException);
-    await expect(validate({ offset: '1' })).rejects.toThrow(
-      BadRequestException,
+  it('lets first and max through', async () => {
+    await expect(validate({ first: '1', max: '2' })).resolves.toBeInstanceOf(
+      ListQuery,
     );
   });
+
+  it.each(REMOVED_PAGINATION_NAMES.map((name) => [name]))(
+    'refuses the removed name %s as an unknown parameter',
+    async (name) => {
+      await expect(validate({ [name]: '1' })).rejects.toThrow(
+        BadRequestException,
+      );
+    },
+  );
 });
 
 describe('ApiPagination', () => {
   class Docs {
-    @ApiPagination({ defaultMax: 10, maxCap: 100, aliases: 'limit' })
+    @ApiPagination({ defaultMax: 10, maxCap: 100 })
     list() {}
   }
 
-  it('documents first/max and marks the aliases deprecated', () => {
+  it('documents first and max only', () => {
     const params = Reflect.getMetadata(
       'swagger/apiParameters',
       Docs.prototype.list,
@@ -342,9 +222,9 @@ describe('ApiPagination', () => {
       schema: { maximum?: number; default?: number };
     }[];
     const byName = Object.fromEntries(params.map((p) => [p.name, p]));
-    expect(Object.keys(byName).sort()).toEqual(['first', 'limit', 'max']);
+    expect(Object.keys(byName).sort()).toEqual(['first', 'max']);
     expect(byName.max.schema).toMatchObject({ maximum: 100, default: 10 });
+    expect(byName.first.schema).toMatchObject({ minimum: 0, default: 0 });
     expect(byName.first.deprecated).toBeFalsy();
-    expect(byName.limit.deprecated).toBe(true);
   });
 });
