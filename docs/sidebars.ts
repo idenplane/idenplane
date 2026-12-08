@@ -91,6 +91,16 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/sdks/express-sdk',
+          label: 'Express.js',
+        },
+        {
+          type: 'doc',
+          id: 'guides/sdks/nestjs-sdk',
+          label: 'NestJS',
+        },
+        {
+          type: 'doc',
           id: 'guides/sdks/react-sdk',
           label: 'React',
         },
