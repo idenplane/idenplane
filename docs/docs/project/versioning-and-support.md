@@ -1,7 +1,7 @@
 ---
 id: versioning-and-support
 title: Versioning and Support
-description: How Idenplane numbers its releases before 1.0, which versions receive security fixes, how features are deprecated, and which versions of PostgreSQL, Node.js, Redis, Kubernetes and the SDKs each release was tested with.
+description: How Idenplane numbers its releases, which versions receive security fixes, how features are deprecated, and which versions of PostgreSQL, Node.js, Redis, Kubernetes and the SDKs each release was tested with.
 ---
 
 # Versioning and Support
@@ -10,16 +10,19 @@ Idenplane has one maintainer. This page describes what that maintainer actually 
 
 ## Version numbers
 
-### The server: SemVer before 1.0
+### The server: SemVer from 1.0
 
-The server is at `0.MINOR.PATCH`. [Semantic Versioning](https://semver.org/spec/v2.0.0.html) allows anything to change before 1.0. Idenplane applies it like this:
+From 1.0.0 the server follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html):
 
-- **A minor release** (0.8.0 → 0.9.0) can add features, change behaviour, add database migrations and remove things. When you need to do something before or after upgrading, the release's entry in the [CHANGELOG](https://github.com/idenplane/idenplane/blob/main/CHANGELOG.md) has a **Before you upgrade** section. Read it before you upgrade, every time.
-- **A patch release** (0.9.0 → 0.9.1) is for fixes. It does not add features. A security fix can still change the behaviour that *was* the vulnerability. 0.8.1, for example, made the setup wizard require an admin login and stopped defaulting `ADMIN_PASSWORD` to `admin`. When a patch changes behaviour like that, it has a **Before you upgrade** section too.
+- **A major release** (1.x → 2.0.0) is the only release that removes a feature or makes a breaking change to the versioned admin API (`/api/v1`, see [The versioned admin API](#the-versioned-admin-api-apiv1)), the OAuth 2.0, OpenID Connect and SAML endpoints, or the configuration.
+- **A minor release** (1.0.0 → 1.1.0) adds features and can add database migrations, which are applied on start. It does not break what a 1.0 client or deployment relies on. When you need to do something before or after upgrading, the release's entry in the [CHANGELOG](https://github.com/idenplane/idenplane/blob/main/CHANGELOG.md) has a **Before you upgrade** section. Read it before you upgrade, every time.
+- **A patch release** (1.0.0 → 1.0.1) is for fixes. It does not add features. A security fix can still change the behaviour that *was* the vulnerability. Before 1.0, 0.8.1 for example made the setup wizard require an admin login and stopped defaulting `ADMIN_PASSWORD` to `admin`. When a patch changes behaviour like that, it has a **Before you upgrade** section too.
 - Every release entry says whether you need to do anything. Look for a line such as "No configuration or upgrade steps are needed when coming from 0.9.0."
 - Some upgrades cannot be rolling. 0.8.0 encrypted stored secrets that older versions cannot read, so the old version had to be stopped first. The CHANGELOG says so when this is the case.
 
 If you skip versions, read the **Before you upgrade** notes of every release in between, not just the one you are moving to. Database migrations are applied in order on start, but the manual steps are yours.
+
+Before 1.0 the server was at `0.MINOR.PATCH`, and a minor release (0.8.0 → 0.9.0) could change behaviour and remove things. If you upgrade from a 0.x release, read the **Before you upgrade** notes of every release up to 1.0.0.
 
 1.0 is the first stable release. It versions the admin API under `/api/v1` (see [The versioned admin API](#the-versioned-admin-api-apiv1)) and removes the OAuth 2.0 password grant and the admin API's deprecated paging names (see [Deprecation](#deprecation)).
 
@@ -37,7 +40,7 @@ The chart in `helm/idenplane` has its own SemVer `version`. Its `appVersion` is 
 
 | Version | Security fixes |
 |---|---|
-| The latest release (today 0.32.0) | Yes |
+| The latest release (today 1.0.0) | Yes |
 | Every earlier release, including earlier patches of the same minor | No. Upgrade to the latest release. |
 
 Fixes are released as a new version cut from `main`. There are no maintenance branches and no backports to older minors. With one maintainer and minor releases that have come days or weeks apart, a support window for older lines is not something the project can honestly offer yet. If that changes, this page will say so before it applies.
@@ -57,7 +60,7 @@ To report a vulnerability, see [`SECURITY.md`](https://github.com/idenplane/iden
 ### How a feature is deprecated
 
 1. The CHANGELOG entry of the release that deprecates it says so, and the docs page for the feature carries a deprecation note naming what to use instead.
-2. A deprecated feature keeps working for at least one more minor release. It is removed in a minor release, never in a patch, and the removal is listed under **Removed** and in **Before you upgrade**.
+2. A deprecated feature keeps working until the next major release. It is removed in a major release, never in a minor or a patch (before 1.0 it could go in a minor release), and the removal is listed under **Removed** and in **Before you upgrade**.
 3. The exception is a feature that cannot be kept without leaving users exposed. Such a feature can change or go in the release that fixes the vulnerability, as the anonymous setup wizard did in 0.8.1.
 
 Removed in 1.0:
@@ -105,6 +108,7 @@ Each value below comes from the release's tag in the repository or from its CI r
 
 | Server | Helm chart | `idenplane-sdk` tested in CI | Node.js | PostgreSQL | Redis | Kubernetes (CI) |
 |---|---|---|---|---|---|---|
+| 1.0.0 | 0.29.0 | 2.0.1 (Next.js example), 2.2.0 (vanilla JS example) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.32.0 | 0.28.0 | 2.0.1 (Next.js example), 2.2.0 (vanilla JS example) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.31.0 | 0.27.0 | 2.0.1 (Next.js example), 2.2.0 (vanilla JS example) | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
 | 0.30.0 | 0.26.0 | 2.0.1 | 24 | 16 tested, 17 in the chart; image has 16, 17 and 18 clients | 7, not tested at runtime | 1.37.0 (kind) |
