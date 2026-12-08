@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [0.32.0] - 2026-12-08
+
+The last release before 1.0. The admin API pages every list the same way, with Keycloak's `first` and `max` (the old names are deprecated aliases until 1.0, and each list now has a page-size limit). OIDC tokens can carry the user's groups through Keycloak's group membership mapper, and roles mapped to a SCIM group are documented and tested. The password grant is announced for removal in 1.0, with a warning in the admin console. The JS SDK's silent refresh gets DPoP-bound tokens, and the admin console no longer replaces typed demo credentials and shows the server's reason on 26 more pages. No database migration: read _Before you upgrade_.
+
 ### Added
 
 - **A groups claim in OIDC tokens.** SAML applications could get the user's groups as an attribute since 0.22.0, but OIDC tokens and UserInfo could not carry them. Keycloak's group membership mapper (`oidc-group-membership-mapper`) now works in a client scope: it puts the groups the user is a direct member of, as in Keycloak, in a list claim (`claim.name`, default `groups`), as paths (`/engineering/backend`) with `full.path` `"true"` or as names otherwise. The usual `access.token.claim`, `id.token.claim` and `userinfo.token.claim` switches say where it goes, and a new `introspection.token.claim` switch (on when left out, as in Keycloak) adds it to the introspection response, read when the token is introspected. Only this mapper reads that switch; introspection is otherwise unchanged. A user in no group gets no claim. No built-in scope has the mapper, as in Keycloak: create a scope, add the mapper (the admin console offers it and fills in Keycloak's config), and assign the scope to the clients that need it. Realm export and import keep it, and the Keycloak importer now imports the group membership mappers of the client scopes it creates (other mapper types are still not imported). Large group lists make large tokens: see [Groups claim](docs/docs/configuration/options.md#groups-claim) for ways to keep them small.
@@ -27,6 +31,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Before you upgrade
 
+- **No database migration.** 0.32.0 adds no migration; the schema is the one 0.31.0 left.
 - **The password grant will be removed in 1.0.** The resource owner password grant (`grant_type=password`), deprecated since 0.2.0, keeps working in every 0.x release and is removed in 1.0. 1.0 has no date yet, so the token endpoint still sends no `Sunset` header; its `Deprecation` and `Link` headers are unchanged. Move clients that use it before you upgrade to 1.0: the authorization code grant with PKCE for apps that sign a user in, the device authorization grant for CLIs and devices without a convenient browser, and client credentials for a service acting for itself. Then remove `password` from the client's grant types. See [Password Grant (Deprecated)](docs/docs/guides/authentication.mdx#password-grant-deprecated) and [Deprecation](docs/docs/project/versioning-and-support.md#deprecation).
 - **New limits on page sizes.** A `max` (or alias) over the endpoint's limit is now refused with `400` instead of being served or clamped: users 1000 (no limit before), login and admin events 1000 (none before), NHI audit logs 1000 (none before), pending registrations 1000 (none before), a user's consent history 100 and upgrade history and audit 100 (clamped before), risk assessments, continuous verification and session risk 200 (clamped before, while the response echoed the larger `max` asked for). The event exports keep their 10000. A client that asks for more must page. Invalid values that were quietly replaced (`?limit=abc` on upgrade history, `?limit=0`) are a `400` too.
 - **Move off the deprecated paging names before 1.0.** `page`, `limit`, `offset`, `skip` and `take` keep working in 0.32.x and go away in 1.0. The Go and Python SDKs still send `page`/`limit` for the users list; they keep working until then.
@@ -1856,7 +1861,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.31.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v0.32.0...HEAD
+[0.32.0]: https://github.com/idenplane/idenplane/releases/tag/v0.32.0
 [0.31.0]: https://github.com/idenplane/idenplane/releases/tag/v0.31.0
 [0.30.0]: https://github.com/idenplane/idenplane/releases/tag/v0.30.0
 [0.29.0]: https://github.com/idenplane/idenplane/releases/tag/v0.29.0
