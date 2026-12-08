@@ -4,6 +4,7 @@ import { getFederations } from '../../api/userFederation';
 import { CanWrite } from '../../components/PermissionGate';
 import { useT, useFormat } from '../../i18n';
 import { Ltr } from '../../components/ui';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function FederationListPage() {
   const { t } = useT('user-federation');
@@ -32,7 +33,7 @@ export default function FederationListPage() {
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">
-          {t('list.loadFailed', { error: error.message })}
+          {t('list.loadFailed', { error: getErrorMessage(error) })}
         </div>
       )}
 

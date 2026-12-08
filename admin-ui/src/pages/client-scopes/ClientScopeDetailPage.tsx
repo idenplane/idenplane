@@ -10,6 +10,7 @@ import {
   deleteMapper
 } from '../../api/clientScopes'
 import ConfirmDialog from '../../components/ConfirmDialog'
+import { getErrorMessage } from '../../utils/getErrorMessage'
 import { useCanWriteRealm } from '../../hooks/usePermissions'
 import type { ProtocolMapper } from '../../types'
 import {
@@ -25,6 +26,26 @@ import { useFormat, useT } from '../../i18n'
 import { Ltr } from '../../components/ui'
 
 const DEFAULT_MAPPER_TYPE = 'oidc-usermodel-attribute-mapper'
+
+/** Keycloak's group membership mapper: the groups claim. */
+const GROUP_MEMBERSHIP_MAPPER = 'oidc-group-membership-mapper'
+
+/** The mapper types the form offers. */
+const MAPPER_TYPES = [
+  'oidc-usermodel-attribute-mapper',
+  'oidc-hardcoded-claim-mapper',
+  'oidc-role-list-mapper',
+  'oidc-audience-mapper',
+  'oidc-full-name-mapper',
+  'oidc-organization-membership-mapper',
+  GROUP_MEMBERSHIP_MAPPER
+]
+
+/**
+ * The config a new group membership mapper starts with, as the Keycloak
+ * admin console fills it in: the `groups` claim, with full paths.
+ */
+const GROUP_MEMBERSHIP_CONFIG = JSON.stringify({ 'claim.name': 'groups', 'full.path': 'true' }, null, 2)
 
 /** The add-mapper form, empty: a new mapper goes to all three outputs. */
 function emptyMapperForm() {
@@ -79,7 +100,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.updateFailed'))
+      setErrorMessage(getErrorMessage(error, t('detail.updateFailed')))
       setSuccessMessage('')
     }
   })
@@ -91,7 +112,7 @@ export default function ClientScopeDetailPage() {
       navigate(`/console/realms/${name}/client-scopes`)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('detail.deleteFailed'))
+      setErrorMessage(getErrorMessage(error, t('detail.deleteFailed')))
       setSuccessMessage('')
       setShowDeleteDialog(false)
     }
@@ -108,7 +129,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.addFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.addFailed')))
       setSuccessMessage('')
     }
   })
@@ -125,7 +146,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.updateFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.updateFailed')))
       setSuccessMessage('')
     }
   })
@@ -141,7 +162,7 @@ export default function ClientScopeDetailPage() {
       setTimeout(() => setSuccessMessage(''), 3000)
     },
     onError: (error: Error) => {
-      setErrorMessage(error.message || t('mappers.deleteFailed'))
+      setErrorMessage(getErrorMessage(error, t('mappers.deleteFailed')))
       setSuccessMessage('')
       setShowDeleteMapperDialog(false)
       setMapperToDelete(null)
@@ -178,6 +199,20 @@ export default function ClientScopeDetailPage() {
         config
       })
     }
+  }
+
+  // A new group membership mapper starts with Keycloak's config, unless
+  // something was already typed into the JSON field.
+  const handleMapperTypeChange = (mapperType: string) => {
+    const untouched = mapperForm.config.trim() === '{}' || mapperForm.config.trim() === ''
+    setMapperForm({
+      ...mapperForm,
+      mapperType,
+      config:
+        !editingMapper && mapperType === GROUP_MEMBERSHIP_MAPPER && untouched
+          ? GROUP_MEMBERSHIP_CONFIG
+          : mapperForm.config
+    })
   }
 
   const handleEditMapper = (mapper: ProtocolMapper) => {
@@ -397,28 +432,28 @@ export default function ClientScopeDetailPage() {
                 dir="ltr"
                 value={mapperForm.mapperType}
                 disabled={!!editingMapper}
-                onChange={(e) => setMapperForm({ ...mapperForm, mapperType: e.target.value })}
+                onChange={(e) => handleMapperTypeChange(e.target.value)}
                 className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
               >
-                <option value="oidc-usermodel-attribute-mapper">oidc-usermodel-attribute-mapper</option>
-                <option value="oidc-hardcoded-claim-mapper">oidc-hardcoded-claim-mapper</option>
-                <option value="oidc-role-list-mapper">oidc-role-list-mapper</option>
-                <option value="oidc-audience-mapper">oidc-audience-mapper</option>
-                <option value="oidc-full-name-mapper">oidc-full-name-mapper</option>
-                <option value="oidc-organization-membership-mapper">oidc-organization-membership-mapper</option>
+                {MAPPER_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {type}
+                  </option>
+                ))}
                 {/* A stored mapper of another type keeps it while edited. */}
-                {editingMapper &&
-                  ![
-                    'oidc-usermodel-attribute-mapper',
-                    'oidc-hardcoded-claim-mapper',
-                    'oidc-role-list-mapper',
-                    'oidc-audience-mapper',
-                    'oidc-full-name-mapper',
-                    'oidc-organization-membership-mapper'
-                  ].includes(editingMapper.mapperType) && (
-                    <option value={editingMapper.mapperType}>{editingMapper.mapperType}</option>
-                  )}
+                {editingMapper && !MAPPER_TYPES.includes(editingMapper.mapperType) && (
+                  <option value={editingMapper.mapperType}>{editingMapper.mapperType}</option>
+                )}
               </select>
+              {mapperForm.mapperType === GROUP_MEMBERSHIP_MAPPER && (
+                <p className="mt-1 text-xs text-subtle">
+                  {rich('mappers.groupMembershipHint', {
+                    claimName: <code>claim.name</code>,
+                    fullPath: <code>full.path</code>,
+                    introspection: <code>introspection.token.claim</code>
+                  })}
+                </p>
+              )}
             </div>
             <fieldset>
               <legend className="block text-sm font-medium text-muted">{t('mappers.tokenClaims')}</legend>

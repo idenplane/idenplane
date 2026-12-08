@@ -49,21 +49,34 @@ describe('UsersController', () => {
   });
 
   describe('findAll', () => {
-    it('should call usersService.findAll with realm, skip, limit, and filters', () => {
-      const pagination = { skip: 0, limit: 10 };
-      const searchParams = {} as any;
+    it('should call usersService.findAll with realm, first, max, and filters', () => {
+      const query = { search: 'ali' } as any;
       const expected = [{ id: 'u1' }, { id: 'u2' }];
       usersService.findAll.mockReturnValue(expected);
 
-      const result = controller.findAll(realm, pagination, searchParams);
+      const result = controller.findAll(realm, query, { first: 30, max: 10 });
 
       expect(usersService.findAll).toHaveBeenCalledWith(
         realm,
-        0,
+        30,
         10,
-        expect.any(Object),
+        expect.objectContaining({ search: 'ali' }),
       );
       expect(result).toEqual(expected);
+    });
+  });
+
+  describe('getUserConsentHistory', () => {
+    it('passes the resolved first/max to the service', async () => {
+      const svc = { getUserConsentHistory: jest.fn().mockResolvedValue({}) };
+      const c = new UsersController(svc as any);
+
+      await c.getUserConsentHistory(realm, 'u1', { first: 40, max: 20 });
+
+      expect(svc.getUserConsentHistory).toHaveBeenCalledWith(realm, 'u1', {
+        first: 40,
+        max: 20,
+      });
     });
   });
 
@@ -133,7 +146,9 @@ describe('UsersController', () => {
         'u1',
         'alice@example.com',
       );
-      expect(result).toEqual({ message: 'If the account exists, a verification email has been sent.' });
+      expect(result).toEqual({
+        message: 'If the account exists, a verification email has been sent.',
+      });
     });
 
     it('should return success message even when user has no email (does not send)', async () => {
@@ -144,7 +159,9 @@ describe('UsersController', () => {
 
       expect(usersService.findById).toHaveBeenCalledWith(realm, 'u1');
       expect(usersService.sendVerificationEmail).not.toHaveBeenCalled();
-      expect(result).toEqual({ message: 'If the account exists, a verification email has been sent.' });
+      expect(result).toEqual({
+        message: 'If the account exists, a verification email has been sent.',
+      });
     });
 
     it('should return success message even when user email is empty string', async () => {
@@ -154,7 +171,9 @@ describe('UsersController', () => {
       const result = await controller.sendVerificationEmail(realm, 'u1');
 
       expect(usersService.sendVerificationEmail).not.toHaveBeenCalled();
-      expect(result).toEqual({ message: 'If the account exists, a verification email has been sent.' });
+      expect(result).toEqual({
+        message: 'If the account exists, a verification email has been sent.',
+      });
     });
   });
 

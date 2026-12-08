@@ -80,15 +80,11 @@ describe('SessionRiskController', () => {
       });
     });
 
-    it('applies all filters and caps the page size at 200', async () => {
-      await controller.listSessionProfiles(
-        'acme',
-        'user-1',
-        'HIGH',
-        'true',
-        10,
-        500,
-      );
+    it('applies all filters and pages with first/max', async () => {
+      await controller.listSessionProfiles('acme', 'user-1', 'HIGH', 'true', {
+        first: 10,
+        max: 200,
+      });
 
       const where = {
         realmId: 'realm-1',

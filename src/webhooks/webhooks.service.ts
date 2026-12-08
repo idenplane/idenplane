@@ -217,12 +217,18 @@ export class WebhooksService {
 
   // ─── Delivery Logs ─────────────────────────────────────
 
-  async findDeliveries(realm: Realm, webhookId: string) {
+  /** A webhook's deliveries, newest first (by default the newest 100). */
+  async findDeliveries(
+    realm: Realm,
+    webhookId: string,
+    page: { first: number; max: number } = { first: 0, max: 100 },
+  ) {
     await this.findOne(realm, webhookId);
     return this.prisma.webhookDelivery.findMany({
       where: { webhookId },
       orderBy: { createdAt: 'desc' },
-      take: 100,
+      skip: page.first,
+      take: page.max,
     });
   }
 

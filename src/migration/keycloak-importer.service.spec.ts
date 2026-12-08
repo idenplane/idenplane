@@ -978,6 +978,88 @@ describe('KeycloakImporterService', () => {
     });
   });
 
+  describe('client scope mappers', () => {
+    it("imports a scope's group membership mappers as Keycloak has them, and no other mapper", async () => {
+      prisma.realm.findUnique.mockResolvedValue(null);
+      prisma.realm.create.mockResolvedValue({ id: 'realm-1' });
+      prisma.role.findFirst.mockResolvedValue(null);
+      prisma.group.findFirst.mockResolvedValue(null);
+      prisma.group.create.mockResolvedValue({ id: 'group-1' });
+      prisma.clientScope.findFirst.mockResolvedValue(null);
+      prisma.clientScope.create.mockResolvedValue({ id: 'scope-1' });
+      prisma.client.findFirst.mockResolvedValue(null);
+      prisma.client.create.mockResolvedValue({ id: 'client-1' });
+      prisma.user.findFirst.mockResolvedValue(null);
+      prisma.user.create.mockResolvedValue({ id: 'user-1' });
+      prisma.identityProvider.findFirst.mockResolvedValue(null);
+      prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
+
+      const groupsConfig = {
+        'full.path': 'false',
+        'claim.name': 'groups',
+        'id.token.claim': 'true',
+        'access.token.claim': 'true',
+        'userinfo.token.claim': 'false',
+        'introspection.token.claim': 'true',
+      };
+      await service.importRealm(
+        {
+          ...mockKeycloakExport,
+          clientScopes: [
+            {
+              name: 'groups',
+              protocol: 'openid-connect',
+              protocolMappers: [
+                {
+                  name: 'group membership',
+                  protocol: 'openid-connect',
+                  protocolMapper: 'oidc-group-membership-mapper',
+                  config: groupsConfig,
+                },
+                {
+                  name: 'department',
+                  protocol: 'openid-connect',
+                  protocolMapper: 'oidc-usermodel-attribute-mapper',
+                  config: { 'user.attribute': 'department' },
+                },
+              ],
+            },
+            { name: 'plain', protocol: 'openid-connect' },
+          ],
+        },
+        {},
+      );
+
+      const created = prisma.clientScope.create.mock.calls.map(
+        ([arg]: [{ data: Record<string, unknown> }]) => arg.data,
+      );
+      expect(created).toEqual([
+        {
+          realmId: 'realm-1',
+          name: 'groups',
+          description: undefined,
+          protocol: 'openid-connect',
+          protocolMappers: {
+            create: [
+              {
+                name: 'group membership',
+                protocol: 'openid-connect',
+                mapperType: 'oidc-group-membership-mapper',
+                config: groupsConfig,
+              },
+            ],
+          },
+        },
+        {
+          realmId: 'realm-1',
+          name: 'plain',
+          description: undefined,
+          protocol: 'openid-connect',
+        },
+      ]);
+    });
+  });
+
   describe('client scope names', () => {
     it('skips a scope whose name the admin API would refuse, with a warning', async () => {
       prisma.realm.findUnique.mockResolvedValue(null);

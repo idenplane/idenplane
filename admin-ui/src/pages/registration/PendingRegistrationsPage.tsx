@@ -6,6 +6,7 @@ import ConfirmDialog from '../../components/ConfirmDialog';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
 import { Ltr } from '../../components/ui';
 import { useFormat, useT } from '../../i18n';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function PendingRegistrationsPage() {
   const canWrite = useCanWriteRealm();
@@ -49,7 +50,7 @@ export default function PendingRegistrationsPage() {
   if (error) {
     return (
       <div className="bg-danger-soft border border-danger-soft rounded-lg p-4 text-danger-fg">
-        {t('pending.loadFailed', { message: (error as Error).message })}
+        {t('pending.loadFailed', { message: getErrorMessage(error) })}
       </div>
     );
   }

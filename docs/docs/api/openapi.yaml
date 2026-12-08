@@ -25,7 +25,7 @@ info:
     ## Rate limiting
 
     Every request is throttled, and some endpoints have their own limits. See *Rate Limiting* in the API reference.
-  version: 0.31.0
+  version: 0.32.0
   contact:
     name: Idenplane Project
     url: https://github.com/idenplane/idenplane/blob/main/SUPPORT.md
@@ -1553,18 +1553,28 @@ paths:
           schema:
             type: string
         - name: first
-          required: true
+          required: false
           in: query
+          description: How many results to skip (offset).
           schema:
-            type: string
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
         - name: max
-          required: true
+          required: false
           in: query
+          description: How many results to return, at most 1000.
           schema:
-            type: string
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: List of NHI audit logs
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -2285,9 +2295,29 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: List of webhook delivery logs
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -3014,17 +3044,29 @@ paths:
               - STEP_UP
               - BLOCK
             type: string
-        - name: max
-          required: false
-          in: query
-          schema: {}
         - name: first
           required: false
           in: query
-          schema: {}
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Paginated list of risk assessments
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -10573,6 +10615,41 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+            type: integer
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000.
+          schema:
+            minimum: 1
+            maximum: 1000
+            default: 20
+            type: integer
+        - name: page
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `first` (1-based page: first = (page - 1) * max).'
+          deprecated: true
+          schema:
+            minimum: 1
+            type: integer
+        - name: limit
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
+          schema:
+            minimum: 1
+            maximum: 1000
+            type: integer
         - name: exact
           required: false
           in: query
@@ -10630,6 +10707,8 @@ paths:
       responses:
         '200':
           description: List of users
+        '400':
+          description: Invalid filter, first or max
         '401':
           description: Unauthorized
       security:
@@ -10947,19 +11026,46 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
         - name: page
-          required: true
+          required: false
           in: query
+          description: 'Deprecated alias, removed in 1.0: use `first` (1-based page: first = (page - 1) * max).'
+          deprecated: true
           schema:
-            type: string
+            type: integer
+            minimum: 1
         - name: limit
-          required: true
+          required: false
           in: query
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
           schema:
-            type: string
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         '200':
           description: User consent history
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -12978,18 +13084,28 @@ paths:
           schema:
             type: string
         - name: first
-          required: true
+          required: false
           in: query
+          description: How many results to skip (offset).
           schema:
-            type: string
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
         - name: max
-          required: true
+          required: false
           in: query
+          description: How many results to return, at most 1000.
           schema:
-            type: string
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: List of login events
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -13026,6 +13142,41 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+            type: integer
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 10000.
+          schema:
+            minimum: 1
+            maximum: 10000
+            default: 1000
+            type: integer
+        - name: offset
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `first`.'
+          deprecated: true
+          schema:
+            minimum: 0
+            type: integer
+        - name: limit
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
+          schema:
+            minimum: 1
+            maximum: 10000
+            type: integer
         - name: format
           required: false
           in: query
@@ -13072,20 +13223,6 @@ paths:
           description: Filter by IP address
           schema:
             type: string
-        - name: offset
-          required: false
-          in: query
-          description: Number of records to skip
-          schema:
-            default: 0
-            type: number
-        - name: limit
-          required: false
-          in: query
-          description: Maximum number of records to return
-          schema:
-            default: 1000
-            type: number
       responses:
         '200':
           description: Login events export file
@@ -13127,18 +13264,28 @@ paths:
           schema:
             type: string
         - name: first
-          required: true
+          required: false
           in: query
+          description: How many results to skip (offset).
           schema:
-            type: string
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
         - name: max
-          required: true
+          required: false
           in: query
+          description: How many results to return, at most 1000.
           schema:
-            type: string
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
       responses:
         '200':
           description: List of admin events
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -13177,6 +13324,41 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+            type: integer
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 10000.
+          schema:
+            minimum: 1
+            maximum: 10000
+            default: 1000
+            type: integer
+        - name: offset
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `first`.'
+          deprecated: true
+          schema:
+            minimum: 0
+            type: integer
+        - name: limit
+          required: false
+          in: query
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
+          schema:
+            minimum: 1
+            maximum: 10000
+            type: integer
         - name: format
           required: false
           in: query
@@ -13223,20 +13405,6 @@ paths:
           description: Filter by IP address
           schema:
             type: string
-        - name: offset
-          required: false
-          in: query
-          description: Number of records to skip
-          schema:
-            default: 0
-            type: number
-        - name: limit
-          required: false
-          in: query
-          description: Maximum number of records to return
-          schema:
-            default: 1000
-            type: number
       responses:
         '200':
           description: Admin events export file
@@ -14586,19 +14754,46 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 20
         - name: skip
           required: false
           in: query
+          description: 'Deprecated alias, removed in 1.0: use `first`.'
+          deprecated: true
           schema:
-            type: number
+            type: integer
+            minimum: 0
         - name: take
           required: false
           in: query
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
           schema:
-            type: number
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of pending registrations
+        '400':
+          description: Invalid first or max
       security:
         - bearer: []
       summary: Get pending registrations
@@ -15593,17 +15788,29 @@ paths:
               - HIGH
               - CRITICAL
             type: string
-        - name: max
-          required: false
-          in: query
-          schema: {}
         - name: first
           required: false
           in: query
-          schema: {}
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Paginated list of continuous risk events
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -15689,17 +15896,29 @@ paths:
           in: query
           schema:
             type: string
-        - name: max
-          required: false
-          in: query
-          schema: {}
         - name: first
           required: false
           in: query
-          schema: {}
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Paginated list of session risk profiles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -16255,17 +16474,29 @@ paths:
           in: query
           schema:
             type: string
-        - name: max
-          required: false
-          in: query
-          schema: {}
         - name: first
           required: false
           in: query
-          schema: {}
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 200.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
       responses:
         '200':
           description: Paginated list of session risk profiles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -16397,15 +16628,38 @@ paths:
     get:
       operationId: UpgradeController_getUpgradeHistory
       parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 10
         - name: limit
           required: false
           in: query
-          description: Maximum number of entries to return (1-100, default 10)
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
           schema:
-            type: number
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         '200':
           description: Array of upgrade audit entries
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -16417,15 +16671,38 @@ paths:
     get:
       operationId: UpgradeController_getUpgradeAudit
       parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 100.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 20
         - name: limit
           required: false
           in: query
-          description: Maximum number of entries to return
+          description: 'Deprecated alias, removed in 1.0: use `max`.'
+          deprecated: true
           schema:
-            type: number
+            type: integer
+            minimum: 1
+            maximum: 100
       responses:
         '200':
           description: Audit entries response with total count
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -20947,7 +21224,7 @@ components:
       properties:
         version:
           type: string
-          example: 0.31.0
+          example: 0.32.0
         generatedAt:
           type: string
           example: '2026-11-02T08:00:00.000Z'

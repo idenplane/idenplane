@@ -286,14 +286,16 @@ export class RollbackService {
    * Get the upgrade history for audit purposes.
    *
    * @param limit Maximum number of entries to return (default: 10)
+   * @param skip How many of the newest entries to skip (default: 0)
    * @returns Array of upgrade audit entries
    */
-  async getUpgradeHistory(limit = 10): Promise<UpgradeAuditEntry[]> {
+  async getUpgradeHistory(limit = 10, skip = 0): Promise<UpgradeAuditEntry[]> {
     try {
       const entries = await this.prisma.upgradeAuditLog.findMany({
         orderBy: {
           startedAt: 'desc',
         },
+        skip,
         take: limit,
       });
 

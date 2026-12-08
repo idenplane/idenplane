@@ -607,8 +607,7 @@ describe('NhiController', () => {
         'true',
         '2026-01-01',
         '2026-01-31',
-        '0',
-        '50',
+        { first: 0, max: 50 },
       );
 
       expect(result).toEqual(logs);
@@ -636,8 +635,8 @@ describe('NhiController', () => {
         success: undefined,
         dateFrom: undefined,
         dateTo: undefined,
-        first: undefined,
-        max: undefined,
+        first: 0,
+        max: 100,
       });
     });
   });

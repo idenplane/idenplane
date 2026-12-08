@@ -49,6 +49,7 @@ describe('TokensService', () => {
     parseAndValidate: jest.Mock;
     getClaimsForScopes: jest.Mock;
     getScopeMappers: jest.Mock;
+    groupsForClaim: jest.Mock;
   };
   let certificateResolvers: { bindingActive: jest.Mock };
   let backchannelLogoutService: {
@@ -94,6 +95,7 @@ describe('TokensService', () => {
       parseAndValidate: jest.fn(),
       getClaimsForScopes: jest.fn(),
       getScopeMappers: jest.fn().mockResolvedValue([]),
+      groupsForClaim: jest.fn().mockResolvedValue([]),
     };
     const blacklistService = {
       isBlacklisted: jest.fn().mockReturnValue(false),
@@ -178,6 +180,98 @@ describe('TokensService', () => {
       expect(result.preferred_username).toBe('testuser');
       expect(result.email).toBe('test@example.com');
       expect(result.realm_access).toEqual({ roles: ['admin'] });
+    });
+
+    describe('the groups claim of a group membership mapper', () => {
+      const groupMapper = (config: Record<string, unknown> = {}) => ({
+        id: 'mapper-groups',
+        clientScopeId: 'scope-groups',
+        name: 'groups',
+        protocol: 'openid-connect',
+        mapperType: 'oidc-group-membership-mapper',
+        config: { 'claim.name': 'groups', 'full.path': 'true', ...config },
+      });
+
+      beforeEach(() => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        prisma.user.findUnique.mockResolvedValue({
+          id: 'user-1',
+          username: 'testuser',
+          enabled: true,
+        });
+        jwkService.verifyJwt.mockResolvedValue({
+          sub: 'user-1',
+          azp: 'my-app',
+          exp: Math.floor(Date.now() / 1000) + 300,
+          scope: 'openid groups',
+        });
+        scopesService.groupsForClaim.mockResolvedValue([
+          { name: 'backend', path: '/engineering/backend' },
+        ]);
+      });
+
+      it("adds the user's current groups for a mapper of the token's scopes", async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          groupMapper(),
+          {
+            ...groupMapper({ 'claim.name': 'hardcoded' }),
+            mapperType: 'oidc-hardcoded-claim-mapper',
+            config: { 'claim.name': 'tenant', 'claim.value': 'acme' },
+          },
+        ]);
+        const result = await service.introspect(mockRealm, 'valid-jwt-token');
+        expect(result).toMatchObject({
+          active: true,
+          sub: 'user-1',
+          groups: ['/engineering/backend'],
+        });
+        // Only the group membership mapper adds a claim to introspection.
+        expect(result).not.toHaveProperty('tenant');
+        expect(scopesService.getScopeMappers).toHaveBeenCalledWith(
+          ['openid', 'groups'],
+          'realm-1',
+        );
+        expect(scopesService.groupsForClaim).toHaveBeenCalledWith(
+          'realm-1',
+          'user-1',
+        );
+      });
+
+      it('adds nothing with introspection.token.claim off, and does not read the groups', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          groupMapper({ 'introspection.token.claim': 'false' }),
+        ]);
+        const result = await service.introspect(mockRealm, 'valid-jwt-token');
+        expect(result.active).toBe(true);
+        expect(result).not.toHaveProperty('groups');
+        expect(scopesService.groupsForClaim).not.toHaveBeenCalled();
+      });
+
+      it('never replaces a member of the response, whatever the claim name', async () => {
+        scopesService.getScopeMappers.mockResolvedValue([
+          groupMapper({ 'claim.name': 'active' }),
+          { ...groupMapper({ 'claim.name': 'username' }), name: 'g2' },
+          { ...groupMapper({ 'claim.name': 'sub' }), name: 'g3' },
+        ]);
+        const result = await service.introspect(mockRealm, 'valid-jwt-token');
+        expect(result.active).toBe(true);
+        expect(result.username).toBe('testuser');
+        expect(result.sub).toBe('user-1');
+      });
+
+      it('answers without the claim when the mappers cannot be loaded', async () => {
+        scopesService.getScopeMappers.mockRejectedValue(new Error('db down'));
+        const warn = jest
+          .spyOn(Logger.prototype, 'warn')
+          .mockImplementation(() => undefined);
+        try {
+          const result = await service.introspect(mockRealm, 'valid-jwt-token');
+          expect(result.active).toBe(true);
+          expect(result).not.toHaveProperty('groups');
+        } finally {
+          warn.mockRestore();
+        }
+      });
     });
 
     it('reports token_type and cnf.jkt for a DPoP-bound token (RFC 9449 §6.2)', async () => {

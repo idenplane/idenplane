@@ -24,6 +24,7 @@ import { useT } from '../../i18n';
 import { redirectUriProblems, splitLines } from '../../utils/redirectUris';
 import ClientAuthenticationPanel from './ClientAuthenticationPanel';
 import TokenExchangePanel from './TokenExchangePanel';
+import PasswordGrantNotice from './PasswordGrantNotice';
 import {
   SIGNING_ALGORITHMS,
   type PolicyEnforcementMode,
@@ -489,6 +490,7 @@ export default function ClientDetailPage() {
             onChange={(e) => setForm({ ...form, grantTypes: e.target.value })}
             className="w-full rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"
           />
+          <PasswordGrantNotice grantTypes={form.grantTypes} />
         </div>
 
         <div className="flex items-center gap-4">

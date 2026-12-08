@@ -19,13 +19,19 @@ export function registerUserCommands(program: Command): void {
     .command('list')
     .description('List users in a realm')
     .requiredOption('--realm <realm>', 'Realm name')
-    .option('--skip <skip>', 'Number of records to skip', '0')
-    .option('--limit <limit>', 'Max records to return', '50')
+    .option('--first <first>', 'Number of users to skip', '0')
+    .option('--max <max>', 'Max users to return (up to 1000)', '50')
+    .option('--skip <skip>', 'Deprecated: use --first')
+    .option('--limit <limit>', 'Deprecated: use --max')
     .option('--search <query>', 'Search by username or email')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
       const client = new HttpClient();
-      const query: Record<string, string> = { skip: opts.skip, limit: opts.limit };
+      // The admin API pages with first/max.
+      const query: Record<string, string> = {
+        first: opts.skip ?? opts.first,
+        max: opts.limit ?? opts.max,
+      };
       if (opts.search) query.search = opts.search;
       const result = await client.get<UserListResponse>(
         `/admin/realms/${opts.realm}/users`,

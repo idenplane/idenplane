@@ -11,6 +11,14 @@ export interface SilentRefreshDeps {
   redirectUri: string;
   silentRedirectUri?: string;
   getOidcConfig: () => Promise<{ authorization_endpoint: string; token_endpoint: string }>;
+  /** Sends a token endpoint request; adds a DPoP proof when DPoP is on. Default: fetch. */
+  tokenFetch?: (url: string, init: RequestInit) => Promise<Response>;
+  /**
+   * The `dpop_jkt` to bind the authorization code to (RFC 9449 §10), or
+   * null to leave it unbound. Same rule as `login()`: set only when DPoP is
+   * on and the key outlives the page.
+   */
+  codeBindingThumbprint?: () => Promise<string | null>;
 }
 
 /**
@@ -64,6 +72,8 @@ export async function performSilentRefresh(
     code_challenge_method: 'S256',
     prompt: 'none',
   });
+  const dpopJkt = (await deps.codeBindingThumbprint?.()) ?? null;
+  if (dpopJkt) params.set('dpop_jkt', dpopJkt);
 
   const authUrl = `${oidcConfig.authorization_endpoint}?${params.toString()}`;
 
@@ -122,7 +132,9 @@ export async function performSilentRefresh(
           code_verifier: storedVerifier,
         });
 
-        const response = await fetch(oidcConfig.token_endpoint, {
+        // With DPoP on, the code is exchanged with a proof, so the tokens
+        // are bound to the key like those from the main code exchange.
+        const response = await (deps.tokenFetch ?? fetch)(oidcConfig.token_endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: body.toString(),

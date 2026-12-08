@@ -45,6 +45,7 @@
   "mappers.editTitle": "تعديل المُعيِّن «{{name}}»",
   "mappers.name": "الاسم",
   "mappers.type": "نوع المُعيِّن",
+  "mappers.groupMembershipHint": "مجموعات المستخدم (العضوية المباشرة فقط) في قائمة: مسارات المجموعات مثل /parent/child عند ضبط {{fullPath}} على \"true\"، وأسماء المجموعات في غير ذلك. يحدد {{claimName}} اسم المطالبة (الافتراضي groups). وتُضاف أيضًا إلى استجابة فحص الرموز ما لم يُضبط {{introspection}} على \"false\".",
   "mappers.tokenClaims": "مطالبات الرموز",
   "mappers.tokenClaimsHint": "يضبط {{access}} و{{id}} و{{userinfo}} في تهيئة المُعيِّن.",
   "mappers.config": "التهيئة (JSON، دون مفاتيح مطالبات الرموز)",

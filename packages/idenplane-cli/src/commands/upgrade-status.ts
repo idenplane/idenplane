@@ -58,7 +58,7 @@ export function registerUpgradeStatusCommand(program: Command): void {
         const limitNum = Math.min(Math.max(parseInt(opts.limit ?? '20', 10), 1), 100);
         auditData = await client.get<UpgradeAuditResponse>(
           '/admin/upgrade/audit',
-          { limit: String(limitNum) },
+          { max: String(limitNum) },
         );
         console.log(chalk.green('OK'));
       } catch (fetchError) {

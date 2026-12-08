@@ -5,8 +5,6 @@ import {
   Param,
   Query,
   NotFoundException,
-  ParseIntPipe,
-  DefaultValuePipe,
 } from '@nestjs/common';
 import {
   ApiTags,
@@ -17,6 +15,15 @@ import {
 } from '@nestjs/swagger';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SessionRiskEvaluator } from './session-risk-evaluator.js';
+import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
+
+/** Risk lists: 50 by default, up to 200. */
+const RISK_LIST_PAGE: PaginationOptions = { defaultMax: 50, maxCap: 200 };
 
 @ApiTags('Session Risk')
 @ApiBearerAuth()
@@ -44,16 +51,16 @@ export class SessionRiskController {
     enum: ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL'],
   })
   @ApiQuery({ name: 'stepUpRequired', required: false })
-  @ApiQuery({ name: 'first', required: false })
-  @ApiQuery({ name: 'max', required: false })
+  @ApiPagination(RISK_LIST_PAGE)
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   async listSessionProfiles(
     @Param('realmName') realmName: string,
     @Query('userId') userId?: string,
     @Query('riskLevel') riskLevel?: string,
     @Query('stepUpRequired') stepUpRequired?: string,
-    @Query('first', new DefaultValuePipe(0), ParseIntPipe) first = 0,
-    @Query('max', new DefaultValuePipe(50), ParseIntPipe) max = 50,
+    @Pagination(RISK_LIST_PAGE) page: PageRequest = { first: 0, max: 50 },
   ) {
+    const { first, max } = page;
     const realm = await this.requireRealm(realmName);
 
     const where: Record<string, unknown> = { realmId: realm.id };
@@ -68,7 +75,7 @@ export class SessionRiskController {
         where,
         orderBy: { riskScore: 'desc' },
         skip: first,
-        take: Math.min(max, 200),
+        take: max,
       }),
       this.prisma.sessionRiskProfile.count({ where }),
     ]);

@@ -19,6 +19,7 @@ import {
   samlConfigFromForm,
   samlFormFromConfig,
 } from './samlForm';
+import { getErrorMessage } from '../../utils/getErrorMessage';
 
 export default function IdpDetailPage() {
   const { t, rich } = useT('identity-providers');
@@ -375,7 +376,7 @@ export default function IdpDetailPage() {
         )}
         {updateMutation.isError && (
           <div role="alert" className="rounded-md bg-danger-soft p-3 text-sm text-danger-fg">
-            {(updateMutation.error as Error)?.message || t('detail.updateFailed')}
+            {getErrorMessage(updateMutation.error, t('detail.updateFailed'))}
           </div>
         )}
 

@@ -207,25 +207,38 @@ describe('UpgradeController', () => {
       expect(result).toEqual(mockHistory);
     });
 
-    // The endpoint previously declared no @Query at all, so the ?limit the
-    // admin console sends (20 on the status page, 100 for migration history)
-    // was silently dropped and every caller got the service default of 10.
-    it.each([
-      ['50', 50],
-      ['1', 1],
-      ['100', 100],
-      ['500', 100], // clamped up-bound
-      ['0', 1], // clamped low-bound
-      ['-7', 1],
-      ['abc', 10], // unparseable falls back to the default
-      [undefined, 10],
-    ])('passes limit=%s to the service as %s', async (input, expected) => {
+    // first/max (and the deprecated limit) are validated by @Pagination;
+    // the resolved page reaches the service as (max, first).
+    it('passes the resolved page to the service', async () => {
       mockRollbackService.getUpgradeHistory.mockResolvedValue([]);
 
-      await controller.getUpgradeHistory(input as string | undefined);
+      await controller.getUpgradeHistory({ first: 20, max: 50 });
 
       expect(mockRollbackService.getUpgradeHistory).toHaveBeenCalledWith(
-        expected,
+        50,
+        20,
+      );
+    });
+
+    it('defaults to the newest 10 entries', async () => {
+      mockRollbackService.getUpgradeHistory.mockResolvedValue([]);
+
+      await controller.getUpgradeHistory();
+
+      expect(mockRollbackService.getUpgradeHistory).toHaveBeenCalledWith(10, 0);
+    });
+  });
+
+  describe('getUpgradeAudit', () => {
+    it('pages the audit entries and keeps the response shape', async () => {
+      mockRollbackService.getUpgradeHistory.mockResolvedValue([]);
+
+      await expect(
+        controller.getUpgradeAudit({ first: 0, max: 100 }),
+      ).resolves.toEqual({ entries: [], total: 0 });
+      expect(mockRollbackService.getUpgradeHistory).toHaveBeenCalledWith(
+        100,
+        0,
       );
     });
   });

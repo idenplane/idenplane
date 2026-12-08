@@ -158,15 +158,15 @@ describe('ContinuousVerificationController', () => {
       });
     });
 
-    it('applies every filter, maps riskLevel to riskLevelAfter and caps the page at 200', async () => {
+    it('applies every filter, maps riskLevel to riskLevelAfter and pages with first/max', async () => {
+      // max over 200 never gets here: @Pagination refuses it with a 400.
       const result = await controller.listRiskEvents(
         'acme',
         'user-1',
         's-1',
         'NOTIFY',
         'HIGH',
-        20,
-        1000,
+        { first: 20, max: 150 },
       );
 
       const where = {
@@ -180,11 +180,10 @@ describe('ContinuousVerificationController', () => {
         where,
         orderBy: { evaluatedAt: 'desc' },
         skip: 20,
-        take: 200,
+        take: 150,
       });
       expect(prisma.continuousRiskEvent.count).toHaveBeenCalledWith({ where });
-      // the requested max is echoed back unchanged
-      expect(result.max).toBe(1000);
+      expect(result.max).toBe(150);
       expect(result.first).toBe(20);
     });
   });
@@ -323,8 +322,7 @@ describe('ContinuousVerificationController', () => {
         'user-1',
         'CRITICAL',
         undefined,
-        5,
-        300,
+        { first: 5, max: 200 },
       );
 
       const where = {
@@ -339,7 +337,7 @@ describe('ContinuousVerificationController', () => {
         take: 200,
       });
       expect(prisma.sessionRiskProfile.count).toHaveBeenCalledWith({ where });
-      expect(result).toEqual({ items: [], total: 1, first: 5, max: 300 });
+      expect(result).toEqual({ items: [], total: 1, first: 5, max: 200 });
     });
 
     it.each([

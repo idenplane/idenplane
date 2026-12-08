@@ -46,16 +46,18 @@ export function registerUserTools(gate: ToolGate, client: IdenplaneClient): void
           .number()
           .int()
           .positive()
+          .max(1000)
           .optional()
           .default(50)
-          .describe('Max users to return (default: 50)'),
+          .describe('Max users to return (default: 50, up to 1000)'),
         skip: z.number().int().nonnegative().optional().default(0).describe('Records to skip for pagination (default: 0)'),
       },
     },
     async ({ realmName, search, limit, skip }) => {
+      // The admin API pages with first/max.
       const query: Record<string, string | undefined> = {
-        limit: String(limit ?? 50),
-        skip: String(skip ?? 0),
+        max: String(limit ?? 50),
+        first: String(skip ?? 0),
         search,
       };
       const result = await client.get<UserListResponse>(
