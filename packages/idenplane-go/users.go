@@ -30,16 +30,15 @@ type UpdateUserRequest struct {
 
 // ListUsersParams holds optional filters and pagination for User.List.
 //
-// Page is 1-based and Limit defaults to 20 to match the backend
-// (ListUsersQueryDto in users.controller.ts). The backend computes
-// skip = (page - 1) * limit internally.
+// Page is 1-based and Limit (the page size) defaults to 20, the server's
+// default. List sends them as the admin API's first/max:
+// first = (Page - 1) * Limit, max = Limit.
 type ListUsersParams struct {
 	Username  string
 	Email     string
 	FirstName string
 	LastName  string
 	Search    string
-	Enabled   *bool
 	Page      int
 	Limit     int
 }
@@ -206,17 +205,15 @@ func (us *UserService) List(ctx context.Context, params ListUsersParams) ([]*Use
 	if params.Search != "" {
 		q.Set("search", params.Search)
 	}
-	if params.Enabled != nil {
-		q.Set("enabled", strconv.FormatBool(*params.Enabled))
-	}
-	// Default to backend's ListUsersQueryDto defaults: page=1, limit=20.
+	// The admin API pages with first/max; Page/Limit default to the
+	// server's first page of 20.
 	page := max(params.Page, 1)
 	limit := params.Limit
 	if limit < 1 {
 		limit = 20
 	}
-	q.Set("page", strconv.Itoa(page))
-	q.Set("limit", strconv.Itoa(limit))
+	q.Set("first", strconv.Itoa((page-1)*limit))
+	q.Set("max", strconv.Itoa(limit))
 	u.RawQuery = q.Encode()
 
 	resp, err := us.doRequest(ctx, http.MethodGet, u.String(), nil)

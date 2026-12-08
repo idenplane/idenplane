@@ -216,7 +216,7 @@ describe('DAST regressions (e2e)', () => {
     it('pending registrations with a fractional page size', async () => {
       const res = await admin(
         http().get(
-          `/realms/${REALM}/registration/pending?skip=http%3A%2F%2Fwww.example.com%2F&take=1.2`,
+          `/realms/${REALM}/registration/pending?first=http%3A%2F%2Fwww.example.com%2F&max=1.2`,
         ),
       );
       expectClientError(res, 'registration pending');
