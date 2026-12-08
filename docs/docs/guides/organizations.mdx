@@ -76,7 +76,6 @@ With `requireMfa` on, every member of the organization must sign in with a secon
 - a member with a second factor is asked for it at every sign-in;
 - a member without one is sent to set up an authenticator app before the sign-in completes, and no session is created until then;
 - an existing single-factor session of a member (made before they joined, or before the organization turned `requireMfa` on) no longer signs them in;
-- the password grant is refused for a member without a second factor, and asks for the code (`mfa_required`) for one with it;
 - a member cannot turn off their last second factor in the account console.
 
 The policy applies to **every sign-in of a member in the realm**, whichever application or organization the sign-in is for. An SSO session serves every client of the realm, so a rule applied only to sign-ins that ask for the organization would let a single-factor session made for another application be reused for it.

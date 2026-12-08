@@ -19,6 +19,7 @@ import {
   type ClientAuthSettings,
 } from './client-auth-settings.js';
 import { signingAlgorithmProblem } from '../realms/signing-algorithm-settings.js';
+import { withoutRemovedGrantTypes } from './grant-types.js';
 
 const CLIENT_SELECT = {
   id: true,
@@ -61,6 +62,15 @@ const CLIENT_SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const;
+
+/**
+ * A client as the admin API returns it. A grant type 1.0 removed (the
+ * password grant) that a client stored before 1.0 still lists is left out:
+ * it grants nothing, and the next save drops it from the row.
+ */
+function presented<T extends { grantTypes: string[] }>(client: T): T {
+  return { ...client, grantTypes: withoutRemovedGrantTypes(client.grantTypes) };
+}
 
 /**
  * The settings of an NHI-backed client that only the NHI binding may set: it
@@ -395,11 +405,12 @@ export class ClientsService {
   }
 
   async findAll(realm: Realm) {
-    return this.prisma.client.findMany({
+    const clients = await this.prisma.client.findMany({
       where: { realmId: realm.id },
       select: CLIENT_SELECT,
       orderBy: { createdAt: 'asc' },
     });
+    return clients.map(presented);
   }
 
   async findByClientId(realm: Realm, clientId: string) {
@@ -407,9 +418,11 @@ export class ClientsService {
     const cached =
       await this.cache.getCachedClientConfig<typeof CLIENT_SELECT>(cacheKey);
     if (cached)
-      return cached as unknown as Prisma.ClientGetPayload<{
-        select: typeof CLIENT_SELECT;
-      }>;
+      return presented(
+        cached as unknown as Prisma.ClientGetPayload<{
+          select: typeof CLIENT_SELECT;
+        }>,
+      );
 
     let client = await this.prisma.client.findUnique({
       where: {
@@ -442,7 +455,7 @@ export class ClientsService {
 
     await this.cache.cacheClientConfig(cacheKey, client);
 
-    return client;
+    return presented(client);
   }
 
   async update(realm: Realm, clientIdOrUuid: string, dto: UpdateClientDto) {
@@ -519,7 +532,9 @@ export class ClientsService {
         allowInsecureWildcardRedirectUris:
           dto.allowInsecureWildcardRedirectUris ?? undefined,
         webOrigins: dto.webOrigins,
-        grantTypes: dto.grantTypes,
+        // Unchanged, still written: a grant type 1.0 removed is dropped from
+        // the row on the next save (`existing` no longer lists it).
+        grantTypes: dto.grantTypes ?? existing.grantTypes,
         requireConsent: dto.requireConsent,
         backchannelLogoutUri: dto.backchannelLogoutUri,
         backchannelLogoutSessionRequired: dto.backchannelLogoutSessionRequired,
@@ -550,7 +565,7 @@ export class ClientsService {
     await this.cache.invalidateCorsOrigins();
     this.corsOriginService.invalidateLocalCache();
 
-    return updated;
+    return presented(updated);
   }
 
   /**

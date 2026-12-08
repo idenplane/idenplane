@@ -11,6 +11,7 @@ import {
   type JSONWebKeySet,
 } from 'jose';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * Token exchange (RFC 8693), internal to a realm: a confidential client
@@ -36,22 +37,12 @@ describe('Token exchange (e2e)', () => {
   const admin = (method: 'post' | 'put', path: string) =>
     http()[method](path).set('x-admin-api-key', TEST_ADMIN_API_KEY);
 
-  /** A user's access token issued to test-client (password grant). */
+  /** A user's access token issued to test-client (authorization code grant). */
   const userToken = async (realm = REALM, scope = 'openid profile email') =>
-    (
-      await http()
-        .post(tokenUrl(realm))
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope,
-        })
-        .expect(200)
-    ).body as { access_token: string; scope: string };
+    (await userTokens(app, { realm, scope })) as unknown as {
+      access_token: string;
+      scope: string;
+    };
 
   const exchange = (
     fields: Record<string, string>,
@@ -98,7 +89,6 @@ describe('Token exchange (e2e)', () => {
         grantTypes: [
           'authorization_code',
           'client_credentials',
-          'password',
           'refresh_token',
           GRANT,
         ],

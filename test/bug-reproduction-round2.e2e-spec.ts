@@ -7,6 +7,8 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
+import { forgetCachedRealm } from './helpers/realm-cache';
 import { WebAuthnService } from '../src/webauthn/webauthn.service.js';
 
 describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
@@ -44,17 +46,9 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
       const otherRealm = await ctx.seedTestRealm('e2e-round2-other-realm');
 
       // A session that belongs to the OTHER realm...
-      const tokens = await request(app.getHttpServer())
-        .post(`/realms/${otherRealm.name}/protocol/openid-connect/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = {
+        body: await userTokens(app, { realm: otherRealm.name }),
+      };
 
       const sessionId = tokens.body.session_state;
 
@@ -74,17 +68,7 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
     });
 
     it('should validate session belongs to realm before revocation', async () => {
-      const tokens = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = { body: await userTokens(app, { realm: REALM_NAME }) };
 
       const sessionId = tokens.body.session_state;
 
@@ -257,17 +241,7 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
 
   describe('BUG #6: Username leaked for disabled users in introspection', () => {
     it('should NOT return username for inactive tokens — BUG: returns username for disabled users', async () => {
-      const tokens = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = { body: await userTokens(app, { realm: REALM_NAME }) };
 
       await ctx.prisma.user.update({
         where: { id: seeded.user.id },
@@ -319,29 +293,11 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
     it('should filter OAuth sessions by realm — BUG: returns sessions from all realms', async () => {
       const otherRealm = await ctx.seedTestRealm('e2e-sessions-other-realm');
 
-      const tokens1 = await request(app.getHttpServer())
-        .post(`/realms/${REALM_NAME}/protocol/openid-connect/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens1 = { body: await userTokens(app, { realm: REALM_NAME }) };
 
-      const tokens2 = await request(app.getHttpServer())
-        .post(`/realms/${otherRealm.name}/protocol/openid-connect/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens2 = {
+        body: await userTokens(app, { realm: otherRealm.name }),
+      };
 
       const res = await withKey(
         request(app.getHttpServer()).get(
@@ -480,17 +436,9 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
     it('should explicitly verify user belongs to realm before revoking sessions', async () => {
       const otherRealm = await ctx.seedTestRealm('e2e-revoke-other');
 
-      const tokens = await request(app.getHttpServer())
-        .post(`/realms/${otherRealm.name}/protocol/openid-connect/token`)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+      const tokens = {
+        body: await userTokens(app, { realm: otherRealm.name }),
+      };
 
       const res = await withKey(
         request(app.getHttpServer()).delete(
@@ -635,51 +583,136 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
 
   // ═══════════════════════════════════════════════════════════════
   // BUG #16 (MEDIUM): MFA OTP grant allows legacy clients without proper validation
-  // GitHub Issue: #624
+  // GitHub Issue: #624. Since 1.0 there is no password grant, and no mfa_otp
+  // continuation to check: both are unsupported grant types for every client.
   // ═══════════════════════════════════════════════════════════════
 
-  describe('BUG #16: MFA OTP grant allows legacy clients without grant type check', () => {
-    it('should verify client has mfa-otp grant type — BUG: accepts undefined for legacy clients', async () => {
-      await ctx.prisma.client.update({
+  describe('the password grant, removed in 1.0', () => {
+    const setTestClientGrants = (grantTypes: string[]) =>
+      ctx.prisma.client.update({
         where: {
           realmId_clientId: {
             realmId: seeded.realm.id,
             clientId: 'test-client',
           },
         },
-        data: { grantTypes: ['password'] }, // Only password grant
+        data: { grantTypes },
       });
 
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'urn:ietf:params:oauth:grant-type:mfa-otp',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          otp: '123456',
+    beforeAll(async () => {
+      // A client stored before 1.0 that still lists the grant, in a realm
+      // that counts failures and records events.
+      await setTestClientGrants([
+        'authorization_code',
+        'client_credentials',
+        'password',
+        'urn:ietf:params:oauth:grant-type:mfa-otp',
+        'refresh_token',
+      ]);
+      const realm = await ctx.prisma.realm.update({
+        where: { id: seeded.realm.id },
+        data: { bruteForceEnabled: true, eventsEnabled: true },
+      });
+      await forgetCachedRealm(realm);
+      await ctx.prisma.loginFailure.deleteMany({
+        where: { realmId: seeded.realm.id },
+      });
+      await ctx.prisma.loginEvent.deleteMany({
+        where: { realmId: seeded.realm.id },
+      });
+    });
+
+    afterAll(async () => {
+      await setTestClientGrants([
+        'authorization_code',
+        'client_credentials',
+        'refresh_token',
+      ]);
+      const realm = await ctx.prisma.realm.update({
+        where: { id: seeded.realm.id },
+        data: { bruteForceEnabled: false, eventsEnabled: false },
+      });
+      await forgetCachedRealm(realm);
+    });
+
+    it.each([
+      ['the right password', 'TestPassword123!'],
+      ['a wrong password', 'WrongPassword999!'],
+    ])(
+      'answers unsupported_grant_type for %s, touching no user, with no deprecation headers',
+      async (_label, password) => {
+        const res = await request(app.getHttpServer())
+          .post(TOKEN_URL)
+          .type('form')
+          .send({
+            grant_type: 'password',
+            client_id: 'test-client',
+            client_secret: 'test-client-secret',
+            username: 'testuser',
+            password,
+          });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('unsupported_grant_type');
+        expect(res.body).not.toHaveProperty('access_token');
+        expect(res.headers['deprecation']).toBeUndefined();
+        expect(res.headers['link']).toBeUndefined();
+
+        expect(
+          await ctx.prisma.loginFailure.count({
+            where: { realmId: seeded.realm.id },
+          }),
+        ).toBe(0);
+        expect(
+          await ctx.prisma.loginEvent.count({
+            where: { realmId: seeded.realm.id },
+          }),
+        ).toBe(0);
+        const user = await ctx.prisma.user.findUniqueOrThrow({
+          where: { id: seeded.user.id },
         });
+        expect(user.lockedUntil).toBeNull();
+      },
+    );
 
-      // EXPECTED: 400 (client doesn't have mfa-otp grant type)
-      // ACTUAL: May proceed - BUG: lines 178-184 accept undefined for legacy
-      expect([400, 401]).toContain(res.status);
+    it.each(['mfa_otp', 'urn:ietf:params:oauth:grant-type:mfa-otp'])(
+      'answers unsupported_grant_type for the %s continuation',
+      async (grantType) => {
+        const res = await request(app.getHttpServer())
+          .post(TOKEN_URL)
+          .type('form')
+          .send({
+            grant_type: grantType,
+            client_id: 'test-client',
+            client_secret: 'test-client-secret',
+            mfa_token: 'unknown',
+            otp: '123456',
+          });
+        expect(res.status).toBe(400);
+        expect(res.body.error).toBe('unsupported_grant_type');
+      },
+    );
 
-      await ctx.prisma.client.update({
-        where: {
-          realmId_clientId: {
-            realmId: seeded.realm.id,
-            clientId: 'test-client',
-          },
-        },
-        data: {
-          grantTypes: [
-            'authorization_code',
-            'client_credentials',
-            'password',
-            'refresh_token',
-          ],
-        },
-      });
+    it('is not in discovery grant_types_supported', async () => {
+      const res = await request(app.getHttpServer())
+        .get(`/realms/${REALM_NAME}/.well-known/openid-configuration`)
+        .expect(200);
+      const grants = res.body.grant_types_supported as string[];
+      expect(grants).toContain('authorization_code');
+      expect(grants).not.toContain('password');
+      expect(grants).not.toContain('urn:ietf:params:oauth:grant-type:mfa-otp');
+    });
+
+    it('is left out of the client the admin API returns', async () => {
+      const res = await withKey(
+        request(app.getHttpServer()).get(
+          `/admin/realms/${REALM_NAME}/clients/test-client`,
+        ),
+      ).expect(200);
+      expect(res.body.grantTypes).toEqual([
+        'authorization_code',
+        'client_credentials',
+        'refresh_token',
+      ]);
     });
   });
 
@@ -703,17 +736,12 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
         },
       });
 
-      const tokens = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
+      const tokens = {
+        body: await userTokens(app, {
+          realm: REALM_NAME,
           username: introUser.username,
-          password: 'TestPassword123!',
-        })
-        .expect(200);
+        }),
+      };
 
       const res = await request(app.getHttpServer())
         .post(`/realms/${REALM_NAME}/protocol/openid-connect/token/introspect`)

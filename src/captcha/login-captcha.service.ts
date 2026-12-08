@@ -82,9 +82,6 @@ export function captchaTokenFrom(
  * - It fails closed, like registration: when the provider cannot be reached
  *   or the realm's provider settings are incomplete, a sign-in that needs a
  *   CAPTCHA is refused with a "temporarily unavailable" message.
- *
- * The password grant cannot show a CAPTCHA and is not affected: it stays
- * governed by the per-account and per-IP lockouts.
  */
 @Injectable()
 export class LoginCaptchaService {

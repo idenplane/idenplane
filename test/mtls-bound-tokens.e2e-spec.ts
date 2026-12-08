@@ -18,6 +18,7 @@ import {
   issue,
   type TestIdentity,
 } from '../src/client-auth/__mocks__/test-pki';
+import { authorizeAsUser, TEST_REDIRECT_URI } from './helpers/user-tokens';
 
 /**
  * RFC 8705 §3 certificate-bound access tokens, end to end: real TLS
@@ -36,7 +37,6 @@ const MTLS_ENV = [
 ] as const;
 
 const CERT_HEADER = 'x-client-cert';
-const PASSWORD = 'TestPassword123!';
 
 interface Reply {
   status: number;
@@ -196,29 +196,19 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     // presents (RFC 8705 §3: any authentication method).
     const secretClient = await createClient({
       clientId: 'bound-secret',
-      grantTypes: ['password', 'refresh_token'],
+      redirectUris: [TEST_REDIRECT_URI],
+      grantTypes: ['authorization_code', 'refresh_token'],
       tlsClientCertificateBoundAccessTokens: true,
     });
     boundSecret = secretClient.clientSecret;
     expect(boundSecret).toEqual(expect.any(String));
 
-    // A certificate-authenticated client of the password grant, for /mfa/sms.
-    await createClient({
-      clientId: 'mfa-device',
-      grantTypes: ['password'],
-      tokenEndpointAuthMethod: 'self_signed_tls_client_auth',
-    });
-    const mfaUpload = await http()
-      .post(`${realmPath()}/clients/mfa-device/tls-certificates`)
-      .set('x-admin-api-key', TEST_ADMIN_API_KEY)
-      .send({ certificatePem: alice.pem });
-    expect(mfaUpload.status).toBe(201);
-
     // A public client holding its certificate as its key (RFC 8705 §4).
     await createClient({
       clientId: 'bound-public',
       clientType: 'PUBLIC',
-      grantTypes: ['password', 'refresh_token'],
+      redirectUris: [TEST_REDIRECT_URI],
+      grantTypes: ['authorization_code', 'refresh_token'],
       tlsClientCertificateBoundAccessTokens: true,
     });
   });
@@ -241,10 +231,21 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
       identity,
     });
 
-  const passwordGrant = (clientId: string, identity?: TestIdentity) =>
-    tls('POST', oidc('token'), {
+  /**
+   * The seeded user signs in to the client on the hosted login page, and
+   * the code is redeemed over the certificate listener with `identity`.
+   */
+  const userTokens = async (clientId: string, identity?: TestIdentity) => {
+    const { location, codeVerifier } = await authorizeAsUser(ctx.app, {
+      realm: seeded.realm.name,
+      clientId,
+    });
+    return tls('POST', oidc('token'), {
       form: {
-        grant_type: 'password',
+        grant_type: 'authorization_code',
+        code: new URL(location).searchParams.get('code') as string,
+        redirect_uri: TEST_REDIRECT_URI,
+        code_verifier: codeVerifier,
         client_id: clientId,
         ...(clientId === 'bound-public'
           ? {}
@@ -254,11 +255,10 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
                   ? boundSecret
                   : 'test-client-secret',
             }),
-        username: seeded.user.username,
-        password: PASSWORD,
       },
       identity,
     });
+  };
 
   describe('over the certificate listener', () => {
     let accessToken: string;
@@ -329,7 +329,7 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     });
 
     it('binds the token of a secret-authenticated client too', async () => {
-      const res = await passwordGrant('bound-secret', alice);
+      const res = await userTokens('bound-secret', alice);
       expect(res.status).toBe(200);
       expect(claims(res.body.access_token).cnf).toEqual({
         'x5t#S256': x5tOf(alice),
@@ -337,13 +337,13 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     });
 
     it('refuses a bound client that presents no certificate: invalid_client', async () => {
-      const res = await passwordGrant('bound-secret');
+      const res = await userTokens('bound-secret');
       expect(res.status).toBe(401);
       expect(res.body.error).toBe('invalid_client');
     });
 
     it('rebinds a confidential client’s refreshed token to the certificate presented now', async () => {
-      const first = await passwordGrant('bound-secret', alice);
+      const first = await userTokens('bound-secret', alice);
       expect(first.status).toBe(200);
 
       const refreshed = await tls('POST', oidc('token'), {
@@ -367,7 +367,7 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     });
 
     it('refreshes a public client’s token only with the same certificate', async () => {
-      const first = await passwordGrant('bound-public', alice);
+      const first = await userTokens('bound-public', alice);
       expect(first.status).toBe(200);
       expect(claims(first.body.access_token).cnf).toEqual({
         'x5t#S256': x5tOf(alice),
@@ -401,7 +401,7 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     });
 
     it('leaves an unbound client unchanged, certificate or not', async () => {
-      const res = await passwordGrant(seeded.client.clientId, alice);
+      const res = await userTokens(seeded.client.clientId, alice);
       expect(res.status).toBe(200);
       expect(claims(res.body.access_token)).not.toHaveProperty('cnf');
 
@@ -467,35 +467,28 @@ describe('RFC 8705 certificate-bound access tokens (e2e)', () => {
     });
   });
 
-  describe('/mfa/sms for a tls_* client', () => {
-    const sms = (identity?: TestIdentity) =>
-      tls('POST', oidc('mfa/sms'), {
-        form: { client_id: 'mfa-device', mfa_token: 'unknown-mfa-token' },
-        identity,
-      });
+  describe('/mfa/sms and /mfa/email, removed with the password grant in 1.0', () => {
+    it.each(['mfa/sms', 'mfa/email'])(
+      'are not served on the certificate listener: %s',
+      async (step) => {
+        const res = await tls('POST', oidc(step), {
+          form: { client_id: 'bound-machine', mfa_token: 'unknown' },
+          identity: alice,
+        });
+        expect(res.status).toBe(404);
+      },
+    );
 
-    it('authenticates the client by its certificate on the certificate listener', async () => {
-      // Client authentication passes; the made-up mfa_token is what fails.
-      const res = await sms(alice);
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('invalid_grant');
-    });
-
-    it('is invalid_client without the certificate', async () => {
-      const res = await sms();
-      expect(res.status).toBe(401);
-      expect(res.body.error).toBe('invalid_client');
-    });
-
-    it('authenticates the client through a trusted proxy header too', async () => {
-      const res = await http()
-        .post(oidc('mfa/sms'))
-        .set(CERT_HEADER, headerPem(alice.pem))
-        .type('form')
-        .send({ client_id: 'mfa-device', mfa_token: 'unknown-mfa-token' });
-      expect(res.status).toBe(400);
-      expect(res.body.error).toBe('invalid_grant');
-    });
+    it.each(['mfa/sms', 'mfa/email'])(
+      'are not served on the main port: %s',
+      async (step) => {
+        const res = await http()
+          .post(oidc(step))
+          .type('form')
+          .send({ client_id: 'test-client', mfa_token: 'unknown' });
+        expect(res.status).toBe(404);
+      },
+    );
   });
 
   describe('admin API: null for a non-nullable boolean', () => {

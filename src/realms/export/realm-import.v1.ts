@@ -3,6 +3,7 @@ import { Prisma, type ClientType } from '@prisma/client';
 import { seedDefaultScopesIn } from '../../scopes/scope-seed.service.js';
 import { NEW_REALM_SECURITY_DEFAULTS as SECURE } from '../realm-security-defaults.js';
 import { wildcardRedirectUris } from '../../common/redirect-uri.utils.js';
+import { withoutRemovedGrantTypes } from '../../clients/grant-types.js';
 import { PAR_DEFAULT_LIFESPAN } from '../../oauth/par.service.js';
 import {
   type IdpProviderType,
@@ -126,6 +127,22 @@ const logger = new Logger('RealmImportV1');
 function section<T>(payload: Record<string, unknown>, key: string): T[] {
   const value = payload[key];
   return Array.isArray(value) ? (value as T[]) : [];
+}
+
+/**
+ * A version 1 client's grant types, without the password grant 1.0 removed
+ * (logged when dropped).
+ */
+function v1GrantTypes(c: ImportedV1Client, log: Logger): string[] {
+  const grantTypes = c.grantTypes ?? ['authorization_code'];
+  const kept = withoutRemovedGrantTypes(grantTypes);
+  if (kept.length !== grantTypes.length) {
+    log.warn(
+      `Imported client '${c.clientId}' lists the password grant, removed in 1.0: it has been dropped. ` +
+        'Sign its users in with the authorization code grant and PKCE.',
+    );
+  }
+  return kept;
 }
 
 export function v1Clients(
@@ -313,7 +330,7 @@ export async function importV1(
           }
           return true;
         }),
-        grantTypes: c.grantTypes ?? ['authorization_code'],
+        grantTypes: v1GrantTypes(c, logger),
         backchannelLogoutUri: c.backchannelLogoutUri ?? null,
         backchannelLogoutSessionRequired:
           c.backchannelLogoutSessionRequired ?? true,

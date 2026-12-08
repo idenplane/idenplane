@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
+import { authorizeAsUser, userTokens } from './helpers/user-tokens';
 
 /**
  * SCIM as Microsoft Entra ID and Okta drive it, request for request, as
@@ -57,15 +58,17 @@ describe('SCIM provisioning by Entra ID and Okta (e2e)', () => {
     Operations,
   });
 
-  const passwordGrant = (username: string, password: string) =>
-    http().post(TOKEN_URL).type('form').send({
-      grant_type: 'password',
-      client_id: CLIENT_ID,
-      client_secret: CLIENT_SECRET,
+  /** Signs the user in (authorization code grant, hosted login). */
+  const signIn = async (username: string, password: string) => ({
+    body: await userTokens(app, {
+      realm: REALM,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
       username,
       password,
       scope: 'openid',
-    });
+    }),
+  });
 
   const refresh = (refreshToken: string) =>
     http().post(TOKEN_URL).type('form').send({
@@ -421,7 +424,7 @@ describe('SCIM provisioning by Entra ID and Okta (e2e)', () => {
     expect(JSON.stringify(created.body)).not.toContain(firstPassword);
 
     // The password works for sign-in and is stored hashed.
-    const first = await passwordGrant(userName, firstPassword).expect(200);
+    const first = await signIn(userName, firstPassword);
     const stored = await ctx.prisma.user.findUniqueOrThrow({ where: { id } });
     expect(stored.passwordHash).toMatch(/^\$argon2id\$/);
     expect(stored.passwordChangedAt).not.toBeNull();
@@ -451,7 +454,7 @@ describe('SCIM provisioning by Entra ID and Okta (e2e)', () => {
     expect(JSON.stringify(weak.body)).not.toContain('short"');
 
     // Okta's password change: a path-less replace.
-    const signedIn = await passwordGrant(userName, firstPassword).expect(200);
+    const signedIn = await signIn(userName, firstPassword);
     const secondPassword = 'Apollo-1969-orbit';
     const changed = await scim(
       'patch',
@@ -464,10 +467,15 @@ describe('SCIM provisioning by Entra ID and Okta (e2e)', () => {
     const oldRefresh = await refresh(signedIn.body.refresh_token as string);
     expect(oldRefresh.status).toBe(400);
     expect(oldRefresh.body.error).toBe('invalid_grant');
-    const oldPassword = await passwordGrant(userName, firstPassword);
-    expect(oldPassword.status).toBe(400);
-    expect(oldPassword.body.error).toBe('invalid_grant');
-    await passwordGrant(userName, secondPassword).expect(200);
+    await expect(
+      authorizeAsUser(app, {
+        realm: REALM,
+        clientId: CLIENT_ID,
+        username: userName,
+        password: firstPassword,
+      }),
+    ).rejects.toThrow(/sign-in did not reach/);
+    await signIn(userName, secondPassword);
 
     // History: the previous password cannot come back.
     const reused = await scim(
@@ -545,7 +553,7 @@ describe('SCIM provisioning by Entra ID and Okta (e2e)', () => {
     ).toEqual([other]);
 
     // Deactivation, Okta's way; the user is signed out.
-    const current = await passwordGrant(userName, secondPassword).expect(200);
+    const current = await signIn(userName, secondPassword);
     await scim(
       'patch',
       `/Users/${id}`,

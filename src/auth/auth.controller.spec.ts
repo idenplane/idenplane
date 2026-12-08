@@ -1,11 +1,7 @@
 jest.mock('../crypto/jwk.service.js', () => ({ JwkService: jest.fn() }));
 
 import { HttpException, HttpStatus } from '@nestjs/common';
-import {
-  AuthController,
-  PASSWORD_GRANT_DEPRECATION,
-  PASSWORD_GRANT_DEPRECATION_LINK,
-} from './auth.controller.js';
+import { AuthController } from './auth.controller.js';
 import { OAuthTokenError } from './oauth-token-error.js';
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { loadMtlsConfig } from '../mtls/mtls-config.js';
@@ -117,9 +113,9 @@ describe('AuthController', () => {
 
     it('should call authService.handleTokenRequest with correct arguments', () => {
       const body = {
-        grant_type: 'password',
-        username: 'user',
-        password: 'pass',
+        grant_type: 'authorization_code',
+        code: 'the-code',
+        redirect_uri: 'https://app.example.com/callback',
       };
 
       controller.token(realm, body, req as any, res as any);
@@ -311,32 +307,32 @@ describe('AuthController', () => {
       });
     });
 
-    it('passes through an mfa_required HttpException body with its status', async () => {
+    it('passes through an HttpException body with an error field, and its status', async () => {
       mockAuthService.handleTokenRequest.mockRejectedValue(
         new HttpException(
           {
-            error: 'mfa_required',
-            error_description: 'MFA verification is required',
-            mfa_token: 'mfa-tok-123',
+            error: 'access_denied',
+            error_description: 'Denied',
+            extra: 'kept',
           },
-          HttpStatus.UNAUTHORIZED,
+          HttpStatus.FORBIDDEN,
         ),
       );
 
       await controller.token(
         realm,
-        { grant_type: 'password', username: 'u', password: 'p' },
+        { grant_type: 'client_credentials' },
         req as any,
         res as any,
       );
 
-      expect(res.status).toHaveBeenCalledWith(401);
+      expect(res.status).toHaveBeenCalledWith(403);
       expect(res.json).toHaveBeenCalledWith({
-        error: 'mfa_required',
-        error_description: 'MFA verification is required',
-        mfa_token: 'mfa-tok-123',
+        error: 'access_denied',
+        error_description: 'Denied',
+        extra: 'kept',
       });
-      // mfa_required is not invalid_client — no WWW-Authenticate header.
+      // Not invalid_client — no WWW-Authenticate header.
       expect(res.set).not.toHaveBeenCalledWith(
         'WWW-Authenticate',
         expect.anything(),
@@ -350,7 +346,7 @@ describe('AuthController', () => {
       await expect(
         controller.token(
           realm,
-          { grant_type: 'password' },
+          { grant_type: 'client_credentials' },
           req as any,
           res as any,
         ),
@@ -375,66 +371,36 @@ describe('AuthController', () => {
     });
   });
 
-  describe('token - password grant deprecation (RFC 9745)', () => {
+  describe('token - the password grant, removed in 1.0', () => {
     const headers = () =>
       Object.fromEntries(
         res.set.mock.calls.map(([name, value]) => [name, value]),
       ) as Record<string, string>;
 
-    it('sends Deprecation as a Structured Field Date for the 0.2.0 release date', async () => {
-      mockAuthService.handleTokenRequest.mockResolvedValue({
-        access_token: 'tok',
-      });
-
-      await controller.token(
-        realm,
-        { grant_type: 'password' },
-        req as any,
-        res as any,
-      );
-
-      const value = headers()['Deprecation'];
-      expect(value).toMatch(/^@\d+$/);
-      expect(value).toBe(PASSWORD_GRANT_DEPRECATION);
-      expect(new Date(Number(value.slice(1)) * 1000).toISOString()).toBe(
-        '2026-03-26T00:00:00.000Z',
-      );
-    });
-
-    it('links to the docs that explain the deprecation, and sends no Warning or Sunset', async () => {
-      mockAuthService.handleTokenRequest.mockResolvedValue({
-        access_token: 'tok',
-      });
-
-      await controller.token(
-        realm,
-        { grant_type: 'password' },
-        req as any,
-        res as any,
-      );
-
-      expect(headers()['Link']).toBe(
-        '<https://docs.idenplane.com/guides/authentication#password-grant-deprecated>; rel="deprecation"; type="text/html"',
-      );
-      expect(headers()).not.toHaveProperty('Warning');
-      expect(headers()).not.toHaveProperty('Sunset');
-    });
-
-    it('announces the deprecation on a refused password grant too', async () => {
+    it('answers 400 unsupported_grant_type, with no Deprecation or Link header', async () => {
       mockAuthService.handleTokenRequest.mockRejectedValue(
-        new OAuthTokenError('invalid_grant', 'Invalid user credentials'),
+        new OAuthTokenError(
+          'unsupported_grant_type',
+          'Unsupported grant_type: password',
+        ),
       );
 
       await controller.token(
         realm,
-        { grant_type: 'password' },
+        { grant_type: 'password', username: 'u', password: 'p' },
         req as any,
         res as any,
       );
 
       expect(res.status).toHaveBeenCalledWith(400);
-      expect(headers()['Deprecation']).toBe(PASSWORD_GRANT_DEPRECATION);
-      expect(headers()['Link']).toBe(PASSWORD_GRANT_DEPRECATION_LINK);
+      expect(res.json).toHaveBeenCalledWith({
+        error: 'unsupported_grant_type',
+        error_description: 'Unsupported grant_type: password',
+      });
+      expect(headers()).not.toHaveProperty('Deprecation');
+      expect(headers()).not.toHaveProperty('Link');
+      expect(headers()).not.toHaveProperty('Sunset');
+      expect(headers()).not.toHaveProperty('WWW-Authenticate');
     });
 
     it.each(['client_credentials', 'authorization_code', 'refresh_token'])(

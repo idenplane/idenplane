@@ -1,7 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
-import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * Continuous verification only re-evaluates sessions that have a
@@ -16,19 +16,7 @@ describe('Session risk profile at sign-in (e2e)', () => {
   const ON = 'e2e-risk-enroll-on';
   const OFF = 'e2e-risk-enroll-off';
 
-  const signIn = (realm: string) =>
-    request(app.getHttpServer())
-      .post(`/realms/${realm}/protocol/openid-connect/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      })
-      .expect(200);
+  const signIn = (realm: string) => userTokens(app, { realm, scope: 'openid' });
 
   /** The session the latest sign-in of testuser in `realm` created. */
   const latestSession = async (realm: string) =>

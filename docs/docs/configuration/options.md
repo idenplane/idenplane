@@ -213,7 +213,7 @@ All lifetimes are integers in seconds.
 | `redirectUris` | string[] | — | Allowed redirect URIs |
 | `postLogoutRedirectUris` | string[] | — | Allowed `post_logout_redirect_uri` values; falls back to `redirectUris` when empty |
 | `webOrigins` | string[] | — | Allowed CORS origins (`*` is refused) |
-| `grantTypes` | string[] | `["authorization_code"]` | Allowed grants: `authorization_code`, `refresh_token`, `client_credentials`, `password`, `urn:ietf:params:oauth:grant-type:device_code` |
+| `grantTypes` | string[] | `["authorization_code"]` | Allowed grants: `authorization_code`, `refresh_token`, `client_credentials`, `urn:ietf:params:oauth:grant-type:device_code` |
 | `tokenEndpointAuthMethod` | string | — | `client_secret_basic`, `client_secret_post`, `private_key_jwt`, `tls_client_auth`, `self_signed_tls_client_auth` or `none` |
 | `jwks` / `jwksUri` | object / string | — | `private_key_jwt`: the client's public keys, inline or at a URL (exactly one); see [private_key_jwt](../guides/private-key-jwt.mdx) |
 | `backchannelLogoutUri` | string | — | OIDC back-channel logout URL |
@@ -345,7 +345,7 @@ Brute-force protection locks an account for a while after repeated failed sign-i
 
 The account lockout does not stop password spraying: one client trying a common password against many usernames, a few guesses each. The per-IP lockout counts the failed sign-ins of each client IP across all usernames of the realm, unknown usernames included:
 
-1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page (password and passkey sign-in, custom authentication flows included), the password grant, device approval and (for `master`) the admin console.
+1. When `ipLockoutMaxFailures` failures from one IP fall within `ipLockoutWindow`, sign-in from that IP is refused for `ipLockoutDuration`, on the login page (password and passkey sign-in, custom authentication flows included), device approval and (for `master`) the admin console.
 2. A blocked attempt gets the same "Invalid credentials" answer as any failed sign-in, before the username or password is looked at, so the block reveals nothing about accounts. It is not counted, so it does not extend the block.
 3. No account is locked. The cost is that everyone signing in from the blocked IP, for example behind one office NAT, is refused until the block ends. Raise `ipLockoutMaxFailures` for realms with many users behind one address, or turn the lockout off.
 4. The client IP is the one used for the rate limits: `X-Forwarded-For` counts only from a trusted proxy (`TRUSTED_PROXIES`).

@@ -214,17 +214,6 @@ describe('Secure realm defaults (e2e)', () => {
     const LOCK_SECONDS = 2;
     const RIGHT = 'TestPassword123!';
     const WRONG = 'placeholder-wrong-password';
-    const TOKEN_URL = `/realms/${LOCK_REALM}/protocol/openid-connect/token`;
-
-    const passwordGrant = (password: string) =>
-      admin().post(TOKEN_URL).type('form').send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password,
-      });
-
     /** The hosted login form, as a browser submits it. */
     const browserLogin = async (password: string) => {
       const browser = new Browser(app);
@@ -235,6 +224,24 @@ describe('Secure realm defaults (e2e)', () => {
         password,
         _csrf: csrfFrom(page.text),
       });
+    };
+
+    /** Whether a login answer started a session (set IDENPLANE_SESSION). */
+    const startedSession = (res: request.Response) =>
+      (res.headers['set-cookie'] as unknown as string[] | undefined)?.some(
+        (c) => c.startsWith('IDENPLANE_SESSION=') && !/=;/.test(c),
+      ) ?? false;
+
+    const refusedLogin = async (password: string) => {
+      const res = await browserLogin(password);
+      expect(res.status).toBe(302);
+      expect(startedSession(res)).toBe(false);
+    };
+
+    const acceptedLogin = async (password: string) => {
+      const res = await browserLogin(password);
+      expect(res.status).toBe(302);
+      expect(startedSession(res)).toBe(true);
     };
 
     const lockedUntil = async () =>
@@ -256,7 +263,7 @@ describe('Secure realm defaults (e2e)', () => {
 
     const lockOut = async () => {
       for (let i = 0; i < MAX_FAILURES; i++) {
-        await passwordGrant(WRONG).expect(400);
+        await refusedLogin(WRONG);
       }
       expect(await lockedUntil()).not.toBeNull();
     };
@@ -280,32 +287,15 @@ describe('Secure realm defaults (e2e)', () => {
 
     it(`locks the account after ${MAX_FAILURES} failures`, async () => {
       for (let i = 0; i < MAX_FAILURES - 1; i++) {
-        await passwordGrant(WRONG).expect(400);
+        await refusedLogin(WRONG);
       }
       expect(await lockedUntil()).toBeNull();
 
-      await passwordGrant(WRONG).expect(400);
+      await refusedLogin(WRONG);
       expect((await lockedUntil())!.getTime()).toBeGreaterThan(Date.now());
 
       // Locked: even the right password is refused.
-      const res = await passwordGrant(RIGHT).expect(400);
-      expect(res.body.error).toBe('invalid_grant');
-    });
-
-    it('gives the same answer to the right and the wrong password while locked (token endpoint)', async () => {
-      await lockOut();
-
-      const right = await passwordGrant(RIGHT);
-      const wrong = await passwordGrant(WRONG);
-
-      expect(right.status).toBe(wrong.status);
-      expect(right.body).toEqual(wrong.body);
-      // Attempts while locked neither count nor extend the lock.
-      expect(
-        await ctx.prisma.loginFailure.count({
-          where: { userId: seeded.user.id },
-        }),
-      ).toBe(MAX_FAILURES);
+      await refusedLogin(RIGHT);
     });
 
     it('gives the same answer to the right and the wrong password while locked (login page)', async () => {
@@ -321,21 +311,22 @@ describe('Secure realm defaults (e2e)', () => {
         new RegExp(`^/realms/${LOCK_REALM}/login\\?`),
       );
       // No session for the right password either.
+      expect(startedSession(right)).toBe(false);
+      // Attempts while locked neither count nor extend the lock.
       expect(
-        (right.headers['set-cookie'] as unknown as string[] | undefined)?.some(
-          (c) => c.startsWith('IDENPLANE_SESSION=') && !/=;/.test(c),
-        ) ?? false,
-      ).toBe(false);
+        await ctx.prisma.loginFailure.count({
+          where: { userId: seeded.user.id },
+        }),
+      ).toBe(MAX_FAILURES);
     });
 
     it('unlocks by itself once the lockout duration has passed', async () => {
       await lockOut();
-      await passwordGrant(RIGHT).expect(400);
+      await refusedLogin(RIGHT);
 
       await new Promise((r) => setTimeout(r, (LOCK_SECONDS + 1) * 1000));
 
-      const res = await passwordGrant(RIGHT).expect(200);
-      expect(res.body.access_token).toBeTruthy();
+      await acceptedLogin(RIGHT);
       // A successful sign-in clears the failures.
       expect(
         await ctx.prisma.loginFailure.count({
@@ -350,9 +341,9 @@ describe('Secure realm defaults (e2e)', () => {
 
       // The failures are still inside the reset window, so one more wrong
       // guess locks again instead of granting a fresh set of attempts.
-      await passwordGrant(WRONG).expect(400);
+      await refusedLogin(WRONG);
       expect((await lockedUntil())!.getTime()).toBeGreaterThan(Date.now());
-      await passwordGrant(RIGHT).expect(400);
+      await refusedLogin(RIGHT);
     });
 
     it('can be cleared with the admin API key by setting a new password (the documented break-glass path)', async () => {
@@ -368,7 +359,7 @@ describe('Secure realm defaults (e2e)', () => {
       ).expect(204);
 
       expect(await lockedUntil()).toBeNull();
-      await passwordGrant(NEW_PASSWORD).expect(200);
+      await acceptedLogin(NEW_PASSWORD);
 
       // Put the fixture password back for any later test.
       await withKey(

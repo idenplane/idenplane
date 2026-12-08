@@ -2,6 +2,7 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * A full provisioning cycle as Microsoft Entra ID runs it, over
@@ -72,20 +73,14 @@ describe('SCIM provisioning cycle (e2e)', () => {
   });
 
   const signIn = async (username: string) =>
-    (
-      await http()
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: CLIENT_ID,
-          client_secret: CLIENT_SECRET,
-          username,
-          password: USER_PASSWORD,
-          scope: 'openid',
-        })
-        .expect(200)
-    ).body as { access_token: string; refresh_token: string };
+    (await userTokens(app, {
+      realm: REALM,
+      clientId: CLIENT_ID,
+      clientSecret: CLIENT_SECRET,
+      username: username,
+      password: USER_PASSWORD,
+      scope: 'openid',
+    })) as { access_token: string; refresh_token: string };
 
   const refresh = (refreshToken: string) =>
     http().post(TOKEN_URL).type('form').send({

@@ -2,11 +2,16 @@ import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type TestContext } from './setup';
+import {
+  authorizeAsUser,
+  TEST_REDIRECT_URI,
+  userTokenResponse,
+} from './helpers/user-tokens';
 
 /**
- * The per-user session cap under concurrent sign-ins. Each password grant
- * creates a session and its refresh token; with the cap reached, a sign-in
- * evicts older sessions. A concurrent sign-in used to evict a session in the
+ * The per-user session cap under concurrent sign-ins. Each code redeemed at
+ * the token endpoint creates a session and its refresh token; with the cap
+ * reached, a sign-in evicts older sessions. A concurrent sign-in used to evict a session in the
  * moment between its creation and its refresh token's, which failed that
  * sign-in with a 500 (a foreign-key violation on the refresh token).
  */
@@ -16,16 +21,37 @@ describe('Session limit under concurrent sign-ins (e2e)', () => {
   const REALM = 'e2e-session-limit';
 
   const signIn = () =>
+    userTokenResponse(app, { realm: REALM, scope: 'openid' });
+
+  /** A code of the authorization code grant, to redeem later. */
+  const authorizationCode = async () => {
+    const { location, codeVerifier } = await authorizeAsUser(app, {
+      realm: REALM,
+      scope: 'openid',
+    });
+    return {
+      code: new URL(location).searchParams.get('code') as string,
+      codeVerifier,
+    };
+  };
+
+  const redeem = ({
+    code,
+    codeVerifier,
+  }: {
+    code: string;
+    codeVerifier: string;
+  }) =>
     request(app.getHttpServer())
       .post(`/realms/${REALM}/protocol/openid-connect/token`)
       .type('form')
       .send({
-        grant_type: 'password',
+        grant_type: 'authorization_code',
+        code,
+        code_verifier: codeVerifier,
+        redirect_uri: TEST_REDIRECT_URI,
         client_id: 'test-client',
         client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
       });
 
   const sessions = async () =>
@@ -49,7 +75,11 @@ describe('Session limit under concurrent sign-ins (e2e)', () => {
   });
 
   it('answers every one of many concurrent sign-ins with tokens', async () => {
-    const responses = await Promise.all(Array.from({ length: 20 }, signIn));
+    // The codes first, then all of them redeemed at once: the sessions are
+    // created (and evicted) at the token endpoint.
+    const codes = [];
+    for (let i = 0; i < 20; i++) codes.push(await authorizationCode());
+    const responses = await Promise.all(codes.map(redeem));
 
     const statuses = responses.map((r) => r.status);
     expect(statuses).toEqual(Array(20).fill(200));
@@ -59,7 +89,8 @@ describe('Session limit under concurrent sign-ins (e2e)', () => {
   }, 60_000);
 
   it('keeps only the newest session once sign-ins are sequential again', async () => {
-    const res = await signIn().expect(200);
+    const res = await signIn();
+    expect(res.status).toBe(200);
 
     expect(await sessions()).toBe(1);
     const { refresh_token } = res.body as { refresh_token: string };
@@ -76,10 +107,10 @@ describe('Session limit under concurrent sign-ins (e2e)', () => {
   });
 
   it('answers a refresh from an evicted session with invalid_grant, not a 500', async () => {
-    const first = (await signIn().expect(200)).body as {
+    const first = (await signIn()).body as {
       refresh_token: string;
     };
-    await signIn().expect(200); // evicts the first session (cap 1)
+    expect((await signIn()).status).toBe(200); // evicts the first session (cap 1)
 
     const res = await request(app.getHttpServer())
       .post(`/realms/${REALM}/protocol/openid-connect/token`)

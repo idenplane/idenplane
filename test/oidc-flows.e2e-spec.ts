@@ -7,6 +7,7 @@ import {
   type SeededRealm,
   type TestContext,
 } from './setup';
+import { userTokens } from './helpers/user-tokens';
 
 describe('OIDC Flows (e2e)', () => {
   let app: INestApplication<App>;
@@ -121,9 +122,7 @@ describe('OIDC Flows (e2e)', () => {
 
   describe('JWKS endpoint (/protocol/openid-connect/certs)', () => {
     it('should return a valid JWKS with at least one RSA key', async () => {
-      const res = await request(app.getHttpServer())
-        .get(JWKS_URL)
-        .expect(200);
+      const res = await request(app.getHttpServer()).get(JWKS_URL).expect(200);
 
       const body = res.body;
       expect(body).toHaveProperty('keys');
@@ -132,9 +131,7 @@ describe('OIDC Flows (e2e)', () => {
     });
 
     it('should return RSA keys with required JWK fields', async () => {
-      const res = await request(app.getHttpServer())
-        .get(JWKS_URL)
-        .expect(200);
+      const res = await request(app.getHttpServer()).get(JWKS_URL).expect(200);
 
       const key = res.body.keys[0];
       expect(key).toHaveProperty('kty', 'RSA');
@@ -146,9 +143,7 @@ describe('OIDC Flows (e2e)', () => {
     });
 
     it('should return a key with a kid matching the seeded signing key', async () => {
-      const res = await request(app.getHttpServer())
-        .get(JWKS_URL)
-        .expect(200);
+      const res = await request(app.getHttpServer()).get(JWKS_URL).expect(200);
 
       const kids = res.body.keys.map((k: { kid: string }) => k.kid);
       expect(kids).toContain(seeded.signingKey.kid);
@@ -168,18 +163,9 @@ describe('OIDC Flows (e2e)', () => {
     let idToken: string;
 
     beforeAll(async () => {
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
-          scope: 'openid',
-        })
-        .expect(200);
+      const res = {
+        body: await userTokens(app, { realm: REALM_NAME, scope: 'openid' }),
+      };
 
       accessToken = res.body.access_token;
       idToken = res.body.id_token;
@@ -263,18 +249,12 @@ describe('OIDC Flows (e2e)', () => {
     let accessToken: string;
 
     beforeAll(async () => {
-      const res = await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
+      const res = {
+        body: await userTokens(app, {
+          realm: REALM_NAME,
           scope: 'openid profile email',
-        })
-        .expect(200);
+        }),
+      };
 
       accessToken = res.body.access_token;
     });
@@ -300,9 +280,7 @@ describe('OIDC Flows (e2e)', () => {
     });
 
     it('should return 401 when no Authorization header is provided', async () => {
-      await request(app.getHttpServer())
-        .get(USERINFO_URL)
-        .expect(401);
+      await request(app.getHttpServer()).get(USERINFO_URL).expect(401);
     });
 
     it('should return 401 for a tampered / invalid access token', async () => {
@@ -320,7 +298,8 @@ describe('OIDC Flows (e2e)', () => {
       JSON.parse(
         Buffer.from(jwt.split('.')[1]!, 'base64url').toString('utf8'),
       ) as Record<string, unknown>;
-    const admin = (r: request.Test) => r.set('x-admin-api-key', TEST_ADMIN_API_KEY);
+    const admin = (r: request.Test) =>
+      r.set('x-admin-api-key', TEST_ADMIN_API_KEY);
     let tokens: { access_token: string; id_token: string };
 
     beforeAll(async () => {
@@ -339,7 +318,11 @@ describe('OIDC Flows (e2e)', () => {
             .send({
               name,
               mapperType: 'oidc-hardcoded-claim-mapper',
-              config: { 'claim.name': name, 'claim.value': `${name}-value`, ...config },
+              config: {
+                'claim.name': name,
+                'claim.value': `${name}-value`,
+                ...config,
+              },
             }),
         ).expect(201);
       // No switches: all three outputs, as in the Keycloak admin console.
@@ -353,18 +336,12 @@ describe('OIDC Flows (e2e)', () => {
       await addMapper('nonce', {});
       await addMapper('sub', {});
 
-      const res = await http()
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
+      const res = {
+        body: await userTokens(app, {
+          realm: REALM_NAME,
           scope: 'openid profile',
-        })
-        .expect(200);
+        }),
+      };
       tokens = res.body;
     });
 
@@ -404,7 +381,8 @@ describe('OIDC Flows (e2e)', () => {
       expect(id['everywhere']).toBe('everywhere-value');
       expect(id['id_and_userinfo']).toBe('id_and_userinfo-value');
       expect(id).not.toHaveProperty('access_only');
-      expect(id).not.toHaveProperty('nonce');
+      // The ID token's nonce is the authorization request's, never the mapper's.
+      expect(id['nonce']).not.toBe('nonce-value');
       expect(id['sub']).toBe(seeded.user.id);
     });
 

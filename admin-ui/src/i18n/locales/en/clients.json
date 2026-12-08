@@ -303,6 +303,5 @@
   "create.fields.grantTypesPlaceholder": "authorization_code, refresh_token, client_credentials",
   "redirectUris.fragment": "\"{{uri}}\" has a fragment (#); redirect URIs must not contain one.",
   "redirectUris.wildcardChar": "\"{{uri}}\" contains \"*\". Wildcards are not supported; enter the exact URI.",
-  "redirectUris.wildcard": "\"{{uri}}\" is a wildcard. Redirect URIs must match exactly since 0.11.0: enter each exact callback URL.",
-  "passwordGrant.removal": "The {{grant}} grant is deprecated and will be removed in Idenplane 1.0. Move this client to the authorization code grant with PKCE, the device code grant or client credentials."
+  "redirectUris.wildcard": "\"{{uri}}\" is a wildcard. Redirect URIs must match exactly since 0.11.0: enter each exact callback URL."
 }

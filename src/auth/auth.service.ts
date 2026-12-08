@@ -1,15 +1,8 @@
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
-import {
-  Injectable,
-  Logger,
-  Optional,
-  HttpException,
-  HttpStatus,
-} from '@nestjs/common';
+import { Injectable, Logger, Optional, HttpStatus } from '@nestjs/common';
 import { OAuthTokenError } from './oauth-token-error.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import {
   ClientAuthenticator,
   ClientAuthError,
@@ -39,13 +32,7 @@ import {
   resolveResources,
 } from '../authn-core/resource-indicators.js';
 import { BruteForceService } from '../brute-force/brute-force.service.js';
-import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
-import { MfaService, emailOtpBinding } from '../mfa/mfa.service.js';
-import {
-  EmailOtpError,
-  EmailOtpService,
-} from '../auth-flow/email-otp.service.js';
-import { SmsOtpService, SmsOtpError } from '../sms/sms-otp.service.js';
+import { MfaService } from '../mfa/mfa.service.js';
 import { EventsService } from '../events/events.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { LoginEventType } from '../events/event-types.js';
@@ -55,7 +42,6 @@ import {
 } from '../scopes/claims.resolver.js';
 import { loadUserGrants } from './user-grants.js';
 import { CustomAttributesService } from '../custom-attributes/custom-attributes.service.js';
-import { UserFederationService } from '../user-federation/user-federation.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import { ACR_PASSWORD, ACR_MFA, satisfiesAcr } from '../authn-core/acr.js';
 import type { PluginManagerService } from '../plugins/plugin-manager.service.js';
@@ -70,7 +56,6 @@ import {
 import { deleteSessionsReturning } from '../sessions/delete-sessions.js';
 import { BackchannelLogoutService } from '../tokens/backchannel-logout.service.js';
 import { UsageActivityRecorder } from '../usage/usage-activity.recorder.js';
-import { findUserByLoginName } from '../login/login-identifier.js';
 import { SessionRiskEnrollment } from '../continuous-verification/session-risk-enrollment.service.js';
 import { ServiceAccountsService } from '../service-accounts/service-accounts.service.js';
 import {
@@ -351,29 +336,16 @@ function assertGrantAllowed(
 ): void {
   // For the device_code grant (RFC 8628) accept both the full URN and the
   // shorthand alias so that clients stored with either value are permitted
-  // (issue #503).  All other grant types must match exactly — with one
-  // continuation exception below.
+  // (issue #503).  All other grant types must match exactly.
   const DEVICE_URN = 'urn:ietf:params:oauth:grant-type:device_code';
   const isDeviceGrant = grantType === DEVICE_URN || grantType === 'device_code';
   const clientAllowsDevice =
     client.grantTypes.includes(DEVICE_URN) ||
     client.grantTypes.includes('device_code');
 
-  // A `password`-grant client that hands back `mfa_required` must be able
-  // to complete the challenge it issued; implicitly permit the
-  // `mfa_otp` continuation so admins don't have to grant both side-by-side
-  // (finding #23).
-  const MFA_OTP_URN = 'urn:ietf:params:oauth:grant-type:mfa-otp';
-  const isMfaOtpGrant = grantType === MFA_OTP_URN || grantType === 'mfa_otp';
-  const clientAllowsMfaOtp =
-    client.grantTypes.includes(MFA_OTP_URN) ||
-    client.grantTypes.includes('password');
-
   const allowed = isDeviceGrant
     ? clientAllowsDevice
-    : isMfaOtpGrant
-      ? clientAllowsMfaOtp
-      : client.grantTypes.includes(grantType);
+    : client.grantTypes.includes(grantType);
   if (!allowed) {
     throw new OAuthTokenError(
       'unauthorized_client',
@@ -394,26 +366,21 @@ export class AuthService {
     private readonly jwkService: JwkService,
     private readonly scopesService: ScopesService,
     private readonly bruteForceService: BruteForceService,
-    private readonly passwordPolicyService: PasswordPolicyService,
     private readonly mfaService: MfaService,
     private readonly protocolMapperExecutor: ProtocolMapperExecutor,
     private readonly eventsService: EventsService,
     private readonly metricsService: MetricsService,
     private readonly customAttributesService: CustomAttributesService,
-    private readonly userFederationService: UserFederationService,
     private readonly clientAuthenticator: ClientAuthenticator,
-    private readonly passwords: PasswordVerificationService,
     private readonly usage: UsageActivityRecorder,
     private readonly serviceAccounts: ServiceAccountsService,
     @Optional() private readonly stepUpService?: StepUpService,
     @Optional() private readonly pluginManager?: PluginManagerService,
-    @Optional() private readonly smsOtp?: SmsOtpService,
     @Optional() private readonly backchannelLogout?: BackchannelLogoutService,
     @Optional() private readonly sessionRiskEnrollment?: SessionRiskEnrollment,
     @Optional() private readonly clientAccess?: ClientAccessPolicyService,
     @Optional() private readonly tokenExchange?: TokenExchangeService,
     @Optional() private readonly nhiTokens?: NhiTokenService,
-    @Optional() private readonly emailOtp?: EmailOtpService,
   ) {}
 
   /**
@@ -476,8 +443,6 @@ export class AuthService {
     }
 
     switch (grantType) {
-      case 'password':
-        return this.handlePasswordGrant(realm, body, ip, userAgent, ctx);
       case 'client_credentials':
         // The OAuth client of an NHI identity with OAUTH credentials (their
         // secrets authenticate it); null for every other client.
@@ -496,8 +461,6 @@ export class AuthService {
         return this.handleAuthorizationCodeGrant(realm, body, ip, userAgent, {
           ctx,
         });
-      case 'mfa_otp':
-        return this.handleMfaOtpGrant(realm, body, ip, userAgent, ctx);
       case 'urn:ietf:params:oauth:grant-type:device_code':
         return this.handleDeviceCodeGrant(realm, body, ip, userAgent, ctx);
       case API_KEY_GRANT_TYPE:
@@ -513,452 +476,6 @@ export class AuthService {
           HttpStatus.BAD_REQUEST,
         );
     }
-  }
-
-  private async handlePasswordGrant(
-    realm: Realm,
-    body: Record<string, string>,
-    ip?: string,
-    userAgent?: string,
-    ctx: TokenRequestContext = {},
-  ): Promise<TokenResponse> {
-    this.logger.warn(
-      `Password grant type used by client "${body['client_id']}" in realm "${realm.name}" — ` +
-        'this grant is deprecated by OAuth 2.1 and will be removed in a future release. ' +
-        'Migrate to the authorization_code grant with PKCE.',
-    );
-
-    const { client_id, username, password, scope } = body;
-
-    const { client, binding, dpop } = await this.validateClientForTokens(
-      realm,
-      body,
-      'password',
-      { ctx },
-    );
-    const resources = await this.checkTokenRequest(realm, client, body);
-
-    if (!username || !password) {
-      throw new OAuthTokenError(
-        'invalid_request',
-        'username and password are required',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Per-IP lockout: refused before the account is looked up, with the
-    // answer any failed sign-in gets.
-    if ((await this.bruteForceService.checkIpLocked(realm, ip)).locked) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid credentials',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    let user = await findUserByLoginName(this.prisma, realm.id, username);
-
-    // A locked account is refused before ANY credential check, local or
-    // LDAP. Checking the password first would let a locked account answer
-    // "locked" for the right password and "invalid" for a wrong one, which
-    // turns the lockout into a password oracle.
-    if (user && this.bruteForceService.checkLocked(realm, user).locked) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Account is temporarily locked. Please try again later.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Federated users have empty passwordHash — route to LDAP bind instead of
-    // rejecting outright. UserFederationService.authenticateViaFederation does
-    // the bind-as-service / find-DN / bind-as-user dance against the configured
-    // LDAP server, and find-or-imports the user. Realm-scoping is enforced
-    // inside that call.
-    if (user && user.enabled && !user.passwordHash && user.federationLink) {
-      const federationResult =
-        await this.userFederationService.authenticateViaFederation(
-          realm.id,
-          user.username,
-          password,
-        );
-      if (!federationResult.authenticated) {
-        // Counted like a local failure, so LDAP-backed users are covered by
-        // brute-force protection too.
-        await this.bruteForceService.recordFailure(realm, user.id, ip);
-        throw new OAuthTokenError(
-          'invalid_grant',
-          'Invalid credentials',
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-      // refresh the user row in case the federation flow updated attributes
-      user = await this.prisma.user.findUnique({
-        where: { id: federationResult.userId ?? user.id },
-      });
-    }
-
-    if (!user || !user.enabled || !user.passwordHash) {
-      // Last-resort federation attempt for the "user doesn't exist locally"
-      // case — `authenticateViaFederation` will import-on-first-login when
-      // the federation has `importEnabled=true`.
-      if (!user || (!user.passwordHash && !user.federationLink)) {
-        // The name may be a new one an LDAP user was renamed to: their
-        // account (found by the entry's UUID) is refused while locked,
-        // before the password is checked, and a wrong one counts.
-        const federationResult =
-          await this.userFederationService.authenticateViaFederation(
-            realm.id,
-            username,
-            password,
-            {
-              beforePasswordCheck: (linked) => {
-                if (this.bruteForceService.checkLocked(realm, linked).locked) {
-                  throw new OAuthTokenError(
-                    'invalid_grant',
-                    'Account is temporarily locked. Please try again later.',
-                    HttpStatus.BAD_REQUEST,
-                  );
-                }
-              },
-              onWrongPassword: (linked) =>
-                this.bruteForceService.recordFailure(realm, linked.id, ip),
-            },
-          );
-        if (federationResult.authenticated && federationResult.userId) {
-          user = await this.prisma.user.findUnique({
-            where: { id: federationResult.userId },
-          });
-        }
-      }
-      if (!user || !user.enabled) {
-        // As long as a wrong password, so timing doesn't reveal usernames.
-        await this.passwords.equalizeTiming(password);
-        await this.bruteForceService.recordIpFailure(realm, ip);
-        throw new OAuthTokenError(
-          'invalid_grant',
-          'Invalid credentials',
-          HttpStatus.BAD_REQUEST,
-        );
-      }
-    }
-
-    // Brute force check
-    const lockStatus = this.bruteForceService.checkLocked(realm, user);
-    if (lockStatus.locked) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Account is temporarily locked. Please try again later.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Skip local password check for federated users — already authenticated
-    // via LDAP above; no `passwordHash` to compare against.
-    const skipLocalPwdCheck = !user.passwordHash && !!user.federationLink;
-    // Argon2, bcrypt or a migrated PBKDF2 hash (the same check as the login
-    // page); a migrated one is moved to Argon2id on success.
-    let valid = skipLocalPwdCheck;
-    if (!valid) {
-      if (user.passwordHash) {
-        valid = await this.passwords.verifyUserPassword(user, password);
-      } else {
-        await this.passwords.equalizeTiming(password);
-      }
-    }
-    if (!valid) {
-      await this.bruteForceService.recordFailure(realm, user.id, ip);
-      void this.eventsService.recordLoginEvent({
-        realmId: realm.id,
-        type: LoginEventType.LOGIN_ERROR,
-        userId: user.id,
-        clientId: client_id,
-        ipAddress: ip,
-        error: 'Invalid credentials',
-      });
-      this.metricsService.authLoginTotal.inc({
-        realm: realm.name,
-        status: 'failure',
-      });
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid credentials',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Reset brute force failures on success
-    await this.bruteForceService.resetFailures(realm.id, user.id);
-
-    // Check password expiry
-    if (this.passwordPolicyService.isExpired(user, realm)) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Password has expired. Please change your password.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Check MFA
-    const mfaRequired = await this.mfaService.isMfaRequired(realm, user.id);
-    const mfaEnabled = await this.mfaService.isMfaEnabled(user.id);
-
-    if (mfaRequired && mfaEnabled) {
-      const mfaToken = await this.mfaService.createMfaChallenge(
-        user.id,
-        realm.id,
-        undefined,
-        client_id,
-      );
-      throw new HttpException(
-        {
-          error: 'mfa_required',
-          error_description:
-            'MFA verification is required to complete authentication',
-          mfa_token: mfaToken,
-          // Factors the user can answer with. For 'sms' ('email'), request
-          // a code via POST .../protocol/openid-connect/mfa/sms (mfa/email),
-          // then send it with mfa_method=sms (email) on the mfa_otp grant.
-          mfa_methods: await this.availableMfaMethods(realm, user.id),
-        },
-        HttpStatus.UNAUTHORIZED,
-      );
-    }
-
-    if (mfaRequired && !mfaEnabled) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'MFA setup required. Please set up two-factor authentication.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const session = this.newSession(realm, {
-      userId: user.id,
-      ipAddress: ip,
-      userAgent,
-      // Persist so a later refresh preserves the password-level context.
-      satisfiedAcr: ACR_PASSWORD,
-      amr: ['pwd'],
-    });
-
-    void this.eventsService.recordLoginEvent({
-      realmId: realm.id,
-      type: LoginEventType.LOGIN,
-      userId: user.id,
-      sessionId: session.id,
-      clientId: client_id,
-      ipAddress: ip,
-    });
-    this.metricsService.authLoginTotal.inc({
-      realm: realm.name,
-      status: 'success',
-    });
-    this.metricsService.authTokenIssuedTotal.inc({
-      realm: realm.name,
-      grant_type: 'password',
-    });
-
-    return this.issueTokens(
-      realm,
-      user,
-      client_id,
-      session,
-      scope,
-      undefined,
-      new Date(),
-      ACR_PASSWORD,
-      ['pwd'],
-      undefined,
-      false,
-      { binding, dpop, resources },
-    );
-  }
-
-  private async handleMfaOtpGrant(
-    realm: Realm,
-    body: Record<string, string>,
-    ip?: string,
-    userAgent?: string,
-    ctx: TokenRequestContext = {},
-  ): Promise<TokenResponse> {
-    const { client_id, mfa_token, otp, scope } = body;
-    const mfaMethod = body['mfa_method'];
-
-    // The MFA OTP grant is a custom extension — pass the registered grant-type
-    // URN so that clients configured with `urn:ietf:params:oauth:grant-type:mfa-otp`
-    // are accepted.  Clients that still carry the legacy `password` grant type are
-    // also permitted by passing undefined (skipping the grant-type allowlist check)
-    // because the user has already authenticated via the password grant and is
-    // simply completing the second factor here.
-    const { client, binding, dpop } = await this.validateClientForTokens(
-      realm,
-      body,
-      'urn:ietf:params:oauth:grant-type:mfa-otp',
-      { ctx },
-    );
-    const resources = await this.checkTokenRequest(realm, client, body);
-
-    if (!mfa_token || !otp) {
-      throw new OAuthTokenError(
-        'invalid_request',
-        'mfa_token and otp are required',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Validate with attempt tracking (does not consume the challenge)
-    const challenge =
-      await this.mfaService.validateMfaChallengeWithAttemptCheck(mfa_token);
-    if (!challenge) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid or expired MFA token, or too many failed attempts',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Ensure the challenge was issued for this realm (prevents cross-realm token reuse)
-    if (challenge.realmId !== realm.id) {
-      this.logger.warn(
-        `MFA cross-realm token use attempt: challenge realm ${challenge.realmId} used against realm ${realm.id}`,
-      );
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid or expired MFA token, or too many failed attempts',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // Ensure the challenge was issued for this client (prevents cross-client token reuse)
-    if (challenge.clientId && challenge.clientId !== client_id) {
-      this.logger.warn(
-        `MFA cross-client token use attempt: challenge client ${challenge.clientId} used against client ${client_id}`,
-      );
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid or expired MFA token, or too many failed attempts',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // The second-factor lockout of the sign-in page: while the user has too
-    // many recent wrong answers, nothing is checked.
-    const rateLimit = await this.bruteForceService.checkTotpRateLimit(
-      realm,
-      challenge.userId,
-    );
-    if (rateLimit.blocked) {
-      this.logger.warn(
-        `TOTP rate limit exceeded for user ${challenge.userId} in realm ${realm.id}`,
-      );
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Too many failed attempts. Please try again later.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // A texted code (mfa_method=sms), an emailed code (mfa_method=email,
-    // bound to this challenge as on the sign-in page), or an authenticator
-    // then recovery code.
-    const { verified, factor } = await this.mfaService.verifySecondFactor(
-      challenge.userId,
-      mfaMethod === 'sms'
-        ? {
-            method: 'sms',
-            code: otp,
-            realmId: realm.id,
-            purpose: 'login',
-            binding: mfa_token,
-          }
-        : mfaMethod === 'email'
-          ? {
-              method: 'email',
-              code: otp,
-              realmId: realm.id,
-              binding: emailOtpBinding('login', mfa_token),
-            }
-          : { method: 'otp', code: otp },
-    );
-    if (!verified) {
-      await this.bruteForceService.recordTotpFailure(
-        realm,
-        challenge.userId,
-        ip,
-      );
-      void this.eventsService.recordLoginEvent({
-        realmId: realm.id,
-        type: LoginEventType.MFA_VERIFY_ERROR,
-        userId: challenge.userId,
-        ipAddress: ip,
-        error: 'Invalid OTP code',
-      });
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid OTP code',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    // MFA verified — claim the challenge (one token per verified challenge)
-    if (!(await this.mfaService.consumeMfaChallenge(mfa_token))) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid or expired MFA token, or too many failed attempts',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    await this.bruteForceService.resetTotpFailures(realm.id, challenge.userId);
-
-    const user = await this.prisma.user.findUnique({
-      where: { id: challenge.userId },
-    });
-    if (!user) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'User not found',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-
-    const session = this.newSession(realm, {
-      userId: user.id,
-      ipAddress: ip,
-      userAgent,
-      // Persist so a later refresh preserves the MFA-level context.
-      satisfiedAcr: ACR_MFA,
-      amr: ['pwd', factor === 'sms' ? 'sms' : 'otp'],
-    });
-
-    void this.eventsService.recordLoginEvent({
-      realmId: realm.id,
-      type: LoginEventType.MFA_VERIFY,
-      userId: user.id,
-      sessionId: session.id,
-      clientId: client_id,
-      ipAddress: ip,
-    });
-    this.metricsService.authTokenIssuedTotal.inc({
-      realm: realm.name,
-      grant_type: 'mfa_otp',
-    });
-
-    return this.issueTokens(
-      realm,
-      user,
-      client_id,
-      session,
-      scope,
-      undefined,
-      new Date(),
-      ACR_MFA,
-      ['pwd', 'otp'],
-      undefined,
-      false,
-      { binding, dpop, resources },
-    );
   }
 
   private async handleClientCredentialsGrant(
@@ -1967,192 +1484,6 @@ export class AuthService {
       await this.clientAllowsOfflineAccess(client.id),
       { binding, dpop, resources },
     );
-  }
-
-  /** Second factors a user can answer an API MFA challenge with. */
-  private async availableMfaMethods(
-    realm: Realm,
-    userId: string,
-  ): Promise<string[]> {
-    const factors = await this.mfaService.getEnrolledFactors(userId);
-    const methods: string[] = [];
-    if (factors.includes('totp')) methods.push('totp');
-    if (factors.includes('sms') && SmsOtpService.canDeliver(realm)) {
-      methods.push('sms');
-    }
-    if (factors.includes('email') && this.emailOtp) {
-      const user = await this.prisma.user.findUnique({
-        where: { id: userId },
-      });
-      if (user && (await this.emailOtp.canDeliver(realm, user))) {
-        methods.push('email');
-      }
-    }
-    // A passkey or security key cannot answer here: its assertion is made
-    // for the realm's own origin, which a password-grant client is not.
-    methods.push('recovery');
-    return methods;
-  }
-
-  /**
-   * Email a code for an API MFA challenge (from the password grant's
-   * `mfa_required` response) to a user who turned email codes on. The
-   * client must authenticate as for the mfa_otp grant; the code is bound to
-   * that challenge (as on the sign-in page), expires after 5 minutes, works
-   * once and has the sending limits of EmailOtpService. Answer it with
-   * `mfa_method=email` on the mfa_otp grant.
-   */
-  async sendMfaEmail(
-    realm: Realm,
-    body: Record<string, string>,
-    ip?: string,
-    ctx: TokenRequestContext = {},
-  ): Promise<{ masked_email: string; expires_in: number }> {
-    const challenge = await this.mfaCodeChallenge(realm, body, ctx);
-    const user = await this.prisma.user.findUnique({
-      where: { id: challenge.userId },
-    });
-    if (
-      !user ||
-      !this.emailOtp ||
-      !(await this.mfaService.isEmailEnabled(user.id))
-    ) {
-      throw new OAuthTokenError(
-        'invalid_request',
-        'Email codes are not available for this account.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    try {
-      const sent = await this.emailOtp.send({
-        realm,
-        user,
-        binding: emailOtpBinding('login', body['mfa_token']),
-      });
-      void this.eventsService.recordLoginEvent({
-        realmId: realm.id,
-        type: LoginEventType.MFA_CHALLENGE,
-        userId: user.id,
-        clientId: challenge.clientId,
-        ipAddress: ip,
-        details: { method: 'email' },
-      });
-      return {
-        masked_email: sent.maskedEmail,
-        expires_in: Math.round((sent.expiresAt.getTime() - Date.now()) / 1000),
-      };
-    } catch (err) {
-      if (err instanceof EmailOtpError) {
-        const throttled = err.code !== 'unavailable';
-        throw new OAuthTokenError(
-          throttled ? 'slow_down' : 'invalid_request',
-          err.message,
-          throttled ? HttpStatus.TOO_MANY_REQUESTS : HttpStatus.BAD_REQUEST,
-        );
-      }
-      throw err;
-    }
-  }
-
-  /**
-   * The live challenge of an `mfa_token` a code is requested for, after
-   * authenticating the client exactly as at the token endpoint (HTTP Basic,
-   * the certificate of a tls_client_auth client). Reading it spends no
-   * attempt.
-   */
-  private async mfaCodeChallenge(
-    realm: Realm,
-    body: Record<string, string>,
-    ctx: TokenRequestContext,
-  ): Promise<{ userId: string; realmId: string; clientId?: string }> {
-    body = this.withPresentedClientId(body, ctx);
-    const { client_id, mfa_token } = body;
-    await this.validateClient(
-      realm,
-      body,
-      'urn:ietf:params:oauth:grant-type:mfa-otp',
-      { ctx },
-    );
-    if (!mfa_token) {
-      throw new OAuthTokenError(
-        'invalid_request',
-        'mfa_token is required',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    const challenge = await this.mfaService.getMfaChallenge(mfa_token);
-    if (
-      !challenge ||
-      challenge.realmId !== realm.id ||
-      (challenge.clientId && challenge.clientId !== client_id)
-    ) {
-      throw new OAuthTokenError(
-        'invalid_grant',
-        'Invalid or expired MFA token, or too many failed attempts',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    return challenge;
-  }
-
-  /**
-   * Text a code for an API MFA challenge (from the password grant's
-   * `mfa_required` response) to the user's enrolled phone. The client must
-   * authenticate as for the mfa_otp grant, and the code only answers that
-   * challenge.
-   */
-  async sendMfaSms(
-    realm: Realm,
-    body: Record<string, string>,
-    ip?: string,
-    ctx: TokenRequestContext = {},
-  ): Promise<{
-    masked_phone: string;
-    expires_in: number;
-    resend_after: number;
-  }> {
-    const challenge = await this.mfaCodeChallenge(realm, body, ctx);
-    const mfa_token = body['mfa_token'];
-    if (!this.smsOtp) {
-      throw new OAuthTokenError(
-        'invalid_request',
-        'Text message verification is not available.',
-        HttpStatus.BAD_REQUEST,
-      );
-    }
-    try {
-      const sent = await this.smsOtp.sendCode({
-        realm,
-        userId: challenge.userId,
-        purpose: 'login',
-        binding: mfa_token,
-        ip,
-      });
-      const now = Date.now();
-      return {
-        masked_phone: sent.maskedPhone,
-        expires_in: Math.round((sent.expiresAt.getTime() - now) / 1000),
-        resend_after: Math.max(
-          0,
-          Math.round((sent.resendAvailableAt.getTime() - now) / 1000),
-        ),
-      };
-    } catch (err) {
-      if (err instanceof SmsOtpError) {
-        throw new OAuthTokenError(
-          err.code === 'cooldown' || err.code === 'rate_limited'
-            ? 'slow_down'
-            : 'invalid_request',
-          err.message,
-          err.code === 'send_failed'
-            ? HttpStatus.SERVICE_UNAVAILABLE
-            : err.code === 'cooldown' || err.code === 'rate_limited'
-              ? HttpStatus.TOO_MANY_REQUESTS
-              : HttpStatus.BAD_REQUEST,
-        );
-      }
-      throw err;
-    }
   }
 
   /**

@@ -26,7 +26,10 @@ describe('MetricsService', () => {
 
   it('should have authTokenIssuedTotal counter', () => {
     expect(service.authTokenIssuedTotal).toBeDefined();
-    service.authTokenIssuedTotal.inc({ realm: 'test', grant_type: 'password' });
+    service.authTokenIssuedTotal.inc({
+      realm: 'test',
+      grant_type: 'authorization_code',
+    });
   });
 
   it('should have activeSessionsTotal gauge', () => {

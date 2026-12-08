@@ -9,6 +9,7 @@ import {
 } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import { ScopeSeedService } from '../src/scopes/scope-seed.service';
+import { userTokens } from './helpers/user-tokens';
 
 /**
  * The `organization` claim (Keycloak's organization mapper): only for a
@@ -33,20 +34,9 @@ describe('Organization claim in tokens (e2e)', () => {
       Buffer.from(jwt.split('.')[1], 'base64url').toString(),
     ) as Record<string, unknown>;
 
-  const passwordGrant = async (scope: string) => {
-    const res = await api()
-      .post(TOKEN_URL)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope,
-      })
-      .expect(200);
-    const body = res.body as {
+  const signIn = async (scope: string) => {
+    const res = { body: await userTokens(app, { realm: REALM, scope }) };
+    const body = res.body as unknown as {
       access_token: string;
       id_token?: string;
       scope: string;
@@ -140,43 +130,29 @@ describe('Organization claim in tokens (e2e)', () => {
   });
 
   it('is not in any token of a client without the scope, which may not ask for it (invalid_scope)', async () => {
-    const tokens = await passwordGrant('openid');
+    const tokens = await signIn('openid');
     expect(tokens.access).not.toHaveProperty('organization');
     expect(tokens.id).not.toHaveProperty('organization');
     expect(await tokens.userinfo()).not.toHaveProperty('organization');
 
+    // The authorization endpoint refuses it.
     for (const scope of [
       'openid organization',
       'openid organization:*',
       'openid organization:acme',
     ]) {
-      const res = await api()
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
+      const authorize = await api().get(
+        `/realms/${REALM}/protocol/openid-connect/auth?${new URLSearchParams({
           client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
+          redirect_uri: REDIRECT_URI,
+          response_type: 'code',
           scope,
-        })
-        .expect(400);
-      expect((res.body as { error: string }).error).toBe('invalid_scope');
+          state: 'st',
+        }).toString()}`,
+      );
+      expect(authorize.status).toBe(302);
+      expect(authorize.headers['location']).toContain('error=invalid_scope');
     }
-
-    // The authorization endpoint refuses it the same way.
-    const authorize = await api().get(
-      `/realms/${REALM}/protocol/openid-connect/auth?${new URLSearchParams({
-        client_id: 'test-client',
-        redirect_uri: REDIRECT_URI,
-        response_type: 'code',
-        scope: 'openid organization:acme',
-        state: 'st',
-      }).toString()}`,
-    );
-    expect(authorize.status).toBe(302);
-    expect(authorize.headers['location']).toContain('error=invalid_scope');
   });
 
   describe('with the scope assigned to the client as optional', () => {
@@ -185,13 +161,13 @@ describe('Organization claim in tokens (e2e)', () => {
     });
 
     it('is not there unless the client asks for it', async () => {
-      const tokens = await passwordGrant('openid');
+      const tokens = await signIn('openid');
       expect(tokens.access).not.toHaveProperty('organization');
       expect(tokens.id).not.toHaveProperty('organization');
     });
 
     it("lists the user's enabled organizations by alias in both tokens and UserInfo", async () => {
-      const tokens = await passwordGrant('openid organization');
+      const tokens = await signIn('openid organization');
       expect(tokens.scope).toBe('openid organization');
       expect(tokens.access['organization']).toEqual(['acme', 'beta']);
       expect(tokens.id?.['organization']).toEqual(['acme', 'beta']);
@@ -200,18 +176,18 @@ describe('Organization claim in tokens (e2e)', () => {
         'beta',
       ]);
       expect(
-        (await passwordGrant('openid organization:*')).access['organization'],
+        (await signIn('openid organization:*')).access['organization'],
       ).toEqual(['acme', 'beta']);
     });
 
     it('narrows to organization:<alias>, and is left out for an organization the user is not in', async () => {
-      const one = await passwordGrant('openid organization:acme');
+      const one = await signIn('openid organization:acme');
       expect(one.scope).toBe('openid organization:acme');
       expect(one.access['organization']).toEqual(['acme']);
       expect((await one.userinfo())['organization']).toEqual(['acme']);
 
       for (const alias of ['gamma', 'dormant', 'nope']) {
-        const none = await passwordGrant(`openid organization:${alias}`);
+        const none = await signIn(`openid organization:${alias}`);
         expect(none.access).not.toHaveProperty('organization');
         expect(none.id).not.toHaveProperty('organization');
       }
@@ -231,7 +207,7 @@ describe('Organization claim in tokens (e2e)', () => {
         },
       });
       try {
-        const tokens = await passwordGrant('openid organization:acme');
+        const tokens = await signIn('openid organization:acme');
         expect(tokens.access['organization']).toEqual({
           acme: { id: acme.id },
         });
@@ -283,18 +259,12 @@ describe('Organization claim in tokens (e2e)', () => {
     });
 
     it('follows membership: a refresh after leaving no longer has it', async () => {
-      const first = await api()
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'password',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          username: 'testuser',
-          password: 'TestPassword123!',
+      const first = {
+        body: await userTokens(app, {
+          realm: REALM,
           scope: 'openid organization:beta',
-        })
-        .expect(200);
+        }),
+      };
       await admin(
         api().delete(
           `/admin/realms/${REALM}/organizations/beta/members/${seeded.user.id}`,
@@ -327,10 +297,10 @@ describe('Organization claim in tokens (e2e)', () => {
       data: { clientId: seeded.client.id, clientScopeId: id },
     });
     try {
-      const all = await passwordGrant('openid');
+      const all = await signIn('openid');
       expect(all.scope.split(' ')).toContain('organization');
       expect(all.access['organization']).toEqual(['acme', 'beta']);
-      const one = await passwordGrant('openid organization:acme');
+      const one = await signIn('openid organization:acme');
       expect(one.access['organization']).toEqual(['acme']);
     } finally {
       await ctx.prisma.clientDefaultScope.deleteMany({

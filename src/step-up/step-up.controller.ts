@@ -633,7 +633,7 @@ export class StepUpController {
         status: 'success',
         acr: ACR_MFA,
         // RFC 8176 vocabulary: 'otp' for an authenticator, emailed or
-        // recovery code (matches the mfa-otp token grant), 'sms' for a
+        // recovery code, 'sms' for a
         // texted code, 'hwk' for a passkey or security key. The session
         // already proved 'pwd'.
         amr: ['pwd', amrOfSecondFactor(factor)],

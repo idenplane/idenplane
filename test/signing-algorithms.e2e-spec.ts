@@ -11,6 +11,7 @@ import {
 } from 'jose';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
 import { CacheBusService } from '../src/cache/cache-bus.service';
+import { TEST_REDIRECT_URI, userTokenResponse } from './helpers/user-tokens';
 
 /**
  * ES256 and EdDSA token signing, against a real database: a realm adds EC
@@ -46,19 +47,17 @@ describe('ES256 and EdDSA signing (e2e)', () => {
       (await http().get(`${OIDC}/certs`).expect(200)).body as JSONWebKeySet,
     );
 
+  const tokenResponse = (clientId: string) =>
+    userTokenResponse(app, {
+      realm: REALM,
+      clientId,
+      clientSecret: secrets[clientId],
+      scope: 'openid',
+    });
+
   const signIn = async (clientId: string) => {
-    const res = await http()
-      .post(`${OIDC}/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: clientId,
-        client_secret: secrets[clientId],
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      })
-      .expect(200);
+    const res = await tokenResponse(clientId);
+    expect(res.status).toBe(200);
     return res.body as {
       access_token: string;
       id_token: string;
@@ -72,8 +71,8 @@ describe('ES256 and EdDSA signing (e2e)', () => {
         .post(`/admin/realms/${REALM}/clients`)
         .send({
           clientId,
-          grantTypes: ['password', 'refresh_token'],
-          redirectUris: ['https://app.example.com/cb'],
+          grantTypes: ['authorization_code', 'refresh_token'],
+          redirectUris: [TEST_REDIRECT_URI],
           ...body,
         }),
     );
@@ -290,18 +289,8 @@ describe('ES256 and EdDSA signing (e2e)', () => {
       for (const clientId of ['es-client', 'mixed-client']) {
         await eventually(async () => {
           const before = await sessions();
-          const res = await http()
-            .post(`${OIDC}/token`)
-            .type('form')
-            .send({
-              grant_type: 'password',
-              client_id: clientId,
-              client_secret: secrets[clientId],
-              username: 'testuser',
-              password: 'TestPassword123!',
-              scope: 'openid',
-            })
-            .expect(500);
+          const res = await tokenResponse(clientId);
+          expect(res.status).toBe(500);
           expect(res.body.error).toBe('server_error');
           expect(await sessions()).toBe(before);
         });

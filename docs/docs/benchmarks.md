@@ -115,4 +115,6 @@ bash benchmarks/compare/compare.sh authentik
 node benchmarks/compare/report.mjs benchmarks/results/compare
 ```
 
+1.0 removed the password grant, so the harness now reports the `password` scenario as not supported for Idenplane, as for Zitadel, and introspects a machine (client_credentials) token for it. The results above were measured before 1.0, with the grant. Idenplane's own login benchmark (`benchmarks/k6/idenplane-login.js`) signs a user in on the hosted login page instead.
+
 To measure your own build, set `IDENPLANE_IMAGE`. The other settings are listed at the top of `compare.sh`. Absolute numbers depend on the machine, so compare servers only within one run on one host.

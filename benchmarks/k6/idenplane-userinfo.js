@@ -29,7 +29,7 @@
 
 import {
   buildOAuthUrls,
-  requestPasswordToken,
+  requestUserToken,
   callUserinfo,
   getBearerHeaders,
   FORM_HEADERS,
@@ -169,7 +169,7 @@ export default function () {
 
   group('Userinfo - Valid Request', () => {
     // First, obtain a valid access token
-    const tokenResponse = requestPasswordToken(urls.token, `userinfo-${vuId}-1`, {
+    const tokenResponse = requestUserToken(urls.token, `userinfo-${vuId}-1`, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -207,7 +207,7 @@ export default function () {
   const scopeToTest = scopes[vuId % scopes.length];
 
   group('Userinfo - Different Scopes', () => {
-    const tokenResponse = requestPasswordToken(urls.token, `scope-${vuId}`, {
+    const tokenResponse = requestUserToken(urls.token, `scope-${vuId}`, {
       client_id: TEST_CLIENT_ID,
       client_secret: TEST_CLIENT_SECRET,
       username: TEST_USERNAME,
@@ -289,7 +289,7 @@ export default function () {
   if (vuId % 30 === 0) {
     group('Userinfo - Revoked Token', () => {
       // Get a fresh token
-      const tokenResponse = requestPasswordToken(urls.token, `revoked-userinfo-${vuId}`, {
+      const tokenResponse = requestUserToken(urls.token, `revoked-userinfo-${vuId}`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,
@@ -330,7 +330,7 @@ export default function () {
   if (vuId % 10 === 0) {
     group('Userinfo - Sequential Calls', () => {
       // Get token once
-      const tokenResponse = requestPasswordToken(urls.token, `sequential-${vuId}`, {
+      const tokenResponse = requestUserToken(urls.token, `sequential-${vuId}`, {
         client_id: TEST_CLIENT_ID,
         client_secret: TEST_CLIENT_SECRET,
         username: TEST_USERNAME,

@@ -5,6 +5,7 @@ import {
   type OpenAPIObject,
 } from '@nestjs/swagger';
 import { APP_VERSION } from '../../versioning/app-version.js';
+import { ADMIN_API_V1_PREFIX } from '../http/admin-api-v1.js';
 
 /**
  * The OpenAPI document of the whole application, one definition for both
@@ -23,7 +24,7 @@ const DESCRIPTION = `Idenplane is an open-source identity and access management 
 
 ## Authentication
 
-Admin endpoints (\`/admin/...\`) take either:
+Admin endpoints (\`/api/v1/admin/...\`) take either:
 1. **The admin API key**: the \`x-admin-api-key\` header.
 2. **An admin user's access token**: \`Authorization: Bearer <token>\`.
 
@@ -31,7 +32,7 @@ User-facing endpoints take the user's bearer token; the OAuth endpoints authenti
 
 ## Versioning
 
-The admin API is served under \`/admin/...\`. See *Versioning and Support* in the documentation.
+The admin API is versioned: \`/api/v1/admin/...\` is its stable path, and this document lists the admin endpoints there. Every one of them is also served, unchanged, at the same path without \`/api/v1\` (\`/admin/...\`), the Keycloak-compatible path that the admin console, the CLI and the SDKs use. The other endpoints (OAuth, OpenID Connect, SAML, SCIM, account and hosted pages) are not versioned. See *Versioning and Support* in the documentation.
 
 ## Pagination
 
@@ -64,9 +65,28 @@ export function openApiConfig(): Omit<OpenAPIObject, 'paths'> {
 
 /** The OpenAPI document of `app` (versioning already enabled on it). */
 export function createOpenApiDocument(app: INestApplication): OpenAPIObject {
-  return declarePathParameters(
-    SwaggerModule.createDocument(app, openApiConfig()),
+  return versionAdminPaths(
+    declarePathParameters(SwaggerModule.createDocument(app, openApiConfig())),
   );
+}
+
+/** `/admin` and the paths below it. */
+const ADMIN_PATH = /^\/admin(?:\/|$)/;
+
+/**
+ * Documents the admin API at its versioned path, `/api/v1/admin/...`
+ * (common/http/admin-api-v1.ts), once: the same routes answer at
+ * `/admin/...`, which the description says, rather than listing every
+ * operation twice. Other paths, and the order of all paths, are kept.
+ */
+export function versionAdminPaths(document: OpenAPIObject): OpenAPIObject {
+  document.paths = Object.fromEntries(
+    Object.entries(document.paths ?? {}).map(([path, item]) => [
+      ADMIN_PATH.test(path) ? `${ADMIN_API_V1_PREFIX}${path}` : path,
+      item,
+    ]),
+  );
+  return document;
 }
 
 const HTTP_METHODS = [

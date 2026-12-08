@@ -214,22 +214,3 @@ describe('ClientCreatePage', () => {
     });
   });
 });
-
-describe('ClientCreatePage: password grant notice', () => {
-  it('warns that the password grant goes away in 1.0 while the field lists it', async () => {
-    const user = userEvent.setup();
-    renderPage();
-    const field = screen.getByLabelText(/^grant types/i);
-    expect(screen.queryByTestId('password-grant-notice')).not.toBeInTheDocument();
-
-    await user.clear(field);
-    await user.type(field, 'authorization_code, password');
-    expect(screen.getByTestId('password-grant-notice')).toHaveTextContent(
-      /password grant is deprecated and will be removed in Idenplane 1\.0/,
-    );
-
-    await user.clear(field);
-    await user.type(field, 'authorization_code');
-    expect(screen.queryByTestId('password-grant-notice')).not.toBeInTheDocument();
-  });
-});

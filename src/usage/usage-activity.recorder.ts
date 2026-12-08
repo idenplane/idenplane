@@ -17,8 +17,8 @@ export const RECORDED_CACHE_LIMIT = 100_000;
  *   session (password, passkey, magic link, a brokered OIDC / SAML / social
  *   sign-in, a custom flow).
  * - AuthService.issueTokens with a session: every OAuth grant that issues a
- *   user's tokens (authorization code, refresh, device code, password,
- *   mfa_otp, forward-auth's code redemption).
+ *   user's tokens (authorization code, refresh, device code, forward-auth's
+ *   code redemption).
  * - SamlIdpController.completeSamlLogin: a SAML assertion for a user, also
  *   when it is served from an existing SSO session.
  * - ProxyAuthService.validateSession: a forward-auth request with a live

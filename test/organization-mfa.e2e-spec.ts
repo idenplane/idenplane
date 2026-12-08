@@ -15,8 +15,7 @@ import { CryptoService } from '../src/crypto/crypto.service.js';
  * An organization with requireMfa on holds its members to a second factor,
  * as the realm's "Require MFA" does, on a realm that does not require it:
  * an un-enrolled member enrols at sign-in, an existing password-only session
- * stops working, the password grant is refused, and the last factor cannot
- * be removed. Users outside the organization, and members of a disabled
+ * stops working, and the last factor cannot be removed. Users outside the organization, and members of a disabled
  * one, are not affected.
  */
 describe('Organization requireMfa (e2e)', () => {
@@ -51,19 +50,6 @@ describe('Organization requireMfa (e2e)', () => {
       _csrf: csrfFrom(page.text),
     });
   };
-
-  const passwordGrant = () =>
-    api()
-      .post(`/realms/${REALM}/protocol/openid-connect/token`)
-      .type('form')
-      .send({
-        grant_type: 'password',
-        client_id: 'test-client',
-        client_secret: 'test-client-secret',
-        username: 'testuser',
-        password: 'TestPassword123!',
-        scope: 'openid',
-      });
 
   const setOrg = (data: Record<string, unknown>) =>
     admin(api().put(`/admin/realms/${REALM}/organizations/${ORG}`))
@@ -112,7 +98,6 @@ describe('Organization requireMfa (e2e)', () => {
     const res = await signIn(browser);
     expect(res.status).toBe(302);
     expect(res.headers['location']).toContain('code=');
-    await passwordGrant().expect(200);
   });
 
   describe('for a member', () => {
@@ -135,13 +120,6 @@ describe('Organization requireMfa (e2e)', () => {
       expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
     });
 
-    it('refuses the password grant until a second factor is set up', async () => {
-      const res = await passwordGrant().expect(400);
-      expect(
-        (res.body as { error_description: string }).error_description,
-      ).toMatch(/MFA setup required/);
-    });
-
     it('no longer accepts a password-only SSO session made before', async () => {
       const browser = new Browser(app);
       browser.jar.set('IDENPLANE_SESSION', await passwordSession());
@@ -161,7 +139,9 @@ describe('Organization requireMfa (e2e)', () => {
         browser.jar.set('IDENPLANE_SESSION', await passwordSession());
         const account = await browser.get(`/realms/${REALM}/account`);
         expect(account.status).toBe(200);
-        await passwordGrant().expect(200);
+        const res = await signIn(new Browser(app));
+        expect(res.status).toBe(302);
+        expect(res.headers['location']).toContain('code=');
       } finally {
         await setOrg({ enabled: true });
       }

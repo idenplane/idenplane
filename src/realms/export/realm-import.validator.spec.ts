@@ -546,4 +546,24 @@ describe('validateV2Import: SCIM attribute mappings and user languages', () => {
       "1 user(s) had a saved language that is not one of the realm's languages; it was left out",
     );
   });
+
+  it('imports a client listing the password grant (removed in 1.0), with a warning', () => {
+    const p = base();
+    p['clients'][0]['grantTypes'] = ['authorization_code', 'password'];
+    const checked = validateV2Import(p);
+    expect(checked.problems).toEqual([]);
+    expect(checked.warnings).toContainEqual(
+      expect.stringContaining(
+        'clients[0].grantTypes: password not imported, the password grant was removed in 1.0',
+      ),
+    );
+  });
+
+  it('says nothing about a client without it', () => {
+    const p = base();
+    p['clients'][0]['grantTypes'] = ['authorization_code'];
+    expect(validateV2Import(p).warnings.join('\n')).not.toContain(
+      'password grant',
+    );
+  });
 });
