@@ -38,6 +38,15 @@ import { BulkRegistrationDto } from './dto/bulk-registration.dto.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
+import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
+
+/** GET /nhi/audit-logs: 100 by default, up to 1000. */
+const NHI_AUDIT_PAGE: PaginationOptions = { defaultMax: 100, maxCap: 1000 };
 
 @ApiTags('NHI Identities')
 @Controller('admin/realms/:realmName/nhi')
@@ -207,7 +216,9 @@ export class NhiController {
 
   @Get('audit-logs')
   @ApiOperation({ summary: 'Query NHI audit logs' })
+  @ApiPagination(NHI_AUDIT_PAGE)
   @ApiResponse({ status: 200, description: 'List of NHI audit logs' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   queryAuditLogs(
     @CurrentRealm() realm: Realm,
@@ -216,8 +227,7 @@ export class NhiController {
     @Query('success') success?: string,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
-    @Query('first') first?: string,
-    @Query('max') max?: string,
+    @Pagination(NHI_AUDIT_PAGE) page: PageRequest = { first: 0, max: 100 },
   ) {
     return this.nhiAuditService.queryAuditLogs({
       realmId: realm.id,
@@ -226,8 +236,8 @@ export class NhiController {
       success: success !== undefined ? success === 'true' : undefined,
       dateFrom: dateFrom ? new Date(dateFrom) : undefined,
       dateTo: dateTo ? new Date(dateTo) : undefined,
-      first: first ? parseInt(first, 10) : undefined,
-      max: max ? parseInt(max, 10) : undefined,
+      first: page.first,
+      max: page.max,
     });
   }
 

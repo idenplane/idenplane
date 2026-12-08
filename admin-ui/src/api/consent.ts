@@ -109,7 +109,7 @@ export async function getUserConsentHistory(
 ): Promise<UserConsentHistoryResponse> {
   const { data } = await apiClient.get<UserConsentHistoryResponse>(
     `/realms/${realmName}/users/${userId}/consents/history`,
-    { params: { page, limit } },
+    { params: { first: (page - 1) * limit, max: limit } },
   );
   return data;
 }

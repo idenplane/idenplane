@@ -663,7 +663,25 @@ describe('WebhooksService', () => {
 
       expect(result).toEqual(deliveries);
       expect(prisma.webhookDelivery.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { webhookId: 'webhook-1' } }),
+        expect.objectContaining({
+          where: { webhookId: 'webhook-1' },
+          skip: 0,
+          take: 100,
+        }),
+      );
+    });
+
+    it('pages the deliveries with first/max', async () => {
+      prisma.webhook.findFirst.mockResolvedValue(mockWebhookPublic);
+      prisma.webhookDelivery.findMany.mockResolvedValue([]);
+
+      await service.findDeliveries(mockRealm, 'webhook-1', {
+        first: 100,
+        max: 50,
+      });
+
+      expect(prisma.webhookDelivery.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({ skip: 100, take: 50 }),
       );
     });
 

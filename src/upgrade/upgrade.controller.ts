@@ -56,6 +56,26 @@ import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
 import { UpgradeEnabledGuard } from './guards/upgrade-enabled.guard.js';
 import { AdminScope } from '../common/decorators/admin-access.decorator.js';
+import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+  type PaginationOptions,
+} from '../common/dto/pagination.dto.js';
+
+/** GET /upgrade/history: 10 by default, up to 100; `limit` is deprecated. */
+const UPGRADE_HISTORY_PAGE: PaginationOptions = {
+  defaultMax: 10,
+  maxCap: 100,
+  aliases: 'limit',
+};
+
+/** GET /upgrade/audit: 20 by default, up to 100; `limit` is deprecated. */
+const UPGRADE_AUDIT_PAGE: PaginationOptions = {
+  defaultMax: 20,
+  maxCap: 100,
+  aliases: 'limit',
+};
 
 class UpgradeRequestDto {
   @ApiProperty({ description: 'Target version, e.g. "0.4.0"' })
@@ -225,23 +245,18 @@ export class UpgradeController {
    */
   @Get('history')
   @ApiOperation({ summary: 'Get upgrade history' })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    description: 'Maximum number of entries to return (1-100, default 10)',
-    type: Number,
-  })
+  @ApiPagination(UPGRADE_HISTORY_PAGE)
   @ApiResponse({ status: 200, description: 'Array of upgrade audit entries' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized — missing or invalid admin API key',
   })
   async getUpgradeHistory(
-    @Query('limit') limit?: string,
+    @Pagination(UPGRADE_HISTORY_PAGE)
+    page: PageRequest = { first: 0, max: 10 },
   ): Promise<UpgradeAuditEntry[]> {
-    return this.rollbackService.getUpgradeHistory(
-      UpgradeController.parseLimit(limit, 10),
-    );
+    return this.rollbackService.getUpgradeHistory(page.max, page.first);
   }
 
   /**
@@ -253,40 +268,28 @@ export class UpgradeController {
    */
   @Get('audit')
   @ApiOperation({ summary: 'Get upgrade audit entries for CLI' })
-  @ApiQuery({
-    name: 'limit',
-    required: false,
-    description: 'Maximum number of entries to return',
-    type: Number,
-  })
+  @ApiPagination(UPGRADE_AUDIT_PAGE)
   @ApiResponse({
     status: 200,
     description: 'Audit entries response with total count',
   })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({
     status: 401,
     description: 'Unauthorized — missing or invalid admin API key',
   })
-  async getUpgradeAudit(@Query('limit') limit?: string): Promise<{
+  async getUpgradeAudit(
+    @Pagination(UPGRADE_AUDIT_PAGE)
+    page: PageRequest = { first: 0, max: 20 },
+  ): Promise<{
     entries: UpgradeAuditEntry[];
     total: number;
   }> {
     const entries = await this.rollbackService.getUpgradeHistory(
-      UpgradeController.parseLimit(limit, 20),
+      page.max,
+      page.first,
     );
     return { entries, total: entries.length };
-  }
-
-  /**
-   * Clamp a caller-supplied ?limit into 1..100, falling back to `fallback`
-   * when absent or unparseable. `parseInt('abc')` is NaN, and NaN survives
-   * Math.min/Math.max — so the isNaN check is load-bearing, not defensive.
-   */
-  private static parseLimit(limit: string | undefined, fallback: number) {
-    if (limit === undefined) return fallback;
-    const parsed = parseInt(limit, 10);
-    if (Number.isNaN(parsed)) return fallback;
-    return Math.min(Math.max(parsed, 1), 100);
   }
 
   /**

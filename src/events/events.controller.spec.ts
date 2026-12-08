@@ -60,13 +60,12 @@ describe('EventsController', () => {
 
       const result = controller.getLoginEvents(
         realm,
+        { first: 0, max: 10 },
         'LOGIN',
         'user-1',
         'client-1',
         '2025-01-01',
         '2025-12-31',
-        '0',
-        '10',
       );
 
       expect(mockEventsService.queryLoginEvents).toHaveBeenCalledWith({
@@ -86,7 +85,7 @@ describe('EventsController', () => {
       const expected: unknown[] = [];
       mockEventsService.queryLoginEvents.mockReturnValue(expected);
 
-      const result = controller.getLoginEvents(realm);
+      const result = controller.getLoginEvents(realm, { first: 0, max: 100 });
 
       expect(mockEventsService.queryLoginEvents).toHaveBeenCalledWith({
         realmId: 'realm-1',
@@ -95,8 +94,8 @@ describe('EventsController', () => {
         clientId: undefined,
         dateFrom: undefined,
         dateTo: undefined,
-        first: undefined,
-        max: undefined,
+        first: 0,
+        max: 100,
       });
       expect(result).toEqual(expected);
     });
@@ -104,6 +103,7 @@ describe('EventsController', () => {
     it('should parse date strings into Date objects', () => {
       controller.getLoginEvents(
         realm,
+        { first: 0, max: 100 },
         undefined,
         undefined,
         undefined,
@@ -116,17 +116,8 @@ describe('EventsController', () => {
       expect(call.dateTo).toEqual(new Date('2025-06-16T10:30:00Z'));
     });
 
-    it('should parse first and max as integers', () => {
-      controller.getLoginEvents(
-        realm,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        '5',
-        '25',
-      );
+    it('should pass the resolved first and max', () => {
+      controller.getLoginEvents(realm, { first: 5, max: 25 });
 
       const call = mockEventsService.queryLoginEvents.mock.calls[0][0];
       expect(call.first).toBe(5);
@@ -154,12 +145,11 @@ describe('EventsController', () => {
 
       const result = controller.getAdminEvents(
         realm,
+        { first: 0, max: 50 },
         'CREATE',
         'USER',
         '2025-01-01',
         '2025-12-31',
-        '0',
-        '50',
       );
 
       expect(mockEventsService.queryAdminEvents).toHaveBeenCalledWith({
@@ -178,7 +168,7 @@ describe('EventsController', () => {
       const expected: unknown[] = [];
       mockEventsService.queryAdminEvents.mockReturnValue(expected);
 
-      const result = controller.getAdminEvents(realm);
+      const result = controller.getAdminEvents(realm, { first: 0, max: 100 });
 
       expect(mockEventsService.queryAdminEvents).toHaveBeenCalledWith({
         realmId: 'realm-1',
@@ -186,8 +176,8 @@ describe('EventsController', () => {
         resourceType: undefined,
         dateFrom: undefined,
         dateTo: undefined,
-        first: undefined,
-        max: undefined,
+        first: 0,
+        max: 100,
       });
       expect(result).toEqual(expected);
     });
@@ -198,8 +188,6 @@ describe('EventsController', () => {
       const mockRes = { flushHeaders: jest.fn() } as any;
       const query = {
         format: 'csv' as const,
-        offset: 0,
-        limit: 500,
         dateFrom: '2025-01-01',
         dateTo: '2025-12-31',
         eventType: 'LOGIN',
@@ -208,7 +196,12 @@ describe('EventsController', () => {
         ipAddress: undefined,
       };
 
-      await controller.exportLoginEvents(realm, query, mockRes);
+      await controller.exportLoginEvents(
+        realm,
+        query,
+        { first: 0, max: 500 },
+        mockRes,
+      );
 
       expect(mockAuditExportService.exportLoginEvents).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -231,8 +224,6 @@ describe('EventsController', () => {
       const mockRes = { flushHeaders: jest.fn() } as any;
       const query = {
         format: 'json' as const,
-        offset: 0,
-        limit: 1000,
         dateFrom: undefined,
         dateTo: undefined,
         eventType: undefined,
@@ -241,10 +232,20 @@ describe('EventsController', () => {
         ipAddress: undefined,
       };
 
-      await controller.exportAdminEvents(realm, query, mockRes);
+      await controller.exportAdminEvents(
+        realm,
+        query,
+        { first: 20, max: 1000 },
+        mockRes,
+      );
 
       expect(mockAuditExportService.exportAdminEvents).toHaveBeenCalledWith(
-        expect.objectContaining({ realmId: 'realm-1', format: 'json' }),
+        expect.objectContaining({
+          realmId: 'realm-1',
+          format: 'json',
+          offset: 20,
+          limit: 1000,
+        }),
         mockRes,
       );
     });

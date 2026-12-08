@@ -32,6 +32,12 @@ import {
   UpdateAuditStreamDto,
 } from './dto/audit-stream.dto.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
+import {
+  ApiPagination,
+  Pagination,
+  type PageRequest,
+} from '../common/dto/pagination.dto.js';
+import { EVENTS_EXPORT_PAGE, EVENTS_PAGE } from './events-pagination.js';
 
 @ApiTags('Events')
 @Controller('admin/realms/:realmName')
@@ -48,17 +54,18 @@ export class EventsController {
 
   @Get('events')
   @ApiOperation({ summary: 'Query login events' })
+  @ApiPagination(EVENTS_PAGE)
   @ApiResponse({ status: 200, description: 'List of login events' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   getLoginEvents(
     @CurrentRealm() realm: Realm,
+    @Pagination(EVENTS_PAGE) page: PageRequest,
     @Query('type') type?: string,
     @Query('userId') userId?: string,
     @Query('clientId') clientId?: string,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
-    @Query('first') first?: string,
-    @Query('max') max?: string,
   ) {
     return this.eventsService.queryLoginEvents({
       realmId: realm.id,
@@ -67,8 +74,8 @@ export class EventsController {
       clientId,
       dateFrom: dateFrom ? new Date(dateFrom) : undefined,
       dateTo: dateTo ? new Date(dateTo) : undefined,
-      first: first ? parseInt(first, 10) : undefined,
-      max: max ? parseInt(max, 10) : undefined,
+      first: page.first,
+      max: page.max,
     });
   }
 
@@ -89,6 +96,7 @@ export class EventsController {
   async exportLoginEvents(
     @CurrentRealm() realm: Realm,
     @Query() query: ExportEventsQueryDto,
+    @Pagination(EVENTS_EXPORT_PAGE) page: PageRequest,
     @Res() res: Response,
   ) {
     // Do NOT call res.flushHeaders() here: flushing commits the response with
@@ -106,8 +114,8 @@ export class EventsController {
         userId: query.userId,
         clientId: query.clientId,
         ipAddress: query.ipAddress,
-        offset: query.offset,
-        limit: query.limit,
+        offset: page.first,
+        limit: page.max,
       },
       res,
     );
@@ -117,16 +125,17 @@ export class EventsController {
 
   @Get('admin-events')
   @ApiOperation({ summary: 'Query admin events' })
+  @ApiPagination(EVENTS_PAGE)
   @ApiResponse({ status: 200, description: 'List of admin events' })
+  @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   getAdminEvents(
     @CurrentRealm() realm: Realm,
+    @Pagination(EVENTS_PAGE) page: PageRequest,
     @Query('operationType') operationType?: string,
     @Query('resourceType') resourceType?: string,
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
-    @Query('first') first?: string,
-    @Query('max') max?: string,
   ) {
     return this.eventsService.queryAdminEvents({
       realmId: realm.id,
@@ -134,8 +143,8 @@ export class EventsController {
       resourceType,
       dateFrom: dateFrom ? new Date(dateFrom) : undefined,
       dateTo: dateTo ? new Date(dateTo) : undefined,
-      first: first ? parseInt(first, 10) : undefined,
-      max: max ? parseInt(max, 10) : undefined,
+      first: page.first,
+      max: page.max,
     });
   }
 
@@ -161,6 +170,7 @@ export class EventsController {
   async exportAdminEvents(
     @CurrentRealm() realm: Realm,
     @Query() query: ExportEventsQueryDto,
+    @Pagination(EVENTS_EXPORT_PAGE) page: PageRequest,
     @Res() res: Response,
   ) {
     // Do NOT call res.flushHeaders() here — same reason as exportLoginEvents.
@@ -174,8 +184,8 @@ export class EventsController {
         userId: query.userId,
         clientId: query.clientId,
         ipAddress: query.ipAddress,
-        offset: query.offset,
-        limit: query.limit,
+        offset: page.first,
+        limit: page.max,
       },
       res,
     );

@@ -278,12 +278,12 @@ describe('RegistrationController', () => {
       );
     });
 
-    it('parses skip and take query strings as integers', async () => {
+    it('passes the resolved first/max as skip and take', async () => {
       service.getPendingRegistrations.mockResolvedValue({
         users: [],
         total: 0,
       });
-      await controller.getPendingRegistrations(realm, '40', '10');
+      await controller.getPendingRegistrations(realm, { first: 40, max: 10 });
       expect(service.getPendingRegistrations).toHaveBeenCalledWith(
         realm,
         40,
