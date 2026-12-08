@@ -14,6 +14,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Express.js and NestJS SDK guides.** The docs now show how to protect routes with the middleware and guard from `idenplane-sdk`.
 - **The docs site no longer links to Discord.** Removed the invite from the navigation and footer.
 - **The docs site has a `robots.txt`.** It allows crawling and points to the sitemap.
+- The docs homepage no longer shows unsupported claims ("SOC2 Ready", "500+ Enterprise Users").
 
 ## [1.0.0] - 2026-12-08
 

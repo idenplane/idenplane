@@ -134,25 +134,6 @@ function UsersIcon() {
   );
 }
 
-function BoltIcon() {
-  return (
-    <svg
-      xmlns="http://www.w3.org/2000/svg"
-      fill="none"
-      viewBox="0 0 24 24"
-      strokeWidth={1.5}
-      stroke="currentColor"
-      className="w-8 h-8 text-blue-600"
-    >
-      <path
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        d="M3.75 13.5l10.5-11.25L12 10.5h8.25L9.75 21.75 12 13.5H3.75z"
-      />
-    </svg>
-  );
-}
-
 // ─── Main Page Component ───────────────────────────────────────────────────────
 
 export default function Home(): JSX.Element {
@@ -161,7 +142,7 @@ export default function Home(): JSX.Element {
   return (
     <Layout
       title="Open-source authentication made simple"
-      description="Idenplane is a secure, scalable authentication server with OAuth 2.0, SAML, LDAP support and multi-factor authentication."
+      description="Idenplane is a self-hosted authentication server with OAuth 2.0, SAML, LDAP, and multi-factor authentication."
     >
       <main>
         {/* Hero Section */}
@@ -176,8 +157,8 @@ export default function Home(): JSX.Element {
               <span className={styles.heroHighlight}> simple</span>
             </h1>
             <p className={styles.heroSubtitle}>
-              {siteConfig.tagline}. Secure, scalable, and ready for your enterprise
-              with OAuth 2.0, SAML, LDAP support, and multi-factor authentication.
+              {siteConfig.tagline}. Idenplane supports OAuth 2.0, SAML, LDAP, and
+              multi-factor authentication.
             </p>
             <div className={styles.heroCta}>
               <Link
@@ -206,22 +187,6 @@ export default function Home(): JSX.Element {
                 View Installation Guide
               </Link>
             </div>
-            <div className={styles.heroStats}>
-              <div className={styles.statItem}>
-                <span className={styles.statValue}>100%</span>
-                <span className={styles.statLabel}>Open Source</span>
-              </div>
-              <div className={styles.statDivider} />
-              <div className={styles.statItem}>
-                <span className={styles.statValue}>SOC2</span>
-                <span className={styles.statLabel}>Ready</span>
-              </div>
-              <div className={styles.statDivider} />
-              <div className={styles.statItem}>
-                <span className={styles.statValue}>500+</span>
-                <span className={styles.statLabel}>Enterprise Users</span>
-              </div>
-            </div>
           </div>
         </section>
 
@@ -229,27 +194,24 @@ export default function Home(): JSX.Element {
         <section className={styles.featuresSection}>
           <div className={styles.featuresContainer}>
             <div className={styles.sectionHeader}>
-              <h2 className={styles.sectionTitle}>Everything you need</h2>
-              <p className={styles.sectionSubtitle}>
-                From quick setup to enterprise-scale deployments, Idenplane has you covered.
-              </p>
+              <h2 className={styles.sectionTitle}>Features</h2>
             </div>
             <div className={styles.featuresGrid}>
               <Feature
-                title="Enterprise Security"
-                description="Multi-factor authentication, brute-force protection, and password policies out of the box."
+                title="Authentication Controls"
+                description="Multi-factor authentication, brute-force protection, and password policies."
                 icon={<ShieldIcon />}
                 link="/guides/mfa"
               />
               <Feature
                 title="Modern Protocols"
-                description="Support for OAuth 2.0, OpenID Connect, SAML 2.0, and LDAP for seamless integration."
+                description="Support for OAuth 2.0, OpenID Connect, SAML 2.0, and LDAP."
                 icon={<CodeIcon />}
                 link="/getting-started/configuration"
               />
               <Feature
-                title="Cloud Native"
-                description="Container-ready with Docker and Kubernetes. Deploy anywhere with high availability."
+                title="Container Deployment"
+                description="Deploy with Docker or Kubernetes."
                 icon={<CloudIcon />}
                 link="/deployment/docker"
               />
@@ -264,11 +226,6 @@ export default function Home(): JSX.Element {
                 description="Built-in user federation, identity brokering, and social login providers."
                 icon={<UsersIcon />}
                 link="/getting-started/configuration"
-              />
-              <Feature
-                title="Blazing Fast"
-                description="Optimized for performance with sub-millisecond authentication latencies."
-                icon={<BoltIcon />}
               />
             </div>
           </div>
@@ -287,7 +244,7 @@ export default function Home(): JSX.Element {
                 </div>
                 <div>
                   <h3>Quickstart Guide</h3>
-                  <p>Get up and running in 5 minutes</p>
+                  <p>Start Idenplane locally</p>
                 </div>
               </Link>
               <Link to="/getting-started/installation" className={styles.quickLinkCard}>
@@ -309,7 +266,7 @@ export default function Home(): JSX.Element {
                 </div>
                 <div>
                   <h3>API Reference</h3>
-                  <p>Complete REST API documentation</p>
+                  <p>REST API documentation</p>
                 </div>
               </Link>
               <Link to="/migration/keycloak" className={styles.quickLinkCard}>

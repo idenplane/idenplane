@@ -78,7 +78,6 @@
   gap: 1rem;
   justify-content: center;
   flex-wrap: wrap;
-  margin-bottom: 3rem;
 }
 
 .ctaPrimary {
@@ -136,51 +135,6 @@
   height: 1.25rem;
 }
 
-.heroStats {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 2rem;
-  padding-top: 2rem;
-  border-top: 1px solid #e5e7eb;
-}
-
-[data-theme='dark'] .heroStats {
-  border-top-color: #374151;
-}
-
-.statItem {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.statValue {
-  font-size: 1.5rem;
-  font-weight: 700;
-  color: #111827;
-}
-
-[data-theme='dark'] .statValue {
-  color: #f9fafb;
-}
-
-.statLabel {
-  font-size: 0.875rem;
-  color: #6b7280;
-  margin-top: 0.25rem;
-}
-
-.statDivider {
-  width: 1px;
-  height: 2.5rem;
-  background: #e5e7eb;
-}
-
-[data-theme='dark'] .statDivider {
-  background: #374151;
-}
-
 /* ─── Features Section ─────────────────────────────────────────────────────── */
 
 .featuresSection {
@@ -211,15 +165,6 @@
 
 [data-theme='dark'] .sectionTitle {
   color: #f9fafb;
-}
-
-.sectionSubtitle {
-  font-size: 1.125rem;
-  color: #6b7280;
-  margin: 0;
-  max-width: 600px;
-  margin-left: auto;
-  margin-right: auto;
 }
 
 .featuresGrid {
@@ -382,16 +327,6 @@
 
   .heroSubtitle {
     font-size: 1.125rem;
-  }
-
-  .heroStats {
-    flex-direction: column;
-    gap: 1rem;
-  }
-
-  .statDivider {
-    width: 3rem;
-    height: 1px;
   }
 
   .featuresSection,
