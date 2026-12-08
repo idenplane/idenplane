@@ -1,25 +1,62 @@
-/**
- * Any CSS you write here will be applied to the front end.
- */
-
-/* Idenplane primary color */
+/* Idenplane marketing palette */
 :root {
-  --ifm-color-primary: #2563eb;
-  --ifm-color-primary-dark: #1d4ed8;
-  --ifm-color-primary-darker: #1e40af;
-  --ifm-color-primary-darkest: #1e3a8a;
-  --ifm-color-primary-light: #3b82f6;
-  --ifm-color-primary-lighter: #60a5fa;
-  --ifm-color-primary-lightest: #93c5fd;
+  --ifm-color-primary: #0e7490;
+  --ifm-color-primary-dark: #0d6a83;
+  --ifm-color-primary-darker: #155e75;
+  --ifm-color-primary-darkest: #164e63;
+  --ifm-color-primary-light: #0891b2;
+  --ifm-color-primary-lighter: #06b6d4;
+  --ifm-color-primary-lightest: #22d3ee;
+
+  --ifm-background-color: #f8fafc;
+  --ifm-background-surface-color: #ffffff;
+  --ifm-color-content: #1e293b;
+  --ifm-color-content-secondary: #3d4f63;
+  --ifm-heading-color: #0f172a;
+  --ifm-link-hover-color: var(--ifm-color-primary-darker);
+  --idenplane-on-primary: #ffffff;
+  --idenplane-border: rgba(0, 0, 0, 0.08);
+
+  --ifm-link-color: var(--ifm-color-primary);
+  --ifm-navbar-background-color: var(--ifm-background-surface-color);
+  --ifm-navbar-link-color: var(--ifm-heading-color);
+  --ifm-navbar-link-hover-color: var(--ifm-link-hover-color);
+  --ifm-footer-background-color: var(--ifm-background-surface-color);
+  --ifm-footer-color: var(--ifm-color-content-secondary);
+  --ifm-footer-title-color: var(--ifm-heading-color);
+  --ifm-footer-link-color: var(--ifm-link-color);
+  --ifm-footer-link-hover-color: var(--ifm-link-hover-color);
+
+  --ifm-code-background: rgba(0, 0, 0, 0.04);
+  --ifm-pre-background: #0c0a1a;
+  --ifm-pre-color: #e2e8f0;
+
+  /* TODO: Self-host these fonts when the docs package has Fontsource dependencies. */
+  --ifm-font-family-base: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ifm-font-family-monospace: 'JetBrains Mono', ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
-/* Dark mode primary color */
 [data-theme='dark'] {
-  --ifm-color-primary: #60a5fa;
-  --ifm-color-primary-dark: #3b82f6;
-  --ifm-color-primary-darker: #2563eb;
-  --ifm-color-primary-darkest: #1d4ed8;
-  --ifm-color-primary-light: #93c5fd;
-  --ifm-color-primary-lighter: #bfdbfe;
-  --ifm-color-primary-lightest: #dbeafe;
+  --ifm-color-primary: #06b6d4;
+  --ifm-color-primary-dark: #0891b2;
+  --ifm-color-primary-darker: #0e7490;
+  --ifm-color-primary-darkest: #155e75;
+  --ifm-color-primary-light: #22d3ee;
+  --ifm-color-primary-lighter: #67e8f9;
+  --ifm-color-primary-lightest: #a5f3fc;
+
+  --ifm-background-color: #050311;
+  --ifm-background-surface-color: #0c0a1a;
+  --ifm-color-content: #e2e8f0;
+  --ifm-color-content-secondary: #a0aec0;
+  --ifm-heading-color: #ffffff;
+  --ifm-link-hover-color: var(--ifm-color-primary-light);
+  --ifm-code-background: rgba(255, 255, 255, 0.06);
+  --idenplane-on-primary: #050311;
+  --idenplane-border: rgba(255, 255, 255, 0.06);
+}
+
+.markdown a:not(.hash-link) {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
