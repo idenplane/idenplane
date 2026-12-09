@@ -2,15 +2,19 @@ import { themes as prismThemes } from 'prism-react-renderer';
 import type { Config } from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 
-// Idenplane brand colors from themes/idenplane/theme.json
-const idenplaneColors = {
-  primaryColor: '#2563eb',
-  backgroundColor: '#f0f2f5',
+// The marketing site's terminal palette stays dark in both modes.
+const codeTheme = {
+  ...prismThemes.oneDark,
+  plain: {
+    ...prismThemes.oneDark.plain,
+    backgroundColor: 'var(--ifm-pre-background)',
+    color: 'var(--ifm-pre-color)',
+  },
 };
 
 const config: Config = {
   title: 'Idenplane',
-  tagline: 'Open-source authentication made simple',
+  tagline: 'Open-Source Identity & Access Management',
   favicon: 'img/icon.svg',
 
   // Published by .github/workflows/docs-pages.yml (GitHub Pages) from main,
@@ -47,6 +51,7 @@ const config: Config = {
           routeBasePath: '/',
         },
         blog: false,
+        sitemap: {},
         theme: {
           customCss: './src/css/custom.css',
         },
@@ -70,7 +75,7 @@ const config: Config = {
       logo: {
         alt: 'Idenplane Logo',
         src: 'img/logo.svg',
-        srcDark: 'img/logo.svg',
+        srcDark: 'img/logo-dark.svg',
       },
       items: [
         {
@@ -89,16 +94,10 @@ const config: Config = {
           label: 'GitHub',
           position: 'right',
         },
-        {
-          href: 'https://discord.gg/idenplane',
-          label: 'Discord',
-          position: 'right',
-        },
       ],
     },
 
     footer: {
-      style: 'dark',
       links: [
         {
           title: 'Docs',
@@ -159,10 +158,6 @@ const config: Config = {
               href: 'https://github.com/idenplane/idenplane',
             },
             {
-              label: 'Discord',
-              href: 'https://discord.gg/idenplane',
-            },
-            {
               label: 'Twitter',
               href: 'https://twitter.com/idenplane',
             },
@@ -173,8 +168,8 @@ const config: Config = {
     },
 
     prism: {
-      theme: prismThemes.oneLight,
-      darkTheme: prismThemes.oneDark,
+      theme: codeTheme,
+      darkTheme: codeTheme,
       additionalLanguages: ['bash', 'yaml', 'json', 'typescript', 'javascript', 'kotlin', 'swift'],
     },
 
@@ -188,8 +183,8 @@ const config: Config = {
     announcementBar: {
       id: 'support_us',
       content: '⭐️ If you like Idenplane, give it a star on <a href="https://github.com/idenplane/idenplane" target="_blank" rel="noopener noreferrer">GitHub</a>!',
-      backgroundColor: idenplaneColors.primaryColor,
-      textColor: '#ffffff',
+      backgroundColor: 'var(--ifm-color-primary)',
+      textColor: 'var(--idenplane-on-primary)',
       isCloseable: true,
     },
   } satisfies Config['themeConfig'],
