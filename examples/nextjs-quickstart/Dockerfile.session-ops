@@ -1,5 +1,5 @@
 # node:24-alpine, pinned by index digest; Dependabot bumps it.
-FROM node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5
+FROM node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
 RUN apk add --no-cache postgresql16-client \
     && pg_dump --version | grep -q ' 16\.' \
     && pg_restore --version | grep -q ' 16\.'
