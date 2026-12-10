@@ -36,6 +36,8 @@ import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { nhiIdentityIdOfSubject } from '../nhi/nhi-token-grants.js';
 import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
 import { DPOP_HEADER } from '../dpop/dpop-proof.js';
+import { ThemeRenderService } from '../theme/theme-render.service.js';
+import { serverText } from '../theme/server-messages.js';
 
 /**
  * The `error_description` introspection and revocation have always sent for
@@ -173,6 +175,7 @@ export class TokensController {
     private readonly tokensService: TokensService,
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
+    private readonly themeRender: ThemeRenderService,
     @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
@@ -323,9 +326,8 @@ export class TokensController {
     if (postLogoutRedirectUri) {
       // Validate post_logout_redirect_uri against the client's registered URIs
       // *before* any teardown so the endpoint can't be abused as an open
-      // redirector. This endpoint is reached by top-level browser navigation,
-      // so on failure send the user to the login page (signed out) with the
-      // reason rather than dumping a raw JSON error to the browser.
+      // redirector. On failure, send the user to the hosted login page with
+      // a message it can translate.
       try {
         await this.tokensService.validatePostLogoutRedirectUri(
           realm,
@@ -333,17 +335,13 @@ export class TokensController {
           idTokenHint,
           clientId,
         );
-      } catch (err) {
+      } catch {
         await this.tokensService
           .logoutByIdToken(realm, resolveClientIp(req), idTokenHint)
           .catch(() => undefined);
         await this.clearBrowserSsoSession(realm, req, res);
-        const message =
-          err instanceof BadRequestException
-            ? this.extractErrorMessage(err)
-            : 'Invalid logout request';
         return res.redirect(
-          `/realms/${realm.name}/login?error=${encodeURIComponent(message)}`,
+          `/realms/${realm.name}/login?error=msgLogoutReturnFailed`,
         );
       }
     }
@@ -381,10 +379,28 @@ export class TokensController {
       return;
     }
     if (redirectTo) {
-      res.redirect(redirectTo);
-    } else {
-      res.status(HttpStatus.NO_CONTENT).send();
+      return res.redirect(redirectTo);
     }
+
+    // An API client's Accept header can include HTML, so only a document
+    // navigation (Fetch Metadata, sent by every current browser) gets the
+    // page. Anything else, including older browsers, keeps the empty 204.
+    res.vary('Accept, Sec-Fetch-Mode');
+    const isNavigation = req.headers['sec-fetch-mode'] === 'navigate';
+    if (isNavigation && req.accepts('html')) {
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      this.themeRender.render(
+        res,
+        realm,
+        'login',
+        'signed-out',
+        { pageTitle: serverText('pageTitleSignedOut') },
+        req,
+        { hideLanguageSwitcher: true },
+      );
+      return;
+    }
+    res.status(HttpStatus.NO_CONTENT).send();
   }
 
   /**
@@ -410,14 +426,6 @@ export class TokensController {
       sameSite: 'strict',
       path: `/realms/${realm.name}`,
     });
-  }
-
-  private extractErrorMessage(err: BadRequestException): string {
-    const resp = err.getResponse();
-    if (typeof resp === 'string') return resp;
-    const m = (resp as { message?: string | string[] }).message;
-    if (Array.isArray(m)) return m.join(', ');
-    return m ?? 'Invalid logout request';
   }
 
   @Get('userinfo')

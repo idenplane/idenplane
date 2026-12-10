@@ -179,7 +179,7 @@
 {{/if}}
 
 {{#if webAuthnEnabled}}
-<div class="account-section" id="passkeys-section" data-msg-waiting="{{msg "accountPasskeyWaiting"}}" data-msg-registered="{{msg "accountPasskeyRegistered"}}" data-msg-error="{{msg "accountPasskeyError"}}" data-msg-registration-failed="{{msg "accountPasskeyRegistrationFailed"}}" data-msg-cancelled="{{msg "accountPasskeyCreationCancelled"}}" data-msg-register="{{msg "accountPasskeyRegister"}}" data-msg-remove-confirm="{{msg "accountPasskeyRemoveConfirm"}}" data-msg-remove-error="{{msg "accountPasskeyRemoveError"}}">
+<div class="account-section" id="passkeys-section" data-msg-waiting="{{msg "accountPasskeyWaiting"}}" data-msg-registered="{{msg "accountPasskeyRegistered"}}" data-msg-error="{{msg "accountPasskeyError"}}" data-msg-registration-failed="{{msg "accountPasskeyRegistrationFailed"}}" data-msg-cancelled="{{msg "accountPasskeyCreationCancelled"}}" data-msg-register="{{msg "accountPasskeyRegister"}}" data-msg-remove-confirm="{{msg "accountPasskeyRemoveConfirm"}}" data-msg-removal-failed="{{msg "accountPasskeyRemovalFailed"}}">
   <h2>{{msg "accountPasskeysTitle"}}</h2>
   <p class="account-passkeys-note">{{msg "accountPasskeysIntro"}}</p>
   {{#if passkeysSecondFactor}}
@@ -332,10 +332,10 @@
             method: 'DELETE',
             credentials: 'same-origin',
           });
-          if (!res.ok) throw new Error(await errorOf(res, ''));
+          if (!res.ok) throw new Error();
           window.location.reload();
         } catch (err) {
-          showStatus(text.msgRemoveError + ' ' + err.message, true);
+          showStatus(text.msgRemovalFailed, true);
         }
       });
     });

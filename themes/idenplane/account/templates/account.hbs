@@ -181,7 +181,7 @@
 {{/if}}
 
 {{#if webAuthnEnabled}}
-<div style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 1.5rem;" id="passkeys-section" data-msg-waiting="{{msg "accountPasskeyWaiting"}}" data-msg-registered="{{msg "accountPasskeyRegistered"}}" data-msg-error="{{msg "accountPasskeyError"}}" data-msg-registration-failed="{{msg "accountPasskeyRegistrationFailed"}}" data-msg-cancelled="{{msg "accountPasskeyCreationCancelled"}}" data-msg-register="{{msg "accountPasskeyRegister"}}" data-msg-remove-confirm="{{msg "accountPasskeyRemoveConfirm"}}" data-msg-remove-error="{{msg "accountPasskeyRemoveError"}}">
+<div style="border-top: 1px solid #e5e7eb; padding-top: 1.25rem; margin-top: 1.5rem;" id="passkeys-section" data-msg-waiting="{{msg "accountPasskeyWaiting"}}" data-msg-registered="{{msg "accountPasskeyRegistered"}}" data-msg-error="{{msg "accountPasskeyError"}}" data-msg-registration-failed="{{msg "accountPasskeyRegistrationFailed"}}" data-msg-cancelled="{{msg "accountPasskeyCreationCancelled"}}" data-msg-register="{{msg "accountPasskeyRegister"}}" data-msg-remove-confirm="{{msg "accountPasskeyRemoveConfirm"}}" data-msg-removal-failed="{{msg "accountPasskeyRemovalFailed"}}">
   <h3 style="font-size: 0.95rem; font-weight: 600; color: #374151; margin-bottom: 0.5rem;">{{msg "accountPasskeysTitle"}}</h3>
   <p style="color: #6b7280; font-size: 0.85rem; margin-bottom: 1rem;">{{msg "accountPasskeysIntro"}}</p>
   {{#if passkeysSecondFactor}}
@@ -288,7 +288,7 @@
         body: JSON.stringify({ friendlyName }),
         credentials: 'same-origin',
       });
-      if (!optRes.ok) throw new Error((await optRes.json()).message || 'Failed to get registration options');
+      if (!optRes.ok) throw new Error((await optRes.json()).message || passkeyText.msgRegistrationFailed);
       const options = await optRes.json();
 
       // Convert base64url strings to ArrayBuffers as required by WebAuthn API
@@ -314,7 +314,7 @@
         body: JSON.stringify({ response, friendlyName: friendlyName || undefined }),
         credentials: 'same-origin',
       });
-      if (!verifyRes.ok) throw new Error((await verifyRes.json()).message || 'Verification failed');
+      if (!verifyRes.ok) throw new Error((await verifyRes.json()).message || passkeyText.msgRegistrationFailed);
 
       showStatus(passkeyText.msgRegistered, false);
       setTimeout(function() { window.location.reload(); }, 1200);
@@ -332,10 +332,10 @@
         method: 'DELETE',
         credentials: 'same-origin',
       });
-      if (!res.ok) throw new Error('Failed to remove passkey');
+      if (!res.ok) throw new Error();
       window.location.reload();
     } catch (err) {
-      showStatus(passkeyText.msgRemoveError + ' ' + err.message, true);
+      showStatus(passkeyText.msgRemovalFailed, true);
     }
   }
 
