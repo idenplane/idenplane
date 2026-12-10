@@ -97,11 +97,11 @@ public class IdenplaneAuthenticationFilter implements Filter {
                 claims = client.validateRequest(authorization.get(0), httpRequest.getMethod(),
                         httpRequest.getRequestURL().toString(), Collections.list(httpRequest.getHeaders("DPoP")));
             } else {
-                String token = BearerTokenExtractor.extract(httpRequest.getHeader("Authorization"));
-                if (token == null) {
+                String credential = BearerTokenExtractor.extract(httpRequest.getHeader("Authorization"));
+                if (credential == null) {
                     throw new TokenValidationException("Missing Authorization: Bearer <token> header");
                 }
-                claims = client.validateAccessToken(token);
+                claims = client.validateAccessToken(credential);
             }
         } catch (TokenValidationException e) {
             unauthorized(httpResponse, e);

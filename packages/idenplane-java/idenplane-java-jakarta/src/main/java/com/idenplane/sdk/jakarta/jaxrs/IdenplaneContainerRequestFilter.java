@@ -47,11 +47,11 @@ public class IdenplaneContainerRequestFilter implements ContainerRequestFilter {
                         requestContext.getUriInfo().getRequestUri().toString(),
                         proof == null ? List.of() : List.of(proof));
             } else {
-                String token = BearerTokenExtractor.extract(authorizationHeader);
-                if (token == null) {
+                String credential = BearerTokenExtractor.extract(authorizationHeader);
+                if (credential == null) {
                     throw new TokenValidationException("Missing Authorization: Bearer <token> header");
                 }
-                claims = client.validateAccessToken(token);
+                claims = client.validateAccessToken(credential);
             }
         } catch (TokenValidationException e) {
             abortUnauthorized(requestContext, e);
