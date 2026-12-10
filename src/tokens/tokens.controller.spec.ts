@@ -11,7 +11,6 @@ import type { Realm } from '@prisma/client';
 
 describe('TokensController', () => {
   let controller: TokensController;
-  let mockThemeRender: { render: jest.Mock };
   let mockTokensService: {
     introspect: jest.Mock;
     revoke: jest.Mock;
@@ -73,7 +72,6 @@ describe('TokensController', () => {
       verify: jest.fn().mockResolvedValue(true),
     };
 
-    mockThemeRender = { render: jest.fn() };
     controller = new TokensController(
       mockTokensService as any,
       new ClientAuthenticator(
@@ -84,7 +82,6 @@ describe('TokensController', () => {
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
       new ClientCertificateSource(loadMtlsConfig({})),
-      mockThemeRender as any,
     );
   });
 
@@ -406,7 +403,7 @@ describe('TokensController', () => {
       expect(redirectArg).toContain(`/realms/${realm.name}/login?error=`);
     });
 
-    it('renders the signed-out page for an HTML request without a redirect URI', async () => {
+    it('redirects an HTML request without a redirect URI to the realm login page', async () => {
       const req = mockReq({
         headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
       });
@@ -422,13 +419,8 @@ describe('TokensController', () => {
         res,
       );
 
-      expect(mockThemeRender.render).toHaveBeenCalledWith(
-        res,
-        realm,
-        'login',
-        'signed-out',
-        { pageTitle: 'You have been signed out' },
-        req,
+      expect(res.redirect).toHaveBeenCalledWith(
+        `/realms/${realm.name}/login?signedOut=1`,
       );
       expect(res.status).not.toHaveBeenCalled();
     });
@@ -449,7 +441,7 @@ describe('TokensController', () => {
 
       expect(res.status).toHaveBeenCalledWith(204);
       expect(res.send).toHaveBeenCalled();
-      expect(mockThemeRender.render).not.toHaveBeenCalled();
+      expect(res.redirect).not.toHaveBeenCalled();
     });
 
     it('skips SSO invalidation when no session cookie is present', async () => {

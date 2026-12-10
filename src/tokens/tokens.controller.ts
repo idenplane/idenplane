@@ -36,8 +36,6 @@ import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { nhiIdentityIdOfSubject } from '../nhi/nhi-token-grants.js';
 import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
 import { DPOP_HEADER } from '../dpop/dpop-proof.js';
-import { ThemeRenderService } from '../theme/theme-render.service.js';
-import { serverText } from '../theme/server-messages.js';
 
 /**
  * The `error_description` introspection and revocation have always sent for
@@ -175,7 +173,6 @@ export class TokensController {
     private readonly tokensService: TokensService,
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
-    private readonly themeRender: ThemeRenderService,
     @Optional() private readonly samlBrokerLogout?: SamlBrokerLogoutService,
   ) {}
 
@@ -302,18 +299,14 @@ export class TokensController {
       'Client used to validate the redirect URI if id_token_hint is absent or unverifiable. Must match the client in a verified hint.',
   })
   @ApiResponse({
-    status: 200,
-    description: 'Signed-out page for HTML requests without a redirect URI',
-    content: { 'text/html': { schema: { type: 'string' } } },
-  })
-  @ApiResponse({
     status: 204,
-    description: 'Session ended without a redirect URI for non-HTML requests',
+    description:
+      'Session ended; no post_logout_redirect_uri and the caller does not accept HTML',
   })
   @ApiResponse({
     status: 302,
     description:
-      'Redirect after session teardown, or to the realm login page for an invalid logout request',
+      'Redirect to post_logout_redirect_uri after session teardown; to the realm login page when a browser sends none or the logout request is invalid',
   })
   async logoutGet(
     @CurrentRealm() realm: Realm,
@@ -390,14 +383,7 @@ export class TokensController {
     } else if (
       /(?:^|,)\s*text\/html\s*(?:;|,|$)/i.test(req.headers.accept ?? '')
     ) {
-      this.themeRender.render(
-        res,
-        realm,
-        'login',
-        'signed-out',
-        { pageTitle: serverText('pageTitleSignedOut') },
-        req,
-      );
+      res.redirect(`/realms/${realm.name}/login?signedOut=1`);
     } else {
       res.status(HttpStatus.NO_CONTENT).send();
     }

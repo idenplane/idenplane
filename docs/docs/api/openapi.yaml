@@ -145,16 +145,10 @@ paths:
           schema:
             type: string
       responses:
-        '200':
-          description: Signed-out page for HTML requests without a redirect URI
-          content:
-            text/html:
-              schema:
-                type: string
         '204':
-          description: Session ended without a redirect URI for non-HTML requests
+          description: Session ended; no post_logout_redirect_uri and the caller does not accept HTML
         '302':
-          description: Redirect after session teardown, or to the realm login page for an invalid logout request
+          description: Redirect to post_logout_redirect_uri after session teardown; to the realm login page when a browser sends none or the logout request is invalid
       summary: RP-Initiated Logout (GET, OIDC spec)
       tags:
         - Tokens
@@ -406,322 +400,6 @@ paths:
       summary: Set attribute values for a user
       tags:
         - Custom Attributes
-  /api/v1/admin/realms/{realmName}/themes:
-    post:
-      operationId: ThemeController_create
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateThemeDto'
-      responses:
-        '201':
-          description: Theme created successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-      security:
-        - admin-api-key: []
-      summary: Create a new theme
-      tags:
-        - Themes
-    get:
-      operationId: ThemeController_findAll
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of themes
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List all themes for a realm
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/built-in:
-    get:
-      operationId: ThemeController_getBuiltInThemes
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema: {}
-      responses:
-        '200':
-          description: List of built-in themes
-        '401':
-          description: Unauthorized
-      security:
-        - admin-api-key: []
-      summary: List available built-in themes
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/{themeId}:
-    get:
-      operationId: ThemeController_findOne
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Theme details
-        '401':
-          description: Unauthorized
-        '404':
-          description: Theme not found
-      security:
-        - admin-api-key: []
-      summary: Get a theme by ID
-      tags:
-        - Themes
-    put:
-      operationId: ThemeController_update
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UpdateThemeDto'
-      responses:
-        '200':
-          description: Theme updated successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-        '404':
-          description: Theme not found
-      security:
-        - admin-api-key: []
-      summary: Update a theme
-      tags:
-        - Themes
-    delete:
-      operationId: ThemeController_remove
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-      responses:
-        '204':
-          description: Theme deleted successfully
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden - requires super-admin role
-        '404':
-          description: Theme not found
-      security:
-        - admin-api-key: []
-      summary: Delete a theme
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/{themeId}/publish:
-    post:
-      operationId: ThemeController_publish
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Theme published successfully
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-        '404':
-          description: Theme not found
-      security:
-        - admin-api-key: []
-      summary: Publish a theme
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/{themeId}/versions:
-    get:
-      operationId: ThemeController_getVersions
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-      responses:
-        '200':
-          description: List of theme versions
-        '401':
-          description: Unauthorized
-        '404':
-          description: Theme not found
-      security:
-        - admin-api-key: []
-      summary: Get version history for a theme
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/{themeId}/restore/{version}:
-    post:
-      operationId: ThemeController_restore
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-        - name: themeId
-          required: true
-          in: path
-          description: Theme ID
-          schema:
-            type: string
-        - name: version
-          required: true
-          in: path
-          description: Version number to restore
-          schema:
-            type: number
-      responses:
-        '200':
-          description: Theme restored successfully
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-        '404':
-          description: Theme or version not found
-      security:
-        - admin-api-key: []
-      summary: Restore a theme to a specific version
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/preview:
-    post:
-      operationId: ThemeController_renderPreview
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/RenderThemePreviewDto'
-      responses:
-        '200':
-          description: Rendered preview HTML
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-      security:
-        - admin-api-key: []
-      summary: Render theme preview HTML (for live preview in Theme Builder)
-      tags:
-        - Themes
-  /api/v1/admin/realms/{realmName}/themes/assets/upload:
-    post:
-      operationId: ThemeController_uploadAssets
-      parameters:
-        - name: realmName
-          required: true
-          in: path
-          description: Realm name
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/UploadThemeAssetDto'
-      responses:
-        '201':
-          description: Asset(s) uploaded successfully
-        '400':
-          description: Invalid request body
-        '401':
-          description: Unauthorized
-        '403':
-          description: Forbidden
-      security:
-        - admin-api-key: []
-      summary: Upload theme assets (logos, favicons, etc.)
-      tags:
-        - Themes
   /realms/{realmName}/protocol/openid-connect/token:
     post:
       operationId: AuthController_token
@@ -2927,6 +2605,322 @@ paths:
       summary: Revoke a specific session
       tags:
         - Sessions
+  /api/v1/admin/realms/{realmName}/themes:
+    post:
+      operationId: ThemeController_create
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateThemeDto'
+      responses:
+        '201':
+          description: Theme created successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+      security:
+        - admin-api-key: []
+      summary: Create a new theme
+      tags:
+        - Themes
+    get:
+      operationId: ThemeController_findAll
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of themes
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List all themes for a realm
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/built-in:
+    get:
+      operationId: ThemeController_getBuiltInThemes
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema: {}
+      responses:
+        '200':
+          description: List of built-in themes
+        '401':
+          description: Unauthorized
+      security:
+        - admin-api-key: []
+      summary: List available built-in themes
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/{themeId}:
+    get:
+      operationId: ThemeController_findOne
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Theme details
+        '401':
+          description: Unauthorized
+        '404':
+          description: Theme not found
+      security:
+        - admin-api-key: []
+      summary: Get a theme by ID
+      tags:
+        - Themes
+    put:
+      operationId: ThemeController_update
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateThemeDto'
+      responses:
+        '200':
+          description: Theme updated successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Theme not found
+      security:
+        - admin-api-key: []
+      summary: Update a theme
+      tags:
+        - Themes
+    delete:
+      operationId: ThemeController_remove
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+      responses:
+        '204':
+          description: Theme deleted successfully
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden - requires super-admin role
+        '404':
+          description: Theme not found
+      security:
+        - admin-api-key: []
+      summary: Delete a theme
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/publish:
+    post:
+      operationId: ThemeController_publish
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Theme published successfully
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Theme not found
+      security:
+        - admin-api-key: []
+      summary: Publish a theme
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/versions:
+    get:
+      operationId: ThemeController_getVersions
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of theme versions
+        '401':
+          description: Unauthorized
+        '404':
+          description: Theme not found
+      security:
+        - admin-api-key: []
+      summary: Get version history for a theme
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/{themeId}/restore/{version}:
+    post:
+      operationId: ThemeController_restore
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+        - name: themeId
+          required: true
+          in: path
+          description: Theme ID
+          schema:
+            type: string
+        - name: version
+          required: true
+          in: path
+          description: Version number to restore
+          schema:
+            type: number
+      responses:
+        '200':
+          description: Theme restored successfully
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+        '404':
+          description: Theme or version not found
+      security:
+        - admin-api-key: []
+      summary: Restore a theme to a specific version
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/preview:
+    post:
+      operationId: ThemeController_renderPreview
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RenderThemePreviewDto'
+      responses:
+        '200':
+          description: Rendered preview HTML
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+      security:
+        - admin-api-key: []
+      summary: Render theme preview HTML (for live preview in Theme Builder)
+      tags:
+        - Themes
+  /api/v1/admin/realms/{realmName}/themes/assets/upload:
+    post:
+      operationId: ThemeController_uploadAssets
+      parameters:
+        - name: realmName
+          required: true
+          in: path
+          description: Realm name
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UploadThemeAssetDto'
+      responses:
+        '201':
+          description: Asset(s) uploaded successfully
+        '400':
+          description: Invalid request body
+        '401':
+          description: Unauthorized
+        '403':
+          description: Forbidden
+      security:
+        - admin-api-key: []
+      summary: Upload theme assets (logos, favicons, etc.)
+      tags:
+        - Themes
   /realms/{realmName}/protocol/openid-connect/auth:
     get:
       operationId: OAuthController_authorize
@@ -16969,121 +16963,6 @@ components:
             type: string
       required:
         - attributes
-    CreateThemeDto:
-      type: object
-      properties:
-        name:
-          type: string
-          example: my-custom-theme
-        displayName:
-          type: string
-          example: My Custom Theme
-        description:
-          type: string
-          example: A custom theme for my organization
-        themeType:
-          type: string
-          example: login
-          description: 'Type: login, account, email, or full'
-        styles:
-          type: object
-          description: CSS variables and styling
-        components:
-          description: Component configurations
-          type: array
-          items:
-            type: string
-        assets:
-          type: object
-          description: Logo URLs, favicon, etc.
-        settings:
-          type: object
-          description: Custom settings
-      required:
-        - name
-    UpdateThemeDto:
-      type: object
-      properties:
-        displayName:
-          type: string
-          example: Updated Theme Name
-        description:
-          type: string
-          example: Updated description
-        themeType:
-          type: string
-          example: login
-          description: 'Type: login, account, email, or full'
-        styles:
-          type: object
-          description: CSS variables and styling
-        components:
-          description: Component configurations
-          type: array
-          items:
-            type: string
-        assets:
-          type: object
-          description: Logo URLs, favicon, etc.
-        settings:
-          type: object
-          description: Custom settings
-        status:
-          type: string
-          example: published
-    RenderThemePreviewDto:
-      type: object
-      properties:
-        styles:
-          type: object
-          description: Theme styles including colors, typography, spacing, borders, shadows
-        components:
-          description: Theme components configuration
-          type: array
-          items:
-            type: string
-        assets:
-          type: object
-          description: Theme assets (logo, favicon, background images)
-        settings:
-          type: object
-          description: Theme settings (app title, description, feature toggles)
-    ThemeAssetFileDto:
-      type: object
-      properties:
-        data:
-          type: string
-          example: base64encodedstring
-          description: Base64 encoded file data
-        filename:
-          type: string
-          example: logo.png
-          description: Original filename
-        mimeType:
-          type: string
-          example: image/png
-          description: MIME type of the file
-        size:
-          type: number
-          example: 102400
-          description: File size in bytes
-      required:
-        - data
-        - filename
-        - mimeType
-    UploadThemeAssetDto:
-      type: object
-      properties:
-        files:
-          description: Array of files to upload
-          type: array
-          items:
-            $ref: '#/components/schemas/ThemeAssetFileDto'
-        themeId:
-          type: string
-          description: Theme ID to associate assets with
-      required:
-        - files
     TokenRequestDto:
       type: object
       properties:
@@ -18394,6 +18273,121 @@ components:
             membershipAttrType: DN
             nestedGroups: false
           description: 'Group mappers: groupsDn (required), groupObjectClass (groupOfNames), groupNameLdapAttr (cn), groupsFilter, retrieveStrategy (member | memberOf), membershipAttrType (DN | UID), nestedGroups (false; true makes a member of a group nested in another a member of both: LDAP_MATCHING_RULE_IN_CHAIN on Active Directory, otherwise the nesting among the groups under groupsDn, up to 20 levels, cycles ignored).'
+    CreateThemeDto:
+      type: object
+      properties:
+        name:
+          type: string
+          example: my-custom-theme
+        displayName:
+          type: string
+          example: My Custom Theme
+        description:
+          type: string
+          example: A custom theme for my organization
+        themeType:
+          type: string
+          example: login
+          description: 'Type: login, account, email, or full'
+        styles:
+          type: object
+          description: CSS variables and styling
+        components:
+          description: Component configurations
+          type: array
+          items:
+            type: string
+        assets:
+          type: object
+          description: Logo URLs, favicon, etc.
+        settings:
+          type: object
+          description: Custom settings
+      required:
+        - name
+    UpdateThemeDto:
+      type: object
+      properties:
+        displayName:
+          type: string
+          example: Updated Theme Name
+        description:
+          type: string
+          example: Updated description
+        themeType:
+          type: string
+          example: login
+          description: 'Type: login, account, email, or full'
+        styles:
+          type: object
+          description: CSS variables and styling
+        components:
+          description: Component configurations
+          type: array
+          items:
+            type: string
+        assets:
+          type: object
+          description: Logo URLs, favicon, etc.
+        settings:
+          type: object
+          description: Custom settings
+        status:
+          type: string
+          example: published
+    RenderThemePreviewDto:
+      type: object
+      properties:
+        styles:
+          type: object
+          description: Theme styles including colors, typography, spacing, borders, shadows
+        components:
+          description: Theme components configuration
+          type: array
+          items:
+            type: string
+        assets:
+          type: object
+          description: Theme assets (logo, favicon, background images)
+        settings:
+          type: object
+          description: Theme settings (app title, description, feature toggles)
+    ThemeAssetFileDto:
+      type: object
+      properties:
+        data:
+          type: string
+          example: base64encodedstring
+          description: Base64 encoded file data
+        filename:
+          type: string
+          example: logo.png
+          description: Original filename
+        mimeType:
+          type: string
+          example: image/png
+          description: MIME type of the file
+        size:
+          type: number
+          example: 102400
+          description: File size in bytes
+      required:
+        - data
+        - filename
+        - mimeType
+    UploadThemeAssetDto:
+      type: object
+      properties:
+        files:
+          description: Array of files to upload
+          type: array
+          items:
+            $ref: '#/components/schemas/ThemeAssetFileDto'
+        themeId:
+          type: string
+          description: Theme ID to associate assets with
+      required:
+        - files
     MagicLinkRequestDto:
       type: object
       properties:

@@ -12,7 +12,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Fixed
 
 - **RP-initiated sign-out works without an ID token hint.** Clients such as Gitea can send `client_id` with a registered `post_logout_redirect_uri` when `id_token_hint` is unavailable.
-- **Browser sign-out shows a signed-out page.** When no post-logout redirect URI is provided, the browser shows a localized confirmation page instead of a blank page.
+- **Browser sign-out returns to the realm's sign-in page.** A browser that signs out without a post-logout redirect URI goes to the realm's sign-in page instead of a blank page.
 
 ### Documentation
 
