@@ -32,6 +32,7 @@ import {
   type ValidatedImport,
 } from './export/realm-import.validator.js';
 import { importV1, v1Clients } from './export/realm-import.v1.js';
+import { PAR_MAX_LIFESPAN } from '../oauth/par.service.js';
 import { withoutRemovedGrantTypes } from '../clients/grant-types.js';
 import { userLocaleProblem } from '../theme/i18n.service.js';
 import { isValidClientScopeName } from '../scopes/scope-names.js';
@@ -594,6 +595,12 @@ export class RealmImportService {
 
     // ── Realm ──
     const realmData = createData(spec['Realm'], realmItem);
+    if (
+      typeof realmData['parRequestUriLifespan'] === 'number' &&
+      realmData['parRequestUriLifespan'] > PAR_MAX_LIFESPAN
+    ) {
+      realmData['parRequestUriLifespan'] = PAR_MAX_LIFESPAN;
+    }
     for (const name of Object.keys(spec['Realm'].secrets ?? {})) {
       if (realmItem[name] !== undefined) {
         realmData[name] = this.sealed(realmItem[name]);

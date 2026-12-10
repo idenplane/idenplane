@@ -138,7 +138,7 @@ describe('Pushed authorization requests (e2e)', () => {
     );
     expect(res.body.require_pushed_authorization_requests).toBe(false);
     expect(res.body.request_uri_parameter_supported).toBe(true);
-    expect(res.body.request_parameter_supported).toBe(false);
+    expect(res.body.request_parameter_supported).toBe(true);
   });
 
   it('pushes a confidential client’s request and signs in with its request_uri', async () => {
@@ -359,7 +359,7 @@ describe('Pushed authorization requests (e2e)', () => {
         { request_uri: 'urn:ietf:params:oauth:request_uri:x' },
         'invalid_request',
       ],
-      [{ request: 'eyJhbGciOiJub25lIn0.e30.' }, 'request_not_supported'],
+      [{ request: 'eyJhbGciOiJub25lIn0.e30.' }, 'invalid_request_object'],
       [{ resource: 'https://unknown.example/api' }, 'invalid_target'],
     ];
     for (const [extra, error] of cases) {

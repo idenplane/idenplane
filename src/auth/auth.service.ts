@@ -558,6 +558,8 @@ export class AuthService {
       signingKey.privateKey,
       signingKey.kid,
       realm.accessTokenLifespan,
+      undefined,
+      signingKey.algorithm,
     );
 
     void this.eventsService.recordLoginEvent({
@@ -630,6 +632,8 @@ export class AuthService {
       signingKey.privateKey,
       signingKey.kid,
       realm.accessTokenLifespan,
+      undefined,
+      signingKey.algorithm,
     );
     decision.granted();
     this.metricsService.authTokenIssuedTotal.inc({
@@ -818,6 +822,8 @@ export class AuthService {
       signingKey.privateKey,
       signingKey.kid,
       expiresIn,
+      undefined,
+      signingKey.algorithm,
     );
 
     void this.eventsService.recordLoginEvent({
@@ -1832,6 +1838,8 @@ export class AuthService {
       signingKey.privateKey,
       signingKey.kid,
       realm.accessTokenLifespan,
+      undefined,
+      signingKey.algorithm,
     );
 
     if (sessionId === null) {
@@ -2048,6 +2056,8 @@ export class AuthService {
       params.signingKey.privateKey,
       params.signingKey.kid,
       params.realm.accessTokenLifespan,
+      undefined,
+      params.signingKey.algorithm,
     );
   }
 

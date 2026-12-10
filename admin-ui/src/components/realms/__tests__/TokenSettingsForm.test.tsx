@@ -155,6 +155,15 @@ describe('TokenSettingsForm', () => {
     expect(await screen.findByText(/The realm has no active ES256 key/)).toBeInTheDocument();
   });
 
+  it('bounds the PAR lifespan input and displays a legacy maximum as 599', () => {
+    render(
+      <TokenSettingsForm realm={makeRealm({ parRequestUriLifespan: 600 })} />,
+    );
+    const lifespan = screen.getByLabelText('Request URI Lifespan');
+    expect(lifespan).toHaveAttribute('max', '599');
+    expect(lifespan).toHaveValue(599);
+  });
+
   it('shows and submits the pushed authorization request settings', async () => {
     let capturedBody: Record<string, unknown> | null = null;
     server.use(

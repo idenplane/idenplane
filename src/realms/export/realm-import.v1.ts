@@ -4,7 +4,7 @@ import { seedDefaultScopesIn } from '../../scopes/scope-seed.service.js';
 import { NEW_REALM_SECURITY_DEFAULTS as SECURE } from '../realm-security-defaults.js';
 import { wildcardRedirectUris } from '../../common/redirect-uri.utils.js';
 import { withoutRemovedGrantTypes } from '../../clients/grant-types.js';
-import { PAR_DEFAULT_LIFESPAN } from '../../oauth/par.service.js';
+import { parRequestUriLifespan } from '../../oauth/par.service.js';
 import {
   type IdpProviderType,
   supportedIdpProviderType,
@@ -230,8 +230,9 @@ export async function importV1(
       emailMfaEnabled: (realmData['emailMfaEnabled'] as boolean) ?? false,
       requirePushedAuthorizationRequests:
         (realmData['requirePushedAuthorizationRequests'] as boolean) ?? false,
-      parRequestUriLifespan:
-        (realmData['parRequestUriLifespan'] as number) ?? PAR_DEFAULT_LIFESPAN,
+      parRequestUriLifespan: parRequestUriLifespan({
+        parRequestUriLifespan: realmData['parRequestUriLifespan'] as number,
+      }),
       eventsEnabled:
         (realmData['eventsEnabled'] as boolean) ?? SECURE.eventsEnabled,
       eventsExpiration: (realmData['eventsExpiration'] as number) ?? 604800,

@@ -6,7 +6,7 @@ description: Rotate a realm's token and SAML signing key on a schedule or by han
 
 # Signing Key Rotation
 
-Every realm signs its access tokens, ID tokens, logout tokens and SAML responses with an RSA key (RS256). Since 0.29.0 a realm can also hold EC P-256 (ES256) and Ed25519 (EdDSA) keys for its tokens: see [Signing algorithms](#signing-algorithms-es256-and-eddsa). The public half is published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata (`/realms/{realm}/protocol/saml/descriptor`). Rotating replaces that key. A key that signs for a bounded time limits what a leaked key can do.
+Every realm signs its access tokens, ID tokens, logout tokens and SAML responses with an RSA key (RS256). A realm can also hold EC P-256 (ES256), Ed25519 (EdDSA) and separate RSA-PSS keys for its tokens. See [Signing algorithms](#signing-algorithms-es256-and-eddsa). The public half is published in the realm's JWKS (`/realms/{realm}/protocol/openid-connect/certs`) and SAML metadata (`/realms/{realm}/protocol/saml/descriptor`). Rotating replaces that key. A key that signs for a bounded time limits what a leaked key can do.
 
 There are two ways to rotate:
 
@@ -93,10 +93,11 @@ A realm can sign its tokens with three algorithms:
 | `RS256` | RSA 2048 | `kty: RSA` |
 | `ES256` | EC P-256 | `kty: EC`, `crv: P-256` |
 | `EdDSA` | Ed25519 ([RFC 8037](https://www.rfc-editor.org/rfc/rfc8037)) | `kty: OKP`, `crv: Ed25519` |
+| `PS256`, `PS384`, `PS512` | RSA-PSS, RSA 2048 with SHA-256, SHA-384 or SHA-512 | `kty: RSA`, with a distinct `kid` and `alg` for each key |
 
 Every realm has an RS256 key, and nothing changes until you choose another algorithm.
 
-1. **Add a key of the algorithm.** Call `POST /admin/realms/{realm}/keys/rotate` with `{"algorithm": "ES256"}` (or `"EdDSA"`), or use **Rotate or add key** on the realm's **Signing keys** tab. The first call adds the algorithm's first key. Later calls rotate it.
+1. **Add a key of the algorithm.** Call `POST /admin/realms/{realm}/keys/rotate` with `{"algorithm": "ES256"}` (or another supported algorithm, such as `"PS256"`), or use **Rotate or add key** on the realm's **Signing keys** tab. The first call adds the algorithm's first key. Later calls rotate it.
 2. **Choose who signs with it.**
    - The realm setting `defaultSigningAlg` applies to every client that sets nothing. It covers access tokens, ID tokens, logout tokens and admin console tokens.
    - The client settings `idTokenSignedResponseAlg` and `accessTokenSignedResponseAlg` override it for one client. The ID token setting also applies to the client's back-channel logout tokens. A dynamically registered client sets `id_token_signed_response_alg`; when it leaves it out, the default is RS256 (OpenID Connect Dynamic Client Registration 1.0 §2).
@@ -106,10 +107,10 @@ How each algorithm's keys behave:
 
 - **Rotation is per algorithm.** Each algorithm has its own current key, previous keys and scheduled next key, on the realm's rotation settings. `retirePrevious` retires only keys of the same algorithm.
 - **Publication.** The JWKS publishes every active and scheduled key, each with `kty`, `crv`, `alg`, `use: sig` and `kid`. The realm default's current key comes first. Discovery's `id_token_signing_alg_values_supported` lists the algorithms the realm has active keys of, RS256 first.
-- **Hashes.** `at_hash` and `c_hash` use the hash of the ID token's algorithm: SHA-256 for RS256 and ES256, SHA-512 for EdDSA (Ed25519).
+- **Hashes.** `at_hash` and `c_hash` use the hash of the ID token's algorithm: SHA-256 for RS256, ES256 and PS256, SHA-384 for PS384, and SHA-512 for PS512 and EdDSA (Ed25519).
 - **SAML.** SAML always signs with the RS256 key. The SAML metadata lists RS256 keys only.
-- **Retiring.** The current RS256 key can never be retired. The current ES256 or EdDSA key can be retired only when it is the algorithm's last key and neither the realm default nor any client chooses that algorithm; otherwise the request answers `409`.
-- **No fallback.** A token is only ever signed with the algorithm chosen for it. If that algorithm has no active key when a token is issued (a state the admin API prevents, for example after a key was deleted in the database), the request fails instead of signing with RS256: the token endpoint answers `500` with `server_error`, and the server logs the realm, client and algorithm. A client that registered ES256 or EdDSA, for example for FAPI 2.0, never gets an RS256 token. Back-channel logout tokens of such a client are not sent, and the log names the client.
+- **Retiring.** The current RS256 key can never be retired. The current key of another algorithm can be retired only when it is the algorithm's last key and neither the realm default nor any client chooses that algorithm; otherwise the request answers `409`.
+- **No fallback.** A token is only ever signed with the algorithm chosen for it. If that algorithm has no active key when a token is issued (a state the admin API prevents, for example after a key was deleted in the database), the request fails instead of signing with RS256: the token endpoint answers `500` with `server_error`, and the server logs the realm, client and algorithm. A client that registered ES256, EdDSA or RSA-PSS, for example for FAPI 2.0, never gets an RS256 token. Back-channel logout tokens of such a client are not sent, and the log names the client.
 
 ### Which client libraries support EdDSA
 

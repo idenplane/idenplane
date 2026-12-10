@@ -61,7 +61,7 @@ export interface CreateNhiCredentialDto
   jwksUri?: string;
   /** JWT: find the jwksUri by OpenID Connect discovery of jwtIssuer, when created. */
   jwksFromIssuer?: boolean;
-  /** JWT: RS256, PS256 or ES256; any of them when unset. */
+  /** JWT signing algorithm. When unset, accepts RS256, ES256, PS256, PS384 and PS512. */
   jwtSigningAlgorithm?: string;
   /** JWT: the iss the assertion must carry; the identity's id when unset. */
   jwtIssuer?: string;

@@ -51,6 +51,7 @@ const CLIENT_SELECT = {
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
   requirePushedAuthorizationRequests: true,
+  requireSignedRequestObject: true,
   requireDpopBoundTokens: true,
   jwks: true,
   jwksUri: true,
@@ -287,6 +288,7 @@ export class ClientsService {
           dto.tlsClientCertificateBoundAccessTokens,
         requirePushedAuthorizationRequests:
           dto.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: dto.requireSignedRequestObject,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
@@ -556,6 +558,7 @@ export class ClientsService {
           dto.tlsClientCertificateBoundAccessTokens,
         requirePushedAuthorizationRequests:
           dto.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: dto.requireSignedRequestObject,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },

@@ -34,6 +34,7 @@ import {
 import type { AuthorizeParams } from '../authn-core/oauth-params.js';
 import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
 import { PushedAuthorizationService } from './par.service.js';
+import { RequestObjectService } from './request-object.service.js';
 import { promptProblem, stringParams } from './oauth.controller.js';
 
 /** The client authentication parameters, which are not part of the request. */
@@ -69,6 +70,7 @@ export class PushedAuthorizationController {
     private readonly clientAuthenticator: ClientAuthenticator,
     private readonly clientCertificates: ClientCertificateSource,
     private readonly dpop: DpopService,
+    private readonly requestObjects: RequestObjectService,
   ) {}
 
   @Post('ext/par/request')
@@ -86,7 +88,7 @@ export class PushedAuthorizationController {
   @ApiResponse({
     status: 400,
     description:
-      'invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, request_not_supported, invalid_dpop_proof or use_dpop_nonce',
+      'invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, invalid_request_object, invalid_dpop_proof or use_dpop_nonce',
   })
   @ApiResponse({ status: 401, description: 'invalid_client' })
   @SkipThrottle()
@@ -179,28 +181,43 @@ export class PushedAuthorizationController {
       },
     });
 
-    // RFC 9126 §2.1: request_uri must not be pushed. Request objects
-    // (RFC 9101) are not supported, as at the authorization endpoint.
+    // RFC 9126 §2.1: request_uri must not be pushed.
     if (body['request_uri'] !== undefined) {
       throw new OAuthTokenError(
         'invalid_request',
         'request_uri must not be sent to the pushed authorization request endpoint',
       );
     }
-    if (body['request'] !== undefined) {
+    const signed = body['request'] !== undefined;
+    if (!signed && auth.client.requireSignedRequestObject) {
       throw new OAuthTokenError(
-        'request_not_supported',
-        'Request objects are not supported',
+        'invalid_request',
+        'A signed authorization request object is required for this client',
       );
     }
 
-    const params: Record<string, string> = {};
-    for (const [key, value] of Object.entries(stringParams(body))) {
-      if (!CLIENT_AUTH_PARAMS.has(key)) params[key] = value;
+    let params: Record<string, string>;
+    if (signed) {
+      if (
+        body['client_id'] !== undefined &&
+        body['client_id'] !== auth.clientId
+      ) {
+        throw new OAuthTokenError(
+          'invalid_request',
+          'client_id does not match the authenticated client',
+        );
+      }
+      params = await this.requestObjects.verify(
+        realm,
+        auth.client,
+        body['request'],
+      );
+    } else {
+      params = stringParams(body);
+      for (const key of CLIENT_AUTH_PARAMS) delete params[key];
+      // Basic credentials or an assertion can identify the client.
+      params['client_id'] = auth.clientId;
     }
-    // The authenticated client is the request's client (with Basic or an
-    // assertion the body need not name it).
-    params['client_id'] = auth.clientId;
 
     // RFC 9449 §10.1: the proof's key binds the code as if its thumbprint
     // had been sent as dpop_jkt. Both sent: they must be the same key.
@@ -231,7 +248,7 @@ export class PushedAuthorizationController {
       throw new OAuthTokenError(targets.error, targets.description);
     }
 
-    return this.par.push(realm, auth.clientId, params);
+    return this.par.push(realm, auth.clientId, params, signed);
   }
 
   /**

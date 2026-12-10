@@ -28,7 +28,7 @@ interface CachedSet {
 }
 
 /**
- * The verification keys of a private_key_jwt client: its inline `jwks`, or
+ * The verification keys of a client that signs assertions or requests: its inline `jwks`, or
  * the key set at its `jwksUri`, fetched with the SSRF-safe client (DNS
  * pinned, redirects re-validated, private addresses only with
  * WEBHOOK_ALLOW_PRIVATE_TARGETS, 256 KiB at most) and cached in this
@@ -43,7 +43,7 @@ export class ClientJwksService {
   /** Milliseconds since the epoch (replaced in tests). */
   clock: () => number = Date.now;
 
-  /** A key resolver for {@link verifyClientAssertion}. */
+  /** A key resolver for verifying a client's JWS. */
   resolverFor(client: Pick<Client, 'clientId' | 'jwks' | 'jwksUri'>) {
     const resolver: ClientKeyResolver = async (refresh) => {
       if (client.jwksUri) {

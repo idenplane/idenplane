@@ -7,6 +7,8 @@ import {
   type JWK,
 } from 'jose';
 import type { Realm } from '@prisma/client';
+import { ClientJwksService } from '../client-auth/client-jwks.service.js';
+import { RequestObjectService } from './request-object.service.js';
 import { PushedAuthorizationController } from './par.controller.js';
 import { AuthorizationRequestError } from './oauth.service.js';
 import { ClientAuthError } from '../client-auth/client-authenticator.js';
@@ -108,6 +110,7 @@ describe('PushedAuthorizationController', () => {
       authenticator as never,
       { fromRequest: () => null } as never,
       dpop,
+      new RequestObjectService({} as never, new ClientJwksService()),
     );
   });
 
@@ -127,7 +130,7 @@ describe('PushedAuthorizationController', () => {
     };
     expect(oauth.validateAuthRequest).toHaveBeenCalledWith(realm, stored);
     expect(oauth.checkTargets).toHaveBeenCalledWith(realm, client, stored);
-    expect(par.push).toHaveBeenCalledWith(realm, 'app', stored);
+    expect(par.push).toHaveBeenCalledWith(realm, 'app', stored, false);
     expect(res.set).toHaveBeenCalledWith('Cache-Control', 'no-store');
   });
 
@@ -158,6 +161,7 @@ describe('PushedAuthorizationController', () => {
       realm,
       'app',
       expect.objectContaining({ client_id: 'app' }),
+      false,
     );
   });
 
@@ -234,7 +238,7 @@ describe('PushedAuthorizationController', () => {
 
   it.each([
     [{ request_uri: 'urn:ietf:params:oauth:request_uri:x' }, 'invalid_request'],
-    [{ request: 'eyJ.e30.' }, 'request_not_supported'],
+    [{ request: 'eyJ.e30.' }, 'invalid_request_object'],
     [{ prompt: 'none login' }, 'invalid_request'],
   ])('refuses %p with %s', async (extra, code) => {
     await push({ ...body, ...extra });
@@ -259,6 +263,7 @@ describe('PushedAuthorizationController', () => {
         realm,
         'app',
         expect.objectContaining({ dpop_jkt: key.jkt }),
+        false,
       );
       expect(replay.claimDpopProof).toHaveBeenCalledWith(
         key.jkt,
@@ -278,6 +283,7 @@ describe('PushedAuthorizationController', () => {
         realm,
         'app',
         expect.objectContaining({ dpop_jkt: key.jkt }),
+        false,
       );
     });
 
@@ -325,6 +331,7 @@ describe('PushedAuthorizationController', () => {
         authenticator as never,
         { fromRequest: () => null } as never,
         dpop,
+        new RequestObjectService({} as never, new ClientJwksService()),
       );
       const key = await dpopKey();
       const htu = PAR_URL.replace('id.example.com', 'mtls.example.com');
@@ -335,6 +342,7 @@ describe('PushedAuthorizationController', () => {
         realm,
         'app',
         expect.objectContaining({ dpop_jkt: key.jkt }),
+        false,
       );
     });
 
@@ -379,6 +387,7 @@ describe('PushedAuthorizationController', () => {
         nonceRealm,
         'app',
         expect.objectContaining({ dpop_jkt: key.jkt }),
+        false,
       );
     });
 
@@ -391,6 +400,7 @@ describe('PushedAuthorizationController', () => {
         nonceRealm,
         'app',
         expect.not.objectContaining({ dpop_jkt: expect.anything() }),
+        false,
       );
     });
   });

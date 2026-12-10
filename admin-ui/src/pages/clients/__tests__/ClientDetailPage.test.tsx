@@ -303,6 +303,30 @@ describe('ClientDetailPage: pushed authorization requests', () => {
     expect(saved!['requirePushedAuthorizationRequests']).toBe(true);
   });
 
+  it('shows the signed-request requirement as off and saves it turned on', async () => {
+    server.use(
+      http.get('/admin/realms/:name/clients/:id', () =>
+        HttpResponse.json(
+          makeClient({
+            clientId: 'orders-api',
+            jwksUri: 'https://app.example/jwks',
+          }),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderPage();
+    const box = await screen.findByLabelText(
+      /^require signed request object$/i,
+    );
+    expect(box).not.toBeChecked();
+
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: /save changes/i }));
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved!['requireSignedRequestObject']).toBe(true);
+  });
+
   it('shows the stored setting', async () => {
     server.use(
       http.get('/admin/realms/:name/clients/:id', () =>

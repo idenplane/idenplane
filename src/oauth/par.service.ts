@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Interval } from '@nestjs/schedule';
 import { createHash, randomBytes } from 'crypto';
 import type { Client, Prisma, Realm } from '@prisma/client';
+import { isEnforceAcrOnFreshLoginEnabled } from '../authn-core/acr-enforcement.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 /** RFC 9126 §2.2: the URN a pushed request's `request_uri` starts with. */
@@ -11,7 +12,7 @@ export const PAR_REQUEST_URI_PREFIX = 'urn:ietf:params:oauth:request_uri:';
 export const PAR_DEFAULT_LIFESPAN = 60;
 /** The shortest and longest request_uri lifespan a realm may set. */
 export const PAR_MIN_LIFESPAN = 10;
-export const PAR_MAX_LIFESPAN = 600;
+export const PAR_MAX_LIFESPAN = 599;
 
 /**
  * How long a used request_uri lets one authorization code be issued for its
@@ -23,6 +24,17 @@ const PAR_GRANT_TTL_MS = 30 * 60 * 1000;
 
 const PAR_REQUEST = 'par_request';
 const PAR_GRANT = 'par_grant';
+const SIGNED_PAR_GRANT = 'signed_par_grant';
+const SIGNED_REQUEST_GRANT = 'signed_request_grant';
+
+type GrantRequirements = { pushed: boolean; signed: boolean };
+
+function grantTypes(requirements: GrantRequirements): string[] {
+  if (!requirements.signed) return [PAR_GRANT, SIGNED_PAR_GRANT];
+  return requirements.pushed
+    ? [SIGNED_PAR_GRANT]
+    : [SIGNED_REQUEST_GRANT, SIGNED_PAR_GRANT];
+}
 
 /**
  * The authorization request parameters every hosted sign-in path carries
@@ -36,6 +48,9 @@ interface BoundParams {
   scope?: unknown;
   state?: unknown;
   nonce?: unknown;
+  prompt?: unknown;
+  acr_values?: unknown;
+  claims?: unknown;
   code_challenge?: unknown;
   code_challenge_method?: unknown;
   resource?: unknown;
@@ -68,12 +83,14 @@ export function parRequestUriLifespan(
 /** A grant row's data: the key of the parameters it lets a code be issued for. */
 interface StoredGrant {
   key: string;
+  signedParams?: Record<string, string>;
 }
 
 interface StoredPushedRequest {
   realmId: string;
   clientId: string;
   params: Record<string, string>;
+  signed?: true;
 }
 
 /**
@@ -102,11 +119,17 @@ export class PushedAuthorizationService {
     realm: Pick<Realm, 'id' | 'parRequestUriLifespan'>,
     clientId: string,
     params: Record<string, string>,
+    signed = false,
   ): Promise<{ request_uri: string; expires_in: number }> {
     const requestUri =
       PAR_REQUEST_URI_PREFIX + randomBytes(32).toString('base64url');
     const expiresIn = parRequestUriLifespan(realm);
-    const data: StoredPushedRequest = { realmId: realm.id, clientId, params };
+    const data: StoredPushedRequest = {
+      realmId: realm.id,
+      clientId,
+      params,
+      ...(signed ? { signed: true } : {}),
+    };
     await this.prisma.pendingAction.create({
       data: {
         tokenHash: sha256(requestUri),
@@ -144,16 +167,40 @@ export class PushedAuthorizationService {
     });
     if (count !== 1) return null;
 
-    const grant: StoredGrant = { key: grantKey(realm.id, stored.params) };
+    await this.recordGrant(
+      realm.id,
+      stored.params,
+      stored.signed ? SIGNED_PAR_GRANT : PAR_GRANT,
+    );
+    return stored.params;
+  }
+
+  /** Lets a verified by-value request complete hosted sign-in once. */
+  async recordSignedRequestGrant(
+    realm: Pick<Realm, 'id'>,
+    params: Record<string, string>,
+  ): Promise<void> {
+    await this.recordGrant(realm.id, params, SIGNED_REQUEST_GRANT);
+  }
+
+  private async recordGrant(
+    realmId: string,
+    params: Record<string, string>,
+    type: string,
+  ): Promise<void> {
+    const signed = type !== PAR_GRANT;
+    const grant: StoredGrant = {
+      key: grantKey(realmId, params, signed),
+      ...(signed ? { signedParams: params } : {}),
+    };
     await this.prisma.pendingAction.create({
       data: {
-        tokenHash: `par_grant${randomBytes(16).toString('hex')}`,
-        type: PAR_GRANT,
+        tokenHash: `${type}${randomBytes(16).toString('hex')}`,
+        type,
         data: grant as unknown as Prisma.InputJsonValue,
         expiresAt: new Date(Date.now() + PAR_GRANT_TTL_MS),
       },
     });
-    return stored.params;
   }
 
   /**
@@ -164,8 +211,23 @@ export class PushedAuthorizationService {
   async hasGrant(
     realm: Pick<Realm, 'id'>,
     params: BoundParams,
+    requirements?: GrantRequirements,
   ): Promise<boolean> {
-    return (await this.findGrant(realm, params)) !== null;
+    return (await this.findGrant(realm, params, requirements)) !== null;
+  }
+
+  /** The signed parameters to use when a hosted flow returns to /auth. */
+  async signedGrantParams(
+    realm: Pick<Realm, 'id'>,
+    params: BoundParams,
+    pushed: boolean,
+  ): Promise<Record<string, string> | null> {
+    const action = await this.findGrant(realm, params, {
+      pushed,
+      signed: true,
+    });
+    const grant = action?.data as unknown as StoredGrant | undefined;
+    return grant?.signedParams ?? null;
   }
 
   /**
@@ -176,8 +238,9 @@ export class PushedAuthorizationService {
   async redeemGrant(
     realm: Pick<Realm, 'id'>,
     params: BoundParams,
+    requirements?: GrantRequirements,
   ): Promise<boolean> {
-    const grant = await this.findGrant(realm, params);
+    const grant = await this.findGrant(realm, params, requirements);
     if (!grant) return false;
     // Single use: only the caller whose delete removed the row issues a code.
     const { count } = await this.prisma.pendingAction.deleteMany({
@@ -190,14 +253,20 @@ export class PushedAuthorizationService {
   private findGrant(
     realm: Pick<Realm, 'id'>,
     params: BoundParams,
-  ): Promise<{ id: string } | null> {
+    requirements: GrantRequirements = { pushed: true, signed: false },
+  ): Promise<{ id: string; data: Prisma.JsonValue } | null> {
     return this.prisma.pendingAction.findFirst({
       where: {
-        type: PAR_GRANT,
         expiresAt: { gt: new Date() },
-        data: { path: ['key'], equals: grantKey(realm.id, params) },
+        OR: grantTypes(requirements).map((type) => ({
+          type,
+          data: {
+            path: ['key'],
+            equals: grantKey(realm.id, params, type !== PAR_GRANT),
+          },
+        })),
       },
-      select: { id: true },
+      select: { id: true, data: true },
     });
   }
 
@@ -205,7 +274,9 @@ export class PushedAuthorizationService {
   async cleanupExpired(): Promise<void> {
     const { count } = await this.prisma.pendingAction.deleteMany({
       where: {
-        type: { in: [PAR_REQUEST, PAR_GRANT] },
+        type: {
+          in: [PAR_REQUEST, PAR_GRANT, SIGNED_PAR_GRANT, SIGNED_REQUEST_GRANT],
+        },
         expiresAt: { lt: new Date() },
       },
     });
@@ -230,7 +301,11 @@ function boundValue(value: unknown): string {
  * the grant row as they are (they are not secrets, so nothing is hashed).
  * Only these named parameters are read, never anything else a form carried.
  */
-function grantKey(realmId: string, params: BoundParams): string {
+function grantKey(
+  realmId: string,
+  params: BoundParams,
+  signed: boolean,
+): string {
   const values = [
     params.client_id,
     params.redirect_uri,
@@ -243,5 +318,11 @@ function grantKey(realmId: string, params: BoundParams): string {
     params.resource,
     params.dpop_jkt,
   ].map(boundValue);
+  if (signed) {
+    values.push(boundValue(params.prompt));
+    if (isEnforceAcrOnFreshLoginEnabled()) {
+      values.push(boundValue(params.acr_values), boundValue(params.claims));
+    }
+  }
   return JSON.stringify([realmId, ...values]);
 }

@@ -215,7 +215,7 @@ export class CreateClientDto {
     enum: SIGNING_ALGORITHMS,
     nullable: true,
     description:
-      "The JWS algorithm of the client's ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+      "The JWS algorithm of the client's ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
   })
   @IsOptional()
   @IsIn(SIGNING_ALGORITHMS)
@@ -225,7 +225,7 @@ export class CreateClientDto {
     enum: SIGNING_ALGORITHMS,
     nullable: true,
     description:
-      "The JWS algorithm of the client's access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
+      "The JWS algorithm of the client's access tokens: RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm's defaultSigningAlg.",
   })
   @IsOptional()
   @IsIn(SIGNING_ALGORITHMS)
@@ -361,6 +361,15 @@ export class CreateClientDto {
   @ApiPropertyOptional({
     default: false,
     description:
+      'RFC 9101 require_signed_request_object. Authorization requests for this client must contain a signed request object, either sent to the authorization endpoint or submitted through PAR.',
+  })
+  @NotNullIfPresent()
+  @IsBoolean()
+  requireSignedRequestObject?: boolean;
+
+  @ApiPropertyOptional({
+    default: false,
+    description:
       'RFC 9449 §5.2 dpop_bound_access_tokens: every token request of this client must carry a DPoP proof (invalid_dpop_proof otherwise), so it only ever receives DPoP-bound tokens (cnf.jkt, token_type DPoP). Without it a client still gets DPoP-bound tokens whenever it sends a proof.',
   })
   @NotNullIfPresent()
@@ -372,7 +381,7 @@ export class CreateClientDto {
     type: 'object',
     additionalProperties: true,
     description:
-      'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.',
+      'The client’s public signing keys for private_key_jwt and signed request objects as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.',
   })
   @IsOptional()
   @Satisfies(
@@ -385,7 +394,7 @@ export class CreateClientDto {
     nullable: true,
     example: 'https://app.example.com/.well-known/jwks.json',
     description:
-      'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.',
+      'URL of the client’s public JWK Set for private_key_jwt and signed request objects. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when a client JWT names an unknown kid. https (http only for a loopback host). Use either this or jwks.',
   })
   @IsOptional()
   @Satisfies(

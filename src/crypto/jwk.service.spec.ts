@@ -200,11 +200,14 @@ describe('JwkService', () => {
     });
   });
 
-  describe('ES256 and EdDSA keys', () => {
+  describe('signing keys and their published algorithms', () => {
     it.each([
       ['ES256', 'EC', 'P-256'],
       ['EdDSA', 'OKP', 'Ed25519'],
       ['RS256', 'RSA', undefined],
+      ['PS256', 'RSA', undefined],
+      ['PS384', 'RSA', undefined],
+      ['PS512', 'RSA', undefined],
     ] as const)(
       'generates, signs and publishes a %s key (kty %s, crv %s)',
       async (alg, kty, crv) => {
@@ -215,19 +218,27 @@ describe('JwkService', () => {
           keyPair.privateKeyPem,
           keyPair.kid,
           300,
+          undefined,
+          alg,
         );
         expect(decodeProtectedHeader(token)).toEqual({
           alg,
           kid: keyPair.kid,
           typ: 'JWT',
         });
-        expect((await service.verifyJwt(token, keyPair.publicKeyPem)).sub).toBe(
-          'user-1',
-        );
+        await expect(
+          service.verifyJwt(token, keyPair.publicKeyPem, alg),
+        ).resolves.toMatchObject({ sub: 'user-1' });
+        if (alg.startsWith('PS')) {
+          await expect(
+            service.verifyJwt(token, keyPair.publicKeyPem, 'RS256'),
+          ).rejects.toThrow();
+        }
 
         const jwk = await service.publicKeyToJwk(
           keyPair.publicKeyPem,
           keyPair.kid,
+          alg,
         );
         expect(jwk).toMatchObject({ kty, alg, use: 'sig', kid: keyPair.kid });
         expect(jwk.crv).toBe(crv);
@@ -282,6 +293,19 @@ describe('JwkService', () => {
       );
       expect(service.computeChash('code-1', 'RS256')).toBe(
         leftHalf('sha256', 'code-1'),
+      );
+    });
+
+    it.each([
+      ['PS256', 'sha256'],
+      ['PS384', 'sha384'],
+      ['PS512', 'sha512'],
+    ])('uses the %s digest for OIDC hashes', (alg, hash) => {
+      expect(service.computeAtHash('token-abc', alg)).toBe(
+        leftHalf(hash, 'token-abc'),
+      );
+      expect(service.computeChash('code-1', alg)).toBe(
+        leftHalf(hash, 'code-1'),
       );
     });
 

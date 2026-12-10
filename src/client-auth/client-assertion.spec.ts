@@ -22,14 +22,14 @@ const ISSUER = 'https://id.example.com/realms/acme';
 const TOKEN_ENDPOINT = `${ISSUER}/protocol/openid-connect/token`;
 const NOW = 1_900_000_000;
 
-type Alg = 'RS256' | 'PS256' | 'ES256';
+type Alg = 'RS256' | 'PS256' | 'ES256' | 'PS384' | 'PS512';
 
 describe('verifyClientAssertion', () => {
   const keys: Record<Alg, { privateKey: CryptoKey; jwk: JWK }> = {} as never;
   let otherKey: CryptoKey;
 
   beforeAll(async () => {
-    for (const alg of ['RS256', 'PS256', 'ES256'] as const) {
+    for (const alg of ['RS256', 'PS256', 'ES256', 'PS384', 'PS512'] as const) {
       const pair = await generateKeyPair(alg, { extractable: true });
       keys[alg] = {
         privateKey: pair.privateKey,
@@ -94,7 +94,7 @@ describe('verifyClientAssertion', () => {
     throw new Error('expected the assertion to be rejected');
   }
 
-  it.each(['RS256', 'PS256', 'ES256'] as const)(
+  it.each(['RS256', 'PS256', 'ES256', 'PS384', 'PS512'] as const)(
     'accepts an assertion signed with %s',
     async (alg) => {
       const result = await run(

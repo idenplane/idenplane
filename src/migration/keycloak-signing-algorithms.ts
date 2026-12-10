@@ -28,8 +28,8 @@ function mapAlgorithm(
 /**
  * The realm's signing algorithm (`defaultSignatureAlgorithm`) and its
  * clients' (`id.token.signed.response.alg`,
- * `access.token.signed.response.alg`): RS256, ES256 and EdDSA carry over;
- * any other (PS256, ES384, HS256, …) is reported and left to the default.
+ * `access.token.signed.response.alg`): RS256, ES256, EdDSA and the RSA-PSS algorithms carry over;
+ * any other (ES384, HS256, …) is reported and left to the default.
  * `algorithms` are those the imported realm needs keys of: RS256 and every
  * algorithm that carried over.
  */

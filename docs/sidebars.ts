@@ -245,6 +245,11 @@ const sidebars: SidebarsConfig = {
         },
         {
           type: 'doc',
+          id: 'guides/fapi-2',
+          label: 'FAPI 2.0 Settings',
+        },
+        {
+          type: 'doc',
           id: 'guides/protecting-an-api',
           label: 'Protecting an API',
         },
