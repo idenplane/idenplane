@@ -287,6 +287,8 @@ export class TokenExchangeService {
       key.privateKey,
       key.kid,
       lifetime,
+      undefined,
+      key.algorithm,
     );
 
     void this.events.recordLoginEvent({
@@ -340,7 +342,11 @@ export class TokenExchangeService {
     let payload: JWTPayload;
     try {
       // cert-binding: exempt: the token is input to an exchange, not the caller's credential; the caller authenticated as a client and its new token is bound to its own certificate
-      payload = await this.jwkService.verifyJwt(token, key.publicKey);
+      payload = await this.jwkService.verifyJwt(
+        token,
+        key.publicKey,
+        key.algorithm,
+      );
     } catch {
       throw invalid('is invalid or expired');
     }

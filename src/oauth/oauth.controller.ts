@@ -15,7 +15,8 @@ import {
 import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import type { Realm } from '@prisma/client';
-import { OAuthService } from './oauth.service.js';
+import { AuthorizationRequestError, OAuthService } from './oauth.service.js';
+import { RequestObjectService } from './request-object.service.js';
 import { LoginService } from '../login/login.service.js';
 import { I18nService } from '../theme/i18n.service.js';
 import { ConsentService } from '../consent/consent.service.js';
@@ -106,6 +107,7 @@ export class OAuthController {
     private readonly stepUpService: StepUpService,
     private readonly themeRender: ThemeRenderService,
     private readonly flowRuntime: FlowRuntimeService,
+    private readonly requestObjects: RequestObjectService,
     @Optional() private readonly i18n?: I18nService,
     @Optional() private readonly par?: PushedAuthorizationService,
   ) {}
@@ -133,8 +135,22 @@ export class OAuthController {
       ? { ...query, resource: resource.map(String).join(' ') }
       : query;
     try {
+      const hasRequest = sent['request'] !== undefined;
+      if (hasRequest && sent['request_uri'] !== undefined) {
+        throw new AuthorizationRequestError(
+          'invalid_request',
+          'Send either request or request_uri',
+        );
+      }
       const pushed = await this.pushedRequest(realm, sent);
-      const params = pushed ?? sent;
+      const signed = hasRequest
+        ? await this.requestObjects.fromAuthorizationEndpoint(
+            realm,
+            sent['client_id'],
+            sent['request'],
+          )
+        : null;
+      const params = pushed ?? signed ?? sent;
       // OIDC ui_locales: the application's choice of language is kept in the
       // locale cookie, so the login page this redirects to (and every form
       // post after it) is in that language.
@@ -151,7 +167,14 @@ export class OAuthController {
           ),
         );
       }
-      await this.authorizeInternal(realm, params, req, res, pushed !== null);
+      await this.authorizeInternal(
+        realm,
+        params,
+        req,
+        res,
+        pushed !== null,
+        signed !== null,
+      );
     } catch (err) {
       // The authorize endpoint is reached by the end-user's browser, so a
       // validation failure (bad client_id / redirect_uri / response_type / PKCE)
@@ -192,7 +215,15 @@ export class OAuthController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    return this.authorize(realm, stringParams(body), req, res);
+    const params = stringParams(body);
+    // Preserve the presence of duplicate or non-string routing parameters
+    // so an invalid signed request cannot fall through to the plain flow.
+    for (const name of ['request', 'request_uri']) {
+      if (body?.[name] !== undefined && params[name] === undefined) {
+        params[name] = '';
+      }
+    }
+    return this.authorize(realm, params, req, res);
   }
 
   /**
@@ -231,7 +262,8 @@ export class OAuthController {
     query: Record<string, string>,
     req: Request,
     res: Response,
-    fromPushedRequest = false,
+    fromPushedRequest: boolean,
+    fromSignedRequest: boolean,
   ) {
     // Validate OAuth params (client_id, redirect_uri, etc.) early
     const client = await this.oauthService.validateAuthRequest(
@@ -239,34 +271,37 @@ export class OAuthController {
       query as unknown as AuthorizeParams,
     );
 
-    // RFC 9126 §5/§6: where the realm or the client requires PAR, only a
-    // pushed request is served, or one of the sign-in it started coming
-    // back here (after step-up, say) with exactly its parameters.
+    const pushed = requiresPushedAuthorizationRequests(realm, client);
+    const signed = client.requireSignedRequestObject === true;
+    // A hosted continuation can return with the parameters of a live grant.
+    // A by-value request cannot stand in for PAR where PAR is required.
+    const signedParams =
+      signed && !fromSignedRequest
+        ? await this.par?.signedGrantParams(realm, query, pushed)
+        : undefined;
+    const hasPushedRequest =
+      fromPushedRequest ||
+      (!fromSignedRequest &&
+        (signed
+          ? Boolean(signedParams)
+          : pushed &&
+            (await this.par?.hasGrant(realm, query, { pushed, signed }))));
     if (
-      !fromPushedRequest &&
-      requiresPushedAuthorizationRequests(realm, client) &&
-      !(await this.par?.hasGrant(realm, query))
+      (pushed && !hasPushedRequest) ||
+      (signed && !fromSignedRequest && !signedParams)
     ) {
       return this.redirectWithError(
         res,
         query['redirect_uri'],
         'invalid_request',
-        'Pushed authorization requests are required for this client',
+        pushed && !hasPushedRequest
+          ? 'Pushed authorization requests are required for this client'
+          : 'A signed authorization request object is required for this client',
         query['state'],
       );
     }
 
-    // Request objects are not supported (discovery says so); OIDC Core §6
-    // requires saying that rather than ignoring the parameter.
-    if (query['request'] !== undefined) {
-      return this.redirectWithError(
-        res,
-        query['redirect_uri'],
-        'request_not_supported',
-        'Request objects are not supported',
-        query['state'],
-      );
-    }
+    if (signedParams) query = signedParams;
 
     // A scope the client may not have, or a resource the realm does not
     // serve, is refused before anyone signs in (RFC 6749 §4.1.2.1,
@@ -293,6 +328,10 @@ export class OAuthController {
         badPrompt,
         query['state'],
       );
+    }
+
+    if (fromSignedRequest && signed) {
+      await this.par?.recordSignedRequestGrant(realm, query);
     }
 
     // A login bound to a custom flow runs it; a misconfigured binding fails

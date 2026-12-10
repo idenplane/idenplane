@@ -99,6 +99,7 @@ export class TokensService {
       const payload = await this.jwkService.verifyJwt(
         token,
         signingKey.publicKey,
+        signingKey.algorithm,
       );
 
       // Only an access token introspects as active: an ID token or a logout
@@ -394,6 +395,7 @@ export class TokensService {
           const payload = await this.jwkService.verifyJwt(
             token,
             signingKey.publicKey,
+            signingKey.algorithm,
           );
           const p = payload as Record<string, unknown>;
           const azp = p['azp'] as string | undefined;
@@ -445,6 +447,7 @@ export class TokensService {
           const payload = await this.jwkService.verifyJwt(
             token,
             signingKey.publicKey,
+            signingKey.algorithm,
           );
           const jti = payload['jti'];
           const exp = payload.exp;
@@ -500,6 +503,7 @@ export class TokensService {
       const payload = await this.jwkService.verifyJwt(
         idTokenHint,
         signingKey.publicKey,
+        signingKey.algorithm,
       );
       const sid = (payload as Record<string, unknown>)['sid'] as
         string | undefined;
@@ -550,6 +554,7 @@ export class TokensService {
           payload = await this.jwkService.verifyJwt(
             idTokenHint,
             signingKey.publicKey,
+            signingKey.algorithm,
           );
         }
       } catch {
@@ -730,6 +735,7 @@ export class TokensService {
       payload = await this.jwkService.verifyJwt(
         accessToken,
         signingKey.publicKey,
+        signingKey.algorithm,
       );
     } catch {
       throw new UnauthorizedException('Invalid access token');
@@ -922,6 +928,7 @@ export class TokensService {
     const payload = await this.jwkService.verifyJwt(
       logoutToken,
       signingKey.publicKey,
+      signingKey.algorithm,
     );
     const p = payload as Record<string, unknown>;
 

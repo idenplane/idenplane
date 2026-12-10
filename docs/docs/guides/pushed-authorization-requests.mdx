@@ -44,10 +44,10 @@ Idenplane checks the parameters exactly as the authorization endpoint does: the 
 | --------------------------------- | ------ | ------------------------------------------------------------------------------------------------------ |
 | `invalid_client`                  | 401    | The client did not authenticate                                                                        |
 | `unauthorized_client`             | 400    | The client may not use the authorization code grant                                                    |
-| `invalid_request`                 | 400    | A missing or invalid parameter (redirect URI, PKCE, `prompt`), or a `request_uri` in the body          |
+| `invalid_request`                 | 400    | A missing or invalid parameter, a missing required request object, or a `request_uri` in the body          |
 | `unsupported_response_type`       | 400    | `response_type` is not `code`                                                                          |
 | `invalid_scope`, `invalid_target` | 400    | A scope or resource the client may not have                                                            |
-| `request_not_supported`           | 400    | A request object (`request`) was sent                                                                  |
+| `invalid_request_object`         | 400    | The signed request object failed validation                                                                  |
 | `invalid_dpop_proof`              | 400    | A `DPoP` proof was sent and refused, or it is for another key than `dpop_jkt`                          |
 | `use_dpop_nonce`                  | 400    | A `DPoP` proof without the server nonce the realm requires; retry with the `DPoP-Nonce` header's value |
 
@@ -65,12 +65,18 @@ From here the sign-in is the usual one: login, second factor, consent, and the c
 
 - A `request_uri` is used once. Sent again, the authorization endpoint shows an error page.
 - It must come with the `client_id` that pushed it. Another client's `request_uri` is refused (and stays usable by its own client).
-- It expires after `expires_in` seconds: 60 by default, set per realm with `parRequestUriLifespan` (10 to 600 seconds).
+- It expires after `expires_in` seconds: 60 by default, set per realm with `parRequestUriLifespan` (10 to 599 seconds). The upgrade migrates stored values of 600 to 599.
 - Parameters sent next to `request_uri` are ignored, except `client_id` ([RFC 9126 §4](https://www.rfc-editor.org/rfc/rfc9126#section-4) allows either). The request is what the client pushed, whatever the browser adds.
 
 ### What `request_uri_parameter_supported` means here
 
-Discovery says `request_uri_parameter_supported: true` because the authorization endpoint takes the `request_uri`s the PAR endpoint issues. It does not fetch a `request_uri` that points anywhere else: such a value is refused. Request objects (`request`, signed JWT authorization requests, [RFC 9101](https://www.rfc-editor.org/rfc/rfc9101)) are not supported, at either endpoint, and discovery says `request_parameter_supported: false`.
+Discovery says `request_uri_parameter_supported: true` because the authorization endpoint takes the `request_uri`s the PAR endpoint issues. Other `request_uri` values are refused without a network request.
+
+## Push a signed request object
+
+Send `request=<signed JWT>` in the same form as the client authentication parameters. Include all authorization parameters in the JWT. When the PAR endpoint accepts it, the browser uses the returned `request_uri` as usual.
+
+To require this for a client, register its public signing keys and turn on **Require Signed Request Object** together with **Require Pushed Authorization Requests**. See [FAPI 2.0 settings](/guides/fapi-2#signed-authorization-requests) for the JWT claims and client options.
 
 ## Require PAR
 
@@ -87,7 +93,7 @@ curl -X PUT https://idp.example.com/admin/realms/acme \
 
 Where PAR is required, a plain authorization request goes back to the redirect URI with `error=invalid_request`. A code is issued only for the parameters of a pushed request, once: a sign-in started on a hand-made login page URL gets no code.
 
-Both settings are off for every realm and client, new or existing, so turning on PAR never breaks a client that does not use it yet.
+The realm and client PAR requirements default to off.
 
 ## Client libraries
 
@@ -96,9 +102,4 @@ Both settings are off for every realm and client, new or existing, so turning on
 
 ## Export, import and migration
 
-Realm export and import carry `requirePushedAuthorizationRequests` and `parRequestUriLifespan` for the realm, and `requirePushedAuthorizationRequests` for each client. The [Keycloak importer](/migration/keycloak) maps a client's `require.pushed.authorization.requests` attribute and the realm's `parRequestUriLifespan`.
-
-## Not supported
-
-- Request objects (JAR, RFC 9101), pushed or sent to the authorization endpoint.
-- Fetching a `request_uri` from a URL.
+Realm export and import carry `requirePushedAuthorizationRequests` and `parRequestUriLifespan` for the realm, and `requirePushedAuthorizationRequests` and `requireSignedRequestObject` for each client. The [Keycloak importer](/migration/keycloak) maps a client's `require.pushed.authorization.requests` attribute and the realm's `parRequestUriLifespan`.

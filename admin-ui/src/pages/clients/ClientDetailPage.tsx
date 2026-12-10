@@ -90,6 +90,7 @@ export default function ClientDetailPage() {
     grantTypes: '',
     requireConsent: false,
     requirePushedAuthorizationRequests: false,
+    requireSignedRequestObject: false,
     requireDpopBoundTokens: false,
     enabled: true,
     backchannelLogoutUri: '',
@@ -116,6 +117,7 @@ export default function ClientDetailPage() {
       requireConsent: client.requireConsent,
       requirePushedAuthorizationRequests:
         client.requirePushedAuthorizationRequests ?? false,
+      requireSignedRequestObject: client.requireSignedRequestObject ?? false,
       requireDpopBoundTokens: client.requireDpopBoundTokens ?? false,
       enabled: client.enabled,
       backchannelLogoutUri: client.backchannelLogoutUri || '',
@@ -162,6 +164,9 @@ export default function ClientDetailPage() {
         requireConsent: form.requireConsent,
         requirePushedAuthorizationRequests:
           form.requirePushedAuthorizationRequests,
+        ...((client?.requireSignedRequestObject ?? false) !== form.requireSignedRequestObject
+          ? { requireSignedRequestObject: form.requireSignedRequestObject }
+          : {}),
         requireDpopBoundTokens: form.requireDpopBoundTokens,
         enabled: form.enabled,
         backchannelLogoutUri: form.backchannelLogoutUri || undefined,
@@ -533,6 +538,24 @@ export default function ClientDetailPage() {
           <div className="flex items-center gap-2">
             <input
               type="checkbox"
+              id="requireSignedRequestObject"
+              checked={form.requireSignedRequestObject}
+              onChange={(e) =>
+                setForm({ ...form, requireSignedRequestObject: e.target.checked })
+              }
+              className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
+            />
+            <label
+              htmlFor="requireSignedRequestObject"
+              className="text-sm font-medium text-muted"
+              title={t('detail.settings.requireSignedRequestObjectHint')}
+            >
+              {t('detail.settings.requireSignedRequestObject')}
+            </label>
+          </div>
+          <div className="flex items-center gap-2">
+            <input
+              type="checkbox"
               id="enabled"
               checked={form.enabled}
               onChange={(e) => setForm({ ...form, enabled: e.target.checked })}
@@ -822,7 +845,7 @@ export default function ClientDetailPage() {
         </div>
       )}
 
-      {client.clientType === 'CONFIDENTIAL' && !client.nhiIdentityId && (
+      {!client.nhiIdentityId && (
         <ClientAuthenticationPanel
           key={client.updatedAt}
           realm={name!}

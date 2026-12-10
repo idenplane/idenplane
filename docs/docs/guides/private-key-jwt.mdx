@@ -57,7 +57,7 @@ The client signs a JWT with these claims and sends it as a form parameter:
 | `jti` | required, unique: each value is accepted **once** per client until the assertion expires |
 | `iat`, `nbf` | optional; when present, not in the future |
 
-Signed with **RS256, PS256 or ES256**. `none` and the HMAC algorithms (`HS256`…) are refused, and so is any other algorithm. Clocks may differ by up to 60 seconds.
+Signed with **RS256, ES256, PS256, PS384 or PS512**. `none` and the HMAC algorithms (`HS256`…) are refused, and so is any other algorithm. Clocks may differ by up to 60 seconds.
 
 ```http
 POST /realms/acme/protocol/openid-connect/token

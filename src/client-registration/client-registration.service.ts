@@ -68,6 +68,7 @@ const INFO_SELECT = {
   jwks: true,
   jwksUri: true,
   requirePushedAuthorizationRequests: true,
+  requireSignedRequestObject: true,
   requireDpopBoundTokens: true,
   serviceAccountUserId: true,
   registrationMetadata: true,
@@ -151,6 +152,7 @@ export class ClientRegistrationService {
         jwksUri: registration.jwksUri,
         requirePushedAuthorizationRequests:
           registration.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: registration.requireSignedRequestObject,
         requireDpopBoundTokens: registration.dpopBoundAccessTokens,
       });
       const rawSecret =
@@ -277,6 +279,7 @@ export class ClientRegistrationService {
         jwksUri: registration.jwksUri,
         requirePushedAuthorizationRequests:
           registration.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: registration.requireSignedRequestObject,
         requireDpopBoundTokens: registration.dpopBoundAccessTokens,
       } as UpdateClientDto);
 
@@ -561,6 +564,7 @@ export class ClientRegistrationService {
       ...(client.jwksUri ? { jwks_uri: client.jwksUri } : {}),
       require_pushed_authorization_requests:
         client.requirePushedAuthorizationRequests,
+      require_signed_request_object: client.requireSignedRequestObject,
       ...(client.requireDpopBoundTokens
         ? { dpop_bound_access_tokens: true }
         : {}),

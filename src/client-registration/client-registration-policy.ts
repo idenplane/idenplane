@@ -121,6 +121,7 @@ export interface ValidatedRegistration {
   clientScopes: string[];
   /** RFC 9126 §6 require_pushed_authorization_requests (default false). */
   requirePushedAuthorizationRequests: boolean;
+  requireSignedRequestObject: boolean;
   metadata: StoredRegistrationMetadata;
 }
 
@@ -300,8 +301,8 @@ function redirectList(
  * - `response_types` may only be `code`, which goes with
  *   `authorization_code`; that grant needs at least one redirect URI.
  * - Redirect URIs (and `post_logout_redirect_uris`): see redirectUriProblem.
- * - `jwks` and `jwks_uri` are exclusive, and only for `private_key_jwt`,
- *   which needs one of them.
+ * - `jwks` and `jwks_uri` are exclusive. One is required with
+ *   `private_key_jwt` or `require_signed_request_object: true`.
  * - `dpop_bound_access_tokens` (RFC 9449 §5.2) is a boolean.
  * - `scope`: the built-in OpenID Connect scopes, and the realm client scopes
  *   the policy lists; `realmScopes` are the names that exist in the realm.
@@ -375,14 +376,19 @@ export function validateRegistration(
   if (jwksValue !== null && jwksUriValue !== null) {
     throw metadataError('jwks and jwks_uri must not both be present');
   }
-  if (method === 'private_key_jwt') {
-    if (jwksValue === null && jwksUriValue === null) {
+  const { require_signed_request_object: requireJar = false } = b;
+  if (typeof requireJar !== 'boolean') {
+    throw metadataError('require_signed_request_object must be a boolean');
+  }
+  if (jwksValue === null && jwksUriValue === null) {
+    if (method === 'private_key_jwt') {
       throw metadataError('private_key_jwt needs jwks or jwks_uri');
     }
-  } else if (jwksValue !== null || jwksUriValue !== null) {
-    throw metadataError(
-      'jwks and jwks_uri are only accepted with token_endpoint_auth_method private_key_jwt',
-    );
+    if (requireJar) {
+      throw metadataError(
+        'require_signed_request_object needs jwks or jwks_uri',
+      );
+    }
   }
   const keyProblem =
     jwksValue !== null
@@ -503,6 +509,7 @@ export function validateRegistration(
     dpopBoundAccessTokens: dpopBound,
     clientScopes,
     requirePushedAuthorizationRequests: requirePar,
+    requireSignedRequestObject: requireJar,
     metadata,
   };
 }

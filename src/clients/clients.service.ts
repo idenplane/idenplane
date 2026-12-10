@@ -50,6 +50,7 @@ const CLIENT_SELECT = {
   tlsClientAuthSanEmail: true,
   tlsClientCertificateBoundAccessTokens: true,
   requirePushedAuthorizationRequests: true,
+  requireSignedRequestObject: true,
   requireDpopBoundTokens: true,
   jwks: true,
   jwksUri: true,
@@ -213,6 +214,7 @@ export class ClientsService {
       tlsClientAuthSanIp: null,
       tlsClientAuthSanEmail: null,
       ...auth,
+      requireSignedRequestObject: dto.requireSignedRequestObject,
     });
     let rawSecret: string | undefined;
     let secretHash: string | undefined;
@@ -286,6 +288,7 @@ export class ClientsService {
           dto.tlsClientCertificateBoundAccessTokens,
         requirePushedAuthorizationRequests:
           dto.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: dto.requireSignedRequestObject,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },
@@ -483,7 +486,11 @@ export class ClientsService {
     // The settings after this update, from the row itself rather than the
     // cached copy, which may predate these columns.
     const auth = authFieldsFrom(dto);
-    if (Object.keys(auth).length > 0 || dto.clientType !== undefined) {
+    if (
+      Object.keys(auth).length > 0 ||
+      dto.clientType !== undefined ||
+      dto.requireSignedRequestObject !== undefined
+    ) {
       const stored = await this.prisma.client.findUnique({
         where: { id: existing.id },
         select: {
@@ -496,6 +503,7 @@ export class ClientsService {
           tlsClientAuthSanEmail: true,
           jwks: true,
           jwksUri: true,
+          requireSignedRequestObject: true,
         },
       });
       if (!stored)
@@ -504,6 +512,8 @@ export class ClientsService {
         ...stored,
         ...(dto.clientType ? { clientType: dto.clientType } : {}),
         ...auth,
+        requireSignedRequestObject:
+          dto.requireSignedRequestObject ?? stored.requireSignedRequestObject,
       });
     }
 
@@ -552,6 +562,7 @@ export class ClientsService {
           dto.tlsClientCertificateBoundAccessTokens,
         requirePushedAuthorizationRequests:
           dto.requirePushedAuthorizationRequests,
+        requireSignedRequestObject: dto.requireSignedRequestObject,
         requireDpopBoundTokens: dto.requireDpopBoundTokens,
         ...authData(auth),
       },

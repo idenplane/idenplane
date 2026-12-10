@@ -966,6 +966,8 @@ export default function NhiDetailPage() {
                       <option value="">{t('credentialForm.anyAlgorithm')}</option>
                       <option value="RS256">RS256</option>
                       <option value="PS256">PS256</option>
+                      <option value="PS384">PS384</option>
+                      <option value="PS512">PS512</option>
                       <option value="ES256">ES256</option>
                     </select>
                   </div>

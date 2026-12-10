@@ -41,13 +41,23 @@ describe('Keycloak signing algorithms', () => {
 
   it('reports an algorithm Idenplane does not sign with and keeps the default', () => {
     const out = keycloakSigningAlgorithms(
-      realm({ defaultSignatureAlgorithm: 'PS256' }),
+      realm({ defaultSignatureAlgorithm: 'ES384' }),
     );
     expect(out.defaultSigningAlg).toBeUndefined();
     expect(out.algorithms).toEqual(['RS256']);
     expect(out.warnings).toEqual([
-      expect.stringMatching(/defaultSignatureAlgorithm.*PS256.*RS256 is used/),
+      expect.stringMatching(/defaultSignatureAlgorithm.*ES384.*RS256 is used/),
     ]);
+  });
+
+  it('maps PS256 for the realm and clients', () => {
+    expect(
+      keycloakSigningAlgorithms(realm({ defaultSignatureAlgorithm: 'PS256' })),
+    ).toEqual({ defaultSigningAlg: 'PS256', algorithms: ['RS256', 'PS256'], warnings: [] });
+    expect(keycloakClientSigningAlgorithms({
+      clientId: 'app',
+      attributes: { 'access.token.signed.response.alg': 'PS256' },
+    })).toEqual({ accessTokenSignedResponseAlg: 'PS256', warnings: [] });
   });
 
   it("maps a client's attributes, warning about the ones it cannot keep", () => {

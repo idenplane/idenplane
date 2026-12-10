@@ -394,7 +394,7 @@ describe('validateV2Import', () => {
     expect(paths(p)).toContain('clients[0].tlsClientAuthSanIp');
   });
 
-  it('checks private_key_jwt keys like the client API', () => {
+  it('checks private_key_jwt and request signing keys like the client API', () => {
     const p = base();
     p['clients'][0].tokenEndpointAuthMethod = 'private_key_jwt';
     expect(validateV2Import(p).problems[0]).toEqual({
@@ -406,8 +406,12 @@ describe('validateV2Import', () => {
     p['clients'][0].jwksUri = 'https://app.example.com/jwks';
     expect(paths(p)).not.toContain('clients[0].tokenEndpointAuthMethod');
     p['clients'][0].tokenEndpointAuthMethod = null;
-    expect(validateV2Import(p).problems[0]?.message).toMatch(
-      /only to private_key_jwt/,
+    expect(validateV2Import(p).problems).toEqual([]);
+    p['clients'][0].requireSignedRequestObject = true;
+    expect(validateV2Import(p).problems).toEqual([]);
+    delete p['clients'][0].jwksUri;
+    expect(validateV2Import(p).problems[0]?.message).toContain(
+      'requireSignedRequestObject needs exactly one of jwks and jwksUri',
     );
   });
 

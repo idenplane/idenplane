@@ -17,7 +17,7 @@ export class RotateSigningKeyDto {
 
   @ApiPropertyOptional({
     description:
-      'The algorithm of the new key: RS256 (RSA 2048), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each algorithm has its own current key; rotating an algorithm the realm has no key of yet adds its first key. SAML always signs with the RS256 key.',
+      'The algorithm of the new key: RS256 and PS256/PS384/PS512 (RSA 2048), ES256 (EC P-256), or EdDSA (Ed25519, RFC 8037). Each algorithm has its own current key; rotating an algorithm the realm has no key of yet adds its first key. SAML always signs with the RS256 key.',
     enum: SIGNING_ALGORITHMS,
     default: 'RS256',
   })

@@ -39,6 +39,7 @@ describe('BackchannelLogoutService', () => {
     realmId: 'realm-1',
     kid: 'kid-1',
     privateKey: 'mock-private-key',
+    algorithm: 'RS256',
     active: true,
     createdAt: new Date(),
   };
@@ -136,13 +137,19 @@ describe('BackchannelLogoutService', () => {
       expect(postBackchannelLogout).not.toHaveBeenCalled();
     });
 
-    it('builds a spec-compliant logout token: iss, aud, sub, sid, events, no nonce, typed', async () => {
-      prisma.client.findMany.mockResolvedValue([client('app-1', true)]);
+    it('builds a typed logout token using the client’s PS256 signing key', async () => {
+      prisma.client.findMany.mockResolvedValue([
+        { ...client('app-1', true), idTokenSignedResponseAlg: 'PS256' },
+      ]);
+      prisma.realmSigningKey.findFirst.mockResolvedValue({
+        ...mockSigningKey,
+        algorithm: 'PS256',
+      });
 
       await service.dispatch(realm, [session('s-1', ['app-1'])]);
 
       expect(mockJwkService.signJwt).toHaveBeenCalledTimes(1);
-      const [payload, key, kid, lifetime, typ] =
+      const [payload, key, kid, lifetime, typ, algorithm] =
         mockJwkService.signJwt.mock.calls[0];
       expect(payload).toEqual({
         iss: expect.stringMatching(/\/realms\/test-realm$/),
@@ -157,6 +164,7 @@ describe('BackchannelLogoutService', () => {
       expect(kid).toBe('kid-1');
       expect(lifetime).toBe(120);
       expect(typ).toBe('logout+jwt');
+      expect(algorithm).toBe('PS256');
     });
 
     it('POSTs the token form-encoded to the registered URI, never following a redirect', async () => {

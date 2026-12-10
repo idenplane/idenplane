@@ -125,7 +125,7 @@ export interface Realm {
   clientRegistrationAuthMethods?: string[];
   /** RFC 9126: every client must use pushed authorization requests. */
   requirePushedAuthorizationRequests?: boolean;
-  /** How long a pushed request_uri is valid, in seconds (10 to 600). */
+  /** How long a pushed request_uri is valid, in seconds (10 to 599). */
   parRequestUriLifespan?: number;
   deletionGracePeriodDays?: number;
   maxSessionsPerUser?: number;
@@ -209,7 +209,7 @@ export type TokenEndpointAuthMethod =
 export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
 
 /** The algorithms a realm can sign tokens with: RSA, EC P-256 and Ed25519 (RFC 8037). */
-export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'] as const;
+export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA', 'PS256', 'PS384', 'PS512'] as const;
 export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
 
 export interface Client {
@@ -233,6 +233,7 @@ export interface Client {
   requireConsent: boolean;
   /** RFC 9126: the client must use pushed authorization requests. */
   requirePushedAuthorizationRequests?: boolean;
+  requireSignedRequestObject?: boolean;
   backchannelLogoutUri: string | null;
   backchannelLogoutSessionRequired: boolean;
   /** The algorithm of this client's ID tokens (and logout tokens); null = the realm default. */

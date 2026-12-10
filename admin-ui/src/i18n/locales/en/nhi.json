@@ -136,7 +136,7 @@
   "credentialForm.publicKeyHint": "RSA (2048 bits or more) or P-256. The identity keeps its private key.",
   "credentialForm.jwksUri": "JWK Set URL",
   "credentialForm.signingAlgorithm": "Signing algorithm",
-  "credentialForm.anyAlgorithm": "Any of RS256, PS256, ES256",
+  "credentialForm.anyAlgorithm": "Any of RS256, ES256, PS256, PS384, PS512",
   "credentialForm.issuer": "Issuer (iss, optional)",
   "credentialForm.issuerPlaceholder": "Default: the identity's id",
   "credentialForm.audience": "Audience (aud, optional)",

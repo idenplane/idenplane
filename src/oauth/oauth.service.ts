@@ -208,12 +208,15 @@ export class OAuthService {
     const { resources } = targets;
 
     // RFC 9126 §5/§6: a client that must use PAR gets a code only for the
-    // exact parameters of a request_uri the authorization endpoint used,
-    // and only one. The parameters came back through the browser, so a
+    // exact parameters of a request_uri the authorization endpoint used.
+    // A client requiring JAR needs a grant from a verified signed request.
+    // The parameters came back through the browser, so a
     // sign-in that never went through the authorization endpoint gets none.
+    const pushed = requiresPushedAuthorizationRequests(realm, client);
+    const signed = client.requireSignedRequestObject === true;
     if (
-      requiresPushedAuthorizationRequests(realm, client) &&
-      !(await this.par?.redeemGrant(realm, { ...params }))
+      (pushed || signed) &&
+      !(await this.par?.redeemGrant(realm, { ...params }, { pushed, signed }))
     ) {
       throw new AuthorizationRequestError(
         'invalid_request',

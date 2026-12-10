@@ -133,8 +133,8 @@ describe('dynamic client registration policy', () => {
       });
     });
 
-    it('takes id_token_signed_response_alg RS256, ES256 or EdDSA, nothing else', () => {
-      for (const alg of ['RS256', 'ES256', 'EdDSA']) {
+    it('accepts the supported ID token signing algorithms', () => {
+      for (const alg of ['RS256', 'ES256', 'EdDSA', 'PS256', 'PS384', 'PS512']) {
         expect(
           validateRegistration(
             {
@@ -146,7 +146,7 @@ describe('dynamic client registration policy', () => {
           ).idTokenSignedResponseAlg,
         ).toBe(alg);
       }
-      for (const alg of ['none', 'HS256', 'PS256', 'ES384', 7]) {
+      for (const alg of ['none', 'HS256', 'RS384', 'ES384', 7]) {
         const err = refusal({
           redirect_uris: ['https://app.example.com/cb'],
           id_token_signed_response_alg: alg,
@@ -334,7 +334,7 @@ describe('dynamic client registration policy', () => {
       ).toContain('cannot use client_credentials');
     });
 
-    it('keeps jwks and jwks_uri exclusive and for private_key_jwt only', () => {
+    it('keeps jwks and jwks_uri exclusive and requires a key source for private_key_jwt', () => {
       const base = {
         redirect_uris: ['https://app.example.com/cb'],
         token_endpoint_auth_method: 'private_key_jwt',
@@ -347,12 +347,6 @@ describe('dynamic client registration policy', () => {
         }).description,
       ).toContain('must not both');
       expect(refusal(base).description).toContain('needs jwks or jwks_uri');
-      expect(
-        refusal({
-          redirect_uris: ['https://app.example.com/cb'],
-          jwks: { keys: [jwk] },
-        }).description,
-      ).toContain('only accepted with');
       expect(refusal({ ...base, jwks: { keys: [] } }).code).toBe(
         'invalid_client_metadata',
       );
@@ -366,6 +360,22 @@ describe('dynamic client registration policy', () => {
           realmScopes,
         ).jwksUri,
       ).toBe('https://app.example.com/jwks');
+    });
+
+    it('allows a secret-authenticated client to require signed requests', () => {
+      const base = { redirect_uris: ['https://app.example.com/cb'] };
+      expect(validateRegistration(base, policy, realmScopes).requireSignedRequestObject).toBe(false);
+      expect(
+        validateRegistration(
+          { ...base, jwks: { keys: [jwk] }, require_signed_request_object: true },
+          policy,
+          realmScopes,
+        ).requireSignedRequestObject,
+      ).toBe(true);
+      expect(refusal({ ...base, require_signed_request_object: true }).description)
+        .toContain('needs jwks or jwks_uri');
+      expect(refusal({ ...base, require_signed_request_object: 'yes' }).description)
+        .toContain('must be a boolean');
     });
 
     it('gives only the built-in scopes and the realm scopes the policy lists', () => {

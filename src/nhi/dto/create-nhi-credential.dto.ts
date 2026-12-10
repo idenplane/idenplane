@@ -56,9 +56,9 @@ export class CreateNhiCredentialDto extends TlsClientAuthRuleFieldsDto {
   privateKeyPem?: string;
 
   @ApiPropertyOptional({
-    enum: ['RS256', 'PS256', 'ES256'],
+    enum: ['RS256', 'PS256', 'ES256', 'PS384', 'PS512'],
     description:
-      'JWT credentials: the only `alg` the identity signs its assertions with. Default: any of RS256, PS256 and ES256.',
+      'JWT credentials: the only `alg` the identity signs its assertions with. Default: RS256, ES256, PS256, PS384 or PS512.',
   })
   @IsOptional()
   @IsString()

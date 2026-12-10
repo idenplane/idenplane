@@ -20,19 +20,19 @@ const pems = (type: 'rsa' | 'ec' | 'ed25519', namedCurve?: string) => {
 };
 
 describe('signing algorithms', () => {
-  it('knows RS256, ES256 and EdDSA, nothing else', () => {
-    for (const alg of ['RS256', 'ES256', 'EdDSA']) {
+  it('knows the supported asymmetric signing algorithms', () => {
+    for (const alg of ['RS256', 'ES256', 'EdDSA', 'PS256', 'PS384', 'PS512']) {
       expect(isSigningAlgorithm(alg)).toBe(true);
     }
-    for (const alg of ['none', 'HS256', 'PS256', 'ES384', 'Ed25519', '', 1]) {
+    for (const alg of ['none', 'HS256', 'RS384', 'ES384', 'Ed25519', '', 1]) {
       expect(isSigningAlgorithm(alg)).toBe(false);
     }
   });
 
   it('sorts and deduplicates, RS256 first, dropping unknown ones', () => {
     expect(
-      sortedAlgorithms(['EdDSA', 'ES256', 'RS256', 'ES256', 'PS256']),
-    ).toEqual(['RS256', 'ES256', 'EdDSA']);
+      sortedAlgorithms(['EdDSA', 'ES256', 'RS256', 'ES256', 'PS256', 'ES384']),
+    ).toEqual(['RS256', 'ES256', 'EdDSA', 'PS256']);
   });
 
   describe('tokenSigningAlgorithm', () => {
@@ -51,7 +51,7 @@ describe('signing algorithms', () => {
     it('then RS256, and treats an unsupported stored value as unset', () => {
       expect(tokenSigningAlgorithm({})).toBe('RS256');
       expect(
-        tokenSigningAlgorithm({ defaultSigningAlg: 'PS256' }, 'HS256'),
+        tokenSigningAlgorithm({ defaultSigningAlg: 'ES384' }, 'HS256'),
       ).toBe('RS256');
     });
   });

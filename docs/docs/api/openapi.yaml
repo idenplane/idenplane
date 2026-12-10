@@ -2971,7 +2971,7 @@ paths:
         '201':
           description: '{ request_uri, expires_in }'
         '400':
-          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, request_not_supported, invalid_dpop_proof or use_dpop_nonce
+          description: invalid_request, unauthorized_client, unsupported_response_type, invalid_scope, invalid_target, invalid_request_object, invalid_dpop_proof or use_dpop_nonce
         '401':
           description: invalid_client
       summary: Pushed authorization request endpoint (RFC 9126)
@@ -6519,6 +6519,8 @@ paths:
                           type: boolean
                         requirePushedAuthorizationRequests:
                           type: boolean
+                        requireSignedRequestObject:
+                          type: boolean
                         requireDpopBoundTokens:
                           type: boolean
                         jwks:
@@ -7861,6 +7863,8 @@ paths:
                         tlsClientCertificateBoundAccessTokens:
                           type: boolean
                         requirePushedAuthorizationRequests:
+                          type: boolean
+                        requireSignedRequestObject:
                           type: boolean
                         requireDpopBoundTokens:
                           type: boolean
@@ -9210,6 +9214,8 @@ paths:
                         type: boolean
                       requirePushedAuthorizationRequests:
                         type: boolean
+                      requireSignedRequestObject:
+                        type: boolean
                       requireDpopBoundTokens:
                         type: boolean
                       jwks:
@@ -10196,7 +10202,7 @@ paths:
         - Realms
   /api/v1/admin/realms/{realmName}/keys:
     get:
-      description: 'The keys the realm publishes in its JWKS, the current signing keys first and a key the rotation schedule published ahead of time (status next) last. Each algorithm (RS256, ES256, EdDSA) has its own current key; the SAML metadata has the RS256 keys only. No key material: the public keys are in the JWKS.'
+      description: 'The keys the realm publishes in its JWKS, the current signing keys first and a key the rotation schedule published ahead of time (status next) last. Each algorithm has its own current key; the SAML metadata has the RS256 keys only. No key material: the public keys are in the JWKS.'
       operationId: RealmSigningKeysController_list
       parameters:
         - name: realmName
@@ -10236,7 +10242,7 @@ paths:
         - Realms
   /api/v1/admin/realms/{realmName}/keys/rotate:
     post:
-      description: 'Adds a new key of the given algorithm (RS256 by default; ES256 or EdDSA), which signs every token of that algorithm from now on, and every SAML response for RS256 (a key of the algorithm the rotation schedule published ahead of time is dropped; the schedule counts from the new key). For an algorithm the realm has no key of yet, this adds its first key. The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key of the algorithm is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).'
+      description: 'Adds a new key of the given algorithm (RS256 by default), which signs every token of that algorithm from now on, and every SAML response for RS256 (a key of the algorithm the rotation schedule published ahead of time is dropped; the schedule counts from the new key). For an algorithm the realm has no key of yet, this adds its first key. The previous key stays published and keeps verifying what it signed until it is retired (DELETE .../keys/{kid}); wait at least as long as the longest token lifetime first. With retirePrevious, every other key of the algorithm is retired at once: everything they signed stops verifying, so everyone signs in again (for a key that leaked).'
       operationId: RealmSigningKeysController_rotate
       parameters:
         - name: realmName
@@ -10264,7 +10270,7 @@ paths:
         - Realms
   /api/v1/admin/realms/{realmName}/keys/{kid}:
     delete:
-      description: 'Deletes a key that no longer signs, private half included: it leaves the JWKS and SAML metadata, and nothing it signed verifies any more. The current RS256 key cannot be retired: rotate first. The current ES256 or EdDSA key can, when it is the last key of its algorithm and neither the realm default nor a client chooses that algorithm: the realm then stops signing with it.'
+      description: 'Deletes a key that no longer signs, private half included: it leaves the JWKS and SAML metadata, and nothing it signed verifies any more. The current RS256 key cannot be retired: rotate first. The current key of another algorithm can, when it is the last key of its algorithm and neither the realm default nor a client chooses that algorithm: the realm then stops signing with it.'
       operationId: RealmSigningKeysController_retire
       parameters:
         - name: realmName
@@ -17523,7 +17529,9 @@ components:
             - RS256
             - PS256
             - ES256
-          description: 'JWT credentials: the only `alg` the identity signs its assertions with. Default: any of RS256, PS256 and ES256.'
+            - PS384
+            - PS512
+          description: 'JWT credentials: the only `alg` the identity signs its assertions with. Default: RS256, ES256, PS256, PS384 or PS512.'
         jwtIssuer:
           type: string
           description: 'JWT credentials: the `iss` the identity''s assertions carry. Default: the identity''s id (which is always their `sub`).'
@@ -17768,16 +17776,22 @@ components:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           nullable: true
-          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         accessTokenSignedResponseAlg:
           type: string
           enum:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           nullable: true
-          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         resourceIdentifier:
           type: object
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
@@ -17843,6 +17857,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
+        requireSignedRequestObject:
+          type: boolean
+          default: false
+          description: RFC 9101 require_signed_request_object. Authorization requests for this client must contain a signed request object, either sent to the authorization endpoint or submitted through PAR.
         requireDpopBoundTokens:
           type: boolean
           default: false
@@ -17851,12 +17869,12 @@ components:
           type: object
           nullable: true
           additionalProperties: true
-          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
+          description: The client’s public signing keys for private_key_jwt and signed request objects as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.
         jwksUri:
           type: object
           nullable: true
           example: https://app.example.com/.well-known/jwks.json
-          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
+          description: URL of the client’s public JWK Set for private_key_jwt and signed request objects. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when a client JWT names an unknown kid. https (http only for a loopback host). Use either this or jwks.
         tokenExchangeAudiences:
           default: []
           example:
@@ -17935,16 +17953,22 @@ components:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           nullable: true
-          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+          description: 'The JWS algorithm of the client''s ID tokens and back-channel logout tokens (OIDC Dynamic Client Registration 1.0 §2 id_token_signed_response_alg): RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         accessTokenSignedResponseAlg:
           type: string
           enum:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           nullable: true
-          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256 or EdDSA. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
+          description: 'The JWS algorithm of the client''s access tokens: RS256, ES256, EdDSA, PS256, PS384 or PS512. The realm must have an active key of it. null (the default) takes the realm''s defaultSigningAlg.'
         resourceIdentifier:
           type: object
           description: 'Makes the client a resource server (an API). Its RFC 8707 resource identifier: an absolute URI without a fragment, unique in the realm. An access token requested with `resource` set to it has it as its `aud`, and this client may introspect such tokens. `null` (or an empty string) removes it.'
@@ -18010,6 +18034,10 @@ components:
           type: boolean
           default: false
           description: 'RFC 9126 §6 require_pushed_authorization_requests: the authorization endpoint takes only client_id and a request_uri this client pushed to /realms/{realm}/protocol/openid-connect/ext/par/request, and refuses a plain authorization request. The realm setting of the same name requires it of every client.'
+        requireSignedRequestObject:
+          type: boolean
+          default: false
+          description: RFC 9101 require_signed_request_object. Authorization requests for this client must contain a signed request object, either sent to the authorization endpoint or submitted through PAR.
         requireDpopBoundTokens:
           type: boolean
           default: false
@@ -18018,12 +18046,12 @@ components:
           type: object
           nullable: true
           additionalProperties: true
-          description: 'private_key_jwt: the client’s public signing keys as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.'
+          description: The client’s public signing keys for private_key_jwt and signed request objects as a JWK Set (RFC 7517), e.g. {"keys":[{"kty":"EC","crv":"P-256","x":"…","y":"…","kid":"k1"}]}. RSA (2048 bits or more) and P-256 keys, at most 20, no private members. Use either this or jwksUri.
         jwksUri:
           type: object
           nullable: true
           example: https://app.example.com/.well-known/jwks.json
-          description: 'private_key_jwt: the URL the client publishes its JWK Set at. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when an assertion names an unknown kid. https (http only for a loopback host). Use either this or jwks.'
+          description: URL of the client’s public JWK Set for private_key_jwt and signed request objects. Fetched through the SSRF-safe client, cached for 5 minutes and fetched again (at most every 30 seconds) when a client JWT names an unknown kid. https (http only for a loopback host). Use either this or jwks.
         tokenExchangeAudiences:
           default: []
           example:
@@ -19660,8 +19688,11 @@ components:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           default: RS256
-          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
+          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, RSA-PSS (PS256, PS384, PS512), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm gets its first key for the chosen algorithm. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
         clientRegistrationEnabled:
           type: boolean
           default: false
@@ -19722,8 +19753,8 @@ components:
           type: number
           default: 60
           minimum: 10
-          maximum: 600
-          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
+          maximum: 599
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 599.
         deletionGracePeriodDays:
           type: number
           default: 14
@@ -20152,8 +20183,11 @@ components:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           default: RS256
-          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
+          description: 'The JWS algorithm of the realm''s tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, RSA-PSS (PS256, PS384, PS512), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm gets its first key for the chosen algorithm. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.'
         clientRegistrationEnabled:
           type: boolean
           default: false
@@ -20214,8 +20248,8 @@ components:
           type: number
           default: 60
           minimum: 10
-          maximum: 600
-          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.
+          maximum: 599
+          description: How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 599.
         deletionGracePeriodDays:
           type: number
           default: 14
@@ -20262,11 +20296,14 @@ components:
           default: false
         algorithm:
           type: string
-          description: 'The algorithm of the new key: RS256 (RSA 2048), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each algorithm has its own current key; rotating an algorithm the realm has no key of yet adds its first key. SAML always signs with the RS256 key.'
+          description: 'The algorithm of the new key: RS256 and PS256/PS384/PS512 (RSA 2048), ES256 (EC P-256), or EdDSA (Ed25519, RFC 8037). Each algorithm has its own current key; rotating an algorithm the realm has no key of yet adds its first key. SAML always signs with the RS256 key.'
           enum:
             - RS256
             - ES256
             - EdDSA
+            - PS256
+            - PS384
+            - PS512
           default: RS256
     SaveAdminAccountDto:
       type: object

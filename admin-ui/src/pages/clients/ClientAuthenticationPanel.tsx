@@ -58,6 +58,11 @@ export default function ClientAuthenticationPanel({
   const current = client.tokenEndpointAuthMethod ?? '';
   const certificateMethod =
     current === 'tls_client_auth' || current === 'self_signed_tls_client_auth';
+  const canChangeMethod =
+    client.clientType === 'CONFIDENTIAL' && !certificateMethod;
+  const [registerKeys, setRegisterKeys] = useState(
+    current !== 'private_key_jwt' && Boolean(client.jwks || client.jwksUri),
+  );
   const [method, setMethod] = useState<'' | TokenEndpointAuthMethod>(current);
   const [source, setSource] = useState<KeySource>(
     client.jwks ? 'jwks' : 'jwksUri',
@@ -67,7 +72,9 @@ export default function ClientAuthenticationPanel({
     client.jwks ? JSON.stringify(client.jwks, null, 2) : '',
   );
 
-  const usesKeys = method === 'private_key_jwt';
+  const requiresKeys =
+    method === 'private_key_jwt' || client.requireSignedRequestObject;
+  const usesKeys = requiresKeys || registerKeys;
   const localProblem = !usesKeys
     ? null
     : source === 'jwksUri'
@@ -79,7 +86,7 @@ export default function ClientAuthenticationPanel({
   const mutation = useMutation({
     mutationFn: () =>
       updateClient(realm, client.id, {
-        tokenEndpointAuthMethod: method === '' ? null : method,
+        ...(canChangeMethod ? { tokenEndpointAuthMethod: method || null } : {}),
         jwksUri: usesKeys && source === 'jwksUri' ? jwksUri.trim() : null,
         jwks:
           usesKeys && source === 'jwks'
@@ -90,17 +97,6 @@ export default function ClientAuthenticationPanel({
       queryClient.invalidateQueries({ queryKey: ['client', realm, client.id] });
     },
   });
-
-  if (certificateMethod) {
-    return (
-      <div className="space-y-2 rounded-lg border border-line bg-surface p-6 shadow-sm">
-        <h2 className="text-lg font-semibold text-fg">{t('auth.title')}</h2>
-        <p className="text-sm text-muted">
-          {rich('auth.certificateMethod', { method: <code>{current}</code> })}
-        </p>
-      </div>
-    );
-  }
 
   function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -123,30 +119,48 @@ export default function ClientAuthenticationPanel({
       aria-label={t('auth.formLabel')}
     >
       <h2 className="text-lg font-semibold text-fg">{t('auth.title')}</h2>
-      <div>
-        <label
-          htmlFor="field-client-tokenEndpointAuthMethod"
-          className="mb-1.5 block text-sm font-medium text-muted"
-        >
-          {t('auth.method')}
+      {certificateMethod && (
+        <p className="text-sm text-muted">
+          {rich('auth.certificateMethod', { method: <code>{current}</code> })}
+        </p>
+      )}
+      {canChangeMethod && (
+        <div>
+          <label
+            htmlFor="field-client-tokenEndpointAuthMethod"
+            className="mb-1.5 block text-sm font-medium text-muted"
+          >
+            {t('auth.method')}
+          </label>
+          <select
+            id="field-client-tokenEndpointAuthMethod"
+            value={method}
+            disabled={!canWrite}
+            onChange={(e) =>
+              setMethod(e.target.value as '' | TokenEndpointAuthMethod)
+            }
+            className={inputClass}
+          >
+            {SELECTABLE.map((m) => (
+              <option key={m.value} value={m.value}>
+                {t(m.label)}
+              </option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-subtle">{t('auth.methodHint')}</p>
+        </div>
+      )}
+      {!requiresKeys && (
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={registerKeys}
+            disabled={!canWrite}
+            onChange={(e) => setRegisterKeys(e.target.checked)}
+          />
+          {t('auth.registerRequestObjectKeys')}
         </label>
-        <select
-          id="field-client-tokenEndpointAuthMethod"
-          value={method}
-          disabled={!canWrite}
-          onChange={(e) =>
-            setMethod(e.target.value as '' | TokenEndpointAuthMethod)
-          }
-          className={inputClass}
-        >
-          {SELECTABLE.map((m) => (
-            <option key={m.value} value={m.value}>
-              {t(m.label)}
-            </option>
-          ))}
-        </select>
-        <p className="mt-1 text-xs text-subtle">{t('auth.methodHint')}</p>
-      </div>
+      )}
 
       {usesKeys && (
         <fieldset className="space-y-3">

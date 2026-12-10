@@ -460,7 +460,7 @@ describe('private_key_jwt client authentication (e2e)', () => {
         'private_key_jwt',
       );
       expect(res.body.token_endpoint_auth_signing_alg_values_supported).toEqual(
-        ['RS256', 'PS256', 'ES256'],
+        ['RS256', 'PS256', 'ES256', 'PS384', 'PS512'],
       );
     });
   });

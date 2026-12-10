@@ -5,7 +5,13 @@ import { isIP } from 'node:net';
  * Public-key only: `none` and the HMAC algorithms are never accepted, so a
  * client's published key can never double as a shared secret.
  */
-export const CLIENT_ASSERTION_ALGORITHMS = ['RS256', 'PS256', 'ES256'] as const;
+export const CLIENT_ASSERTION_ALGORITHMS = [
+  'RS256',
+  'PS256',
+  'ES256',
+  'PS384',
+  'PS512',
+] as const;
 
 /** Most keys an inline JWK Set may hold. */
 export const MAX_CLIENT_JWKS_KEYS = 20;

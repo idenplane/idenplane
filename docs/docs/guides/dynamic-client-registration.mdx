@@ -116,7 +116,10 @@ Store `client_secret` and `registration_access_token`: neither is shown again. T
 | `grant_types` | Default `authorization_code`. Each must be in the policy. A public client (`none`) cannot use `client_credentials`. |
 | `response_types` | Only `code`, with `authorization_code`. |
 | `token_endpoint_auth_method` | Default `client_secret_basic`. Must be in the policy. |
-| `jwks`, `jwks_uri` | For `private_key_jwt`, which needs exactly one of them. `jwks_uri` must be `https`; Idenplane fetches it once at registration, through the SSRF-safe HTTP client (private addresses refused), and refuses the registration if it does not answer with a valid JWK Set. |
+| `jwks`, `jwks_uri` | One public key source for `private_key_jwt` and signed authorization requests. Idenplane fetches `jwks_uri` once at registration over HTTPS through its SSRF-safe client and validates the returned JWK Set. |
+| `id_token_signed_response_alg` | Defaults to `RS256`. A supported algorithm with an active realm signing key, including `PS256`, `PS384` and `PS512`. |
+| `require_signed_request_object` | Defaults to `false`. When true, the client needs `jwks` or `jwks_uri` and must send signed authorization requests. |
+| `require_pushed_authorization_requests` | Defaults to `false`. When true, the client must send authorization requests through PAR. |
 | `dpop_bound_access_tokens` | Boolean, default `false` (RFC 9449 §5.2). `true` makes every token request of the client carry a DPoP proof; returned when set. See [DPoP](dpop.mdx). |
 | `scope` | Space-separated. Built-in scopes, and realm client scopes the policy lists. The listed ones become the client's optional scopes. |
 | `client_name`, `client_uri`, `logo_uri`, `tos_uri`, `policy_uri`, `contacts`, `software_id`, `software_version` | Stored and returned. The URLs must be `https`. |
@@ -176,6 +179,12 @@ Every registration change is recorded:
 | `CLIENT_DELETE` | A registration deleted. |
 
 They are login events, so they are recorded when the realm has events on, and are sent to webhooks as `user.client_register` and so on. The changes are also admin events (`CREATE`, `UPDATE`, `DELETE` on the client), by the actor `client-registration`, when the realm has admin events on. Creating and revoking initial access tokens are admin events of the admin who did it.
+
+## Signed authorization requests
+
+Set `require_signed_request_object: true` to require a signed request for this client. The setting defaults to `false` and is returned in registration responses. Supply the public signing keys using either `jwks` or `jwks_uri`. These keys can be registered independently of the token endpoint authentication method.
+
+To require the object at PAR, also set `require_pushed_authorization_requests: true`. See [FAPI 2.0 settings](/guides/fapi-2#signed-authorization-requests) for the request format.
 
 ## Realm export and Keycloak import
 

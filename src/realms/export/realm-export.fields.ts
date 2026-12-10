@@ -289,6 +289,7 @@ export const EXPORT_MODELS = {
       tlsClientAuthSanEmail: 'String?',
       tlsClientCertificateBoundAccessTokens: 'Boolean @default',
       requirePushedAuthorizationRequests: 'Boolean @default',
+      requireSignedRequestObject: 'Boolean @default',
       requireDpopBoundTokens: 'Boolean @default',
       jwks: 'Json?',
       jwksUri: 'String?',

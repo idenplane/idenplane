@@ -174,15 +174,13 @@ describe('KeycloakImporterService', () => {
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
     });
 
-    it('gives the realm new signing keys and carries ES256 and EdDSA settings over', async () => {
+    it('gives the realm new signing keys and carries ES256, EdDSA and PS256 settings over', async () => {
       prisma.realmSigningKey = {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([
-            { algorithm: 'RS256' },
-            { algorithm: 'ES256' },
-            { algorithm: 'EdDSA' },
-          ]),
+        findMany: jest.fn(async () => {
+          const keys: { algorithm: string }[] =
+            prisma.realm.create.mock.calls[0][0].data.signingKeys.create;
+          return keys.map(({ algorithm }) => ({ algorithm }));
+        }),
       };
       const report = await service.importRealm(
         {
@@ -209,7 +207,7 @@ describe('KeycloakImporterService', () => {
         realmData.signingKeys.create.map(
           (k: { algorithm: string }) => k.algorithm,
         ),
-      ).toEqual(['RS256', 'ES256', 'EdDSA']);
+      ).toEqual(['RS256', 'ES256', 'EdDSA', 'PS256']);
       // Encrypted at rest, like every signing key.
       for (const key of realmData.signingKeys.create) {
         expect(key.privateKey).toMatch(/^sealed:/);
@@ -219,13 +217,11 @@ describe('KeycloakImporterService', () => {
           data: expect.objectContaining({
             clientId: 'my-app',
             idTokenSignedResponseAlg: 'EdDSA',
+            accessTokenSignedResponseAlg: 'PS256',
           }),
         }),
       );
-      expect(
-        prisma.client.create.mock.calls[0][0].data.accessTokenSignedResponseAlg,
-      ).toBeUndefined();
-      expect(report.warnings).toContainEqual({
+      expect(report.warnings).not.toContainEqual({
         entity: 'client',
         message: expect.stringMatching(/PS256/),
       });
@@ -617,7 +613,7 @@ describe('KeycloakImporterService', () => {
       );
     });
 
-    it("maps the realm's parRequestUriLifespan, within 10 to 600 seconds", async () => {
+    it("maps the realm's parRequestUriLifespan, within 10 to 599 seconds", async () => {
       const imported = async (extra: object) => {
         await service.importRealm(
           { ...mockKeycloakExport, ...extra },
@@ -631,7 +627,7 @@ describe('KeycloakImporterService', () => {
       ).toBe(90);
       expect(
         (await imported({ parRequestUriLifespan: 3600 })).parRequestUriLifespan,
-      ).toBe(600);
+      ).toBe(599);
       expect(await imported({})).not.toHaveProperty('parRequestUriLifespan');
       expect(
         await imported({ attributes: { parRequestUriLifespan: 'soon' } }),

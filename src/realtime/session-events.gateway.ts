@@ -195,7 +195,11 @@ export class SessionEventsGateway implements OnModuleDestroy {
     let payload;
     try {
       // cert-binding: enforced
-      payload = await this.jwkService.verifyJwt(token, signingKey.publicKey);
+      payload = await this.jwkService.verifyJwt(
+        token,
+        signingKey.publicKey,
+        signingKey.algorithm,
+      );
     } catch {
       return null;
     }

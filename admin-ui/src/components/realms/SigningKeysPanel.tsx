@@ -42,9 +42,12 @@ const ALGORITHM_LABELS: Record<SigningAlgorithm, TranslationKey<'realms'>> = {
   RS256: 'keys.algorithms.rs256',
   ES256: 'keys.algorithms.es256',
   EdDSA: 'keys.algorithms.eddsa',
+  PS256: 'keys.algorithms.ps256',
+  PS384: 'keys.algorithms.ps384',
+  PS512: 'keys.algorithms.ps512',
 };
 
-/** RS256 keys first, then ES256, then EdDSA; the server's order within each. */
+/** Group keys by algorithm and keep the server's order within each. */
 function byAlgorithm(keys: SigningKey[]): SigningKey[] {
   const rank = (alg: string) => {
     const i = (SIGNING_ALGORITHMS as readonly string[]).indexOf(alg);

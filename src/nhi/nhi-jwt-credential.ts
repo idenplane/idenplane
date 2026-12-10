@@ -44,7 +44,7 @@ const MAX_DISCOVERY_BYTES = 64 * 1024;
  * found by OpenID Connect discovery of `jwtIssuer` with `jwksFromIssuer`).
  * Exactly one of the four must be given, and they follow the rules of a
  * private_key_jwt client's keys: RSA (2048 bits or more) or P-256 public
- * keys, signing with RS256, PS256 or ES256; an https `jwksUri`, fetched
+ * keys, signing with RS256, RSA-PSS or ES256; an https `jwksUri`, fetched
  * through the SSRF-safe client when an assertion is checked. A
  * `jwtSubject` needs a `jwtIssuer`: an assertion issued elsewhere is told
  * by both. Throws 400 otherwise.
