@@ -390,9 +390,9 @@ describe('IdenplaneClient', () => {
       expect(client.getUserInfo()).toBeNull();
     });
 
-    it('extracts user info from ID token', () => {
+    it('returns all ID token claims without fetching user info', () => {
       const client = new IdenplaneClient(BASE_CONFIG);
-      const idToken = makeJwt({
+      const idClaims = {
         sub: 'user-123',
         iss: 'http://localhost:3000/realms/test',
         aud: 'test-client',
@@ -404,12 +404,27 @@ describe('IdenplaneClient', () => {
         given_name: 'Test',
         family_name: 'User',
         email_verified: true,
-      });
-      (client as any).storage.set('id_token', idToken);
-      const user = client.getUserInfo();
-      expect(user?.name).toBe('Test User');
-      expect(user?.email).toBe('test@example.com');
-      expect(user?.preferred_username).toBe('testuser');
+        groups: ['engineering', 'on-call'],
+        'https://example.com/organization': { id: 'org-123' },
+      };
+      (client as any).storage.set('id_token', makeJwt(idClaims));
+
+      expect(client.getUserInfo()).toStrictEqual(idClaims);
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+
+    it('prefers cached user info after a successful fetch', async () => {
+      const client = new IdenplaneClient({ ...BASE_CONFIG, autoRefresh: false });
+      const tokens = makeTokenResponse();
+      (client as any).storage.set('access_token', tokens.access_token);
+      (client as any).storage.set('id_token', tokens.id_token);
+      await client.init();
+
+      const userInfo = { sub: 'user-123', name: 'Updated Name', groups: ['support'] };
+      fetchMock.mockResolvedValueOnce({ ok: true, json: async () => userInfo });
+
+      expect(await client.fetchUserInfo()).toEqual(userInfo);
+      expect(client.getUserInfo()).toStrictEqual(userInfo);
     });
   });
 

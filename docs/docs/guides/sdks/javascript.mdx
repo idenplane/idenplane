@@ -30,6 +30,7 @@ const client = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: `${window.location.origin}/callback`,
+  storage: 'sessionStorage',
 });
 ```
 
@@ -52,7 +53,7 @@ if (isAuthenticated) {
 
 ### 3. Handle the callback
 
-On the page you registered as `redirectUri`:
+On the page you registered as `redirectUri`, use the same configuration. With `sessionStorage`, `init()` on the destination page can restore the tokens after `window.location.replace('/')` in the same tab.
 
 ```typescript
 import { IdenplaneClient } from 'idenplane-sdk';
@@ -96,9 +97,9 @@ if (success) {
 
 ### Choosing a storage type
 
-`memory` is the default because it is the safest: tokens never leave the JavaScript heap, so nothing survives a reload or is readable by other scripts. The cost is that a reload loses the session: with the default `rotation` refresh strategy the user signs in again after every reload, unless you set `refreshStrategy: 'silent'` to re-authenticate through a hidden iframe.
+`memory` is the default. Keeping tokens out of Web Storage limits their exposure to XSS. A reload or full-page navigation discards the tokens, including when a callback page redirects after the code exchange. In a single-page app, handle the callback and continue in the same document to keep the in-memory tokens. To restore sign-in on a fresh page load with `memory`, configure [silent refresh](#silent-refresh). With `refreshStrategy: 'silent'`, `init()` can re-authenticate if the browser can access an active Idenplane session in the iframe.
 
-`sessionStorage` persists tokens for the life of the tab, and `localStorage` across tabs and restarts. Both put tokens somewhere any script on the origin can read them, so they trade XSS resistance for convenience — prefer them only when a full re-authentication on every load is genuinely not workable.
+`sessionStorage` persists tokens across page loads in the same tab, and `localStorage` persists them across tabs and restarts. Both expose stored tokens to scripts running on the app's origin. Prefer `memory` with silent refresh when it works for your app; use `sessionStorage` for multi-page flows like the quickstart, and `localStorage` only when sessions must survive across tabs.
 
 ### Refresh strategies
 
@@ -218,6 +219,8 @@ const seconds = getTokenExpiresIn(claims);
 await client.fetchUserInfo(); // UserInfo | null — calls the userinfo endpoint
 client.getUserInfo();         // UserInfo | null — cached, no network call
 ```
+
+`getUserInfo()` returns the cached UserInfo response if available. Otherwise it returns all ID token claims, including custom claims such as `groups`. TypeScript exposes additional claims as `unknown`.
 
 ---
 
