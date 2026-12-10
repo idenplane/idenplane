@@ -194,10 +194,12 @@ JWKS_PATH="/application/o/$REALM/jwks/"
 TOKEN_PATH="/application/o/token/"
 INTROSPECT_PATH="/application/o/introspect/"
 
-issuer="$(curl -fsS "$PUBLIC_URL$DISCOVERY_PATH" | jget issuer)" || die "discovery failed"
+discovery_json="$(curl -fsS "$PUBLIC_URL$DISCOVERY_PATH")" || die "discovery failed"
+issuer="$(jget issuer <<< "$discovery_json")" || die "discovery failed"
 [ -n "$issuer" ] || die "discovery has no issuer"
 log "discovery ok, issuer $issuer"
-alg="$(curl -fsS "$PUBLIC_URL$JWKS_PATH" | jget keys.0.alg)" || die "jwks failed"
+jwks_json="$(curl -fsS "$PUBLIC_URL$JWKS_PATH")" || die "jwks failed"
+alg="$(jget keys.0.alg <<< "$jwks_json")" || die "jwks failed"
 [ -n "$alg" ] || die "jwks has no keys"
 [ "$alg" = RS256 ] || log "warning: signing key alg is $alg, not RS256"
 log "jwks ok, alg $alg"
@@ -207,8 +209,11 @@ tok_json="$(curl -sS -X POST "$PUBLIC_URL$TOKEN_PATH" \
 access_token="$(printf '%s' "$tok_json" | jget access_token || true)"
 [ -n "$access_token" ] || die "client_credentials failed: $tok_json"
 log "client_credentials ok"
-active="$(curl -sS -X POST "$PUBLIC_URL$INTROSPECT_PATH" --data-urlencode "token=$access_token" \
-  --data-urlencode "client_id=$CLIENT_ID" --data-urlencode "client_secret=$CLIENT_SECRET" | jget active)"
+introspection_status=0
+introspection_json="$(curl -sS -X POST "$PUBLIC_URL$INTROSPECT_PATH" --data-urlencode "token=$access_token" \
+  --data-urlencode "client_id=$CLIENT_ID" --data-urlencode "client_secret=$CLIENT_SECRET")" || introspection_status=$?
+active="$(jget active <<< "$introspection_json")"
+[ "$introspection_status" -eq 0 ] || exit "$introspection_status"
 [ "$active" = true ] || die "introspection did not return active=true"
 log "introspection ok"
 

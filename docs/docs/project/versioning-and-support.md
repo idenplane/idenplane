@@ -147,7 +147,7 @@ Where each column comes from:
 
 - **Helm chart:** `version` in `helm/idenplane/Chart.yaml` at the release tag.
 - **`idenplane-sdk`:** the version in `packages/idenplane-js/package.json` at the tag. CI's *SDK Integration Tests* job runs that SDK, built from the same commit, against the server built from the same commit. Other SDKs (Go, the MCP server) are tested the same way. The rest have unit tests only.
-- **Node.js:** the Docker image is built `FROM node:24-alpine`, and every CI job uses Node 24. The server's `package.json` has no `engines` field. Node 22 is not tested, though the admin console declares `node >= 22.22.0` for its build. Use 24.
+- **Node.js:** the Docker image is built `FROM node:24-alpine3.24`, and every CI job uses Node 24. The server's `package.json` has no `engines` field. Node 22 is not tested, though the admin console declares `node >= 22.22.0` for its build. Use 24.
 - **PostgreSQL:** CI and the compose files use `postgres:16-alpine`. The *Helm install (kind)* job installs the chart with its bundled database, which is `postgres:17-bookworm`, so 17 is exercised there. PostgreSQL 16 or later is required. 15 and earlier are not supported, and neither is any other database.
 - **Redis:** the compose files and the chart use `redis:7-alpine`. Redis is optional. CI only renders the chart with Redis on and does not run the server against Redis.
 - **Kubernetes:** the *Helm install (kind)* job uses whatever node image the `helm/kind-action` default provides. The version is not pinned. In the runs for 0.8.0, 0.8.1, 0.9.0 and 0.9.1 it was kind v0.31.0 with `kindest/node:v1.35.0`; for 0.10.0, kind v0.33.0 with `kindest/node:v1.37.0`. The chart sets no `kubeVersion`. No other Kubernetes version is tested.

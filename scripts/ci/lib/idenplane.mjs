@@ -4,7 +4,7 @@
 // image from this commit, or a previously published release.
 //
 // Node 22+ only (global fetch, node:crypto). No npm install needed, so the
-// scripts run in a bare `node:24-alpine` container next to the app.
+// scripts run in a bare `node:24-alpine3.24` container next to the app.
 import { createHmac, createHash, randomBytes } from 'node:crypto';
 
 export function env(name, fallback) {
