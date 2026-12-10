@@ -6,4 +6,8 @@ export const config = {
   realm: 'quickstart',
   clientId: 'vanilla-js-quickstart',
   redirectUri: 'http://localhost:3002/callback.html',
+  // Memory storage limits token exposure to XSS. A full page load clears it.
+  // sessionStorage keeps tokens across the callback redirect in this tab.
+  // Scripts on this origin can read those stored tokens.
+  storage: 'sessionStorage',
 };

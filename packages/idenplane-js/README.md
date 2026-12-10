@@ -38,6 +38,7 @@ const idenplane = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
+  storage: 'sessionStorage',
 });
 
 // Initialize (restores existing session if any)
@@ -59,6 +60,15 @@ if (success) {
   console.log(`Welcome, ${user?.name}!`);
 }
 ```
+
+Use the same `storage: 'sessionStorage'` setting on both pages to keep tokens
+across a full-page navigation after the callback in the same tab. Page scripts
+can read tokens in `sessionStorage`. The SDK defaults to `memory` to limit XSS
+exposure, and a full page load discards those tokens. With `memory`, complete
+the callback and continue in the same document in a single-page app, or
+configure `refreshStrategy: 'silent'` and the [iframe callback](#token-refresh-strategies).
+With that setup, `init()` can sign in again if the browser can access an active
+Idenplane session in the iframe.
 
 ### React
 
@@ -480,7 +490,7 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `getIdTokenClaims()`            | `TokenClaims \| null`       | Parsed ID token JWT payload                                            |
 | `isAuthenticated()`             | `boolean`                   | Whether user has a valid, non-expired access token                     |
 | `fetchUserInfo()`               | `Promise<UserInfo \| null>` | Fetch user info from the server UserInfo endpoint                      |
-| `getUserInfo()`                 | `UserInfo \| null`          | Cached user info (from ID token or last fetch)                         |
+| `getUserInfo()`                 | `UserInfo \| null`          | Cached UserInfo response or all ID token claims, including custom claims |
 | `hasRealmRole(role)`            | `boolean`                   | Check if user has a realm-level role                                   |
 | `hasClientRole(clientId, role)` | `boolean`                   | Check if user has a client-level role                                  |
 | `hasPermission(permission)`     | `boolean`                   | Check realm or default client role                                     |
