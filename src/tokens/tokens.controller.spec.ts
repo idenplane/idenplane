@@ -326,7 +326,6 @@ describe('TokensController', () => {
         'id-token-hint',
         undefined,
         undefined,
-        undefined,
         req,
         res,
       );
@@ -352,9 +351,9 @@ describe('TokensController', () => {
         undefined,
         'https://app.example.com/after-logout',
         'xyz',
-        'my-app',
         req,
         res,
+        'my-app',
       );
 
       expect(
@@ -388,7 +387,6 @@ describe('TokensController', () => {
         'id-token-hint',
         'https://evil.example.com/steal',
         undefined,
-        undefined,
         req,
         res,
       );
@@ -403,47 +401,6 @@ describe('TokensController', () => {
       expect(redirectArg).toContain(`/realms/${realm.name}/login?error=`);
     });
 
-    it('redirects an HTML request without a redirect URI to the realm login page', async () => {
-      const req = mockReq({
-        headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
-      });
-      const res = mockRes();
-
-      await controller.logoutGet(
-        realm,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        req,
-        res,
-      );
-
-      expect(res.redirect).toHaveBeenCalledWith(
-        `/realms/${realm.name}/login?signedOut=1`,
-      );
-      expect(res.status).not.toHaveBeenCalled();
-    });
-
-    it('returns 204 for a non-HTML request without a redirect URI', async () => {
-      const req = mockReq({ headers: { accept: 'application/json, */*' } });
-      const res = mockRes();
-
-      await controller.logoutGet(
-        realm,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        req,
-        res,
-      );
-
-      expect(res.status).toHaveBeenCalledWith(204);
-      expect(res.send).toHaveBeenCalled();
-      expect(res.redirect).not.toHaveBeenCalled();
-    });
-
     it('skips SSO invalidation when no session cookie is present', async () => {
       const req = mockReq();
       const res = mockRes();
@@ -451,7 +408,6 @@ describe('TokensController', () => {
       await controller.logoutGet(
         realm,
         'id-token-hint',
-        undefined,
         undefined,
         undefined,
         req,

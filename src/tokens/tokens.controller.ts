@@ -300,13 +300,15 @@ export class TokensController {
   })
   @ApiResponse({
     status: 204,
-    description:
-      'Session ended; no post_logout_redirect_uri and the caller does not accept HTML',
+    description: 'Session ended; no post_logout_redirect_uri provided',
   })
   @ApiResponse({
     status: 302,
-    description:
-      'Redirect to post_logout_redirect_uri after session teardown; to the realm login page when a browser sends none or the logout request is invalid',
+    description: 'Redirect to post_logout_redirect_uri after session teardown',
+  })
+  @ApiResponse({
+    status: 400,
+    description: 'post_logout_redirect_uri does not match any registered URI',
   })
   async logoutGet(
     @CurrentRealm() realm: Realm,
@@ -314,9 +316,9 @@ export class TokensController {
     @Query('post_logout_redirect_uri')
     postLogoutRedirectUri: string | undefined,
     @Query('state') state: string | undefined,
-    @Query('client_id') clientId: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
+    @Query('client_id') clientId?: string,
   ) {
     if (postLogoutRedirectUri) {
       // Validate post_logout_redirect_uri against the client's registered URIs
@@ -380,10 +382,6 @@ export class TokensController {
     }
     if (redirectTo) {
       res.redirect(redirectTo);
-    } else if (
-      /(?:^|,)\s*text\/html\s*(?:;|,|$)/i.test(req.headers.accept ?? '')
-    ) {
-      res.redirect(`/realms/${realm.name}/login?signedOut=1`);
     } else {
       res.status(HttpStatus.NO_CONTENT).send();
     }
