@@ -1,14 +1,17 @@
 # Hooks for ZAP's packaged scans (run-zap.sh passes --hook to the API scan).
 #
-# zap_pre_shutdown records, for every SQL Injection (40018) alert, in the JSON
-# file named by $ZAP_ALERT_RESPONSES:
+# zap_pre_shutdown records context in the JSON file named by
+# $ZAP_ALERT_RESPONSES. For SQL Injection (40018) alerts it records:
 #   - status: the HTTP status of the response the alert was raised on, which
 #     ZAP's JSON report does not carry;
 #   - replay: for a boolean-based alert, the "AND true" and "AND false"
 #     requests sent again, twice each, straight to the app (see
 #     sqli-boolean.mjs for what the gate concludes from them).
+# For PII Disclosure (10062) on audit verification it records whether
+# the reported digit run was found exclusively inside audit hashes.
 # If anything goes wrong here, nothing (or less) is recorded, and the gate
 # keeps the alerts open.
+import html
 import json
 import os
 import re
@@ -16,7 +19,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-PLUGINS = {'40018'}
+VERIFY_PATH = re.compile(r'^/admin/realms/[^/]+/admin-events/verify/?$')
+SHA256 = re.compile(r'[0-9a-f]{64}')
 BOOLEAN = re.compile(
     r'^The page results were successfully manipulated using the boolean '
     r'conditions \[(.+?)\] and \[(.+)\]$')
@@ -99,6 +103,36 @@ def _replay(alert, message):
     }
 
 
+def _pii_only_in_verify_hashes(evidence, body):
+    """Check the exact JSON from the alert without saving its contents."""
+    if not re.fullmatch(r'[0-9]{12,19}', evidence):
+        return False
+    try:
+        response = json.loads(body)
+    except ValueError:
+        return False
+    if not isinstance(response, dict):
+        return False
+    # Comparing with the compact body keeps duplicate keys or rewritten
+    # escapes from hiding a match when we remove the two digest fields.
+    def serialize(value):
+        return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
+
+    if serialize(response) != body:
+        return False
+    digit_run = re.compile(r'(?<![0-9])' + evidence + r'(?![0-9])')
+    found = False
+    for field in ('anchor', 'head'):
+        link = response.get(field)
+        if not isinstance(link, dict) or not isinstance(link.get('hash'), str):
+            return False
+        if not SHA256.fullmatch(link['hash']):
+            return False
+        found |= digit_run.search(link['hash']) is not None
+        link['hash'] = ''
+    return found and evidence not in html.unescape(serialize(response))
+
+
 def zap_pre_shutdown(zap):
     out = os.environ.get('ZAP_ALERT_RESPONSES')
     if not out:
@@ -106,7 +140,12 @@ def zap_pre_shutdown(zap):
     try:
         records = []
         for alert in zap.alert.alerts():
-            if alert.get('pluginId') not in PLUGINS:
+            plugin = alert.get('pluginId')
+            pii_verify = (
+                plugin == '10062' and alert.get('method') == 'GET' and
+                VERIFY_PATH.fullmatch(urllib.parse.urlsplit(alert.get('url') or '').path)
+            )
+            if plugin != '40018' and not pii_verify:
                 continue
             message = zap.core.message(alert.get('messageId'))
             record = {
@@ -117,6 +156,16 @@ def zap_pre_shutdown(zap):
                 'attack': alert.get('attack'),
                 'status': _status(message.get('responseHeader')),
             }
+            if pii_verify:
+                evidence = alert.get('evidence') or ''
+                record.update(
+                    id=alert.get('id'),
+                    evidence=evidence,
+                    hashOnly=record['status'] == 200 and _pii_only_in_verify_hashes(
+                        evidence, message.get('responseBody') or ''),
+                )
+                records.append(record)
+                continue
             try:
                 replay = _replay(alert, message)
                 if replay is not None:
