@@ -135,14 +135,17 @@ query="${location#*\?}"
 code="$(printf '%s' "&$query" | sed -n 's/.*&code=\([^&]*\).*/\1/p')"
 [ -n "$code" ] && [ "$(printf '%s' "&$query" | sed -n 's/.*&state=\([^&]*\).*/\1/p')" = "$state" ] \
   || { echo "No code in the authorization response: ${location}" >&2; exit 1; }
-curl -fsS -X POST "${TARGET_URL}/realms/${REALM_NAME}/protocol/openid-connect/token" \
+# Preserve the rightmost failure status from pipefail if both steps fail.
+token_status=0
+token_json="$(curl -fsS -X POST "${TARGET_URL}/realms/${REALM_NAME}/protocol/openid-connect/token" \
   --data-urlencode grant_type=authorization_code \
   --data "code=${code}" \
   --data-urlencode "redirect_uri=${TEST_REDIRECT_URI}" \
   --data-urlencode "code_verifier=${verifier}" \
   --data-urlencode "client_id=${TEST_CLIENT_ID}" \
-  --data-urlencode "client_secret=${TEST_CLIENT_SECRET}" \
-  | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{if(!JSON.parse(d).access_token)process.exit(1)})'
+  --data-urlencode "client_secret=${TEST_CLIENT_SECRET}")" || token_status=$?
+node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>{if(!JSON.parse(d).access_token)process.exit(1)})' <<< "$token_json"
+[ "$token_status" -eq 0 ] || exit "$token_status"
 
 out="REALM_NAME=${REALM_NAME}
 TEST_CLIENT_ID=${TEST_CLIENT_ID}

@@ -94,7 +94,7 @@ services:
       CONFORMANCE_DEV_MODE: "1"
       PYTHONDONTWRITEBYTECODE: "1"
   seed:
-    image: node:24-alpine
+    image: node:24-alpine3.24
     profiles: [runner]
     volumes:
       - ${CI_DIR:?}:/ci:ro
