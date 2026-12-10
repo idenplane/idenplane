@@ -12,29 +12,40 @@ import { ThemeController } from './theme.controller.js';
 import { ThemeAssetsController } from './theme-assets.controller.js';
 import { PluginThemeService } from './plugin-theme.service.js';
 
+// Protocol handlers can render pages without registering the theme routes.
 @Module({
   imports: [PrismaModule],
-  controllers: [ThemeController, ThemeAssetsController],
   providers: [
     ThemeService,
-    ThemePreviewService,
     ThemeTemplateService,
     ThemeMessageService,
     ThemeRenderService,
-    ThemeEmailService,
-    ThemeUploadService,
     I18nService,
-    PluginThemeService,
   ],
   exports: [
     ThemeService,
-    ThemePreviewService,
     ThemeTemplateService,
     ThemeMessageService,
     ThemeRenderService,
+    I18nService,
+  ],
+})
+export class ThemeRenderingModule {}
+
+@Module({
+  imports: [PrismaModule, ThemeRenderingModule],
+  controllers: [ThemeController, ThemeAssetsController],
+  providers: [
+    ThemePreviewService,
     ThemeEmailService,
     ThemeUploadService,
-    I18nService,
+    PluginThemeService,
+  ],
+  exports: [
+    ThemeRenderingModule,
+    ThemePreviewService,
+    ThemeEmailService,
+    ThemeUploadService,
   ],
 })
 export class ThemeModule {}

@@ -6,6 +6,7 @@ import { BackchannelLogoutModule } from './backchannel-logout.module.js';
 import { ClientAuthModule } from '../client-auth/client-auth.module.js';
 import { CustomAttributesModule } from '../custom-attributes/custom-attributes.module.js';
 import { DpopModule } from '../dpop/dpop.module.js';
+import { ThemeRenderingModule } from '../theme/theme.module.js';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { DpopModule } from '../dpop/dpop.module.js';
     BackchannelLogoutModule,
     // UserInfo takes DPoP-bound tokens with their proofs (RFC 9449 §7).
     DpopModule,
+    ThemeRenderingModule,
   ],
   controllers: [TokensController],
   providers: [TokensService, TokenBlacklistService],

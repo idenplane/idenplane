@@ -1,7 +1,9 @@
 import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
+import { CryptoService } from '../src/crypto/crypto.service.js';
 import { VerificationService } from '../src/verification/verification.service.js';
 
 /**
@@ -15,6 +17,8 @@ describe('Hosted page text in the page language (e2e)', () => {
   let seeded: SeededRealm;
 
   const REALM = 'e2e-hosted-page-i18n';
+  const ARABIC_REALM = `${REALM}-ar`;
+  const LOGOUT = `/realms/${REALM}/protocol/openid-connect/logout`;
   const PASSWORD = 'TestPassword123!';
   const RESET_SENT_EN =
     'If an account with that email exists, we sent a password reset link.';
@@ -42,11 +46,108 @@ describe('Hosted page text in the page language (e2e)', () => {
     app = ctx.app as INestApplication<App>;
     useThemeViews(app);
     seeded = await ctx.seedTestRealm(REALM);
+    const arabic = await ctx.seedTestRealm(ARABIC_REALM);
+    await ctx.prisma.realm.update({
+      where: { id: arabic.realm.id },
+      data: {
+        defaultLocale: 'ar',
+        loginTheme: 'idenplane',
+        webAuthnEnabled: true,
+      },
+    });
   });
 
   afterAll(async () => {
     await ctx?.cleanup();
   });
+
+  it('localizes the passkey divider and RP logout error', async () => {
+    const server = request(app.getHttpServer());
+    const login = `/realms/${ARABIC_REALM}/login`;
+    const location = `${login}?error=msgLogoutReturnFailed`;
+    await server
+      .get(`/realms/${ARABIC_REALM}/protocol/openid-connect/logout`)
+      .set('Accept', 'text/html')
+      .set('Sec-Fetch-Mode', 'navigate')
+      .query({ post_logout_redirect_uri: 'https://app.example.com/signed-out' })
+      .expect(302)
+      .expect('Location', location);
+
+    const arabic = await server.get(location).expect(200);
+    expect(arabic.text).toContain('lang="ar" dir="rtl"');
+    expect(arabic.text).toMatch(/<span[^>]*>أو<\/span>/);
+    expect(arabic.text).toContain('id="passkey-login-btn"');
+    expect(arabic.text).toContain(
+      'تعذّرت العودة إلى التطبيق بعد تسجيل الخروج.',
+    );
+    expect(arabic.text).not.toContain('post_logout_redirect_uri');
+  });
+
+  it('escapes unrecognized query errors in the login alert', async () => {
+    const page = await request(app.getHttpServer())
+      .get(`/realms/${ARABIC_REALM}/login`)
+      .query({ error: '<b>Example feedback</b>' })
+      .expect(200);
+
+    expect(page.text).toContain('&lt;b&gt;Example feedback&lt;/b&gt;');
+    expect(page.text).not.toContain('<b>Example feedback</b>');
+  });
+
+  it('ends the browser session and renders the Arabic signed-out page', async () => {
+    const browser = await signIn();
+    const token = browser.jar.get('IDENPLANE_SESSION')!;
+    const tokenHash = ctx.app.get(CryptoService).sha256(token);
+    const signedOut = await request(app.getHttpServer())
+      .get(LOGOUT)
+      .query({ lang: 'ar', id_token_hint: 'hint-not-rendered' })
+      .set('Cookie', `IDENPLANE_SESSION=${token}`)
+      .set('Accept', 'text/html')
+      .set('Sec-Fetch-Mode', 'navigate')
+      .expect(200)
+      .expect('Content-Type', 'text/html; charset=utf-8')
+      .expect('X-Content-Type-Options', 'nosniff')
+      .expect('Referrer-Policy', 'no-referrer')
+      .expect('Cache-Control', 'no-store');
+
+    expect(titleOf(signedOut.text)).toContain('تم تسجيل خروجك');
+    expect(signedOut.text).toContain('lang="ar" dir="rtl"');
+    expect(signedOut.text).toContain(
+      '<h2 class="auth-subtitle">تم تسجيل خروجك</h2>',
+    );
+    expect(signedOut.text).not.toContain('hint-not-rendered');
+    expect(signedOut.headers['set-cookie']).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^IDENPLANE_SESSION=;.*Expires=Thu, 01 Jan 1970/),
+      ]),
+    );
+    expect(
+      await ctx.prisma.loginSession.findUnique({ where: { tokenHash } }),
+    ).toBeNull();
+
+    const csp = signedOut.get('Content-Security-Policy');
+    const nonce = /script-src 'self' 'nonce-([^']+)'/.exec(csp)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(csp).toContain("frame-ancestors 'none'");
+    expect(csp).toContain("script-src-attr 'none'");
+    for (const tag of signedOut.text.match(/<script\b[^>]*>/gi) ?? []) {
+      // Handlebars escapes "=" in the attribute; browsers decode it.
+      expect(tag.replace(/&#x3D;/g, '=')).toContain(`nonce="${nonce}"`);
+    }
+  });
+
+  it.each(['*/*', 'application/json', 'text/html'])(
+    'returns an empty 204 for an API logout with Accept: %s',
+    async (accept) => {
+      const response = await request(app.getHttpServer())
+        .get(LOGOUT)
+        .set('Accept', accept)
+        .expect(204);
+
+      expect(response.text).toBe('');
+      expect(response.get('Content-Type')).toBeUndefined();
+      expect(response.get('Location')).toBeUndefined();
+    },
+  );
 
   it('shows the forgot-password confirmation in Arabic with ?lang=ar, and in English otherwise', async () => {
     const browser = new Browser(app);

@@ -8,9 +8,11 @@ import { ClientCertificateResolverRegistry } from '../client-auth/client-certifi
 import { ClientCertificateSource } from '../mtls/client-certificate.source.js';
 import { loadMtlsConfig } from '../mtls/mtls-config.js';
 import type { Realm } from '@prisma/client';
+import type { ThemeRenderService } from '../theme/theme-render.service.js';
 
 describe('TokensController', () => {
   let controller: TokensController;
+  let render: jest.Mock;
   let mockTokensService: {
     introspect: jest.Mock;
     revoke: jest.Mock;
@@ -51,6 +53,7 @@ describe('TokensController', () => {
   };
 
   beforeEach(() => {
+    render = jest.fn();
     mockTokensService = {
       introspect: jest.fn(),
       revoke: jest.fn(),
@@ -82,6 +85,7 @@ describe('TokensController', () => {
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
       new ClientCertificateSource(loadMtlsConfig({})),
+      { render } as unknown as ThemeRenderService,
     );
   });
 
@@ -315,6 +319,8 @@ describe('TokensController', () => {
         status: jest.fn().mockReturnThis(),
         send: jest.fn(),
         clearCookie: jest.fn(),
+        setHeader: jest.fn(),
+        vary: jest.fn(),
       }) as any;
 
     it('invalidates the SSO session and clears IDENPLANE_SESSION with the matching path', async () => {
@@ -340,6 +346,64 @@ describe('TokensController', () => {
         expect.objectContaining({ path: `/realms/${realm.name}` }),
       );
       expect(res.status).toHaveBeenCalledWith(204);
+    });
+
+    it.each([
+      { 'sec-fetch-mode': 'navigate' },
+      { 'upgrade-insecure-requests': '1' },
+    ])(
+      'renders the signed-out page for navigation headers %j',
+      async (headers) => {
+        const req = mockReq({
+          headers,
+          accepts: jest.fn().mockReturnValue('html'),
+        });
+        const res = mockRes();
+
+        await controller.logoutGet(
+          realm,
+          undefined,
+          undefined,
+          undefined,
+          req,
+          res,
+        );
+
+        expect(res.setHeader).toHaveBeenCalledWith(
+          'Content-Type',
+          'text/html; charset=utf-8',
+        );
+        expect(res.vary).toHaveBeenCalledWith(
+          'Accept, Sec-Fetch-Mode, Upgrade-Insecure-Requests',
+        );
+        expect(render).toHaveBeenCalledWith(
+          res,
+          realm,
+          'login',
+          'signed-out',
+          { pageTitle: 'You are signed out' },
+          req,
+          { hideLanguageSwitcher: true },
+        );
+      },
+    );
+
+    it('returns 204 to an API request that accepts HTML', async () => {
+      const req = mockReq({ headers: { accept: 'text/html' } });
+      const res = mockRes();
+
+      await controller.logoutGet(
+        realm,
+        undefined,
+        undefined,
+        undefined,
+        req,
+        res,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(res.send).toHaveBeenCalledWith();
+      expect(render).not.toHaveBeenCalled();
     });
 
     it('passes client_id through and clears the cookie when redirecting', async () => {
@@ -373,7 +437,7 @@ describe('TokensController', () => {
       );
     });
 
-    it('redirects to the login page instead of raw JSON when the logout request is invalid (#10)', async () => {
+    it('redirects invalid logout with a login message key', async () => {
       mockTokensService.validatePostLogoutRedirectUri.mockRejectedValue(
         new BadRequestException(
           'post_logout_redirect_uri is not valid for this client',
@@ -391,14 +455,14 @@ describe('TokensController', () => {
         res,
       );
 
-      // Best-effort sign-out still happens, and the browser is redirected to
-      // the login page with the reason rather than shown a raw JSON 400.
+      // Clear the session cookie even when the redirect URI is invalid.
       expect(res.clearCookie).toHaveBeenCalledWith(
         'IDENPLANE_SESSION',
         expect.objectContaining({ path: `/realms/${realm.name}` }),
       );
-      const redirectArg = res.redirect.mock.calls[0][0];
-      expect(redirectArg).toContain(`/realms/${realm.name}/login?error=`);
+      expect(res.redirect).toHaveBeenCalledWith(
+        `/realms/${realm.name}/login?error=msgLogoutReturnFailed`,
+      );
     });
 
     it('skips SSO invalidation when no session cookie is present', async () => {

@@ -58,7 +58,7 @@
   {{#if customAttributes}}
   {{#each customAttributes}}
   <div class="form-group">
-    <label for="attr_{{name}}">{{displayName}}{{#if required}} <span style="color: #ef4444;" aria-label="required">*</span>{{/if}}</label>
+    <label for="attr_{{name}}">{{displayName}}{{#if required}} <span style="color: #ef4444;" aria-label="{{msg "registerRequired"}}">*</span>{{/if}}</label>
 
     {{#if_eq type "boolean"}}
     <select id="attr_{{name}}" name="attr_{{name}}"{{#if required}} required{{/if}}>
@@ -105,7 +105,7 @@
 
   {{#if registrationApprovalRequired}}
   <div style="background: #fef3c7; border: 1px solid #f59e0b; border-radius: 0.375rem; padding: 0.75rem; margin-bottom: 1rem; font-size: 0.875rem; color: #92400e;">
-    Note: Your account will require administrator approval before you can sign in.
+    {{msg "registerApprovalRequired"}}
   </div>
   {{/if}}
 

@@ -151,10 +151,10 @@
       mediation). A passkey step without a password form has the button only. --}}
 {{#if webAuthnEnabled}}
 {{#unless passwordFormHidden}}
-<div class="auth-divider" style="margin-top: 1rem;"><span>or</span></div>
+<div class="auth-divider" style="margin-top: 1rem;"><span>{{msg "loginOr"}}</span></div>
 {{/unless}}
 <div id="passkey-login-status" class="auth-error" style="display: none; margin-top: 1rem;"></div>
-<button type="button" id="passkey-login-btn" class="btn-secondary" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 0.75rem;" data-label="{{msg "loginWithPasskey"}}" data-waiting="{{msg "loginPasskeyWaiting"}}">
+<button type="button" id="passkey-login-btn" class="btn-secondary" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; margin-top: 0.75rem;" data-label="{{msg "loginWithPasskey"}}" data-waiting="{{msg "loginPasskeyWaiting"}}" data-cancelled="{{msg "loginPasskeyCancelled"}}" data-failed="{{msg "msgSignInFailedTryAgain"}}">
   <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
   </svg>
@@ -221,7 +221,7 @@
       credentials: 'same-origin',
       signal: signal,
     });
-    if (!optRes.ok) throw new Error((await optRes.json()).message);
+    if (!optRes.ok) throw new Error();
     var options = await optRes.json();
     options.challenge = base64urlToBuffer(options.challenge);
     if (options.allowCredentials) {
@@ -242,8 +242,8 @@
       body: JSON.stringify(body),
       credentials: 'same-origin',
     });
+    if (!verifyRes.ok) throw new Error();
     var data = await verifyRes.json();
-    if (!verifyRes.ok) throw new Error(data.message);
     window.location.href = data.redirectUrl || ('/realms/' + realmName + '/account');
   }
 
@@ -289,7 +289,9 @@
     } catch (err) {
       if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
       if (_conditional === controller) _conditional = null;
-      if (err && err.name !== 'NotAllowedError') showPasskeyError(err.message);
+      if (err && err.name !== 'NotAllowedError') {
+        showPasskeyError(_passkeyBtn.getAttribute('data-failed'));
+      }
       // Offer the passkeys again (the challenge was spent).
       if (_conditionalRetries-- > 0) startConditionalPasskey();
     }
@@ -312,10 +314,11 @@
       await settleConditionalOptions();
       var options = await fetchPasskeyOptions();
       var assertion = await navigator.credentials.get({ publicKey: options });
-      if (!assertion) throw new Error('Passkey authentication was cancelled');
+      if (!assertion) throw new DOMException('', 'NotAllowedError');
       await finishPasskeyLogin(assertion);
     } catch (err) {
-      showPasskeyError((err && err.message) || 'Passkey authentication failed');
+      var message = err && err.name === 'NotAllowedError' ? 'data-cancelled' : 'data-failed';
+      showPasskeyError(_passkeyBtn.getAttribute(message));
       _passkeyBtn.disabled = false;
       _passkeyLabel.textContent = _passkeyBtn.getAttribute('data-label');
       // Offer the passkeys in the username field again.
@@ -360,10 +363,10 @@
 {{/if}}
 
 {{#if identityProviders.length}}
-<div class="auth-divider" style="margin-top: 1rem;"><span>or</span></div>
+<div class="auth-divider" style="margin-top: 1rem;"><span>{{msg "loginOr"}}</span></div>
 <div style="display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.75rem;">
   {{#each identityProviders}}
-  <a href="{{this.loginUrl}}" class="btn-secondary">Sign in with {{this.displayName}}</a>
+  <a href="{{this.loginUrl}}" class="btn-secondary">{{msgArgs "loginWithProvider" this.displayName}}</a>
   {{/each}}
 </div>
 {{/if}}
