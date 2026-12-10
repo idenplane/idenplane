@@ -348,10 +348,7 @@ describe('TokensController', () => {
       expect(res.status).toHaveBeenCalledWith(204);
     });
 
-    it.each([
-      { 'sec-fetch-mode': 'navigate' },
-      { 'upgrade-insecure-requests': '1' },
-    ])(
+    it.each([{ 'sec-fetch-mode': 'navigate' }])(
       'renders the signed-out page for navigation headers %j',
       async (headers) => {
         const req = mockReq({
@@ -374,7 +371,7 @@ describe('TokensController', () => {
           'text/html; charset=utf-8',
         );
         expect(res.vary).toHaveBeenCalledWith(
-          'Accept, Sec-Fetch-Mode, Upgrade-Insecure-Requests',
+          'Accept, Sec-Fetch-Mode',
         );
         expect(render).toHaveBeenCalledWith(
           res,

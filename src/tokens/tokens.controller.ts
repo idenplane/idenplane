@@ -382,13 +382,11 @@ export class TokensController {
       return res.redirect(redirectTo);
     }
 
-    // An API client's Accept header can include HTML. Use navigation headers
-    // to distinguish a document navigation from an API call.
-    res.vary('Accept, Sec-Fetch-Mode, Upgrade-Insecure-Requests');
-    const mode = req.headers['sec-fetch-mode'];
-    const isNavigation = mode
-      ? mode === 'navigate'
-      : req.headers['upgrade-insecure-requests'] === '1';
+    // An API client's Accept header can include HTML, so only a document
+    // navigation (Fetch Metadata, sent by every current browser) gets the
+    // page. Anything else, including older browsers, keeps the empty 204.
+    res.vary('Accept, Sec-Fetch-Mode');
+    const isNavigation = req.headers['sec-fetch-mode'] === 'navigate';
     if (isNavigation && req.accepts('html')) {
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       this.themeRender.render(
