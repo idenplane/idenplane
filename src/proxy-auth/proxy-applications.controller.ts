@@ -27,6 +27,7 @@ import {
 import { ProxyApplicationsService } from './proxy-applications.service.js';
 import { CreateProxyApplicationDto } from './dto/create-proxy-application.dto.js';
 import { UpdateProxyApplicationDto } from './dto/update-proxy-application.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Proxy Applications')
 @Controller('admin/realms/:realmName/proxy-applications')
@@ -59,6 +60,7 @@ export class ProxyApplicationsController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List proxy applications in a realm' })
   @ApiResponse({ status: 200, description: 'List of proxy applications' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

@@ -28,6 +28,7 @@ import {
   Pagination,
   type PageRequest,
   type PaginationOptions,
+  PaginateList,
 } from '../common/dto/pagination.dto.js';
 import {
   RateLimitGuard,
@@ -55,6 +56,7 @@ export class WebhooksController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List webhooks in a realm' })
   @ApiResponse({ status: 200, description: 'List of webhooks' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -64,6 +66,7 @@ export class WebhooksController {
 
   // Declared before `:id`, which would otherwise take `event-types` as an id.
   @Get('event-types')
+  @PaginateList()
   @ApiOperation({
     summary: 'List the event types a webhook can subscribe to',
     description:

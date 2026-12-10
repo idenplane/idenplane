@@ -15,6 +15,7 @@ import {
 } from '@nestjs/swagger';
 import { PluginManagerService } from './plugin-manager.service.js';
 import { AdminScope } from '../common/decorators/admin-access.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Plugins')
 @Controller('admin/plugins')
@@ -24,6 +25,7 @@ export class PluginsController {
   constructor(private readonly pluginManager: PluginManagerService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List all installed plugins' })
   @ApiResponse({
     status: 200,

@@ -40,8 +40,14 @@ describe('ContinuousVerificationController', () => {
         count: jest.fn().mockResolvedValue(0),
         groupBy: jest.fn().mockResolvedValue([]),
       },
-      devicePostureRecord: { findMany: jest.fn().mockResolvedValue([]) },
-      networkContextRecord: { findMany: jest.fn().mockResolvedValue([]) },
+      devicePostureRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
+      networkContextRecord: {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(0),
+      },
       behavioralBiometricProfile: {
         findUnique: jest.fn().mockResolvedValue(null),
       },
@@ -410,6 +416,21 @@ describe('ContinuousVerificationController', () => {
         records,
       );
     });
+
+    it('can retrieve records after the default window', async () => {
+      const records = [{ id: 'p-51' }];
+      prisma.devicePostureRecord.findMany.mockResolvedValue(records);
+
+      await expect(
+        controller.getDevicePosture('acme', 's-1', { first: 50, max: 1 }),
+      ).resolves.toBe(records);
+      expect(prisma.devicePostureRecord.findMany).toHaveBeenCalledWith({
+        where: { sessionId: 's-1', realmId: 'realm-1' },
+        orderBy: [{ reportedAt: 'desc' }, { id: 'asc' }],
+        skip: 50,
+        take: 1,
+      });
+    });
   });
 
   describe('getNetworkContext', () => {
@@ -430,6 +451,17 @@ describe('ContinuousVerificationController', () => {
       await expect(controller.getNetworkContext('acme', 's-1')).resolves.toBe(
         records,
       );
+    });
+
+    it('returns an empty page after the end of an existing history', async () => {
+      prisma.networkContextRecord.count.mockResolvedValue(1);
+
+      await expect(
+        controller.getNetworkContext('acme', 's-1', { first: 1, max: 1 }),
+      ).resolves.toEqual([]);
+      expect(prisma.networkContextRecord.count).toHaveBeenCalledWith({
+        where: { sessionId: 's-1', realmId: 'realm-1' },
+      });
     });
   });
 

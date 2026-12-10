@@ -16,6 +16,7 @@ import type {
   User,
 } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import type { PageRequest } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { EmailService } from '../email/email.service.js';
@@ -118,10 +119,11 @@ export class OrganizationsService {
     });
   }
 
-  async findAll(realm: Realm) {
+  async findAll(realm: Realm, page?: PageRequest) {
     return this.prisma.organization.findMany({
       where: { realmId: realm.id },
-      orderBy: { name: 'asc' },
+      orderBy: page ? [{ name: 'asc' }, { id: 'asc' }] : { name: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
   }
 
@@ -221,11 +223,14 @@ export class OrganizationsService {
     });
   }
 
-  async listMembers(realm: Realm, slug: string) {
+  async listMembers(realm: Realm, slug: string, page?: PageRequest) {
     const org = await this.findOne(realm, slug);
     return this.prisma.organizationMember.findMany({
       where: { organizationId: org.id },
-      orderBy: { joinedAt: 'asc' },
+      orderBy: page
+        ? [{ joinedAt: 'asc' }, { id: 'asc' }]
+        : { joinedAt: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
   }
 

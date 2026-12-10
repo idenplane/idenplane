@@ -1,12 +1,16 @@
 import {
+  applyDecorators,
   BadRequestException,
+  type CallHandler,
   createParamDecorator,
   type ExecutionContext,
-  applyDecorators,
+  type NestInterceptor,
+  UseInterceptors,
 } from '@nestjs/common';
-import { ApiPropertyOptional, ApiQuery } from '@nestjs/swagger';
+import { ApiPropertyOptional, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { IsOptional } from 'class-validator';
 import type { Request } from 'express';
+import { map } from 'rxjs';
 
 /**
  * The admin API's one pagination convention, Keycloak's: `first` (how many
@@ -16,8 +20,8 @@ import type { Request } from 'express';
  *
  * The names some endpoints used before 0.32.0 (`page`, `limit`, `offset`,
  * `skip`, `take`) were deprecated aliases until 1.0 and are refused now, with
- * a 400 that says to use `first` and `max`: a paged endpoint never ignores
- * them, so an old client gets an error rather than the wrong page.
+ * a 400 that says to use `first` and `max`. Opt-in lists retain their
+ * previous behavior when neither `first` nor `max` is supplied.
  */
 export interface PaginationOptions {
   /** `max` when the request does not say. */
@@ -35,7 +39,9 @@ export interface PageRequest {
 /** The largest `first` accepted (PostgreSQL's integer range). */
 export const MAX_FIRST = 2_147_483_647;
 
-/** The paging names removed in 1.0, refused on every paged endpoint. */
+const OPTIONAL_PAGE: PaginationOptions = { defaultMax: 100, maxCap: 1000 };
+
+/** The paging names removed in 1.0. */
 export const REMOVED_PAGINATION_NAMES = [
   'page',
   'limit',
@@ -43,6 +49,10 @@ export const REMOVED_PAGINATION_NAMES = [
   'skip',
   'take',
 ] as const;
+
+function isAbsent(value: unknown): boolean {
+  return value === undefined || value === null || value === '';
+}
 
 /**
  * Reads one query value as an integer >= `min`. An absent or empty value is
@@ -56,7 +66,7 @@ function readInt(
   errors: string[],
 ): number | undefined {
   const raw = query[name];
-  if (raw === undefined || raw === null || raw === '') return undefined;
+  if (isAbsent(raw)) return undefined;
   if (typeof raw !== 'string' || !/^\d{1,16}$/.test(raw)) {
     errors.push(`${name} must be an integer`);
     return undefined;
@@ -113,8 +123,21 @@ export const Pagination = createParamDecorator(
   },
 );
 
+/** Previously unpaged lists opt in when `first` or `max` is sent. */
+export function resolveOptionalPagination(
+  query: Record<string, unknown> | undefined,
+): PageRequest | undefined {
+  if (isAbsent(query?.first) && isAbsent(query?.max)) return undefined;
+  return resolvePagination(query, OPTIONAL_PAGE);
+}
+
+export const OptionalPagination = createParamDecorator(
+  (_data: unknown, ctx: ExecutionContext): PageRequest | undefined =>
+    resolveOptionalPagination(ctx.switchToHttp().getRequest<Request>().query),
+);
+
 /** OpenAPI descriptions of `first` and `max`. */
-function paginationDocs(options: PaginationOptions) {
+function paginationDocs(options: PaginationOptions, optional = false) {
   return [
     {
       name: 'first',
@@ -125,18 +148,21 @@ function paginationDocs(options: PaginationOptions) {
     },
     {
       name: 'max',
-      description: `How many results to return, at most ${options.maxCap}.`,
+      description: optional
+        ? `How many results to return, at most ${options.maxCap}. Defaults to ${options.defaultMax} when only first is set. Omit both to use the endpoint's default response.`
+        : `How many results to return, at most ${options.maxCap}.`,
       minimum: 1,
       maximum: options.maxCap,
-      default: options.defaultMax,
+      ...(optional ? {} : { default: options.defaultMax }),
     },
   ];
 }
 
 /** Documents `first`/`max` of a paged list. */
-export function ApiPagination(options: PaginationOptions) {
+export function ApiPagination(options: PaginationOptions, optional = false) {
+  const parameters = paginationDocs(options, optional);
   return applyDecorators(
-    ...paginationDocs(options).map(({ name, description, ...schema }) =>
+    ...parameters.map(({ name, description, ...schema }) =>
       ApiQuery({
         name,
         required: false,
@@ -144,6 +170,46 @@ export function ApiPagination(options: PaginationOptions) {
         schema: { type: 'integer', ...schema },
       }),
     ),
+  );
+}
+
+export function ApiOptionalPagination() {
+  return applyDecorators(
+    ApiPagination(OPTIONAL_PAGE, true),
+    ApiResponse({ status: 400, description: 'Invalid first or max' }),
+  );
+}
+
+class ListPaginationInterceptor implements NestInterceptor {
+  constructor(private readonly fields: string[]) {}
+
+  intercept(ctx: ExecutionContext, next: CallHandler) {
+    const page = resolveOptionalPagination(
+      ctx.switchToHttp().getRequest<Request>().query,
+    );
+    if (!page) return next.handle();
+
+    const slice = (items: unknown[]) =>
+      items.slice(page.first, page.first + page.max);
+    return next.handle().pipe(
+      map((result: unknown[] | Record<string, unknown[]>) => {
+        if (Array.isArray(result)) return slice(result);
+        return {
+          ...result,
+          ...Object.fromEntries(
+            this.fields.map((key) => [key, slice(result[key])]),
+          ),
+        };
+      }),
+    );
+  }
+}
+
+/** Pages a materialized list or the named lists in a response envelope. */
+export function PaginateList(...fields: string[]) {
+  return applyDecorators(
+    ApiOptionalPagination(),
+    UseInterceptors(new ListPaginationInterceptor(fields)),
   );
 }
 

@@ -28,6 +28,7 @@ import {
 } from '../rate-limit/rate-limit.guard.js';
 import { InitialAccessTokensService } from './initial-access-tokens.service.js';
 import { CreateInitialAccessTokenDto } from './dto/create-initial-access-token.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 type AdminRequest = Request & {
   adminUser?: { userId?: string; id?: string };
@@ -66,6 +67,7 @@ export class InitialAccessTokensController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({
     summary: 'List the realm’s initial access tokens (without the tokens)',
   })

@@ -25,6 +25,7 @@ import { UpdateConsentCategoryDto } from './dto/update-consent-category.dto.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Consent Categories')
 @Controller('admin/realms/:realmName')
@@ -37,6 +38,7 @@ export class ConsentCategoriesController {
   ) {}
 
   @Get('consent-categories')
+  @PaginateList()
   @ApiOperation({ summary: 'List consent categories in a realm' })
   @ApiResponse({ status: 200, description: 'List of consent categories' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -108,6 +110,7 @@ export class ConsentCategoriesController {
   }
 
   @Get('consent-categories/portal/active')
+  @PaginateList()
   @ApiOperation({ summary: 'Get categories shown in the account portal' })
   @ApiResponse({ status: 200, description: 'List of portal categories' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

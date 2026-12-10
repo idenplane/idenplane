@@ -25,6 +25,7 @@ import type {
 } from './risk-policy.service.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Continuous Verification (Risk Policies)')
 @Controller('admin/realms/:realmName/risk-policies')
@@ -55,6 +56,7 @@ export class RiskPolicyController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List all continuous risk policies in a realm' })
   @ApiResponse({
     status: 200,

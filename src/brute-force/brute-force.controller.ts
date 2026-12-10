@@ -35,6 +35,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Brute Force Protection')
 @Controller('admin/realms/:realmName/brute-force')
@@ -51,6 +52,7 @@ export class BruteForceController {
   ) {}
 
   @Get('locked-users')
+  @PaginateList()
   @ApiOperation({ summary: 'List locked users in a realm' })
   @ApiResponse({ status: 200, description: 'List of locked users' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -82,6 +84,7 @@ export class BruteForceController {
 
   /** IPs whose sign-ins are currently blocked by the per-IP lockout. */
   @Get('blocked-ips')
+  @PaginateList()
   @ApiOperation({ summary: 'List IP addresses blocked by the per-IP lockout' })
   @ApiResponse({ status: 200, description: 'List of blocked IPs' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

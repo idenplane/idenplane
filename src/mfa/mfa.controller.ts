@@ -38,6 +38,7 @@ import { LoginService } from '../login/login.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { SessionsService } from '../sessions/sessions.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 /** `keepPasskeys` of a full MFA reset: absent or `false` removes them. */
 function parseKeepPasskeys(value: string | undefined): boolean {
@@ -150,6 +151,7 @@ export class MfaController {
   }
 
   @Get('passkeys')
+  @PaginateList()
   @ApiOperation({ summary: "List a user's passkeys (WebAuthn credentials)" })
   @ApiResponse({ status: 200, description: 'The passkeys, oldest first' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

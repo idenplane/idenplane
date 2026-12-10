@@ -21,6 +21,7 @@ import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
 import { RealmSigningKeysService } from './realm-signing-keys.service.js';
 import { RotateSigningKeyDto } from './dto/rotate-signing-key.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Realms')
 @Controller('admin/realms/:realmName/keys')
@@ -32,6 +33,7 @@ export class RealmSigningKeysController {
   constructor(private readonly keys: RealmSigningKeysService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({
     summary: "List a realm's signing keys",
     description:

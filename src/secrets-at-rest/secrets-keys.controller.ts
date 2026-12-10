@@ -25,6 +25,7 @@ import {
 } from './secrets-at-rest.service.js';
 import { SecretsReencryptService } from './secrets-reencrypt.service.js';
 import type { ReencryptJobState } from './secrets-reencrypt.service.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 /** Request shape after AdminApiKeyGuard has attached the principal. */
 type AdminRequest = Request & { adminUser?: { userId: string } };
@@ -68,6 +69,7 @@ export class SecretsKeysController {
   ) {}
 
   @Get('keys')
+  @PaginateList('keys', 'dataKeys')
   @ApiOperation({
     summary: 'List the keys that encrypt stored secrets',
     description:

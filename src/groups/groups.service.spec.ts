@@ -139,6 +139,20 @@ describe('GroupsService', () => {
 
       expect(result).toEqual([]);
     });
+
+    it('pages groups within the realm and breaks name ties by ID', async () => {
+      prisma.group.findMany.mockResolvedValue([]);
+
+      await service.findAll(mockRealm, { first: 3, max: 2 });
+
+      expect(prisma.group.findMany).toHaveBeenCalledWith({
+        where: { realmId: 'realm-1' },
+        include: { _count: { select: { userGroups: true } } },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+        skip: 3,
+        take: 2,
+      });
+    });
   });
 
   // ─── findById ───────────────────────────────────────────

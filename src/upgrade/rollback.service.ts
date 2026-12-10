@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { Prisma, type UpgradeAuditLog } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { DatabaseBackupService } from './database-backup.service.js';
 
@@ -35,6 +36,22 @@ export interface UpgradeAuditEntry {
   backupId: string | null;
   errorMessage: string | null;
   checksPassed: Record<string, unknown> | null;
+}
+
+function toAuditEntry(entry: UpgradeAuditLog): UpgradeAuditEntry {
+  const details = (entry.details ?? {}) as Record<string, unknown>;
+  return {
+    id: entry.id,
+    fromVersion: entry.fromVersion,
+    toVersion: entry.toVersion,
+    status: entry.status,
+    startedAt: entry.startedAt,
+    completedAt: entry.completedAt,
+    backupId: entry.backupId,
+    errorMessage: (details.errorMessage as string | null) ?? null,
+    checksPassed:
+      (details.checksPassed as Record<string, unknown> | null) ?? null,
+  };
 }
 
 /**
@@ -291,34 +308,41 @@ export class RollbackService {
    */
   async getUpgradeHistory(limit = 10, skip = 0): Promise<UpgradeAuditEntry[]> {
     try {
-      const entries = await this.prisma.upgradeAuditLog.findMany({
-        orderBy: {
-          startedAt: 'desc',
-        },
-        skip,
-        take: limit,
-      });
-
-      return entries.map((entry) => {
-        const details = (entry.details ?? {}) as Record<string, unknown>;
-        return {
-          id: entry.id,
-          fromVersion: entry.fromVersion,
-          toVersion: entry.toVersion,
-          status: entry.status,
-          startedAt: entry.startedAt,
-          completedAt: entry.completedAt,
-          backupId: entry.backupId,
-          errorMessage: (details.errorMessage as string | null) ?? null,
-          checksPassed:
-            (details.checksPassed as Record<string, unknown> | null) ?? null,
-        };
-      });
+      const entries = await this.findHistoryPage(limit, skip);
+      return entries.map(toAuditEntry);
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       this.logger.error(`Failed to retrieve upgrade history: ${errorMessage}`);
       return [];
     }
+  }
+
+  async getUpgradeAudit(
+    limit: number,
+    skip: number,
+  ): Promise<{ entries: UpgradeAuditEntry[]; total: number }> {
+    try {
+      const [entries, total] = await this.prisma.$transaction(
+        [
+          this.findHistoryPage(limit, skip),
+          this.prisma.upgradeAuditLog.count(),
+        ],
+        { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead },
+      );
+      return { entries: entries.map(toAuditEntry), total };
+    } catch (err) {
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      this.logger.error(`Failed to retrieve upgrade audit: ${errorMessage}`);
+      return { entries: [], total: 0 };
+    }
+  }
+
+  private findHistoryPage(limit: number, skip: number) {
+    return this.prisma.upgradeAuditLog.findMany({
+      orderBy: { startedAt: 'desc' },
+      skip,
+      take: limit,
+    });
   }
 
   /**
@@ -334,23 +358,7 @@ export class RollbackService {
         },
       });
 
-      if (!entry) {
-        return null;
-      }
-
-      const details = (entry.details ?? {}) as Record<string, unknown>;
-      return {
-        id: entry.id,
-        fromVersion: entry.fromVersion,
-        toVersion: entry.toVersion,
-        status: entry.status,
-        startedAt: entry.startedAt,
-        completedAt: entry.completedAt,
-        backupId: entry.backupId,
-        errorMessage: (details.errorMessage as string | null) ?? null,
-        checksPassed:
-          (details.checksPassed as Record<string, unknown> | null) ?? null,
-      };
+      return entry ? toAuditEntry(entry) : null;
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : String(err);
       this.logger.error(`Failed to get latest upgrade status: ${errorMessage}`);

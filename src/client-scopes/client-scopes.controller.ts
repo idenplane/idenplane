@@ -24,6 +24,7 @@ import { AssignScopeDto } from './dto/assign-scope.dto.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Client Scopes')
 @Controller('admin/realms/:realmName')
@@ -35,6 +36,7 @@ export class ClientScopesController {
   // ── Scope CRUD ─────────────────────────────────
 
   @Get('client-scopes')
+  @PaginateList()
   @ApiOperation({ summary: 'List client scopes in a realm' })
   @ApiResponse({ status: 200, description: 'List of client scopes' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -86,6 +88,7 @@ export class ClientScopesController {
   // ── Protocol Mappers ────────────────────────────
 
   @Get('client-scopes/:scopeId/protocol-mappers')
+  @PaginateList()
   @ApiOperation({ summary: 'List protocol mappers for a client scope' })
   @ApiResponse({ status: 200, description: 'List of protocol mappers' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -146,6 +149,7 @@ export class ClientScopesController {
   // ── Client scope assignments ────────────────────
 
   @Get('clients/:clientId/default-client-scopes')
+  @PaginateList()
   @ApiOperation({ summary: 'Get default scopes assigned to a client' })
   @ApiResponse({ status: 200, description: 'List of default client scopes' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -186,6 +190,7 @@ export class ClientScopesController {
   }
 
   @Get('clients/:clientId/optional-client-scopes')
+  @PaginateList()
   @ApiOperation({ summary: 'Get optional scopes assigned to a client' })
   @ApiResponse({ status: 200, description: 'List of optional client scopes' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

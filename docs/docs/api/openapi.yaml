@@ -246,9 +246,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of custom attribute definitions
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -356,9 +375,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: User attribute values
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -468,9 +506,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of service accounts
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -614,9 +671,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of API keys
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -797,9 +873,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of NHI identities
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -902,9 +997,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of credential policies
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -1016,9 +1130,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Rotation status for policy credentials
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -1038,9 +1171,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Credentials requiring rotation summary
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -1358,9 +1510,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of credentials
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -1632,9 +1803,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of webhooks
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -1653,9 +1843,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of event types
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -1895,9 +2104,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of clients
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -2207,9 +2435,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of user federation providers in the realm
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -2384,9 +2631,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of mappers
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
         '404':
@@ -2512,9 +2778,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of active sessions
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -2537,9 +2822,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of active sessions for the user
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -2646,9 +2950,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of themes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -2665,9 +2988,28 @@ paths:
           in: path
           description: Realm name
           schema: {}
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of built-in themes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -2815,9 +3157,28 @@ paths:
           description: Theme ID
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of theme versions
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -3175,9 +3536,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of identity providers
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -3313,9 +3693,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of mappers
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -3504,9 +3903,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of realm roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -3651,9 +4069,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Contained roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -3779,9 +4216,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of client roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -3952,9 +4408,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Contained roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4043,7 +4518,7 @@ paths:
         - Roles
   /api/v1/admin/realms/{realmName}/users/{userId}/role-mappings/effective:
     get:
-      description: 'Every realm and client role the user holds: assigned directly, through their groups (and those groups'' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`.'
+      description: 'Every realm and client role the user holds: assigned directly, through their groups (and those groups'' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`. Pages cover realm roles first, then client roles ordered by client ID and role name.'
       operationId: RolesController_getUserEffectiveRoles
       parameters:
         - name: realmName
@@ -4057,9 +4532,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Realm roles and client roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4118,9 +4612,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of user's realm roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4221,9 +4734,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of user's client roles
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4307,9 +4839,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of groups
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -4419,9 +4970,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of group members
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4540,9 +5110,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of user's groups
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4567,9 +5156,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Group role mappings
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4665,9 +5273,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Client roles of the group
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -4769,9 +5396,28 @@ paths:
           in: query
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of consent categories
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -4930,9 +5576,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of portal categories
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -4944,10 +5609,29 @@ paths:
     get:
       description: The active key, the decrypt-only keys and the KMS data keys, by key id. Never returns key material.
       operationId: SecretsKeysController_keys
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Configured keys
+        '400':
+          description: Invalid first or max
         '401':
           description: Missing or invalid credentials
         '403':
@@ -5010,9 +5694,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of locked users
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -5057,9 +5760,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of blocked IPs
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -5198,9 +5920,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: The passkeys, oldest first
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -5552,10 +6293,27 @@ paths:
   /api/v1/admin/admin-accounts:
     get:
       operationId: AdminAccountsController_list
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
-        '200':
-          description: ''
+        '400':
+          description: Invalid first or max
         '403':
           description: The super-admin role is required
       security:
@@ -5573,7 +6331,26 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
+        '400':
+          description: Invalid first or max
         '403':
           description: The super-admin role is required
         '404':
@@ -5798,10 +6575,27 @@ paths:
   /api/v1/admin/api-keys:
     get:
       operationId: AdminApiKeysController_list
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
-        '200':
-          description: ''
+        '400':
+          description: Invalid first or max
       security:
         - bearer: []
         - admin-api-key: []
@@ -5935,10 +6729,29 @@ paths:
         - Realms
     get:
       operationId: RealmsController_findAll
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of realms
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -5949,10 +6762,29 @@ paths:
   /api/v1/admin/realms/themes:
     get:
       operationId: RealmsController_getThemes
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of available themes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -10204,9 +11036,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: The published keys
+        '400':
+          description: Invalid first or max
         '404':
           description: Realm not found
       security:
@@ -10863,9 +11714,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of offline sessions
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -10922,9 +11792,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of user consents
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -11177,9 +12066,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Initial access tokens
+        '400':
+          description: Invalid first or max
       security:
         - admin-api-key: []
       summary: List the realm’s initial access tokens (without the tokens)
@@ -11225,9 +12133,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Registered certificates
+        '400':
+          description: Invalid first or max
         '404':
           description: Client not found
       security:
@@ -11333,9 +12260,26 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
-        '200':
-          description: ''
+        '400':
+          description: Invalid first or max
       security:
         - admin-api-key: []
       summary: List the realm's mTLS trust anchors
@@ -11424,9 +12368,26 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
-        '200':
-          description: ''
+        '400':
+          description: Invalid first or max
       security:
         - admin-api-key: []
       summary: List the realm's revoked client certificates
@@ -11721,9 +12682,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of organizations
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -11831,9 +12811,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of organization members
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -11961,9 +12960,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of invitations
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -12161,9 +13179,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of SSO connections
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -12317,9 +13354,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of client scopes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -12454,9 +13510,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of protocol mappers
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -12572,9 +13647,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of default client scopes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -12665,9 +13759,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of optional client scopes
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -13350,9 +14463,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of audit streams
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:
@@ -13515,9 +14647,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of SAML service providers in the realm
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -13825,9 +14976,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of ABAC policies
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -14048,10 +15218,29 @@ paths:
   /api/v1/admin/plugins:
     get:
       operationId: PluginsController_list
-      parameters: []
+      parameters:
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of installed plugin descriptors
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -14181,9 +15370,28 @@ paths:
           description: Realm name or ID
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of authentication flows
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -14752,9 +15960,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of all registration fields
+        '400':
+          description: Invalid first or max
       security:
         - bearer: []
       summary: Get all registration fields (admin)
@@ -15411,9 +16638,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of SCIM tokens
+        '400':
+          description: Invalid first or max
       security:
         - admin-api-key: []
       summary: Get all SCIM tokens for the realm
@@ -15553,9 +16799,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of attribute mappings
+        '400':
+          description: Invalid first or max
       security:
         - admin-api-key: []
       summary: Get SCIM attribute mappings for the realm
@@ -15849,9 +17114,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Device posture history for session
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -15875,9 +17159,28 @@ paths:
           in: path
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Network context history for session
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
         '404':
@@ -16179,9 +17482,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: Array of continuous risk policies
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized — missing or invalid admin API key
       security:
@@ -16563,7 +17885,7 @@ paths:
             default: 20
       responses:
         '200':
-          description: Audit entries response with total count
+          description: Audit entries page and the total count across all pages
         '400':
           description: Invalid first or max
         '401':
@@ -16727,9 +18049,28 @@ paths:
           description: Realm name
           schema:
             type: string
+        - name: first
+          required: false
+          in: query
+          description: How many results to skip (offset).
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483647
+            default: 0
+        - name: max
+          required: false
+          in: query
+          description: How many results to return, at most 1000. Defaults to 100 when only first is set. Omit both to use the endpoint's default response.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
       responses:
         '200':
           description: List of proxy applications
+        '400':
+          description: Invalid first or max
         '401':
           description: Unauthorized
       security:

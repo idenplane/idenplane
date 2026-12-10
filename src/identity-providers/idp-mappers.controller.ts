@@ -25,6 +25,7 @@ import {
   CreateIdpMapperDto,
   UpdateIdpMapperDto,
 } from './dto/idp-mapper.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Identity Providers')
 @ApiSecurity('admin-api-key')
@@ -34,6 +35,7 @@ export class IdpMappersController {
   constructor(private readonly mappers: IdpMappersService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List the mappers of an identity provider' })
   @ApiResponse({ status: 200, description: 'Array of mappers' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

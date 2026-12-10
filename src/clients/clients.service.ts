@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
 import { Prisma } from '@prisma/client';
+import type { PageRequest } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { ScopeSeedService } from '../scopes/scope-seed.service.js';
@@ -404,11 +405,14 @@ export class ClientsService {
     }
   }
 
-  async findAll(realm: Realm) {
+  async findAll(realm: Realm, page?: PageRequest) {
     const clients = await this.prisma.client.findMany({
       where: { realmId: realm.id },
       select: CLIENT_SELECT,
-      orderBy: { createdAt: 'asc' },
+      orderBy: page
+        ? [{ createdAt: 'asc' }, { id: 'asc' }]
+        : { createdAt: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
     return clients.map(presented);
   }

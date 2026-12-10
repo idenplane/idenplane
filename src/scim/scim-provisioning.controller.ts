@@ -42,6 +42,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('SCIM Provisioning (Admin)')
 @Controller('admin/realms/:realmName/scim')
@@ -77,6 +78,7 @@ export class ScimProvisioningController {
   }
 
   @Get('tokens')
+  @PaginateList()
   @ApiOperation({ summary: 'Get all SCIM tokens for the realm' })
   @ApiResponse({ status: 200, description: 'List of SCIM tokens' })
   async getTokens(@CurrentRealm() realm: Realm) {
@@ -145,6 +147,7 @@ export class ScimProvisioningController {
   // ══════════════════════════════════════════════════════════════
 
   @Get('attribute-mappings')
+  @PaginateList()
   @ApiOperation({ summary: 'Get SCIM attribute mappings for the realm' })
   @ApiResponse({ status: 200, description: 'List of attribute mappings' })
   async getAttributeMappings(@CurrentRealm() realm: Realm) {

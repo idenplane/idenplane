@@ -90,6 +90,116 @@ describe('Admin API pagination (e2e)', () => {
     await ctx.cleanup();
   });
 
+  describe('lists with opt-in pagination', () => {
+    let groupId: string;
+    const orgSlug = 'pagination-org';
+
+    beforeAll(async () => {
+      const { id: realmId } = seeded.realm;
+      const group = await ctx.prisma.group.create({
+        data: { realmId, name: 'page-group-000' },
+      });
+      groupId = group.id;
+      await ctx.prisma.group.createMany({
+        data: Array.from({ length: 101 }, (_, index) => ({
+          realmId,
+          name: `page-group-${String(index + 1).padStart(3, '0')}`,
+        })),
+      });
+      const users = await ctx.prisma.user.findMany({ where: { realmId } });
+      await ctx.prisma.userGroup.createMany({
+        data: users.map(({ id: userId }) => ({ groupId, userId })),
+      });
+
+      const t0 = Date.now();
+      await ctx.prisma.client.createMany({
+        data: [1, 2].map((i) => ({
+          realmId,
+          clientId: `page-client-${i}`,
+          redirectUris: [],
+          webOrigins: [],
+          createdAt: new Date(t0 + i * 1000),
+        })),
+      });
+      await ctx.prisma.role.createMany({
+        data: [null, seeded.client.id].flatMap((clientId) =>
+          [1, 2, 3].map((i) => ({ realmId, clientId, name: `page-role-${i}` })),
+        ),
+      });
+      const org = await ctx.prisma.organization.create({
+        data: { realmId, slug: orgSlug, name: 'Pagination Organization' },
+      });
+      await ctx.prisma.organizationMember.createMany({
+        data: users.map(({ id: userId }, i) => ({
+          organizationId: org.id,
+          userId,
+          joinedAt: new Date(t0 + i * 1000),
+        })),
+      });
+
+      const expiresAt = new Date(t0 + 60 * 60 * 1000);
+      const session = { userId: seeded.user.id, realmId, expiresAt };
+      await ctx.prisma.session.createMany({
+        data: [2, 0].map((i) => ({
+          ...session,
+          createdAt: new Date(t0 - i * 1000),
+        })),
+      });
+      await ctx.prisma.loginSession.create({
+        data: {
+          ...session,
+          tokenHash: `${REALM}-session`,
+          createdAt: new Date(t0 - 1000),
+        },
+      });
+    });
+
+    it('keeps the full group list and supports either paging parameter alone', async () => {
+      const path = `${base}/groups`;
+      const full = await get(path).expect(200);
+      expect(full.body).toHaveLength(102);
+      const offset = await get(`${path}?first=1`).expect(200);
+      expect(offset.body).toEqual(full.body.slice(1, 101));
+      const max = await get(`${path}?max=1`).expect(200);
+      expect(max.body).toEqual(full.body.slice(0, 1));
+      const legacy = await get(`${path}?limit=1`).expect(200);
+      expect(legacy.body).toEqual(full.body);
+      const empty = await get(`${path}?first=102&max=1`).expect(200);
+      expect(empty.body).toEqual([]);
+    });
+
+    it.each<[string, () => string, number]>([
+      ['clients', () => 'clients', 3],
+      ['realm roles', () => 'roles', 3],
+      ['client roles', () => `clients/${seeded.client.id}/roles`, 3],
+      ['group members', () => `groups/${groupId}/members`, 6],
+      ['organization members', () => `organizations/${orgSlug}/members`, 6],
+      ['realm sessions', () => 'sessions', 3],
+      ['user sessions', () => `users/${seeded.user.id}/sessions`, 3],
+    ])('pages %s on both admin paths', async (_name, resource, total) => {
+      const path = `${base}/${resource()}`;
+      const full = await get(path).expect(200);
+      expect(full.body).toHaveLength(total);
+      const page = `${path}?first=1&max=1`;
+      const legacy = await get(page).expect(200);
+      const versioned = await get(`/api/v1${page}`).expect(200);
+      expect(legacy.body).toEqual(full.body.slice(1, 2));
+      expect(versioned.body).toEqual(legacy.body);
+    });
+
+    it('validates pagination for database and merged lists', async () => {
+      await expect400(`${base}/groups?max=0`, 'max must not be less than 1');
+      await expect400(
+        `/api/v1${base}/sessions?first=1&first=2`,
+        'first must be an integer',
+      );
+      await expect400(
+        `${base}/sessions?max=1001`,
+        'max must not be greater than 1000',
+      );
+    });
+  });
+
   // ─── Users ──────────────────────────────────────────────────
 
   describe('GET /users', () => {
@@ -364,6 +474,36 @@ describe('Admin API pagination (e2e)', () => {
   // ─── Upgrade history and audit ──────────────────────────────
 
   describe('GET /admin/upgrade/history and /audit', () => {
+    it('returns the full audit count for partial and empty pages', async () => {
+      const entries = await ctx.prisma.upgradeAuditLog.createManyAndReturn({
+        data: [1, 2, 3].map((i) => ({
+          fromVersion: '1.0.0',
+          toVersion: '1.0.1',
+          status: 'COMPLETED',
+          initiatedBy: REALM,
+          startedAt: new Date(Date.now() - i * 1000),
+        })),
+        select: { id: true },
+      });
+      try {
+        const total = await ctx.prisma.upgradeAuditLog.count();
+        const page = await get('/admin/upgrade/audit?first=1&max=1').expect(
+          200,
+        );
+        expect(page.body.entries).toHaveLength(1);
+        expect(page.body.total).toBe(total);
+
+        const empty = await get(
+          `/api/v1/admin/upgrade/audit?first=${total}&max=1`,
+        ).expect(200);
+        expect(empty.body).toEqual({ entries: [], total });
+      } finally {
+        await ctx.prisma.upgradeAuditLog.deleteMany({
+          where: { id: { in: ids(entries) } },
+        });
+      }
+    });
+
     it('accept max up to 100 and refuse the removed limit', async () => {
       const history = await get('/admin/upgrade/history?max=100').expect(200);
       expect(Array.isArray(history.body)).toBe(true);

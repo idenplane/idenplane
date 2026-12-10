@@ -36,6 +36,7 @@ import {
   ApiPagination,
   Pagination,
   type PageRequest,
+  PaginateList,
 } from '../common/dto/pagination.dto.js';
 import { EVENTS_EXPORT_PAGE, EVENTS_PAGE } from './events-pagination.js';
 
@@ -208,6 +209,7 @@ export class EventsController {
   }
 
   @Get('audit-streams')
+  @PaginateList()
   @ApiOperation({ summary: 'List audit log streams for a realm' })
   @ApiResponse({ status: 200, description: 'List of audit streams' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
