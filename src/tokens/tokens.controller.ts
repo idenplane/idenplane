@@ -14,7 +14,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Response } from 'express';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiQuery, ApiResponse } from '@nestjs/swagger';
 import { SkipThrottle } from '@nestjs/throttler';
 import type { Request } from 'express';
 import type { Realm } from '@prisma/client';
@@ -291,6 +291,13 @@ export class TokensController {
 
   @Get('logout')
   @ApiOperation({ summary: 'RP-Initiated Logout (GET, OIDC spec)' })
+  @ApiQuery({
+    name: 'client_id',
+    required: false,
+    type: String,
+    description:
+      'Client used to validate the redirect URI if id_token_hint is absent or unverifiable. Must match the client in a verified hint.',
+  })
   @ApiResponse({
     status: 204,
     description: 'Session ended; no post_logout_redirect_uri provided',
@@ -311,6 +318,7 @@ export class TokensController {
     @Query('state') state: string | undefined,
     @Req() req: Request,
     @Res() res: Response,
+    @Query('client_id') clientId?: string,
   ) {
     if (postLogoutRedirectUri) {
       // Validate post_logout_redirect_uri against the client's registered URIs
@@ -323,6 +331,7 @@ export class TokensController {
           realm,
           postLogoutRedirectUri,
           idTokenHint,
+          clientId,
         );
       } catch (err) {
         await this.tokensService

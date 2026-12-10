@@ -531,67 +531,68 @@ export class TokensService {
     }
   }
 
-  /**
-   * Validate a post_logout_redirect_uri against the client's registered
-   * redirectUris, derived from the id_token_hint (azp / aud claim).
-   *
-   * Throws BadRequestException if:
-   * - no id_token_hint is provided (no client context to validate against)
-   * - the client cannot be found in this realm
-   * - the URI does not match any of the client's registered redirectUris
-   */
+  /** Validate the redirect URI against the resolved client's registrations. */
   async validatePostLogoutRedirectUri(
     realm: Realm,
     postLogoutRedirectUri: string,
     idTokenHint?: string,
+    requestedClientId?: string,
   ): Promise<void> {
-    if (!idTokenHint) {
-      throw new BadRequestException(
-        'id_token_hint is required when post_logout_redirect_uri is specified',
-      );
+    let payload: Record<string, unknown> | undefined;
+    if (idTokenHint) {
+      try {
+        const signingKey = await this.lookups.verificationKey(
+          realm.id,
+          idTokenHint,
+        );
+        if (signingKey) {
+          // cert-binding: exempt: id_token_hint, an ID token is never certificate-bound
+          payload = await this.jwkService.verifyJwt(
+            idTokenHint,
+            signingKey.publicKey,
+          );
+        }
+      } catch {
+        // An unverifiable hint leaves client_id as the source of client context.
+      }
     }
 
-    // Decode the id_token_hint to obtain the client identifier (azp or aud).
-    // We do a best-effort decode — if the token is expired but otherwise well-
-    // formed we still extract the client id so the redirect can be validated.
-    let clientId: string | undefined;
-    try {
-      const signingKey = await this.lookups.verificationKey(
-        realm.id,
-        idTokenHint,
-      );
-      if (signingKey) {
-        // cert-binding: exempt: id_token_hint, an ID token is never certificate-bound
-        const payload = await this.jwkService.verifyJwt(
-          idTokenHint,
-          signingKey.publicKey,
-        );
-        const p = payload as Record<string, unknown>;
-        // azp (authorized party) is the canonical client identifier in OIDC id_tokens
-        clientId =
-          (p['azp'] as string | undefined) ??
-          (Array.isArray(p['aud'])
-            ? (p['aud'] as string[])[0]
-            : (p['aud'] as string | undefined));
+    let clientId = requestedClientId;
+    if (payload) {
+      const audience = payload['aud'];
+      const tokenClientId: unknown =
+        payload['azp'] ??
+        (Array.isArray(audience) ? (audience as unknown[])[0] : audience);
+      if (
+        typeof tokenClientId !== 'string' ||
+        !tokenClientId ||
+        (requestedClientId !== undefined && requestedClientId !== tokenClientId)
+      ) {
+        throw new BadRequestException('Invalid logout request');
       }
-    } catch {
-      // Token may be expired — fall through; clientId stays undefined
+      clientId = tokenClientId;
     }
 
     if (!clientId) {
+      throw new BadRequestException(
+        'id_token_hint or client_id is required when post_logout_redirect_uri is specified',
+      );
+    }
+    if (typeof clientId !== 'string') {
       throw new BadRequestException('Invalid logout request');
     }
 
     const client = await this.prisma.client.findUnique({
       where: { realmId_clientId: { realmId: realm.id, clientId } },
       select: {
+        enabled: true,
         redirectUris: true,
         postLogoutRedirectUris: true,
         allowInsecureWildcardRedirectUris: true,
       },
     });
 
-    if (!client) {
+    if (!client?.enabled) {
       throw new BadRequestException('Invalid logout request');
     }
 

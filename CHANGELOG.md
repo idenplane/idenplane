@@ -9,6 +9,10 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **RP-initiated sign-out works without an ID token hint.** Clients such as Gitea can send `client_id` with a registered `post_logout_redirect_uri` when `id_token_hint` is unavailable.
+
 ### Documentation
 
 - **Express.js and NestJS SDK guides.** The docs now show how to protect routes with the middleware and guard from `idenplane-sdk`.

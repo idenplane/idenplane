@@ -150,7 +150,8 @@ Initiates single logout (SLO) to terminate the user's session.
 | Parameter | Required | Description |
 |-----------|----------|-------------|
 | `id_token_hint` | No | ID token for session identification |
-| `post_logout_redirect_uri` | No | URI to redirect after logout |
+| `client_id` | No | Client used to validate the redirect when the ID token hint is absent or unverifiable. Must match the client in a verified hint. |
+| `post_logout_redirect_uri` | No | URI registered for the resolved client in this realm. Requires a verifiable `id_token_hint` or a `client_id`. |
 | `state` | No | CSRF protection token |
 
 ### Request Example

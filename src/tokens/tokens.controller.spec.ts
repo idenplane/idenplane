@@ -342,22 +342,28 @@ describe('TokensController', () => {
       expect(res.status).toHaveBeenCalledWith(204);
     });
 
-    it('still clears the cookie when redirecting to a post_logout_redirect_uri', async () => {
+    it('passes client_id through and clears the cookie when redirecting', async () => {
       const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
       const res = mockRes();
 
       await controller.logoutGet(
         realm,
-        'id-token-hint',
+        undefined,
         'https://app.example.com/after-logout',
         'xyz',
         req,
         res,
+        'my-app',
       );
 
       expect(
         mockTokensService.validatePostLogoutRedirectUri,
-      ).toHaveBeenCalled();
+      ).toHaveBeenCalledWith(
+        realm,
+        'https://app.example.com/after-logout',
+        undefined,
+        'my-app',
+      );
       expect(res.clearCookie).toHaveBeenCalledWith(
         'IDENPLANE_SESSION',
         expect.objectContaining({ path: `/realms/${realm.name}` }),
