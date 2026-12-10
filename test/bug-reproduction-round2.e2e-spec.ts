@@ -95,6 +95,20 @@ describe('Bug Reproduction Tests - Round 2 (e2e)', () => {
   // ═══════════════════════════════════════════════════════════════
 
   describe('BUG #2: Open redirect in logout GET', () => {
+    it('redirects to a registered URI with client_id and no ID token hint', async () => {
+      const redirectUri = 'http://localhost:3000/callback';
+
+      await request(app.getHttpServer())
+        .get(`/realms/${REALM_NAME}/protocol/openid-connect/logout`)
+        .query({
+          client_id: seeded.client.clientId,
+          post_logout_redirect_uri: redirectUri,
+          state: 'logout-state',
+        })
+        .expect(302)
+        .expect('Location', `${redirectUri}?state=logout-state`);
+    });
+
     it('should REJECT javascript: or data: URLs in post_logout_redirect_uri — BUG: accepts them', async () => {
       const res = await request(app.getHttpServer()).get(
         `/realms/${REALM_NAME}/protocol/openid-connect/logout?post_logout_redirect_uri=javascript:alert(1)&state=test`,

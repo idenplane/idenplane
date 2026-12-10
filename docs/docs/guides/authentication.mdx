@@ -726,7 +726,7 @@ https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
   &state=<optional>
 ```
 
-`post_logout_redirect_uri` must be registered on the client.
+`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token.
 
 ```typescript
 async function logout(accessToken: string, refreshToken: string) {

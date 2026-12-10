@@ -9,6 +9,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-10
+
+A patch release with one fix: signing out from a client that sends `client_id` instead of an ID token hint (Gitea, for example) now returns to the client instead of showing an error. No database migration and nothing to do before upgrading from 1.0.0.
+
+### Fixed
+
+- **RP-initiated sign-out works without an ID token hint.** Clients such as Gitea can send `client_id` with a registered `post_logout_redirect_uri` when `id_token_hint` is unavailable.
+
 ### Documentation
 
 - **Express.js and NestJS SDK guides.** The docs now show how to protect routes with the middleware and guard from `idenplane-sdk`.
@@ -1892,7 +1900,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/idenplane/idenplane/releases/tag/v1.0.1
 [1.0.0]: https://github.com/idenplane/idenplane/releases/tag/v1.0.0
 [0.32.0]: https://github.com/idenplane/idenplane/releases/tag/v0.32.0
 [0.31.0]: https://github.com/idenplane/idenplane/releases/tag/v0.31.0

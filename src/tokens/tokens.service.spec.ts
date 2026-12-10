@@ -773,17 +773,120 @@ describe('TokensService', () => {
   });
 
   describe('validatePostLogoutRedirectUri', () => {
+    const registeredUri = 'https://app.example.com/after-logout';
+
     beforeEach(() => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
       jwkService.verifyJwt.mockResolvedValue({ azp: 'my-app' });
+      prisma.client.findUnique.mockResolvedValue({
+        enabled: true,
+        redirectUris: ['https://app.example.com/callback'],
+        postLogoutRedirectUris: [registeredUri],
+      });
+    });
+
+    it('accepts a registered URI with only client_id', async () => {
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          undefined,
+          'my-app',
+        ),
+      ).resolves.toBeUndefined();
+      expect(prisma.client.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            realmId_clientId: { realmId: mockRealm.id, clientId: 'my-app' },
+          },
+        }),
+      );
+    });
+
+    it('rejects an unregistered URI with only client_id', async () => {
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          'https://app.example.com/unregistered',
+          undefined,
+          'my-app',
+        ),
+      ).rejects.toThrow(
+        'post_logout_redirect_uri is not valid for this client',
+      );
+    });
+
+    it('rejects an unknown client_id', async () => {
+      prisma.client.findUnique.mockResolvedValue(null);
+
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          undefined,
+          'unknown-app',
+        ),
+      ).rejects.toThrow('Invalid logout request');
+    });
+
+    it('rejects a disabled client_id', async () => {
+      prisma.client.findUnique.mockResolvedValue({ enabled: false });
+
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          undefined,
+          'my-app',
+        ),
+      ).rejects.toThrow('Invalid logout request');
+    });
+
+    it('requires id_token_hint or client_id', async () => {
+      await expect(
+        service.validatePostLogoutRedirectUri(mockRealm, registeredUri),
+      ).rejects.toThrow(
+        'id_token_hint or client_id is required when post_logout_redirect_uri is specified',
+      );
+    });
+
+    it('accepts a client_id matching the verified hint', async () => {
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          'id-token-hint',
+          'my-app',
+        ),
+      ).resolves.toBeUndefined();
+    });
+
+    it('rejects a client_id differing from the verified hint', async () => {
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          'id-token-hint',
+          'other-app',
+        ),
+      ).rejects.toThrow('Invalid logout request');
+      expect(prisma.client.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('uses client_id when the hint cannot be verified', async () => {
+      jwkService.verifyJwt.mockRejectedValue(new Error('Invalid token'));
+
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          'id-token-hint',
+          'my-app',
+        ),
+      ).resolves.toBeUndefined();
     });
 
     it('validates against the client postLogoutRedirectUris when present', async () => {
-      prisma.client.findUnique.mockResolvedValue({
-        redirectUris: ['https://app.example.com/callback'],
-        postLogoutRedirectUris: ['https://app.example.com/after-logout'],
-      });
-
       await expect(
         service.validatePostLogoutRedirectUri(
           mockRealm,
@@ -794,11 +897,6 @@ describe('TokensService', () => {
     });
 
     it('does not accept an auth redirectUri as post-logout when the dedicated list is set', async () => {
-      prisma.client.findUnique.mockResolvedValue({
-        redirectUris: ['https://app.example.com/callback'],
-        postLogoutRedirectUris: ['https://app.example.com/after-logout'],
-      });
-
       await expect(
         service.validatePostLogoutRedirectUri(
           mockRealm,
@@ -810,6 +908,7 @@ describe('TokensService', () => {
 
     it('falls back to redirectUris when postLogoutRedirectUris is empty', async () => {
       prisma.client.findUnique.mockResolvedValue({
+        enabled: true,
         redirectUris: ['https://app.example.com/callback'],
         postLogoutRedirectUris: [],
       });
@@ -824,11 +923,6 @@ describe('TokensService', () => {
     });
 
     it('rejects a uri that matches neither list', async () => {
-      prisma.client.findUnique.mockResolvedValue({
-        redirectUris: ['https://app.example.com/callback'],
-        postLogoutRedirectUris: ['https://app.example.com/after-logout'],
-      });
-
       await expect(
         service.validatePostLogoutRedirectUri(
           mockRealm,
