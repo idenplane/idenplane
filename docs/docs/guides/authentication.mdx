@@ -12,12 +12,12 @@ Idenplane implements OAuth 2.0 and OpenID Connect (OIDC) for secure authenticati
 
 Idenplane supports the following OAuth 2.0 flows:
 
-| Flow | Use Case | Security Level |
-|------|----------|----------------|
-| [Authorization Code + PKCE](#authorization-code-flow) | Web/Mobile apps | Highest |
-| [Client Credentials](#client-credentials-grant) | Machine-to-machine | High |
-| [Device Authorization](#device-authorization-grant) | CLI tools, Smart TVs | High |
-| [Refresh Token](#refreshing-tokens) | Token renewal | High |
+| Flow                                                  | Use Case             | Security Level |
+| ----------------------------------------------------- | -------------------- | -------------- |
+| [Authorization Code + PKCE](#authorization-code-flow) | Web/Mobile apps      | Highest        |
+| [Client Credentials](#client-credentials-grant)       | Machine-to-machine   | High           |
+| [Device Authorization](#device-authorization-grant)   | CLI tools, Smart TVs | High           |
+| [Refresh Token](#refreshing-tokens)                   | Token renewal        | High           |
 
 The password grant was removed in 1.0: see [Password grant (removed in 1.0)](#password-grant-deprecated) for what to use instead.
 
@@ -140,7 +140,7 @@ Construct the authorization URL and redirect the user:
 
 ```javascript
 const authUrl = new URL(
-  'http://localhost:3000/realms/my-realm/protocol/openid-connect/auth'
+  'http://localhost:3000/realms/my-realm/protocol/openid-connect/auth',
 );
 
 authUrl.searchParams.set('client_id', 'my-app');
@@ -162,19 +162,19 @@ window.location.href = authUrl.toString();
 
 ### Authorization Parameters
 
-| Parameter | Required | Description |
-|-----------|----------|-------------|
-| `client_id` | Yes | Your application's client ID |
-| `redirect_uri` | Yes | URL to redirect after authorization |
-| `response_type` | Yes | Must be `code` for authorization code flow |
-| `scope` | Yes | Space-separated scopes (include `openid`) |
-| `state` | Recommended | Random string to prevent CSRF attacks |
-| `code_challenge` | Public clients | PKCE challenge (SHA-256 hash of verifier); required for public clients, recommended for all |
-| `code_challenge_method` | With `code_challenge` | Must be `S256` |
-| `nonce` | Recommended | Random string included in ID token |
-| `acr_values` | No | Requested Authentication Context Class Reference |
-| `login_hint` | No | Pre-fill username field |
-| `prompt` | No | `login`, `consent` or `none` |
+| Parameter               | Required              | Description                                                                                 |
+| ----------------------- | --------------------- | ------------------------------------------------------------------------------------------- |
+| `client_id`             | Yes                   | Your application's client ID                                                                |
+| `redirect_uri`          | Yes                   | URL to redirect after authorization                                                         |
+| `response_type`         | Yes                   | Must be `code` for authorization code flow                                                  |
+| `scope`                 | Yes                   | Space-separated scopes (include `openid`)                                                   |
+| `state`                 | Recommended           | Random string to prevent CSRF attacks                                                       |
+| `code_challenge`        | Public clients        | PKCE challenge (SHA-256 hash of verifier); required for public clients, recommended for all |
+| `code_challenge_method` | With `code_challenge` | Must be `S256`                                                                              |
+| `nonce`                 | Recommended           | Random string included in ID token                                                          |
+| `acr_values`            | No                    | Requested Authentication Context Class Reference                                            |
+| `login_hint`            | No                    | Pre-fill username field                                                                     |
+| `prompt`                | No                    | `login`, `consent` or `none`                                                                |
 
 ### Step 3: Handle the Callback
 
@@ -316,7 +316,7 @@ async function getServiceToken(): Promise<string> {
         client_secret: process.env.IDENPLANE_CLIENT_SECRET,
         scope: 'read write',
       }),
-    }
+    },
   );
 
   const { access_token } = await response.json();
@@ -392,7 +392,7 @@ function displayDeviceAuthorization(deviceResponse: DeviceCodeResponse) {
 ```typescript
 async function pollForAuthorization(
   deviceCode: string,
-  interval: number
+  interval: number,
 ): Promise<TokenResponse> {
   while (true) {
     await sleep(interval * 1000);
@@ -409,7 +409,7 @@ async function pollForAuthorization(
           client_id: 'my-cli-tool',
           device_code: deviceCode,
         }),
-      }
+      },
     );
 
     const data = await response.json();
@@ -482,7 +482,7 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
 {
   "access_token": "eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9...",
   "expires_in": 300,
-  "refresh_token": "rt_new_8xq2k3j5h7...",  // New refresh token (token rotation)
+  "refresh_token": "rt_new_8xq2k3j5h7...", // New refresh token (token rotation)
   "token_type": "Bearer",
   "scope": "openid profile email"
 }
@@ -515,7 +515,7 @@ class TokenManager {
             client_id: this.client.config.clientId,
             refresh_token: this.refreshToken,
           }),
-        }
+        },
       );
 
       if (!response.ok) {
@@ -527,7 +527,6 @@ class TokenManager {
       // Update stored refresh token (new rotation)
       this.refreshToken = tokens.refresh_token;
       this.storeTokens(tokens);
-
     } catch (error) {
       // Refresh token compromised or expired
       this.clearTokens();
@@ -568,12 +567,12 @@ Up to 0.32.0 the grant still worked, and its answers carried `Deprecation: @1774
 
 **Moving off the password grant:**
 
-| Application | Use instead |
-|-------------|-------------|
-| Web, single-page or mobile app that signs a user in | [Authorization Code + PKCE](#authorization-code-flow): the user signs in on Idenplane's login page, with every method and second factor the realm offers |
-| CLI tool, TV or other device without a convenient browser | [Device Authorization Grant](#device-authorization-grant) |
-| Service acting for itself, without a user | [Client Credentials Grant](#client-credentials-grant) |
-| Service calling another API for a user it already has a token of | [Token exchange](token-exchange.mdx) |
+| Application                                                      | Use instead                                                                                                                                              |
+| ---------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Web, single-page or mobile app that signs a user in              | [Authorization Code + PKCE](#authorization-code-flow): the user signs in on Idenplane's login page, with every method and second factor the realm offers |
+| CLI tool, TV or other device without a convenient browser        | [Device Authorization Grant](#device-authorization-grant)                                                                                                |
+| Service acting for itself, without a user                        | [Client Credentials Grant](#client-credentials-grant)                                                                                                    |
+| Service calling another API for a user it already has a token of | [Token exchange](token-exchange.mdx)                                                                                                                     |
 
 ---
 
@@ -583,18 +582,18 @@ Step-up authentication allows requesting a higher assurance level for sensitive 
 
 ### ACR Values
 
-| ACR Value | Description | Use Case |
-|-----------|-------------|----------|
-| `urn:idenplane:acr:password` | Password authentication only | Standard login |
-| `urn:idenplane:acr:mfa` | Multi-factor authentication | Sensitive operations |
-| `urn:idenplane:acr:webauthn` | Passkey (WebAuthn) authentication | Highest assurance |
+| ACR Value                    | Description                       | Use Case             |
+| ---------------------------- | --------------------------------- | -------------------- |
+| `urn:idenplane:acr:password` | Password authentication only      | Standard login       |
+| `urn:idenplane:acr:mfa`      | Multi-factor authentication       | Sensitive operations |
+| `urn:idenplane:acr:webauthn` | Passkey (WebAuthn) authentication | Highest assurance    |
 
 ### Requesting Step-Up
 
 ```typescript
 // Request step-up authentication during authorization
 const authUrl = new URL(
-  'http://localhost:3000/realms/my-realm/protocol/openid-connect/auth'
+  'http://localhost:3000/realms/my-realm/protocol/openid-connect/auth',
 );
 
 authUrl.searchParams.set('client_id', 'my-app');
@@ -628,7 +627,7 @@ import jwt from 'jsonwebtoken';
 
 async function verifyAccessTokenWithStepUp(
   token: string,
-  requiredAcr: string
+  requiredAcr: string,
 ): Promise<boolean> {
   // Decode without verification to get claims
   const claims = jwt.decode(token, { complete: true });
@@ -688,9 +687,9 @@ graph LR
 
 Realms can enforce maximum concurrent sessions per user:
 
-| Setting | Behavior |
-|---------|----------|
-| `maxSessionsPerUser: 0` | Unlimited sessions |
+| Setting                  | Behavior                                 |
+| ------------------------ | ---------------------------------------- |
+| `maxSessionsPerUser: 0`  | Unlimited sessions                       |
 | `maxSessionsPerUser: 10` | Maximum 10 active sessions (the default) |
 
 When a user exceeds the limit, the oldest sessions are automatically evicted (FIFO). The limit applies separately to OAuth sessions (refresh tokens) and to browser SSO sessions.
@@ -705,11 +704,11 @@ Idenplane uses an `IDENPLANE_SESSION` cookie for browser-based SSO:
 // Cookie configuration (set by Idenplane server)
 const cookieConfig = {
   name: 'IDENPLANE_SESSION',
-  httpOnly: true,               // Not accessible by JavaScript
-  secure: true,                 // Never sent over plain HTTP
-  sameSite: 'lax',              // Sent on top-level navigations from other sites (SSO, logout)
-  path: '/realms/{realm}',      // Scoped to one realm
-  maxAge: undefined,            // Browser session; with "remember me", the remembered session's lifetime
+  httpOnly: true, // Not accessible by JavaScript
+  secure: true, // Never sent over plain HTTP
+  sameSite: 'lax', // Sent on top-level navigations from other sites (SSO, logout)
+  path: '/realms/{realm}', // Scoped to one realm
+  maxAge: undefined, // Browser session; with "remember me", the remembered session's lifetime
 };
 ```
 
@@ -726,7 +725,7 @@ https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
   &state=<optional>
 ```
 
-`post_logout_redirect_uri` must be registered on the client.
+`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token.
 
 ```typescript
 async function logout(accessToken: string, refreshToken: string) {
@@ -736,7 +735,7 @@ async function logout(accessToken: string, refreshToken: string) {
     {
       method: 'POST',
       body: new URLSearchParams({ token: refreshToken, client_id: 'my-app' }),
-    }
+    },
   );
 
   // Clear local storage
@@ -749,15 +748,15 @@ async function logout(accessToken: string, refreshToken: string) {
 
 A client that registers a `backchannelLogoutUri` ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)) is told when a session it holds ends, by a server-to-server `POST` of a signed logout token to that URI. Idenplane sends one whenever an OAuth session ends:
 
-| How the session ended | Since |
-|---|---|
-| The user signs out (`/protocol/openid-connect/logout`) | earlier |
-| An admin ends one session (`DELETE /admin/realms/{realm}/sessions/{id}`) or continuous verification ends a risky one | 0.13.0 |
-| The user is signed out everywhere: admin "sign out all sessions" (`DELETE /admin/realms/{realm}/users/{id}/sessions`), disabling or deleting the user, SCIM deactivation, and every credential change (a password set, reset or changed, second factors removed) | 0.13.0 |
-| The SSO idle timeout (`ssoSessionIdleTimeout`): a session whose refresh token went unused for longer ends at the next hourly clean-up | 0.13.0 |
-| A new sign-in evicts the user's oldest session at `maxSessionsPerUser` | 0.13.0 |
-| A refresh token is reused (a sign of theft, RFC 9700 §4.14), which ends its whole session | 0.13.0 |
-| An authorization code is replayed by its client, which ends the session issued from it (RFC 6749 §4.1.2) | 0.13.0 |
+| How the session ended                                                                                                                                                                                                                                            | Since   |
+| ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| The user signs out (`/protocol/openid-connect/logout`)                                                                                                                                                                                                           | earlier |
+| An admin ends one session (`DELETE /admin/realms/{realm}/sessions/{id}`) or continuous verification ends a risky one                                                                                                                                             | 0.13.0  |
+| The user is signed out everywhere: admin "sign out all sessions" (`DELETE /admin/realms/{realm}/users/{id}/sessions`), disabling or deleting the user, SCIM deactivation, and every credential change (a password set, reset or changed, second factors removed) | 0.13.0  |
+| The SSO idle timeout (`ssoSessionIdleTimeout`): a session whose refresh token went unused for longer ends at the next hourly clean-up                                                                                                                            | 0.13.0  |
+| A new sign-in evicts the user's oldest session at `maxSessionsPerUser`                                                                                                                                                                                           | 0.13.0  |
+| A refresh token is reused (a sign of theft, RFC 9700 §4.14), which ends its whole session                                                                                                                                                                        | 0.13.0  |
+| An authorization code is replayed by its client, which ends the session issued from it (RFC 6749 §4.1.2)                                                                                                                                                         | 0.13.0  |
 
 Only the clients the session was used with are told, not every client of the realm: the clients its refresh tokens were issued to. A session whose refresh tokens record no client (tokens issued before refresh tokens recorded one) falls back to the client of the authorization code it was created from. When neither records a client (access tokens are not stored, so they cannot say), every client of the realm with a `backchannelLogoutUri` is told, as every logout did before 0.13.0; each token names the session, so a client that never saw it ignores it. A session with no refresh token at all, such as an impersonation session, was never given to a client and is not announced.
 
@@ -820,12 +819,12 @@ if (returnedState !== sessionStorage.getItem('oauth_state')) {
 
 ### Use Secure Token Storage
 
-| Storage | Use Case | Security |
-|--------|----------|----------|
-| `memory` | Single-page apps, short-lived | Best (cleared on page close) |
-| `sessionStorage` | Multi-tab browsing | Good (isolated per tab) |
-| `localStorage` | Persistent sessions | Caution (accessible to JS) |
-| `HttpOnly cookies` | Server-side apps | Best (not accessible to JS) |
+| Storage            | Use Case                      | Security                     |
+| ------------------ | ----------------------------- | ---------------------------- |
+| `memory`           | Single-page apps, short-lived | Best (cleared on page close) |
+| `sessionStorage`   | Multi-tab browsing            | Good (isolated per tab)      |
+| `localStorage`     | Persistent sessions           | Caution (accessible to JS)   |
+| `HttpOnly cookies` | Server-side apps              | Best (not accessible to JS)  |
 
 ### Validate Redirect URIs
 
@@ -842,11 +841,11 @@ Configure exact redirect URIs in your client configuration:
 
 ### Token Expiration
 
-| Token Type | Default Lifespan | Recommended |
-|------------|------------------|-------------|
-| Access Token | 5 minutes | 5-15 minutes |
-| Refresh Token | 30 minutes | 30-60 minutes |
-| ID Token | 5 minutes | Match access token |
+| Token Type    | Default Lifespan | Recommended        |
+| ------------- | ---------------- | ------------------ |
+| Access Token  | 5 minutes        | 5-15 minutes       |
+| Refresh Token | 30 minutes       | 30-60 minutes      |
+| ID Token      | 5 minutes        | Match access token |
 
 ---
 
@@ -856,8 +855,8 @@ Configure exact redirect URIs in your client configuration:
 
 ```typescript
 interface OAuthError {
-  error: string;           // Error code
-  error_description?: string;  // Human-readable description
+  error: string; // Error code
+  error_description?: string; // Human-readable description
 }
 
 async function handleTokenRequest() {
@@ -918,15 +917,15 @@ function parseCallback(): { code?: string; error?: string; state?: string } {
 
   if (error) {
     const errorMessages: Record<string, string> = {
-      'access_denied': 'User denied the authorization request',
-      'invalid_request': 'Invalid authorization request parameters',
-      'unauthorized_client': 'This client is not authorized',
-      'unsupported_response_type': 'Server does not support this response type',
-      'server_error': 'Authorization server encountered an error',
+      access_denied: 'User denied the authorization request',
+      invalid_request: 'Invalid authorization request parameters',
+      unauthorized_client: 'This client is not authorized',
+      unsupported_response_type: 'Server does not support this response type',
+      server_error: 'Authorization server encountered an error',
     };
 
     throw new Error(
-      errorMessages[error] || `Authorization error: ${errorDescription}`
+      errorMessages[error] || `Authorization error: ${errorDescription}`,
     );
   }
 
@@ -953,7 +952,7 @@ Two neighbouring features are managed separately:
 
 Before 0.12.0 the admin API and the importers stored any `providerType`. On upgrade to 0.13.0:
 
-- a supported type stored in another case or with spaces (`OIDC`, ` OAuth2 `, `SAML`) is rewritten to `oidc`, `oauth2` or `saml` by a migration;
+- a supported type stored in another case or with spaces (`OIDC`, `OAuth2`, `SAML`) is rewritten to `oidc`, `oauth2` or `saml` by a migration;
 - `GET /admin/upgrade/health` reports the rows the broker cannot sign in with in the `identity_provider_types` warning, as `realm/alias (type, enabled|disabled)`:
   - **Needs configuration review**: a SAML provider without a valid SAML configuration. Every `saml` row stored before 0.13.0, when Idenplane had no SAML broker, has none: open it in the console and complete its [SAML settings](/guides/saml-identity-providers), or delete it. `samlp` and `adfs` rows (Auth0 exports) also need their type set to `saml`.
   - **Unsupported type**: any type other than `oidc`, `oauth2` and `saml`. Change it to one the provider speaks, or delete it.
@@ -998,11 +997,11 @@ A provider without `jwksUrl` or `issuer` still signs in from its userinfo answer
 
 ### Options that change behaviour
 
-| Field | Effect |
-|---|---|
-| `trustEmail` | Accept the provider's email as verified, skipping your own verification step |
-| `linkOnly` | Allow linking to existing accounts but do not create new ones from this provider |
-| `syncUserProfile` | Refresh name and email from the provider on each login |
+| Field             | Effect                                                                           |
+| ----------------- | -------------------------------------------------------------------------------- |
+| `trustEmail`      | Accept the provider's email as verified, skipping your own verification step     |
+| `linkOnly`        | Allow linking to existing accounts but do not create new ones from this provider |
+| `syncUserProfile` | Refresh name and email from the provider on each login                           |
 
 :::warning
 `trustEmail` makes the provider authoritative for email addresses. Only enable it for a provider that verifies them — otherwise someone can claim an address they do not own and, if an account already exists for it, be linked to that account.

@@ -21,6 +21,7 @@
 
 export const SERVER_MESSAGES = {
   pageTitleSignIn: 'Sign In',
+  pageTitleSignedOut: 'You have been signed out',
   pageTitleSignInExpired: 'Sign-in expired',
   pageTitleTwoFactor: 'Two-Factor Authentication',
   pageTitleChangePassword: 'Change Password',

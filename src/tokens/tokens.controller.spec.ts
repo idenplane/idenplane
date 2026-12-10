@@ -11,6 +11,7 @@ import type { Realm } from '@prisma/client';
 
 describe('TokensController', () => {
   let controller: TokensController;
+  let mockThemeRender: { render: jest.Mock };
   let mockTokensService: {
     introspect: jest.Mock;
     revoke: jest.Mock;
@@ -72,6 +73,7 @@ describe('TokensController', () => {
       verify: jest.fn().mockResolvedValue(true),
     };
 
+    mockThemeRender = { render: jest.fn() };
     controller = new TokensController(
       mockTokensService as any,
       new ClientAuthenticator(
@@ -82,6 +84,7 @@ describe('TokensController', () => {
         { retryAfter: async () => null, recordFailure: async () => {} } as any,
       ),
       new ClientCertificateSource(loadMtlsConfig({})),
+      mockThemeRender as any,
     );
   });
 
@@ -326,6 +329,7 @@ describe('TokensController', () => {
         'id-token-hint',
         undefined,
         undefined,
+        undefined,
         req,
         res,
       );
@@ -342,22 +346,28 @@ describe('TokensController', () => {
       expect(res.status).toHaveBeenCalledWith(204);
     });
 
-    it('still clears the cookie when redirecting to a post_logout_redirect_uri', async () => {
+    it('passes client_id through and clears the cookie when redirecting', async () => {
       const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
       const res = mockRes();
 
       await controller.logoutGet(
         realm,
-        'id-token-hint',
+        undefined,
         'https://app.example.com/after-logout',
         'xyz',
+        'my-app',
         req,
         res,
       );
 
       expect(
         mockTokensService.validatePostLogoutRedirectUri,
-      ).toHaveBeenCalled();
+      ).toHaveBeenCalledWith(
+        realm,
+        'https://app.example.com/after-logout',
+        undefined,
+        'my-app',
+      );
       expect(res.clearCookie).toHaveBeenCalledWith(
         'IDENPLANE_SESSION',
         expect.objectContaining({ path: `/realms/${realm.name}` }),
@@ -381,6 +391,7 @@ describe('TokensController', () => {
         'id-token-hint',
         'https://evil.example.com/steal',
         undefined,
+        undefined,
         req,
         res,
       );
@@ -395,6 +406,52 @@ describe('TokensController', () => {
       expect(redirectArg).toContain(`/realms/${realm.name}/login?error=`);
     });
 
+    it('renders the signed-out page for an HTML request without a redirect URI', async () => {
+      const req = mockReq({
+        headers: { accept: 'text/html,application/xhtml+xml,*/*;q=0.8' },
+      });
+      const res = mockRes();
+
+      await controller.logoutGet(
+        realm,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        req,
+        res,
+      );
+
+      expect(mockThemeRender.render).toHaveBeenCalledWith(
+        res,
+        realm,
+        'login',
+        'signed-out',
+        { pageTitle: 'You have been signed out' },
+        req,
+      );
+      expect(res.status).not.toHaveBeenCalled();
+    });
+
+    it('returns 204 for a non-HTML request without a redirect URI', async () => {
+      const req = mockReq({ headers: { accept: 'application/json, */*' } });
+      const res = mockRes();
+
+      await controller.logoutGet(
+        realm,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        req,
+        res,
+      );
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(res.send).toHaveBeenCalled();
+      expect(mockThemeRender.render).not.toHaveBeenCalled();
+    });
+
     it('skips SSO invalidation when no session cookie is present', async () => {
       const req = mockReq();
       const res = mockRes();
@@ -402,6 +459,7 @@ describe('TokensController', () => {
       await controller.logoutGet(
         realm,
         'id-token-hint',
+        undefined,
         undefined,
         undefined,
         req,

@@ -18,20 +18,20 @@ The authorization endpoint initiates the OAuth 2.0 authorization code flow. It r
 
 ### Query Parameters
 
-| Parameter | Required | Description |
-|-----------|----------|-------------|
-| `client_id` | Yes | The client identifier |
-| `redirect_uri` | Yes | The URI to redirect after authorization |
-| `response_type` | Yes | Must be "code" for authorization code flow |
-| `scope` | No | Space-separated list of scopes (default: "openid") |
-| `state` | Recommended | CSRF protection token |
-| `nonce` | Conditional | Required for implicit/hybrid flows, recommended for code |
-| `code_challenge` | Conditional | PKCE challenge; required for public clients |
-| `code_challenge_method` | Conditional | Must be "S256" when code_challenge provided |
-| `prompt` | No | "none", "login", "consent" or "select_account" |
-| `acr_values` | No | Requested ACR: `urn:idenplane:acr:password`, `urn:idenplane:acr:mfa` or `urn:idenplane:acr:webauthn` |
-| `login_hint` | No | Username hint for pre-filling login form |
-| `request_uri` | No | A `request_uri` from the [pushed authorization request endpoint](#pushed-authorization-request-endpoint), sent with `client_id` instead of the parameters above. Only those are accepted; a `request_uri` pointing anywhere else is refused, never fetched |
+| Parameter               | Required    | Description                                                                                                                                                                                                                                                |
+| ----------------------- | ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `client_id`             | Yes         | The client identifier                                                                                                                                                                                                                                      |
+| `redirect_uri`          | Yes         | The URI to redirect after authorization                                                                                                                                                                                                                    |
+| `response_type`         | Yes         | Must be "code" for authorization code flow                                                                                                                                                                                                                 |
+| `scope`                 | No          | Space-separated list of scopes (default: "openid")                                                                                                                                                                                                         |
+| `state`                 | Recommended | CSRF protection token                                                                                                                                                                                                                                      |
+| `nonce`                 | Conditional | Required for implicit/hybrid flows, recommended for code                                                                                                                                                                                                   |
+| `code_challenge`        | Conditional | PKCE challenge; required for public clients                                                                                                                                                                                                                |
+| `code_challenge_method` | Conditional | Must be "S256" when code_challenge provided                                                                                                                                                                                                                |
+| `prompt`                | No          | "none", "login", "consent" or "select_account"                                                                                                                                                                                                             |
+| `acr_values`            | No          | Requested ACR: `urn:idenplane:acr:password`, `urn:idenplane:acr:mfa` or `urn:idenplane:acr:webauthn`                                                                                                                                                       |
+| `login_hint`            | No          | Username hint for pre-filling login form                                                                                                                                                                                                                   |
+| `request_uri`           | No          | A `request_uri` from the [pushed authorization request endpoint](#pushed-authorization-request-endpoint), sent with `client_id` instead of the parameters above. Only those are accepted; a `request_uri` pointing anywhere else is refused, never fetched |
 
 A request object (`request`, RFC 9101) is refused with `request_not_supported`.
 
@@ -51,11 +51,11 @@ https://localhost:3000/realms/master/protocol/openid-connect/auth \
 
 ### Prompt Parameter
 
-| Value | Description |
-|-------|-------------|
-| `none` | Do not display authentication UI; error if not authenticated |
-| `login` | Force re-authentication even with existing session |
-| `consent` | Force consent prompt even if previously granted |
+| Value            | Description                                                                                                                                                                          |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `none`           | Do not display authentication UI; error if not authenticated                                                                                                                         |
+| `login`          | Force re-authentication even with existing session                                                                                                                                   |
+| `consent`        | Force consent prompt even if previously granted                                                                                                                                      |
 | `select_account` | Show the sign-in page instead of reusing the session, so the user can sign in with another account. As in Keycloak, which keeps one account per browser, this is the same as `login` |
 
 `none` cannot be combined with another value (`invalid_request`). The values combine otherwise: `select_account consent`, for example, shows the sign-in page and then the consent screen.
@@ -123,17 +123,17 @@ curl -X GET "http://localhost:3000/realms/master/protocol/openid-connect/userinf
 
 ### Standard Claims
 
-| Claim | Description |
-|-------|-------------|
-| `sub` | Subject identifier (user UUID) |
-| `preferred_username` | User's username |
-| `email` | User's email address |
-| `email_verified` | Whether email has been verified |
-| `given_name` | User's first name |
-| `family_name` | User's last name |
-| `name` | User's full display name |
-| `picture` | URL to user's profile picture |
-| `updated_at` | Last update timestamp |
+| Claim                | Description                     |
+| -------------------- | ------------------------------- |
+| `sub`                | Subject identifier (user UUID)  |
+| `preferred_username` | User's username                 |
+| `email`              | User's email address            |
+| `email_verified`     | Whether email has been verified |
+| `given_name`         | User's first name               |
+| `family_name`        | User's last name                |
+| `name`               | User's full display name        |
+| `picture`            | URL to user's profile picture   |
+| `updated_at`         | Last update timestamp           |
 
 ## Logout Endpoints
 
@@ -147,11 +147,12 @@ Initiates single logout (SLO) to terminate the user's session.
 
 ### Query Parameters
 
-| Parameter | Required | Description |
-|-----------|----------|-------------|
-| `id_token_hint` | No | ID token for session identification |
-| `post_logout_redirect_uri` | No | URI to redirect after logout |
-| `state` | No | CSRF protection token |
+| Parameter                  | Required | Description                                                                                                                      |
+| -------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `id_token_hint`            | No       | ID token for session identification                                                                                              |
+| `client_id`                | No       | Client used to validate the redirect when the ID token hint is absent or unverifiable. Must match the client in a verified hint. |
+| `post_logout_redirect_uri` | No       | URI registered for the resolved client in this realm. Requires a verifiable `id_token_hint` or a `client_id`.                    |
+| `state`                    | No       | CSRF protection token                                                                                                            |
 
 ### Request Example
 
@@ -186,7 +187,15 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "end_session_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/logout",
   "response_types_supported": ["code"],
   "device_authorization_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/auth/device",
-  "grant_types_supported": ["authorization_code", "client_credentials", "password", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code", "urn:ietf:params:oauth:grant-type:token-exchange", "urn:idenplane:params:oauth:grant-type:api-key"],
+  "grant_types_supported": [
+    "authorization_code",
+    "client_credentials",
+    "password",
+    "refresh_token",
+    "urn:ietf:params:oauth:grant-type:device_code",
+    "urn:ietf:params:oauth:grant-type:token-exchange",
+    "urn:idenplane:params:oauth:grant-type:api-key"
+  ],
   "subject_types_supported": ["public"],
   "id_token_signing_alg_values_supported": ["RS256"],
   "scopes_supported": ["openid", "profile", "email", "roles", "offline_access"],
@@ -194,18 +203,81 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "require_pushed_authorization_requests": false,
   "request_parameter_supported": false,
   "request_uri_parameter_supported": true,
-  "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "private_key_jwt", "none"],
-  "token_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
-  "introspection_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "private_key_jwt", "none"],
-  "introspection_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
-  "revocation_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic", "private_key_jwt", "none"],
-  "revocation_endpoint_auth_signing_alg_values_supported": ["RS256", "PS256", "ES256"],
-  "claims_supported": ["sub", "iss", "aud", "exp", "iat", "auth_time", "nonce", "at_hash", "acr", "amr", "azp", "name", "email", "email_verified", "preferred_username", "given_name", "family_name", "updated_at", "realm_access", "resource_access"],
+  "token_endpoint_auth_methods_supported": [
+    "client_secret_post",
+    "client_secret_basic",
+    "private_key_jwt",
+    "none"
+  ],
+  "token_endpoint_auth_signing_alg_values_supported": [
+    "RS256",
+    "PS256",
+    "ES256"
+  ],
+  "introspection_endpoint_auth_methods_supported": [
+    "client_secret_post",
+    "client_secret_basic",
+    "private_key_jwt",
+    "none"
+  ],
+  "introspection_endpoint_auth_signing_alg_values_supported": [
+    "RS256",
+    "PS256",
+    "ES256"
+  ],
+  "revocation_endpoint_auth_methods_supported": [
+    "client_secret_post",
+    "client_secret_basic",
+    "private_key_jwt",
+    "none"
+  ],
+  "revocation_endpoint_auth_signing_alg_values_supported": [
+    "RS256",
+    "PS256",
+    "ES256"
+  ],
+  "claims_supported": [
+    "sub",
+    "iss",
+    "aud",
+    "exp",
+    "iat",
+    "auth_time",
+    "nonce",
+    "at_hash",
+    "acr",
+    "amr",
+    "azp",
+    "name",
+    "email",
+    "email_verified",
+    "preferred_username",
+    "given_name",
+    "family_name",
+    "updated_at",
+    "realm_access",
+    "resource_access"
+  ],
   "code_challenge_methods_supported": ["S256"],
-  "ui_locales_supported": ["en", "es", "fr", "de", "pt", "zh", "ja", "ko", "ar", "ru"],
+  "ui_locales_supported": [
+    "en",
+    "es",
+    "fr",
+    "de",
+    "pt",
+    "zh",
+    "ja",
+    "ko",
+    "ar",
+    "ru"
+  ],
   "backchannel_logout_supported": true,
   "backchannel_logout_session_supported": true,
-  "acr_values_supported": ["urn:idenplane:acr:password", "urn:idenplane:acr:mfa", "urn:idenplane:acr:webauthn"],
+  "acr_values_supported": [
+    "urn:idenplane:acr:password",
+    "urn:idenplane:acr:mfa",
+    "urn:idenplane:acr:webauthn"
+  ],
   "step_up_challenge_endpoint": "http://localhost:3000/realms/master/step-up/challenge",
   "step_up_verify_endpoint": "http://localhost:3000/realms/master/step-up/verify",
   "webauthn_registration_endpoint": "http://localhost:3000/realms/master/webauthn/register/options",
@@ -266,17 +338,17 @@ In the other direction, Idenplane `POST`s a logout token to a client's registere
 
 ## Endpoints Summary
 
-| Endpoint | Method | Description |
-|----------|--------|-------------|
-| `/auth` | GET | Authorization endpoint |
-| `/token` | POST | Token endpoint |
-| `/userinfo` | GET | UserInfo endpoint |
-| `/logout` | GET/POST | Logout endpoint |
-| `/logout/backchannel` | POST | Back-channel logout |
-| `/revoke` | POST | Token revocation |
-| `/token/introspect` | POST | Token introspection |
-| `/auth/device` | POST | Device authorization |
-| `/ext/par/request` | POST | Pushed authorization requests (RFC 9126) |
-| `/certs` | GET | JSON Web Key Set |
+| Endpoint              | Method   | Description                              |
+| --------------------- | -------- | ---------------------------------------- |
+| `/auth`               | GET      | Authorization endpoint                   |
+| `/token`              | POST     | Token endpoint                           |
+| `/userinfo`           | GET      | UserInfo endpoint                        |
+| `/logout`             | GET/POST | Logout endpoint                          |
+| `/logout/backchannel` | POST     | Back-channel logout                      |
+| `/revoke`             | POST     | Token revocation                         |
+| `/token/introspect`   | POST     | Token introspection                      |
+| `/auth/device`        | POST     | Device authorization                     |
+| `/ext/par/request`    | POST     | Pushed authorization requests (RFC 9126) |
+| `/certs`              | GET      | JSON Web Key Set                         |
 
 Paths are relative to `/realms/:realmName/protocol/openid-connect`. The discovery document is at `/realms/:realmName/.well-known/openid-configuration`.
