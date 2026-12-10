@@ -115,7 +115,7 @@ export class RequestObjectService {
 
     // RFC 9101 §6.3: the signed claims are the sole source of parameters.
     // Preserve the JSON forms used by OAuth/OIDC for these parameters.
-    const params: Record<string, string> = Object.create(null);
+    const params = Object.create(null) as Record<string, string>;
     for (const [name, value] of Object.entries(claims)) {
       if (JWT_CLAIMS.has(name)) continue;
       if (typeof value === 'string') {

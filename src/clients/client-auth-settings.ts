@@ -29,7 +29,6 @@ export type TokenEndpointAuthMethodValue =
 export interface ClientAuthSettings extends TlsClientAuthRules {
   clientType: 'CONFIDENTIAL' | 'PUBLIC';
   tokenEndpointAuthMethod: TokenEndpointAuthMethodValue | null;
-  requireSignedRequestObject?: boolean;
   /** The inline JWK Set (absent counts as null). */
   jwks?: unknown;
   /** Where the client publishes its keys (absent counts as null). */
@@ -45,8 +44,8 @@ export interface ClientAuthSettings extends TlsClientAuthRules {
  *   the rules mean nothing for any other method, so they must be empty.
  * - `self_signed_tls_client_auth` may be saved before any certificate is
  *   registered; it cannot authenticate until one is.
- * - `private_key_jwt` and required signed request objects need exactly one
- *   of `jwks` and `jwksUri`. Other clients can register keys for optional JAR.
+ * - `private_key_jwt` needs exactly one of `jwks` and `jwksUri`. Any other
+ *   client can register one key source for signed request objects.
  */
 export function clientAuthSettingsProblem(
   settings: ClientAuthSettings,
@@ -76,14 +75,8 @@ export function clientAuthSettingsProblem(
     ...(jwks !== null ? ['jwks'] : []),
     ...(jwksUri !== null && jwksUri !== '' ? ['jwksUri'] : []),
   ];
-  const keyRequirement =
-    method === 'private_key_jwt'
-      ? 'private_key_jwt'
-      : settings.requireSignedRequestObject
-        ? 'requireSignedRequestObject'
-        : undefined;
-  if (keyRequirement && keySources.length !== 1) {
-    return `${keyRequirement} needs exactly one of jwks and jwksUri; ${keySources.length} set`;
+  if (method === 'private_key_jwt' && keySources.length !== 1) {
+    return `private_key_jwt needs exactly one of jwks and jwksUri; ${keySources.length} set`;
   }
   if (keySources.length > 1) return 'Set only one of jwks and jwksUri';
   if (keySources.length === 0) return undefined;

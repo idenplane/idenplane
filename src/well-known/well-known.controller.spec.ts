@@ -66,7 +66,11 @@ describe('WellKnownController', () => {
       expect(result.request_parameter_supported).toBe(true);
       expect(result.require_signed_request_object).toBe(false);
       expect(result.request_object_signing_alg_values_supported).toEqual([
-        'RS256', 'PS256', 'ES256', 'PS384', 'PS512',
+        'RS256',
+        'PS256',
+        'ES256',
+        'PS384',
+        'PS512',
       ]);
     });
 

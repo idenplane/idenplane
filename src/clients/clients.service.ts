@@ -214,7 +214,6 @@ export class ClientsService {
       tlsClientAuthSanIp: null,
       tlsClientAuthSanEmail: null,
       ...auth,
-      requireSignedRequestObject: dto.requireSignedRequestObject,
     });
     let rawSecret: string | undefined;
     let secretHash: string | undefined;
@@ -486,11 +485,7 @@ export class ClientsService {
     // The settings after this update, from the row itself rather than the
     // cached copy, which may predate these columns.
     const auth = authFieldsFrom(dto);
-    if (
-      Object.keys(auth).length > 0 ||
-      dto.clientType !== undefined ||
-      dto.requireSignedRequestObject !== undefined
-    ) {
+    if (Object.keys(auth).length > 0 || dto.clientType !== undefined) {
       const stored = await this.prisma.client.findUnique({
         where: { id: existing.id },
         select: {
@@ -503,7 +498,6 @@ export class ClientsService {
           tlsClientAuthSanEmail: true,
           jwks: true,
           jwksUri: true,
-          requireSignedRequestObject: true,
         },
       });
       if (!stored)
@@ -512,8 +506,6 @@ export class ClientsService {
         ...stored,
         ...(dto.clientType ? { clientType: dto.clientType } : {}),
         ...auth,
-        requireSignedRequestObject:
-          dto.requireSignedRequestObject ?? stored.requireSignedRequestObject,
       });
     }
 

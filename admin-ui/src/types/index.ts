@@ -209,7 +209,14 @@ export type TokenEndpointAuthMethod =
 export type PolicyEnforcementMode = 'DISABLED' | 'PERMISSIVE' | 'ENFORCING';
 
 /** The algorithms a realm can sign tokens with: RSA, EC P-256 and Ed25519 (RFC 8037). */
-export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA', 'PS256', 'PS384', 'PS512'] as const;
+export const SIGNING_ALGORITHMS = [
+  'RS256',
+  'ES256',
+  'EdDSA',
+  'PS256',
+  'PS384',
+  'PS512',
+] as const;
 export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
 
 export interface Client {

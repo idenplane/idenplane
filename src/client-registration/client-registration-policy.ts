@@ -302,7 +302,8 @@ function redirectList(
  *   `authorization_code`; that grant needs at least one redirect URI.
  * - Redirect URIs (and `post_logout_redirect_uris`): see redirectUriProblem.
  * - `jwks` and `jwks_uri` are exclusive. One is required with
- *   `private_key_jwt` or `require_signed_request_object: true`.
+ *   `private_key_jwt`. Other clients can register a key source for
+ *   signed request objects.
  * - `dpop_bound_access_tokens` (RFC 9449 §5.2) is a boolean.
  * - `scope`: the built-in OpenID Connect scopes, and the realm client scopes
  *   the policy lists; `realmScopes` are the names that exist in the realm.
@@ -380,15 +381,12 @@ export function validateRegistration(
   if (typeof requireJar !== 'boolean') {
     throw metadataError('require_signed_request_object must be a boolean');
   }
-  if (jwksValue === null && jwksUriValue === null) {
-    if (method === 'private_key_jwt') {
-      throw metadataError('private_key_jwt needs jwks or jwks_uri');
-    }
-    if (requireJar) {
-      throw metadataError(
-        'require_signed_request_object needs jwks or jwks_uri',
-      );
-    }
+  if (
+    method === 'private_key_jwt' &&
+    jwksValue === null &&
+    jwksUriValue === null
+  ) {
+    throw metadataError('private_key_jwt needs jwks or jwks_uri');
   }
   const keyProblem =
     jwksValue !== null

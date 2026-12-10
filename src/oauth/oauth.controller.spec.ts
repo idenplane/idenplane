@@ -110,7 +110,9 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
       consume: jest.fn().mockResolvedValue(pushed),
       hasGrant: jest.fn().mockResolvedValue(false),
     };
-    requestObjects = { fromAuthorizationEndpoint: jest.fn().mockResolvedValue(pushed) };
+    requestObjects = {
+      fromAuthorizationEndpoint: jest.fn().mockResolvedValue(pushed),
+    };
     res = { status: jest.fn().mockReturnThis(), redirect: jest.fn() };
     controller = new OAuthController(
       oauthService as any,
@@ -130,19 +132,35 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
   it('uses only the verified request object parameters', async () => {
     await controller.authorize(
       realm,
-      { client_id: 'app', request: 'signed-jwt', state: 'outside', scope: 'other' },
+      {
+        client_id: 'app',
+        request: 'signed-jwt',
+        state: 'outside',
+        scope: 'other',
+      },
       {} as any,
       res as any,
     );
-    expect(requestObjects.fromAuthorizationEndpoint).toHaveBeenCalledWith(realm, 'app', 'signed-jwt');
-    expect(oauthService.validateAuthRequest).toHaveBeenCalledWith(realm, pushed);
+    expect(requestObjects.fromAuthorizationEndpoint).toHaveBeenCalledWith(
+      realm,
+      'app',
+      'signed-jwt',
+    );
+    expect(oauthService.validateAuthRequest).toHaveBeenCalledWith(
+      realm,
+      pushed,
+    );
     expect(redirectedTo().searchParams.get('state')).toBe('pushed-state');
   });
 
   it('refuses request and request_uri together before consuming the URI', async () => {
     await controller.authorize(
       realm,
-      { client_id: 'app', request: 'signed-jwt', request_uri: 'urn:ietf:params:oauth:request_uri:x' },
+      {
+        client_id: 'app',
+        request: 'signed-jwt',
+        request_uri: 'urn:ietf:params:oauth:request_uri:x',
+      },
       {} as any,
       res as any,
     );
@@ -249,7 +267,10 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
 
     await controller.authorize(realm, pushed, {} as any, res as any);
 
-    expect(par.hasGrant).toHaveBeenCalledWith(realm, pushed, { pushed: true, signed: false });
+    expect(par.hasGrant).toHaveBeenCalledWith(realm, pushed, {
+      pushed: true,
+      signed: false,
+    });
     expect(oauthService.checkTargets).toHaveBeenCalled();
   });
 

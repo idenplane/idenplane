@@ -222,7 +222,10 @@ export class PushedAuthorizationService {
     params: BoundParams,
     pushed: boolean,
   ): Promise<Record<string, string> | null> {
-    const action = await this.findGrant(realm, params, { pushed, signed: true });
+    const action = await this.findGrant(realm, params, {
+      pushed,
+      signed: true,
+    });
     const grant = action?.data as unknown as StoredGrant | undefined;
     return grant?.signedParams ?? null;
   }
@@ -271,7 +274,9 @@ export class PushedAuthorizationService {
   async cleanupExpired(): Promise<void> {
     const { count } = await this.prisma.pendingAction.deleteMany({
       where: {
-        type: { in: [PAR_REQUEST, PAR_GRANT, SIGNED_PAR_GRANT, SIGNED_REQUEST_GRANT] },
+        type: {
+          in: [PAR_REQUEST, PAR_GRANT, SIGNED_PAR_GRANT, SIGNED_REQUEST_GRANT],
+        },
         expiresAt: { lt: new Date() },
       },
     });

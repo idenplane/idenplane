@@ -226,11 +226,13 @@ describe('JwkService', () => {
           kid: keyPair.kid,
           typ: 'JWT',
         });
-        await expect(service.verifyJwt(token, keyPair.publicKeyPem, alg))
-          .resolves.toMatchObject({ sub: 'user-1' });
+        await expect(
+          service.verifyJwt(token, keyPair.publicKeyPem, alg),
+        ).resolves.toMatchObject({ sub: 'user-1' });
         if (alg.startsWith('PS')) {
-          await expect(service.verifyJwt(token, keyPair.publicKeyPem, 'RS256'))
-            .rejects.toThrow();
+          await expect(
+            service.verifyJwt(token, keyPair.publicKeyPem, 'RS256'),
+          ).rejects.toThrow();
         }
 
         const jwk = await service.publicKeyToJwk(
@@ -299,8 +301,12 @@ describe('JwkService', () => {
       ['PS384', 'sha384'],
       ['PS512', 'sha512'],
     ])('uses the %s digest for OIDC hashes', (alg, hash) => {
-      expect(service.computeAtHash('token-abc', alg)).toBe(leftHalf(hash, 'token-abc'));
-      expect(service.computeChash('code-1', alg)).toBe(leftHalf(hash, 'code-1'));
+      expect(service.computeAtHash('token-abc', alg)).toBe(
+        leftHalf(hash, 'token-abc'),
+      );
+      expect(service.computeChash('code-1', alg)).toBe(
+        leftHalf(hash, 'code-1'),
+      );
     });
 
     it('uses SHA-512 for EdDSA (Ed25519)', () => {

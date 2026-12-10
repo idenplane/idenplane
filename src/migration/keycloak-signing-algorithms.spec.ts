@@ -53,11 +53,17 @@ describe('Keycloak signing algorithms', () => {
   it('maps PS256 for the realm and clients', () => {
     expect(
       keycloakSigningAlgorithms(realm({ defaultSignatureAlgorithm: 'PS256' })),
-    ).toEqual({ defaultSigningAlg: 'PS256', algorithms: ['RS256', 'PS256'], warnings: [] });
-    expect(keycloakClientSigningAlgorithms({
-      clientId: 'app',
-      attributes: { 'access.token.signed.response.alg': 'PS256' },
-    })).toEqual({ accessTokenSignedResponseAlg: 'PS256', warnings: [] });
+    ).toEqual({
+      defaultSigningAlg: 'PS256',
+      algorithms: ['RS256', 'PS256'],
+      warnings: [],
+    });
+    expect(
+      keycloakClientSigningAlgorithms({
+        clientId: 'app',
+        attributes: { 'access.token.signed.response.alg': 'PS256' },
+      }),
+    ).toEqual({ accessTokenSignedResponseAlg: 'PS256', warnings: [] });
   });
 
   it("maps a client's attributes, warning about the ones it cannot keep", () => {

@@ -572,7 +572,6 @@ export function validateV2Import(payload: Item): ValidatedImport {
         tlsClientAuthSanIp: (c['tlsClientAuthSanIp'] ?? null) as string | null,
         tlsClientAuthSanEmail: (c['tlsClientAuthSanEmail'] ?? null) as
           string | null,
-        requireSignedRequestObject: c['requireSignedRequestObject'] === true,
         jwks: c['jwks'] ?? null,
         jwksUri: (c['jwksUri'] ?? null) as string | null,
       });

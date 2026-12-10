@@ -409,10 +409,9 @@ describe('validateV2Import', () => {
     expect(validateV2Import(p).problems).toEqual([]);
     p['clients'][0].requireSignedRequestObject = true;
     expect(validateV2Import(p).problems).toEqual([]);
-    delete p['clients'][0].jwksUri;
-    expect(validateV2Import(p).problems[0]?.message).toContain(
-      'requireSignedRequestObject needs exactly one of jwks and jwksUri',
-    );
+    p['clients'][0].jwksUri = null;
+    p['clients'][0].jwks = null;
+    expect(validateV2Import(p).problems).toEqual([]);
   });
 
   it('refuses SMS MFA without a provider', () => {

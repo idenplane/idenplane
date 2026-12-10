@@ -176,6 +176,15 @@ export class OAuthController {
         signed !== null,
       );
     } catch (err) {
+      // A failed request object cannot supply an error callback or state.
+      // Use the outer values only after checking the client's registered URI.
+      if (
+        err instanceof AuthorizationRequestError &&
+        err.oauthError === 'invalid_request_object' &&
+        (await this.tryRedirectRequestObjectError(realm, sent, res, err))
+      ) {
+        return;
+      }
       // The authorize endpoint is reached by the end-user's browser, so a
       // validation failure (bad client_id / redirect_uri / response_type / PKCE)
       // must render a themed error page rather than leak a raw JSON exception.
@@ -224,6 +233,36 @@ export class OAuthController {
       }
     }
     return this.authorize(realm, params, req, res);
+  }
+
+  private async tryRedirectRequestObjectError(
+    realm: Realm,
+    params: Record<string, unknown>,
+    res: Response,
+    error: AuthorizationRequestError,
+  ): Promise<boolean> {
+    const { client_id: clientId, redirect_uri: redirectUri, state } = params;
+    if (typeof redirectUri !== 'string' || !URL.canParse(redirectUri)) {
+      return false;
+    }
+    try {
+      await this.oauthService.validateClientRedirect(
+        realm,
+        clientId,
+        redirectUri,
+      );
+    } catch (err) {
+      if (err instanceof HttpException) return false;
+      throw err;
+    }
+    this.redirectWithError(
+      res,
+      redirectUri,
+      error.oauthError,
+      error.message,
+      typeof state === 'string' ? state : undefined,
+    );
+    return true;
   }
 
   /**

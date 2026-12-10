@@ -36,6 +36,8 @@ The authorization endpoint initiates the OAuth 2.0 authorization code flow. It r
 
 For a by-value request, the outer `client_id` must match the signed `client_id`. Idenplane uses the authorization parameters from the JWT and refuses requests that contain both `request` and `request_uri`. See [signed authorization requests](/guides/fapi-2#signed-authorization-requests).
 
+If the request object is invalid, Idenplane redirects with `error=invalid_request_object` and any outer `state` when the outer `redirect_uri` matches the client's registration. An unverified callback produces a 400 error page.
+
 ### Authorization Code Flow Example
 
 ```bash

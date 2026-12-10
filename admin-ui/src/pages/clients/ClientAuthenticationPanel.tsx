@@ -72,8 +72,7 @@ export default function ClientAuthenticationPanel({
     client.jwks ? JSON.stringify(client.jwks, null, 2) : '',
   );
 
-  const requiresKeys =
-    method === 'private_key_jwt' || client.requireSignedRequestObject;
+  const requiresKeys = method === 'private_key_jwt';
   const usesKeys = requiresKeys || registerKeys;
   const localProblem = !usesKeys
     ? null

@@ -74,7 +74,10 @@ export interface GeneratedKeyPair {
  * Imports the PEM for its stored algorithm. For older callers without
  * metadata, use the default for the key type. A JWT header cannot choose it.
  */
-async function importPem(pem: string, algorithm?: string): Promise<ImportedKey> {
+async function importPem(
+  pem: string,
+  algorithm?: string,
+): Promise<ImportedKey> {
   const keyAlgorithm = algorithmOfPem(pem);
   const alg = algorithm ?? keyAlgorithm;
   if (

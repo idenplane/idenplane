@@ -7,7 +7,10 @@ import { postBackchannelLogout } from '../common/security/safe-http-client.js';
 import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
 import type { Realm, RealmSigningKey } from '@prisma/client';
 
-type LogoutSigningKey = Pick<RealmSigningKey, 'privateKey' | 'kid' | 'algorithm'>;
+type LogoutSigningKey = Pick<
+  RealmSigningKey,
+  'privateKey' | 'kid' | 'algorithm'
+>;
 
 /** The `events` member of a logout token (Back-Channel Logout 1.0 §2.4). */
 export const BACKCHANNEL_LOGOUT_EVENT =

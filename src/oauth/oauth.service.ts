@@ -41,9 +41,8 @@ export type SatisfiedAuthContext = AuthContext;
 
 /**
  * An authorization request the authorization endpoint refuses, with the
- * RFC 6749 §4.1.2.1 error code it stands for. Still a 400 with the same
- * message for every caller; the PAR endpoint answers with the code as JSON
- * (RFC 9126 §2.3).
+ * OAuth error code it stands for. The authorization endpoint can redirect
+ * to a verified callback. PAR returns the code as JSON (RFC 9126 §2.3).
  */
 export class AuthorizationRequestError extends BadRequestException {
   constructor(
@@ -80,33 +79,11 @@ export class OAuthService {
       );
     }
 
-    if (!params.client_id || !params.redirect_uri) {
-      throw new AuthorizationRequestError(
-        'invalid_request',
-        'client_id and redirect_uri are required',
-      );
-    }
-
-    const client = await this.prisma.client.findUnique({
-      where: {
-        realmId_clientId: { realmId: realm.id, clientId: params.client_id },
-      },
-    });
-
-    if (!client || !client.enabled) {
-      throw new NotFoundException('Client not found');
-    }
-
-    if (
-      !matchesRedirectUri(params.redirect_uri, client.redirectUris, {
-        allowWildcard: client.allowInsecureWildcardRedirectUris,
-      })
-    ) {
-      throw new AuthorizationRequestError(
-        'invalid_request',
-        'Invalid redirect_uri',
-      );
-    }
+    const client = await this.validateClientRedirect(
+      realm,
+      params.client_id,
+      params.redirect_uri,
+    );
 
     if (!client.grantTypes.includes('authorization_code')) {
       throw new AuthorizationRequestError(
@@ -148,6 +125,44 @@ export class OAuthService {
       );
     }
 
+    return client;
+  }
+
+  /** Checks the client and callback independently of the request parameters. */
+  async validateClientRedirect(
+    realm: Realm,
+    clientId: unknown,
+    redirectUri: unknown,
+  ): Promise<Client> {
+    if (
+      typeof clientId !== 'string' ||
+      !clientId ||
+      typeof redirectUri !== 'string' ||
+      !redirectUri
+    ) {
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'client_id and redirect_uri are required',
+      );
+    }
+
+    const client = await this.prisma.client.findUnique({
+      where: { realmId_clientId: { realmId: realm.id, clientId } },
+    });
+    if (!client?.enabled) {
+      throw new NotFoundException('Client not found');
+    }
+
+    if (
+      !matchesRedirectUri(redirectUri, client.redirectUris, {
+        allowWildcard: client.allowInsecureWildcardRedirectUris,
+      })
+    ) {
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'Invalid redirect_uri',
+      );
+    }
     return client;
   }
 

@@ -134,7 +134,14 @@ describe('dynamic client registration policy', () => {
     });
 
     it('accepts the supported ID token signing algorithms', () => {
-      for (const alg of ['RS256', 'ES256', 'EdDSA', 'PS256', 'PS384', 'PS512']) {
+      for (const alg of [
+        'RS256',
+        'ES256',
+        'EdDSA',
+        'PS256',
+        'PS384',
+        'PS512',
+      ]) {
         expect(
           validateRegistration(
             {
@@ -364,18 +371,31 @@ describe('dynamic client registration policy', () => {
 
     it('allows a secret-authenticated client to require signed requests', () => {
       const base = { redirect_uris: ['https://app.example.com/cb'] };
-      expect(validateRegistration(base, policy, realmScopes).requireSignedRequestObject).toBe(false);
+      expect(
+        validateRegistration(base, policy, realmScopes)
+          .requireSignedRequestObject,
+      ).toBe(false);
       expect(
         validateRegistration(
-          { ...base, jwks: { keys: [jwk] }, require_signed_request_object: true },
+          {
+            ...base,
+            jwks: { keys: [jwk] },
+            require_signed_request_object: true,
+          },
           policy,
           realmScopes,
         ).requireSignedRequestObject,
       ).toBe(true);
-      expect(refusal({ ...base, require_signed_request_object: true }).description)
-        .toContain('needs jwks or jwks_uri');
-      expect(refusal({ ...base, require_signed_request_object: 'yes' }).description)
-        .toContain('must be a boolean');
+      expect(
+        validateRegistration(
+          { ...base, require_signed_request_object: true },
+          policy,
+          realmScopes,
+        ).requireSignedRequestObject,
+      ).toBe(true);
+      expect(
+        refusal({ ...base, require_signed_request_object: 'yes' }).description,
+      ).toContain('must be a boolean');
     });
 
     it('gives only the built-in scopes and the realm scopes the policy lists', () => {

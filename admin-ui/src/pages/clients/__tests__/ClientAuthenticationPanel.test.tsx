@@ -44,14 +44,25 @@ describe('ClientAuthenticationPanel', () => {
     const user = userEvent.setup();
     renderPanel({ clientType: 'PUBLIC', tokenEndpointAuthMethod: 'none' });
 
-    await user.click(screen.getByRole('checkbox', { name: /register keys for signed authorization requests/i }));
-    await user.type(screen.getByLabelText(/^jwks url$/i), 'https://app.example.com/jwks.json');
-    await user.click(screen.getByRole('button', { name: /save authentication/i }));
+    await user.click(
+      screen.getByRole('checkbox', {
+        name: /register keys for signed authorization requests/i,
+      }),
+    );
+    await user.type(
+      screen.getByLabelText(/^jwks url$/i),
+      'https://app.example.com/jwks.json',
+    );
+    await user.click(
+      screen.getByRole('button', { name: /save authentication/i }),
+    );
 
-    await waitFor(() => expect(captured.body).toEqual({
-      jwksUri: 'https://app.example.com/jwks.json',
-      jwks: null,
-    }));
+    await waitFor(() =>
+      expect(captured.body).toEqual({
+        jwksUri: 'https://app.example.com/jwks.json',
+        jwks: null,
+      }),
+    );
   });
 
   it('switches to private_key_jwt with a JWKS URL', async () => {

@@ -164,7 +164,8 @@ export default function ClientDetailPage() {
         requireConsent: form.requireConsent,
         requirePushedAuthorizationRequests:
           form.requirePushedAuthorizationRequests,
-        ...((client?.requireSignedRequestObject ?? false) !== form.requireSignedRequestObject
+        ...((client?.requireSignedRequestObject ?? false) !==
+        form.requireSignedRequestObject
           ? { requireSignedRequestObject: form.requireSignedRequestObject }
           : {}),
         requireDpopBoundTokens: form.requireDpopBoundTokens,
@@ -541,7 +542,10 @@ export default function ClientDetailPage() {
               id="requireSignedRequestObject"
               checked={form.requireSignedRequestObject}
               onChange={(e) =>
-                setForm({ ...form, requireSignedRequestObject: e.target.checked })
+                setForm({
+                  ...form,
+                  requireSignedRequestObject: e.target.checked,
+                })
               }
               className="h-4 w-4 rounded border-line-strong text-accent focus:ring-accent"
             />

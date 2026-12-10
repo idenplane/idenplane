@@ -132,10 +132,8 @@ describe('clientAuthSettingsProblem', () => {
         problem({
           tokenEndpointAuthMethod: 'client_secret_basic',
           jwksUri: 'https://app.example.com/jwks',
-          requireSignedRequestObject: true,
         }),
       ).toBeUndefined();
-      expect(problem({ requireSignedRequestObject: true })).toMatch(/needs exactly one/);
     });
 
     it('needs a CONFIDENTIAL client', () => {

@@ -156,7 +156,9 @@ describe('TokenSettingsForm', () => {
   });
 
   it('bounds the PAR lifespan input and displays a legacy maximum as 599', () => {
-    render(<TokenSettingsForm realm={makeRealm({ parRequestUriLifespan: 600 })} />);
+    render(
+      <TokenSettingsForm realm={makeRealm({ parRequestUriLifespan: 600 })} />,
+    );
     const lifespan = screen.getByLabelText('Request URI Lifespan');
     expect(lifespan).toHaveAttribute('max', '599');
     expect(lifespan).toHaveValue(599);
