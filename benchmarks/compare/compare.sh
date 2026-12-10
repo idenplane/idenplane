@@ -58,7 +58,7 @@ if ! command -v node >/dev/null 2>&1; then
 #!/bin/sh
 pass=""
 for v in \$NODE_PASS_ENV; do pass="\$pass -e \$v"; done
-exec docker run --rm -i \$pass -v "$ROOT:$ROOT" -w "\$PWD" node:24-alpine node "\$@"
+exec docker run --rm -i \$pass -v "$ROOT:$ROOT" -w "\$PWD" node:24-alpine3.24 node "\$@"
 EOF
   chmod +x "$shim/node"
   PATH="$shim:$PATH"

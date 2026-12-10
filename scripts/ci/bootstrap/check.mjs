@@ -1,6 +1,6 @@
 // Checks a bootstrapped instance from the outside, as a client would:
 // the setup wizard is closed for good and the declared client gets tokens.
-// Runs in a bare node:24-alpine container next to the app (see run.sh).
+// Runs in a bare node:24-alpine3.24 container next to the app (see run.sh).
 import { env, log, assert } from '../lib/idenplane.mjs';
 
 const base = env('IDENPLANE_URL').replace(/\/$/, '');

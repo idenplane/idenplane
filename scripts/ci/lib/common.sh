@@ -7,7 +7,7 @@
 
 CI_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 REPO_ROOT="$(cd "$CI_DIR/../.." && pwd)"
-NODE_IMAGE="${NODE_IMAGE:-node:24-alpine}"
+NODE_IMAGE="${NODE_IMAGE:-node:24-alpine3.24}"
 PG_IMAGE="${PG_IMAGE:-postgres:16-alpine}"
 
 ci_log() { printf '\n==> %s\n' "$*"; }
