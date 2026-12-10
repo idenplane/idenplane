@@ -346,6 +346,20 @@ describe('OrganizationsService', () => {
         orderBy: { joinedAt: 'asc' },
       });
     });
+
+    it('pages members after resolving the organization in the realm', async () => {
+      prisma.organization.findUnique.mockResolvedValue(mockOrg);
+      prisma.organizationMember.findMany.mockResolvedValue([]);
+
+      await service.listMembers(mockRealm, 'acme-corp', { first: 2, max: 1 });
+
+      expect(prisma.organizationMember.findMany).toHaveBeenCalledWith({
+        where: { organizationId: 'org-1' },
+        orderBy: [{ joinedAt: 'asc' }, { id: 'asc' }],
+        skip: 2,
+        take: 1,
+      });
+    });
   });
 
   // ─── updateMemberRole ────────────────────────────────────

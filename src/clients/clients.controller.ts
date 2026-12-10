@@ -28,6 +28,11 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import {
+  ApiOptionalPagination,
+  OptionalPagination,
+  type PageRequest,
+} from '../common/dto/pagination.dto.js';
 
 @ApiTags('Clients')
 @Controller('admin/realms/:realmName/clients')
@@ -47,11 +52,15 @@ export class ClientsController {
   }
 
   @Get()
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List clients in a realm' })
   @ApiResponse({ status: 200, description: 'List of clients' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  findAll(@CurrentRealm() realm: Realm) {
-    return this.clientsService.findAll(realm);
+  findAll(
+    @CurrentRealm() realm: Realm,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.clientsService.findAll(realm, page);
   }
 
   @Get(':clientId')

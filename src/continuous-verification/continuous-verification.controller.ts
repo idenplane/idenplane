@@ -22,7 +22,9 @@ import { DevicePostureService } from './device-posture.service.js';
 import { NetworkContextService } from './network-context.service.js';
 import { BehavioralBiometricsService } from './behavioral-biometrics.service.js';
 import {
+  ApiOptionalPagination,
   ApiPagination,
+  OptionalPagination,
   Pagination,
   type PageRequest,
   type PaginationOptions,
@@ -319,6 +321,7 @@ export class ContinuousVerificationController {
   // ── Device Posture ────────────────────────────────────────────────────────
 
   @Get('device-posture/:sessionId')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'Get device posture records for a session' })
   @ApiResponse({
     status: 200,
@@ -329,16 +332,25 @@ export class ContinuousVerificationController {
   async getDevicePosture(
     @Param('realmName') realmName: string,
     @Param('sessionId') sessionId: string,
+    @OptionalPagination() page?: PageRequest,
   ) {
     const realm = await this.requireRealm(realmName);
+    const where = { sessionId, realmId: realm.id };
 
     const postureRecords = await this.prisma.devicePostureRecord.findMany({
-      where: { sessionId, realmId: realm.id },
-      orderBy: { reportedAt: 'desc' },
-      take: 50,
+      where,
+      orderBy: page
+        ? [{ reportedAt: 'desc' }, { id: 'asc' }]
+        : { reportedAt: 'desc' },
+      ...(page && { skip: page.first }),
+      take: page?.max ?? 50,
     });
 
-    if (postureRecords.length === 0) {
+    if (
+      postureRecords.length === 0 &&
+      (!page?.first ||
+        !(await this.prisma.devicePostureRecord.count({ where })))
+    ) {
       throw new NotFoundException(
         `No device posture records for session '${sessionId}'`,
       );
@@ -350,6 +362,7 @@ export class ContinuousVerificationController {
   // ── Network Context ────────────────────────────────────────────────────────
 
   @Get('network-context/:sessionId')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'Get network context records for a session' })
   @ApiResponse({
     status: 200,
@@ -360,16 +373,25 @@ export class ContinuousVerificationController {
   async getNetworkContext(
     @Param('realmName') realmName: string,
     @Param('sessionId') sessionId: string,
+    @OptionalPagination() page?: PageRequest,
   ) {
     const realm = await this.requireRealm(realmName);
+    const where = { sessionId, realmId: realm.id };
 
     const networkRecords = await this.prisma.networkContextRecord.findMany({
-      where: { sessionId, realmId: realm.id },
-      orderBy: { capturedAt: 'desc' },
-      take: 50,
+      where,
+      orderBy: page
+        ? [{ capturedAt: 'desc' }, { id: 'asc' }]
+        : { capturedAt: 'desc' },
+      ...(page && { skip: page.first }),
+      take: page?.max ?? 50,
     });
 
-    if (networkRecords.length === 0) {
+    if (
+      networkRecords.length === 0 &&
+      (!page?.first ||
+        !(await this.prisma.networkContextRecord.count({ where })))
+    ) {
       throw new NotFoundException(
         `No network context records for session '${sessionId}'`,
       );

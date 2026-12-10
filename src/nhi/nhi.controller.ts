@@ -43,6 +43,7 @@ import {
   Pagination,
   type PageRequest,
   type PaginationOptions,
+  PaginateList,
 } from '../common/dto/pagination.dto.js';
 
 /** GET /nhi/audit-logs: 100 by default, up to 1000. */
@@ -72,6 +73,7 @@ export class NhiController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List NHI identities in a realm' })
   @ApiResponse({ status: 200, description: 'List of NHI identities' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -135,6 +137,7 @@ export class NhiController {
   }
 
   @Get('credential-policies')
+  @PaginateList()
   @ApiOperation({ summary: 'List credential rotation policies in a realm' })
   @ApiResponse({ status: 200, description: 'List of credential policies' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -183,6 +186,7 @@ export class NhiController {
   }
 
   @Get('credential-policies/:policyId/rotation-status')
+  @PaginateList('statuses')
   @ApiOperation({
     summary: 'Get rotation status for all credentials under a policy',
   })
@@ -200,6 +204,7 @@ export class NhiController {
   }
 
   @Get('rotation-status')
+  @PaginateList('policies')
   @ApiOperation({
     summary: 'Get summary of all credentials requiring rotation in the realm',
   })
@@ -346,6 +351,7 @@ export class NhiController {
   }
 
   @Get(':id/credentials')
+  @PaginateList()
   @ApiOperation({ summary: 'List credentials for an NHI identity' })
   @ApiResponse({ status: 200, description: 'List of credentials' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

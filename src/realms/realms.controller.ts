@@ -56,6 +56,7 @@ import {
   canReadRealm,
   type AdminPrincipal,
 } from '../admin-rbac/admin-access-policy.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 /** Who made an admin request, for the admin event trail. */
 function adminUserIdOf(
@@ -100,6 +101,7 @@ export class RealmsController {
    * may read (a realm-admin sees its own realms).
    */
   @Get()
+  @PaginateList()
   @AdminScope('self')
   @ApiOperation({ summary: 'List the realms the caller may read' })
   @ApiResponse({ status: 200, description: 'List of realms' })
@@ -118,6 +120,7 @@ export class RealmsController {
   }
 
   @Get('themes')
+  @PaginateList()
   @AdminScope('self')
   @ApiOperation({ summary: 'List available themes' })
   @ApiResponse({ status: 200, description: 'List of available themes' })

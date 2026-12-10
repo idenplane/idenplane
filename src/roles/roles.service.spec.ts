@@ -824,6 +824,15 @@ describe('RolesService', () => {
         realmRoles: ['manager', 'viewer'],
         clientRoles: { ci: ['deploy'] },
       });
+      await expect(
+        service.getUserEffectiveRoles(mockRealm, 'user-1', {
+          first: 1,
+          max: 2,
+        }),
+      ).resolves.toEqual({
+        realmRoles: ['viewer'],
+        clientRoles: { ci: ['deploy'] },
+      });
     });
 
     it('404s for a user of another realm', async () => {

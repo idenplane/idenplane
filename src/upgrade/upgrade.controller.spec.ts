@@ -44,6 +44,7 @@ describe('UpgradeController', () => {
       checkRollbackCapability: jest.fn(),
       executeRollback: jest.fn(),
       getUpgradeHistory: jest.fn(),
+      getUpgradeAudit: jest.fn(),
       getLatestUpgradeStatus: jest.fn(),
     } as unknown as jest.Mocked<RollbackService>;
 
@@ -230,16 +231,16 @@ describe('UpgradeController', () => {
   });
 
   describe('getUpgradeAudit', () => {
-    it('pages the audit entries and keeps the response shape', async () => {
-      mockRollbackService.getUpgradeHistory.mockResolvedValue([]);
+    it('passes the requested page and returns the full count from the service', async () => {
+      mockRollbackService.getUpgradeAudit.mockResolvedValue({
+        entries: [],
+        total: 12,
+      });
 
       await expect(
-        controller.getUpgradeAudit({ first: 0, max: 100 }),
-      ).resolves.toEqual({ entries: [], total: 0 });
-      expect(mockRollbackService.getUpgradeHistory).toHaveBeenCalledWith(
-        100,
-        0,
-      );
+        controller.getUpgradeAudit({ first: 20, max: 5 }),
+      ).resolves.toEqual({ entries: [], total: 12 });
+      expect(mockRollbackService.getUpgradeAudit).toHaveBeenCalledWith(5, 20);
     });
   });
 

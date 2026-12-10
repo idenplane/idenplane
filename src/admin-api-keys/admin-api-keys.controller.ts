@@ -33,6 +33,7 @@ import {
 import { CreateAdminApiKeyDto } from './dto/create-admin-api-key.dto.js';
 import { RotateAdminApiKeyDto } from './dto/rotate-admin-api-key.dto.js';
 import { UpdateAdminApiKeyDto } from './dto/update-admin-api-key.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 type AdminRequest = Request & {
   adminUser?: AuthenticatedAdmin;
@@ -65,6 +66,7 @@ export class AdminApiKeysController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List scoped admin API keys (never the keys)' })
   list(@Req() req: AdminRequest) {
     return this.keys.list(this.actor(req));

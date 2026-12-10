@@ -29,6 +29,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('SAML Service Providers')
 @Controller('admin/realms/:realmName/saml-service-providers')
@@ -77,6 +78,7 @@ export class SamlSpAdminController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List SAML service providers' })
   @ApiResponse({
     status: 200,

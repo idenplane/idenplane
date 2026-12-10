@@ -51,8 +51,16 @@ describe('ClientsController', () => {
 
       const result = controller.findAll(realm);
 
-      expect(clientsService.findAll).toHaveBeenCalledWith(realm);
+      expect(clientsService.findAll).toHaveBeenCalledWith(realm, undefined);
       expect(result).toEqual(expected);
+    });
+
+    it('passes the requested page to the service', () => {
+      const page = { first: 1, max: 2 };
+
+      controller.findAll(realm, page);
+
+      expect(clientsService.findAll).toHaveBeenCalledWith(realm, page);
     });
   });
 

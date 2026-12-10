@@ -42,10 +42,8 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'API Reference',
       link: {
-        type: 'generated-index',
-        title: 'API Reference',
-        description: 'Complete API documentation for Idenplane',
-        slug: '/api',
+        type: 'doc',
+        id: 'api/index',
       },
       items: [
         {
