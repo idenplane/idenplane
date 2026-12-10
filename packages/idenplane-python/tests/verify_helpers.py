@@ -3,9 +3,12 @@ with ``responses`` (no network)."""
 
 from __future__ import annotations
 
+import base64
 import functools
+import hashlib
 import json
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
@@ -66,6 +69,36 @@ def ec_signer(kid: str = "ec") -> Signer:
 
 def ed_signer(kid: str = "ed") -> Signer:
     return Signer(kid=kid, alg="EdDSA", key=ed25519.Ed25519PrivateKey.generate())
+
+
+def dpop_hash(value: str) -> str:
+    return base64.urlsafe_b64encode(hashlib.sha256(value.encode()).digest()).decode().rstrip("=")
+
+
+def dpop_thumbprint(signer: Signer) -> str:
+    jwk = signer.public_jwk()
+    members = {
+        "EC": ("crv", "kty", "x", "y"),
+        "OKP": ("crv", "kty", "x"),
+        "RSA": ("e", "kty", "n"),
+    }
+    return dpop_hash(json.dumps({k: jwk[k] for k in members[jwk["kty"]]}, separators=(",", ":")))
+
+
+def dpop_proof(
+    signer: Signer, token: str, url: str, *, headers: dict[str, Any] | None = None, **overrides: Any
+) -> str:
+    return signer.sign(
+        {
+            "jti": uuid.uuid4().hex,
+            "iat": time.time(),
+            "htm": "GET",
+            "htu": url,
+            "ath": dpop_hash(token),
+            **overrides,
+        },
+        {"typ": "dpop+jwt", "jwk": signer.public_jwk(), **(headers or {})},
+    )
 
 
 def claims(**overrides: Any) -> dict[str, Any]:
