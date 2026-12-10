@@ -225,6 +225,33 @@ lifecycleScope.launch {
 }
 ```
 
+## DPoP-bound tokens
+
+Set `dpop = true` to bind the authorization code, access token and refresh token to an ES256 key. The SDK keeps the private key in Android Keystore and reuses it across app restarts. Token requests and UserInfo handle DPoP nonce challenges automatically and retry once.
+
+```kotlin
+val config = AuthConfig(
+    serverUrl = "https://id.example.com",
+    realm = "acme",
+    clientId = "mobile",
+    redirectUri = "com.example.app://callback",
+)
+val client = IdenplaneClient(applicationContext, config, dpop = true)
+```
+
+In Compose, pass `dpop = true` to `rememberIdenplaneClient(context, config, dpop = true)`.
+
+For a DPoP-protected API, send the same access token used to create the proof.
+
+```kotlin
+val token = requireNotNull(client.getAccessToken())
+val url = "https://api.example.com/orders?limit=10"
+val proof = requireNotNull(client.createDpopProof("GET", url, token))
+val headers = mapOf("Authorization" to "DPoP $token", "DPoP" to proof)
+```
+
+Generate a new proof for each request. If your API returns HTTP 401 with a `DPoP` challenge containing `error="use_dpop_nonce"` and a `DPoP-Nonce` header, call `createDpopProof` again with that header value as `nonce` and retry once. Users with an existing Bearer session can sign in again to obtain bound tokens before calling a DPoP-only API.
+
 ## Biometric authentication
 
 Require fingerprint, face, or device credentials before accessing the token:

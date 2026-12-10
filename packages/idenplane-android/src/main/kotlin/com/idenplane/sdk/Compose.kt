@@ -19,8 +19,13 @@ import androidx.compose.runtime.remember
  * when it leaves the composition.
  */
 @Composable
-fun rememberIdenplaneClient(context: Context, config: AuthConfig): IdenplaneClient {
-    val client = remember(context, config) { IdenplaneClient(context, config) }
+fun rememberIdenplaneClient(context: Context, config: AuthConfig): IdenplaneClient =
+    rememberIdenplaneClient(context, config, dpop = false)
+
+/** Creates and remembers a client with optional DPoP token binding. */
+@Composable
+fun rememberIdenplaneClient(context: Context, config: AuthConfig, dpop: Boolean): IdenplaneClient {
+    val client = remember(context, config, dpop) { IdenplaneClient(context, config, dpop) }
     DisposableEffect(client) {
         onDispose { client.destroy() }
     }

@@ -1,6 +1,8 @@
 package com.idenplane.sdk.reactive;
 
 import com.idenplane.sdk.AuthorizationRequestOptions;
+import com.idenplane.sdk.DpopValidationException;
+import com.idenplane.sdk.DpopVerifier;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.TokenValidationException;
 import com.idenplane.sdk.models.TokenClaims;
@@ -16,6 +18,7 @@ import reactor.test.StepVerifier;
 import java.time.Instant;
 import java.util.Date;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -58,6 +61,19 @@ class ReactiveIdenplaneClientTest {
         StepVerifier.create(reactiveClient.validateAccessToken(token))
                 .assertNext(claims -> assertThat(claims.getSub()).isEqualTo("user-123"))
                 .verifyComplete();
+    }
+
+    @Test
+    void validateRequestPropagatesDpopChallenge() {
+        IdenplaneClient client = IdenplaneClient.builder(oidc.issuer, CLIENT_ID).dpop(new DpopVerifier()).build();
+        var reactive = ReactiveIdenplaneClient.wrap(client, Schedulers.immediate());
+        String token = tokens.sign(new JWTClaimsSet.Builder(validClaims("Bearer"))
+                .claim("cnf", Map.of("jkt", "bound")).build());
+
+        StepVerifier.create(reactive.validateRequest("DPoP " + token, "GET", "https://api.example/orders", List.of()))
+                .expectErrorSatisfies(error -> assertThat(error).isInstanceOfSatisfying(DpopValidationException.class,
+                        dpop -> assertThat(dpop.getWwwAuthenticate()).startsWith("DPoP error=\"invalid_dpop_proof\"")))
+                .verify();
     }
 
     @Test

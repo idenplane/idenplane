@@ -1,5 +1,6 @@
 package com.idenplane.sdk.jakarta.jaxrs;
 
+import com.idenplane.sdk.DpopVerifier;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.jakarta.JakartaTestTokens;
 import com.idenplane.sdk.jakarta.LocalOidcServer;
@@ -7,16 +8,20 @@ import com.nimbusds.jwt.JWTClaimsSet;
 import jakarta.ws.rs.container.ContainerRequestContext;
 import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.Response;
+import jakarta.ws.rs.core.UriInfo;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
+import java.net.URI;
 import java.time.Instant;
 import java.util.Date;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -91,6 +96,25 @@ class IdenplaneContainerRequestFilterTest {
         when(requestContext.getProperty("com.idenplane.sdk.claims")).thenReturn(null);
 
         assertThat(IdenplaneContainerRequestFilter.getClaims(requestContext)).isNull();
+    }
+
+    @Test
+    void enabledFilterSendsDpopChallengeForMissingProof() {
+        var enabled = new IdenplaneContainerRequestFilter(IdenplaneClient.builder(oidc.issuer, CLIENT_ID)
+                .dpop(new DpopVerifier()).build());
+        String token = tokens.sign(new JWTClaimsSet.Builder(validClaims())
+                .claim("cnf", Map.of("jkt", "bound")).build());
+        when(requestContext.getHeaderString(HttpHeaders.AUTHORIZATION)).thenReturn("DPoP " + token);
+        UriInfo uriInfo = mock(UriInfo.class);
+        when(requestContext.getUriInfo()).thenReturn(uriInfo);
+        when(uriInfo.getRequestUri()).thenReturn(URI.create("https://api.example/orders"));
+
+        enabled.filter(requestContext);
+
+        verify(requestContext).abortWith(argThat(response -> response.getStatus() == 401
+                && response.getHeaderString(HttpHeaders.WWW_AUTHENTICATE)
+                        .startsWith("DPoP error=\"invalid_dpop_proof\"")));
+        verify(requestContext, never()).setProperty(any(), any());
     }
 
     private JWTClaimsSet validClaims() {

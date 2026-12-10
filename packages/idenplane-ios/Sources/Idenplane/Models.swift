@@ -21,6 +21,8 @@ public struct AuthConfig: Sendable {
     /// Language(s) of the hosted login page, sent as `ui_locales` on every login
     /// (default: none, the server decides). `LoginOptions.uiLocales` wins.
     public let uiLocales: [String]
+    /// Enable DPoP token binding with a device-local signing key (default: false).
+    public let dpop: Bool
 
     public init(
         serverUrl: URL,
@@ -30,7 +32,8 @@ public struct AuthConfig: Sendable {
         scopes: [String] = ["openid", "profile", "email"],
         autoRefresh: Bool = true,
         refreshBuffer: TimeInterval = 30,
-        uiLocales: [String] = []
+        uiLocales: [String] = [],
+        dpop: Bool = false
     ) {
         self.serverUrl = serverUrl
         self.realm = realm
@@ -40,6 +43,7 @@ public struct AuthConfig: Sendable {
         self.autoRefresh = autoRefresh
         self.refreshBuffer = refreshBuffer
         self.uiLocales = uiLocales
+        self.dpop = dpop
     }
 
     /// The OIDC discovery URL for this realm.

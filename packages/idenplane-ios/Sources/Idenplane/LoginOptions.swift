@@ -79,7 +79,8 @@ enum AuthorizationRequest {
         config: AuthConfig,
         state: String,
         codeChallenge: String,
-        options: LoginOptions = LoginOptions()
+        options: LoginOptions = LoginOptions(),
+        dpopJkt: String? = nil
     ) throws -> URL {
         try validate(options)
         guard var components = URLComponents(string: authorizationEndpoint) else {
@@ -98,6 +99,7 @@ enum AuthorizationRequest {
         setNamed("prompt", options.prompt)
         setNamed("acr_values", options.acrValues?.filter { !$0.isEmpty }.joined(separator: " "))
         setNamed("kc_idp_hint", options.idpHint)
+        setNamed("dpop_jkt", dpopJkt)
 
         var items = [
             URLQueryItem(name: "response_type",           value: "code"),
