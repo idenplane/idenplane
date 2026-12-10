@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-0.5.0-blue" alt="v0.5.0" />
+  <img src="https://img.shields.io/badge/version-0.6.0-blue" alt="v0.6.0" />
   <img src="https://img.shields.io/badge/python-3.10%2B-blue" alt="Python 3.10+" />
   <img src="https://img.shields.io/badge/typed-mypy_strict-success" alt="mypy strict" />
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT" />
@@ -154,6 +154,52 @@ The discovery document and keys are fetched on first use; call `verifier.load()`
 | A required scope is missing | `403` | `Bearer error="insufficient_scope", scope="..."` |
 | A required role is missing | `403` | none |
 | The realm's keys cannot be reached | `503` | none |
+
+### DPoP-bound access tokens
+
+Set `dpop=True` to accept [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html)
+requests with `Authorization: DPoP <access_token>` and a single `DPoP` proof
+header. The FastAPI and Flask integrations pass the proof, method and URL
+automatically.
+
+```python
+from fastapi import Depends, FastAPI
+from idenplane import AccessTokenClaims, TokenVerifier
+from idenplane.integrations.fastapi import require_token
+
+app = FastAPI()
+verifier = TokenVerifier(
+    "https://auth.example.com/realms/my-realm",
+    audience="orders-api",
+    dpop=True,
+)
+
+@app.get("/orders")
+def list_orders(
+    claims: AccessTokenClaims = Depends(require_token(verifier, scopes=["orders:read"])),
+):
+    return {"user": claims.subject}
+```
+
+In other frameworks, pass `dpop_proof=`, `method=` and `url=` to
+`verifier.authorize()` along with the Authorization header. Use the
+client-facing absolute URL and preserve the escaped request path. Behind a
+reverse proxy, configure the framework with the public scheme, host and path
+using trusted proxy settings. The verifier ignores query strings and fragments
+when comparing the proof's URL.
+
+The verifier accepts `ES256`, `ES384`, `EdDSA` (Ed25519 keys), `RS256` and
+`PS256` proofs. It checks the access-token hash and the token's `cnf.jkt`
+binding. Each request needs a fresh proof within 60 seconds of the verifier's
+clock by default (`dpop_max_age=`). The default replay cache is in memory.
+For multiple workers or replicas, pass a shared `dpop_replay_cache=` that
+implements `DPoPReplayCache` and claims the key thumbprint and proof ID
+atomically until the given expiry.
+
+DPoP failures return a `WWW-Authenticate: DPoP` challenge with
+`invalid_token` or `invalid_dpop_proof`. Unbound Bearer tokens still work.
+Bound tokens require a verified proof and are refused by `verify(token)`
+and when presented as Bearer.
 
 ### Verifying directly
 

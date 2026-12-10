@@ -35,6 +35,7 @@ import base64
 import hashlib
 import hmac
 import ipaddress
+import math
 import ssl
 import threading
 import time
@@ -47,6 +48,16 @@ import jwt
 import requests
 
 from idenplane._version import __version__
+from idenplane.dpop import (
+    DEFAULT_DPOP_MAX_AGE,
+    DPOP_ALGS,
+    DPoPReplayCache,
+    MemoryDPoPReplayCache,
+    _InvalidDPoPProof,
+    _bound_thumbprint,
+    _matches,
+    _verify_proof,
+)
 from idenplane.exceptions import IdenplaneError
 
 __all__ = [
@@ -107,6 +118,12 @@ class TokenExpiredError(TokenVerificationError):
     """The token has expired."""
 
 
+class _DPoPError(TokenVerificationError):
+    def __init__(self, description: str, error: str = "invalid_token") -> None:
+        super().__init__(description)
+        self.error = error
+
+
 class AuthorizationError(IdenplaneError):
     """A request is refused; raised by :meth:`TokenVerifier.authorize`.
 
@@ -123,12 +140,14 @@ class AuthorizationError(IdenplaneError):
         *,
         scope: str | None = None,
         challenge: bool = True,
+        dpop: bool = False,
     ) -> None:
         super().__init__(description, status_code=status_code)
         self.error = error
         self.description = description
         self.scope = scope
         self._challenge = challenge
+        self._dpop = dpop
 
     @property
     def www_authenticate(self) -> str | None:
@@ -137,11 +156,13 @@ class AuthorizationError(IdenplaneError):
             return None
         if self.error == "unauthorized":
             # RFC 6750 §3.1: no error code when no credentials were sent.
-            return "Bearer"
+            return f"Bearer, DPoP {DPOP_ALGS}" if self._dpop else "Bearer"
         params = [f'error="{self.error}"', f'error_description="{self.description}"']
         if self.scope:
             params.append(f'scope="{self.scope}"')
-        return "Bearer " + ", ".join(params)
+        if self._dpop:
+            params.append(DPOP_ALGS)
+        return ("DPoP " if self._dpop else "Bearer ") + ", ".join(params)
 
     @property
     def headers(self) -> dict[str, str]:
@@ -345,6 +366,9 @@ class TokenVerifier:
         allow_insecure_http: Permit an ``http://`` issuer on a non-loopback
             host.
         session: A ``requests.Session`` to use (default: a new one).
+        dpop: Accept DPoP presentations in :meth:`authorize` (default: False).
+        dpop_max_age: Maximum DPoP proof age and future clock skew in seconds.
+        dpop_replay_cache: An atomic DPoP replay cache (default: in-memory).
 
     The discovery document and the keys are fetched on first use; call
     :meth:`load` at start-up to fail fast instead.
@@ -367,6 +391,9 @@ class TokenVerifier:
         timeout_seconds: float = _DEFAULT_TIMEOUT_SECONDS,
         allow_insecure_http: bool = False,
         session: requests.Session | None = None,
+        dpop: bool = False,
+        dpop_max_age: float = DEFAULT_DPOP_MAX_AGE,
+        dpop_replay_cache: DPoPReplayCache | None = None,
     ) -> None:
         self._issuer = issuer.rstrip("/")
         if not self._issuer:
@@ -402,6 +429,12 @@ class TokenVerifier:
         self._introspection_client_id = introspection_client_id
         self._introspection_credential = introspection_client_secret or ""
         self._introspect_always = introspect_always
+        if not math.isfinite(dpop_max_age) or dpop_max_age <= 0:
+            raise ValueError("dpop_max_age must be positive and finite")
+        self._dpop_cache = dpop_replay_cache if dpop else None
+        if dpop and self._dpop_cache is None:
+            self._dpop_cache = MemoryDPoPReplayCache()
+        self._dpop_max_age = dpop_max_age
         self._timeout = timeout_seconds
         self._session = session if session is not None else requests.Session()
         self._headers = {
@@ -422,6 +455,11 @@ class TokenVerifier:
     def issuer(self) -> str:
         """The issuer tokens must name in ``iss``."""
         return self._issuer
+
+    @property
+    def dpop_enabled(self) -> bool:
+        """Whether this verifier accepts DPoP requests."""
+        return self._dpop_cache is not None
 
     # ── Discovery and keys ─────────────────────────────────────────
 
@@ -575,15 +613,21 @@ class TokenVerifier:
                 thumbprint (base64url), e.g. from a TLS-terminating proxy you
                 trust.
 
+        Use :meth:`authorize` to verify a DPoP-bound token with its request proof.
+
         Raises:
             TokenExpiredError: The token has expired.
             TokenVerificationError: The token is not accepted.
             IdenplaneError: The realm's keys or introspection endpoint could
                 not be reached.
         """
+        claims = self._verify(token, _thumbprint(certificate, certificate_thumbprint))
+        self._check_dpop(claims.raw, token)
+        return claims
+
+    def _verify(self, token: str, thumbprint: str | None) -> AccessTokenClaims:
         if not token:
             raise TokenVerificationError("token is empty")
-        thumbprint = _thumbprint(certificate, certificate_thumbprint)
         if token.count(".") != 2:
             # Not a JWS in compact form: an opaque token, if anything.
             if not self._introspection_client_id:
@@ -635,7 +679,9 @@ class TokenVerifier:
             raise TokenVerificationError(f"not an access token (typ {payload.get('typ')!r})")
         _check_binding(payload, thumbprint)
         if self._introspect_always:
-            self._introspect(token, thumbprint)
+            introspected = self._introspect(token, thumbprint)
+            if _bound_thumbprint(introspected.raw) != _bound_thumbprint(payload):
+                raise _DPoPError("The access token has inconsistent DPoP bindings")
         return AccessTokenClaims(raw=payload)
 
     def _check_issuer_and_audience(self, payload: Mapping[str, Any]) -> None:
@@ -662,7 +708,9 @@ class TokenVerifier:
         """
         if not self._introspection_client_id:
             raise ValueError("introspection is not enabled: pass introspection_client_id")
-        return self._introspect(token, _thumbprint(certificate, certificate_thumbprint))
+        claims = self._introspect(token, _thumbprint(certificate, certificate_thumbprint))
+        self._check_dpop(claims.raw, token)
+        return claims
 
     def _introspect(self, token: str, thumbprint: str | None) -> AccessTokenClaims:
         if self._introspection_endpoint is None:
@@ -696,7 +744,10 @@ class TokenVerifier:
         if not isinstance(data, dict) or data.get("active") is not True:
             raise TokenVerificationError("token is not active")
         token_type = data.get("token_type")
-        if token_type is not None and str(token_type).lower() not in ("bearer", "access_token"):
+        kind = str(token_type).lower()
+        if kind == "dpop" and not _bound_thumbprint(data):
+            raise _DPoPError("The access token is missing a valid DPoP binding")
+        if token_type is not None and kind not in ("bearer", "access_token", "dpop"):
             # A refresh token introspects as active too.
             raise TokenVerificationError(f"not an access token (token_type {token_type!r})")
         if data.get("typ") not in (None, ACCESS_TOKEN_TYPE):
@@ -713,6 +764,36 @@ class TokenVerifier:
         claims = {k: v for k, v in data.items() if k != "active"}
         return AccessTokenClaims(raw=claims)
 
+    def _check_dpop(
+        self,
+        claims: Mapping[str, Any],
+        token: str,
+        *,
+        use_dpop: bool = False,
+        proof: str | Sequence[str] | None = None,
+        method: str | None = None,
+        url: str | None = None,
+    ) -> None:
+        binding = _bound_thumbprint(claims)
+        if not use_dpop:
+            if binding is not None:
+                raise _DPoPError("The access token requires the DPoP authorization scheme")
+            return
+        if self._dpop_cache is None or not binding:
+            raise _DPoPError("The access token is missing a valid DPoP binding")
+        try:
+            jkt, jti, expires_at = _verify_proof(proof, method, url, token, self._dpop_max_age)
+        except _InvalidDPoPProof as exc:
+            raise _DPoPError(str(exc), "invalid_dpop_proof") from exc
+        if not _matches(binding, jkt):
+            raise _DPoPError("The access token is bound to another DPoP key")
+        try:
+            claimed = self._dpop_cache.claim(jkt, jti, expires_at)
+        except Exception as exc:
+            raise IdenplaneError("The DPoP replay cache is unavailable") from exc
+        if not claimed:
+            raise _DPoPError("The DPoP proof has already been used", "invalid_dpop_proof")
+
     # ── Requests ───────────────────────────────────────────────────
 
     def authorize(
@@ -724,6 +805,9 @@ class TokenVerifier:
         client_roles: Mapping[str, Sequence[str]] | None = None,
         certificate: bytes | None = None,
         certificate_thumbprint: str | None = None,
+        dpop_proof: str | Sequence[str] | None = None,
+        method: str | None = None,
+        url: str | None = None,
     ) -> AccessTokenClaims:
         """Check a request's ``Authorization`` header and what it may do.
 
@@ -733,6 +817,9 @@ class TokenVerifier:
         ``scopes``, the user every one of ``realm_roles`` and, for each client
         in ``client_roles``, every one of its roles.
 
+        For DPoP, pass all values of the DPoP header, the request method, and
+        its absolute URL as seen by the client.
+
         Raises:
             AuthorizationError: With the status to answer, as RFC 6750 §3
                 says: 401 without a token or with one that is not accepted,
@@ -740,15 +827,27 @@ class TokenVerifier:
                 for a missing scope, 403 for a missing role, and 503 when the
                 realm's keys could not be fetched.
         """
-        token = _bearer_token(authorization)
+        token, use_dpop = _authorization_token(authorization, self.dpop_enabled)
         try:
-            claims = self.verify(
-                token, certificate=certificate, certificate_thumbprint=certificate_thumbprint
-            )
+            if use_dpop:
+                claims = self._verify(token, _thumbprint(certificate, certificate_thumbprint))
+                self._check_dpop(
+                    claims.raw, token, use_dpop=True, proof=dpop_proof, method=method, url=url
+                )
+            else:
+                claims = self.verify(
+                    token, certificate=certificate, certificate_thumbprint=certificate_thumbprint
+                )
+        except _DPoPError as exc:
+            raise AuthorizationError(401, exc.error, str(exc), dpop=self.dpop_enabled) from exc
         except TokenExpiredError as exc:
-            raise AuthorizationError(401, "invalid_token", "The access token expired") from exc
+            raise AuthorizationError(
+                401, "invalid_token", "The access token expired", dpop=use_dpop
+            ) from exc
         except TokenVerificationError as exc:
-            raise AuthorizationError(401, "invalid_token", "The access token is invalid") from exc
+            raise AuthorizationError(
+                401, "invalid_token", "The access token is invalid", dpop=use_dpop
+            ) from exc
         except IdenplaneError as exc:
             raise AuthorizationError(
                 503,
@@ -777,6 +876,7 @@ def check_requirements(
             "insufficient_scope",
             "The access token lacks a required scope",
             scope=" ".join(scopes),
+            dpop=_bound_thumbprint(claims.raw) is not None,
         )
     missing_realm = [r for r in realm_roles if not claims.has_realm_role(r)]
     missing_client = [
@@ -791,20 +891,21 @@ def check_requirements(
         )
 
 
-def _bearer_token(authorization: str | Sequence[str] | None) -> str:
+def _authorization_token(
+    authorization: str | Sequence[str] | None, dpop_enabled: bool
+) -> tuple[str, bool]:
     values = [authorization] if isinstance(authorization, str) else list(authorization or [])
-    if not values:
-        raise AuthorizationError(401, "unauthorized", "An access token is required")
     if len(values) > 1:
         raise AuthorizationError(400, "invalid_request", "More than one Authorization header")
-    scheme, _, token = values[0].partition(" ")
-    if scheme.lower() != "bearer":
-        # Another scheme (Basic, ...): no bearer token was presented.
-        raise AuthorizationError(401, "unauthorized", "An access token is required")
+    scheme, _, token = (values[0] if values else "").partition(" ")
+    use_dpop = dpop_enabled and scheme.lower() == "dpop"
+    if not use_dpop and scheme.lower() != "bearer":
+        raise AuthorizationError(401, "unauthorized", "An access token is required", dpop=dpop_enabled)
     token = token.lstrip(" ")
     if not _is_b64token(token):
-        raise AuthorizationError(400, "invalid_request", "Malformed bearer token")
-    return token
+        kind = "DPoP" if use_dpop else "bearer"
+        raise AuthorizationError(400, "invalid_request", f"Malformed {kind} token", dpop=use_dpop)
+    return token, use_dpop
 
 
 def _is_b64token(s: str) -> bool:

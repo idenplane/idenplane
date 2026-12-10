@@ -27,6 +27,7 @@ Quick start::
 from idenplane._version import __version__
 from idenplane.client import Client, Config
 from idenplane.discovery import DiscoveryCache, DiscoveryService, OpenIDConfiguration
+from idenplane.dpop import DPoPReplayCache, MemoryDPoPReplayCache
 from idenplane.exceptions import (
     AuthError,
     IdenplaneError,
@@ -61,6 +62,7 @@ __all__ = [
     "CreateGroupRequest",
     "CreateRoleRequest",
     "CreateUserRequest",
+    "DPoPReplayCache",
     "DiscoveryCache",
     "DiscoveryService",
     "Group",
@@ -68,6 +70,7 @@ __all__ = [
     "IdenplaneError",
     "ListUsersOptions",
     "ListUsersResult",
+    "MemoryDPoPReplayCache",
     "NotFoundError",
     "OpenIDConfiguration",
     "RateLimitError",

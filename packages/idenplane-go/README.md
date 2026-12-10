@@ -133,6 +133,43 @@ The realm's keys are cached for 10 minutes (`WithJWKSCacheTTL`). A token signed 
 
 The body is JSON: `{"error": "...", "error_description": "..."}`.
 
+### DPoP-bound access tokens
+
+Enable [RFC 9449](https://www.rfc-editor.org/rfc/rfc9449.html) with
+`WithDPoP(DPoPConfig{})`. The middleware accepts
+`Authorization: DPoP <access_token>` with a single `DPoP` proof header.
+
+```go
+verifier, err := idenplane.NewVerifier(ctx, "https://auth.example.com/realms/my-realm",
+	idenplane.WithAudience("orders-api"),
+	idenplane.WithDPoP(idenplane.DPoPConfig{}),
+)
+if err != nil {
+	return err
+}
+mux.Handle("GET /orders",
+	verifier.Middleware(idenplane.RequireScopes("orders:read")(ordersHandler)))
+```
+
+Without the middleware, pass `WithDPoPProof(method, absoluteURL, proofs...)` to
+`Verify` or `Introspect` for a DPoP presentation. The URL must match the
+client-facing scheme, host and escaped path. Query strings and fragments are
+ignored. If a trusted reverse proxy changes the URL, set
+`DPoPConfig.RequestURL` to reconstruct the public URL from trusted information.
+
+The verifier accepts `ES256`, `ES384`, `EdDSA` (Ed25519 keys), `RS256` and
+`PS256` proofs. It checks the access-token hash and the token's `cnf.jkt`
+binding. Each request needs a fresh proof within 60 seconds of the verifier's
+clock by default (`DPoPConfig.MaxAge`). The default replay cache is in memory.
+For multiple replicas, set `DPoPConfig.ReplayCache` to a shared
+`DPoPReplayCache` that claims the key thumbprint and proof ID atomically
+until the given expiry.
+
+DPoP failures return a `WWW-Authenticate: DPoP` challenge with
+`invalid_token` or `invalid_dpop_proof`. Unbound Bearer tokens still work.
+Bound tokens require a verified proof and are refused by `Verify` without
+`WithDPoPProof` and when presented as Bearer.
+
 ### Verifying without the middleware
 
 ```go
@@ -170,6 +207,7 @@ default:
 | `WithHeaderType(typ)` | off (Idenplane's header `typ` is `JWT`; use `at+jwt` for RFC 9068 tokens from elsewhere) |
 | `WithIntrospection(id, secret)` | off |
 | `WithIntrospectionAlways()` | off |
+| `WithDPoP(config)` | off |
 | `WithVerifierHTTPClient(c)` | 30 s timeout |
 | `WithAllowInsecureHTTP()` | off (`http://` is allowed for loopback hosts only) |
 
