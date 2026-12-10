@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.regex.Pattern;
 
 /**
  * Client for the OIDC/OAuth2 surface exposed by an Idenplane realm: discovery, JWKS-backed
@@ -50,6 +51,7 @@ public final class IdenplaneClient {
     // Tolerates small clock differences between the token issuer and this JVM, matching the
     // 60s default used by most mainstream OIDC client libraries.
     private static final Duration CLOCK_SKEW = Duration.ofSeconds(60);
+    private static final Pattern AUTHORIZATION_TOKEN = Pattern.compile("[a-zA-Z0-9._~+/-]+=*");
 
     private final String issuer;
     private final String clientId;
@@ -59,6 +61,7 @@ public final class IdenplaneClient {
     private final Clock clock;
     private final Duration discoveryTtl;
     private final List<String> uiLocales;
+    private final DpopVerifier dpopVerifier;
 
     private OpenIDConfiguration discoveryCache;
     private Instant discoveryFetchedAt = Instant.EPOCH;
@@ -66,6 +69,7 @@ public final class IdenplaneClient {
 
     private IdenplaneClient(Builder builder) {
         this.uiLocales = builder.uiLocales;
+        this.dpopVerifier = builder.dpopVerifier;
         this.issuer = stripTrailingSlash(Objects.requireNonNull(builder.issuer, "issuer is required"));
         this.clientId = Objects.requireNonNull(builder.clientId, "clientId is required");
         this.clientSecret = builder.clientSecret;
@@ -130,6 +134,53 @@ public final class IdenplaneClient {
      * @throws TokenValidationException if the signature or any claim check fails
      */
     public TokenClaims validateAccessToken(String accessToken) {
+        TokenClaims claims = validateAccessTokenClaims(accessToken);
+        if (DpopVerifier.thumbprint(claims.getConfirmation()) != null) {
+            throw DpopVerifier.invalidToken("The access token requires the DPoP authorization scheme and a proof");
+        }
+        return claims;
+    }
+
+    /**
+     * Authenticates an incoming HTTP request using its Authorization and DPoP headers.
+     * Pass all DPoP header values and the externally visible request URI for DPoP requests.
+     * DPoP presentations require {@link Builder#dpop(DpopVerifier)}.
+     */
+    public TokenClaims validateRequest(String authorization, String method, String requestUri, List<String> proofs) {
+        if (authorization == null) {
+            throw new TokenValidationException("Missing Authorization header");
+        }
+        int separator = authorization.indexOf(' ');
+        String scheme = separator < 0 ? authorization : authorization.substring(0, separator);
+        String token = separator < 0 ? "" : authorization.substring(separator + 1).trim();
+        if ("DPoP".equalsIgnoreCase(scheme)) {
+            if (dpopVerifier == null) {
+                throw DpopVerifier.invalidToken("DPoP authorization is disabled");
+            }
+            if (!AUTHORIZATION_TOKEN.matcher(token).matches()) {
+                throw DpopVerifier.invalidToken("Missing or malformed DPoP access token");
+            }
+            TokenClaims claims;
+            try {
+                claims = validateAccessTokenClaims(token);
+            } catch (TokenValidationException e) {
+                throw DpopVerifier.invalidToken("Invalid DPoP access token");
+            }
+            dpopVerifier.verify(token, claims.getConfirmation(), method, requestUri, proofs);
+            return claims;
+        }
+        if ("Bearer".equalsIgnoreCase(scheme) && AUTHORIZATION_TOKEN.matcher(token).matches()) {
+            return validateAccessToken(token);
+        }
+        throw new TokenValidationException("Missing Authorization: Bearer <token> header");
+    }
+
+    /** Whether this client accepts the DPoP authorization scheme on resource requests. */
+    public boolean isDpopEnabled() {
+        return dpopVerifier != null;
+    }
+
+    private TokenClaims validateAccessTokenClaims(String accessToken) {
         TokenClaims claims = validate(accessToken);
         if (!"Bearer".equals(claims.getTyp())) {
             throw new TokenValidationException("Expected an access token (typ=Bearer), got typ=" + claims.getTyp());
@@ -386,6 +437,7 @@ public final class IdenplaneClient {
         private Clock clock;
         private Duration discoveryTtl;
         private List<String> uiLocales;
+        private DpopVerifier dpopVerifier;
 
         private Builder(String issuer, String clientId) {
             this.issuer = issuer;
@@ -433,6 +485,12 @@ public final class IdenplaneClient {
          */
         public Builder uiLocales(String... uiLocales) {
             this.uiLocales = uiLocales == null ? null : List.of(uiLocales);
+            return this;
+        }
+
+        /** Enables DPoP resource requests. Reuse the verifier across requests for replay protection. */
+        public Builder dpop(DpopVerifier verifier) {
+            this.dpopVerifier = Objects.requireNonNull(verifier, "verifier is required");
             return this;
         }
 

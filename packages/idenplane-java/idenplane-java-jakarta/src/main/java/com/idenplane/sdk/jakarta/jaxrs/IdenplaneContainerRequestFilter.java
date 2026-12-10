@@ -1,5 +1,6 @@
 package com.idenplane.sdk.jakarta.jaxrs;
 
+import com.idenplane.sdk.DpopValidationException;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.TokenValidationException;
 import com.idenplane.sdk.jakarta.internal.BearerTokenExtractor;
@@ -11,6 +12,7 @@ import jakarta.ws.rs.core.HttpHeaders;
 import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -37,17 +39,22 @@ public class IdenplaneContainerRequestFilter implements ContainerRequestFilter {
     @Override
     public void filter(ContainerRequestContext requestContext) {
         String authorizationHeader = requestContext.getHeaderString(HttpHeaders.AUTHORIZATION);
-        String token = BearerTokenExtractor.extract(authorizationHeader);
-        if (token == null) {
-            abortUnauthorized(requestContext, "Missing Authorization: Bearer <token> header");
-            return;
-        }
-
         TokenClaims claims;
         try {
-            claims = client.validateAccessToken(token);
+            if (client.isDpopEnabled()) {
+                String proof = requestContext.getHeaderString("DPoP");
+                claims = client.validateRequest(authorizationHeader, requestContext.getMethod(),
+                        requestContext.getUriInfo().getRequestUri().toString(),
+                        proof == null ? List.of() : List.of(proof));
+            } else {
+                String token = BearerTokenExtractor.extract(authorizationHeader);
+                if (token == null) {
+                    throw new TokenValidationException("Missing Authorization: Bearer <token> header");
+                }
+                claims = client.validateAccessToken(token);
+            }
         } catch (TokenValidationException e) {
-            abortUnauthorized(requestContext, e.getMessage());
+            abortUnauthorized(requestContext, e);
             return;
         }
 
@@ -66,10 +73,14 @@ public class IdenplaneContainerRequestFilter implements ContainerRequestFilter {
         return claims instanceof TokenClaims ? (TokenClaims) claims : null;
     }
 
-    private static void abortUnauthorized(ContainerRequestContext requestContext, String message) {
-        requestContext.abortWith(Response.status(Response.Status.UNAUTHORIZED)
-                .type(MediaType.APPLICATION_JSON)
-                .entity(JsonErrorBody.unauthorized(message))
-                .build());
+    private static void abortUnauthorized(ContainerRequestContext requestContext, TokenValidationException failure) {
+        Response.ResponseBuilder response = Response.status(Response.Status.UNAUTHORIZED)
+                .type(MediaType.APPLICATION_JSON);
+        String error = "unauthorized";
+        if (failure instanceof DpopValidationException dpop) {
+            response.header(HttpHeaders.WWW_AUTHENTICATE, dpop.getWwwAuthenticate());
+            error = dpop.getError();
+        }
+        requestContext.abortWith(response.entity(JsonErrorBody.unauthorized(error, failure.getMessage())).build());
     }
 }
