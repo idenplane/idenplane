@@ -967,6 +967,26 @@ describe('LoginService', () => {
       });
     });
 
+    it('creates the session at the sign-in auth_time, for silent SSO', async () => {
+      prisma.loginSession.create.mockResolvedValue({ id: 'session-1' });
+      const authTime = new Date('2026-12-11T10:00:00.999Z');
+
+      await service.createLoginSession(
+        realm,
+        dbUser,
+        undefined,
+        undefined,
+        undefined,
+        { authTime },
+      );
+
+      expect(prisma.loginSession.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ createdAt: authTime }),
+        }),
+      );
+    });
+
     it('records how the session was established', async () => {
       prisma.loginSession.create.mockResolvedValue({ id: 'session-1' });
 
