@@ -46,7 +46,7 @@ public enum PKCEHelper {
 
 // MARK: - Data + Base64URL
 
-private extension Data {
+extension Data {
     /// Encode as Base64URL without padding characters (RFC 4648 §5).
     func base64URLEncodedString() -> String {
         base64EncodedString()

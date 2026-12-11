@@ -42,10 +42,8 @@ const sidebars: SidebarsConfig = {
       type: 'category',
       label: 'API Reference',
       link: {
-        type: 'generated-index',
-        title: 'API Reference',
-        description: 'Complete API documentation for Idenplane',
-        slug: '/api',
+        type: 'doc',
+        id: 'api/index',
       },
       items: [
         {
@@ -244,6 +242,11 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'guides/pushed-authorization-requests',
           label: 'Pushed Authorization Requests',
+        },
+        {
+          type: 'doc',
+          id: 'guides/fapi-2',
+          label: 'FAPI 2.0 Settings',
         },
         {
           type: 'doc',

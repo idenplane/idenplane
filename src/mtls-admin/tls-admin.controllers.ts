@@ -28,6 +28,7 @@ import {
   CreateRevokedCertificateDto,
   UploadCertificateDto,
 } from './dto/tls-admin.dto.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 /** Certificates a client registers for `self_signed_tls_client_auth`. */
 @ApiTags('Clients')
@@ -39,6 +40,7 @@ export class ClientTlsCertificatesController {
   constructor(private readonly tls: TlsAdminService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: "List a client's registered TLS certificates" })
   @ApiResponse({ status: 200, description: 'Registered certificates' })
   @ApiResponse({ status: 404, description: 'Client not found' })
@@ -97,6 +99,7 @@ export class RealmTlsTrustAnchorsController {
   constructor(private readonly tls: TlsAdminService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: "List the realm's mTLS trust anchors" })
   list(@CurrentRealm() realm: Realm) {
     return this.tls.listTrustAnchors(realm);
@@ -141,6 +144,7 @@ export class TlsRevokedCertificatesController {
   constructor(private readonly tls: TlsAdminService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: "List the realm's revoked client certificates" })
   list(@CurrentRealm() realm: Realm) {
     return this.tls.listRevoked(realm);

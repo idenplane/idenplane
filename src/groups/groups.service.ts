@@ -6,6 +6,7 @@ import {
   Optional,
 } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
+import type { PageRequest } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import type { CreateGroupDto } from './dto/create-group.dto.js';
 import type { UpdateGroupDto } from './dto/update-group.dto.js';
@@ -50,13 +51,14 @@ export class GroupsService {
     });
   }
 
-  async findAll(realm: Realm) {
+  async findAll(realm: Realm, page?: PageRequest) {
     return this.prisma.group.findMany({
       where: { realmId: realm.id },
       include: {
         _count: { select: { userGroups: true } },
       },
-      orderBy: { name: 'asc' },
+      orderBy: page ? [{ name: 'asc' }, { id: 'asc' }] : { name: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
   }
 
@@ -112,7 +114,7 @@ export class GroupsService {
 
   // ─── Membership ──────────────────────────────
 
-  async getMembers(realm: Realm, groupId: string) {
+  async getMembers(realm: Realm, groupId: string, page?: PageRequest) {
     const group = await this.prisma.group.findFirst({
       where: { id: groupId, realmId: realm.id },
     });
@@ -135,6 +137,7 @@ export class GroupsService {
         },
       },
       orderBy: { user: { username: 'asc' } },
+      ...(page && { skip: page.first, take: page.max }),
     });
 
     return memberships.map((m) => m.user);
@@ -222,7 +225,7 @@ export class GroupsService {
     }
   }
 
-  async getUserGroups(realm: Realm, userId: string) {
+  async getUserGroups(realm: Realm, userId: string, page?: PageRequest) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, realmId: realm.id },
     });
@@ -231,7 +234,10 @@ export class GroupsService {
     const memberships = await this.prisma.userGroup.findMany({
       where: { userId },
       include: { group: true },
-      orderBy: { group: { name: 'asc' } },
+      orderBy: page
+        ? [{ group: { name: 'asc' } }, { id: 'asc' }]
+        : { group: { name: 'asc' } },
+      ...(page && { skip: page.first, take: page.max }),
     });
 
     return memberships.map((m) => m.group);

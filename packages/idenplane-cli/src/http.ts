@@ -3,12 +3,18 @@ import { buildUrlWithQuery, extractErrorMessage, rawRequest } from '@idenplane/h
 import { requireAuth } from './config.js';
 import type { CliConfig } from './types.js';
 
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(chalk.red(`Error ${status}: ${message}`));
+  }
+}
+
 /**
  * Thin JSON HTTP client for talking to the Idenplane admin API.
  *
  * Every method resolves with the parsed JSON response body, except that a
  * `204 No Content` response resolves with `undefined` regardless of the
- * requested type `T`. A non-2xx response rejects with an `Error` whose
+ * requested type `T`. A non-2xx response rejects with an `HttpError` whose
  * message is the chalk-red-colored string `Error <status>: <server message>`
  * (server message extracted via `extractErrorMessage`).
  */
@@ -62,9 +68,7 @@ export class HttpClient {
     if (response.status === 204) return undefined as T;
 
     if (!response.ok) {
-      const error = new Error(`Error ${response.status}: ${extractErrorMessage(response)}`);
-      error.message = chalk.red(error.message);
-      throw error;
+      throw new HttpError(response.status, extractErrorMessage(response));
     }
 
     return response.json as T;

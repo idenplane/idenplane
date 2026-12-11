@@ -25,7 +25,8 @@ func ClaimsFromContext(ctx context.Context) (*Claims, bool) {
 
 // Middleware is net/http middleware that accepts a request only with a valid
 // access token in "Authorization: Bearer <token>" and stores its claims in
-// the request context (see ClaimsFromContext).
+// the request context (see ClaimsFromContext). WithDPoP also accepts
+// "Authorization: DPoP <token>" paired with a valid DPoP proof.
 //
 // It answers as RFC 6750 §3 says: 401 with "WWW-Authenticate: Bearer" when
 // the request has no token, 401 with error="invalid_token" when the token is
@@ -39,14 +40,14 @@ func ClaimsFromContext(ctx context.Context) (*Claims, bool) {
 //	api := v.Middleware(idenplane.RequireScopes("orders:read")(ordersHandler))
 func (v *Verifier) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		token, problem := bearerToken(r)
+		token, useDPoP, problem := authorizationToken(r, v.opts.dpop != nil)
 		switch problem {
 		case "":
 		case "missing":
-			writeBearerError(w, http.StatusUnauthorized, "", "", "")
+			writeAuthError(w, http.StatusUnauthorized, "", "", "", v.opts.dpop != nil)
 			return
 		default:
-			writeBearerError(w, http.StatusBadRequest, "invalid_request", problem, "")
+			writeAuthError(w, http.StatusBadRequest, "invalid_request", problem, "", useDPoP)
 			return
 		}
 
@@ -54,13 +55,30 @@ func (v *Verifier) Middleware(next http.Handler) http.Handler {
 		if cert := peerCertificate(r); cert != nil {
 			opts = append(opts, WithClientCertificate(cert))
 		}
+		if useDPoP {
+			requestURL := dpopRequestURL(r)
+			if resolve := v.opts.dpop.RequestURL; resolve != nil {
+				requestURL = resolve(r)
+			}
+			opts = append(opts, WithDPoPProof(r.Method, requestURL, r.Header.Values("DPoP")...))
+		}
 		claims, err := v.Verify(r.Context(), token, opts...)
 		if err != nil {
-			writeVerifyError(w, err)
+			v.writeVerifyError(w, err, useDPoP)
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(ContextWithClaims(r.Context(), claims)))
 	})
+}
+
+func dpopRequestURL(r *http.Request) string {
+	u := *r.URL
+	u.Scheme = "http"
+	if r.TLS != nil {
+		u.Scheme = "https"
+	}
+	u.Host = r.Host
+	return u.String()
 }
 
 func peerCertificate(r *http.Request) *x509.Certificate {
@@ -70,27 +88,30 @@ func peerCertificate(r *http.Request) *x509.Certificate {
 	return r.TLS.PeerCertificates[0]
 }
 
-// bearerToken extracts the token of an "Authorization: Bearer" header. The
-// problem is "missing" when there is no bearer credential at all, and a
+// authorizationToken extracts a Bearer or enabled DPoP credential.
+// The problem is "missing" when no supported scheme was presented, and a
 // description when the header is malformed.
-func bearerToken(r *http.Request) (string, string) {
+func authorizationToken(r *http.Request, dpopEnabled bool) (string, bool, string) {
 	values := r.Header.Values("Authorization")
 	if len(values) == 0 {
-		return "", "missing"
+		return "", false, "missing"
 	}
 	if len(values) > 1 {
-		return "", "more than one Authorization header"
+		return "", false, "more than one Authorization header"
 	}
 	scheme, token, _ := strings.Cut(values[0], " ")
-	if !strings.EqualFold(scheme, "Bearer") {
-		// Another scheme (Basic, ...): no bearer token was presented.
-		return "", "missing"
+	useDPoP := dpopEnabled && strings.EqualFold(scheme, "DPoP")
+	if !useDPoP && !strings.EqualFold(scheme, "Bearer") {
+		return "", false, "missing"
 	}
 	token = strings.TrimLeft(token, " ")
 	if token == "" || !isB64Token(token) {
-		return "", "malformed bearer token"
+		if useDPoP {
+			return "", true, "malformed DPoP token"
+		}
+		return "", false, "malformed bearer token"
 	}
-	return token, ""
+	return token, useDPoP, ""
 }
 
 // isB64Token reports whether s matches RFC 6750's b64token:
@@ -111,15 +132,20 @@ func isB64Token(s string) bool {
 	return true
 }
 
-func writeVerifyError(w http.ResponseWriter, err error) {
+func (v *Verifier) writeVerifyError(w http.ResponseWriter, err error, useDPoP bool) {
+	var dpopErr *dpopTokenError
+	if errors.As(err, &dpopErr) {
+		writeAuthError(w, http.StatusUnauthorized, dpopErr.code, dpopErr.description, "", v.opts.dpop != nil)
+		return
+	}
 	var e *Error
 	if errors.As(err, &e) {
 		switch e.Code {
 		case ErrCodeTokenExpired:
-			writeBearerError(w, http.StatusUnauthorized, "invalid_token", "The access token expired", "")
+			writeAuthError(w, http.StatusUnauthorized, "invalid_token", "The access token expired", "", useDPoP)
 			return
 		case ErrCodeInvalidToken:
-			writeBearerError(w, http.StatusUnauthorized, "invalid_token", "The access token is invalid", "")
+			writeAuthError(w, http.StatusUnauthorized, "invalid_token", "The access token is invalid", "", useDPoP)
 			return
 		}
 	}
@@ -128,9 +154,8 @@ func writeVerifyError(w http.ResponseWriter, err error) {
 	writeJSONError(w, http.StatusServiceUnavailable, "temporarily_unavailable", "The access token could not be checked")
 }
 
-// writeBearerError answers with a WWW-Authenticate: Bearer challenge
-// (RFC 6750 §3) and a JSON body.
-func writeBearerError(w http.ResponseWriter, status int, code, description, scope string) {
+// writeAuthError answers with a Bearer or DPoP challenge and a JSON body.
+func writeAuthError(w http.ResponseWriter, status int, code, description, scope string, dpop bool) {
 	challenge := "Bearer"
 	var params []string
 	if code != "" {
@@ -141,6 +166,13 @@ func writeBearerError(w http.ResponseWriter, status int, code, description, scop
 	}
 	if scope != "" {
 		params = append(params, `scope="`+scope+`"`)
+	}
+	if dpop {
+		challenge = "DPoP"
+		if code == "" {
+			challenge = "Bearer, DPoP"
+		}
+		params = append(params, dpopAlgs)
 	}
 	if len(params) > 0 {
 		challenge += " " + strings.Join(params, ", ")
@@ -184,12 +216,13 @@ func require(ok func(*Claims) bool, scope string) func(http.Handler) http.Handle
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			claims, found := ClaimsFromContext(r.Context())
 			if !found {
-				writeBearerError(w, http.StatusUnauthorized, "", "", "")
+				writeAuthError(w, http.StatusUnauthorized, "", "", "", false)
 				return
 			}
 			if !ok(claims) {
 				if scope != "" {
-					writeBearerError(w, http.StatusForbidden, "insufficient_scope", "The access token lacks a required scope", scope)
+					_, bound := dpopBinding(claims.Raw)
+					writeAuthError(w, http.StatusForbidden, "insufficient_scope", "The access token lacks a required scope", scope, bound)
 				} else {
 					writeJSONError(w, http.StatusForbidden, "forbidden", "The user lacks a required role")
 				}

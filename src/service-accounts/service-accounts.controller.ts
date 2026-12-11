@@ -29,6 +29,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Service Accounts')
 @Controller('admin/realms/:realmName/service-accounts')
@@ -52,6 +53,7 @@ export class ServiceAccountsController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List service accounts in a realm' })
   @ApiResponse({ status: 200, description: 'List of service accounts' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -109,6 +111,7 @@ export class ServiceAccountsController {
   }
 
   @Get(':id/api-keys')
+  @PaginateList()
   @ApiOperation({ summary: 'List API keys for a service account' })
   @ApiResponse({ status: 200, description: 'List of API keys' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

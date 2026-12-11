@@ -136,7 +136,7 @@
   "credentialForm.publicKeyHint": "RSA (2048 بت أو أكثر) أو P-256. تحتفظ الهوية بمفتاحها الخاص.",
   "credentialForm.jwksUri": "عنوان URL لمجموعة JWK",
   "credentialForm.signingAlgorithm": "خوارزمية التوقيع",
-  "credentialForm.anyAlgorithm": "أيٌّ من RS256 أو PS256 أو ES256",
+  "credentialForm.anyAlgorithm": "أيٌّ من RS256 أو ES256 أو PS256 أو PS384 أو PS512",
   "credentialForm.issuer": "جهة الإصدار (iss، اختياري)",
   "credentialForm.issuerPlaceholder": "الافتراضي: معرّف الهوية",
   "credentialForm.audience": "الجهة المستهدفة (aud، اختياري)",

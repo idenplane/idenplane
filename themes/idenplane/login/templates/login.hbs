@@ -152,19 +152,23 @@
 <div style="margin-top: 1rem; text-align: center;">
   <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
     <div style="flex: 1; height: 1px; background: #e5e7eb;"></div>
-    <span style="color: #9ca3af; font-size: 0.8rem;">or</span>
+    <span style="color: #9ca3af; font-size: 0.8rem;">{{msg "loginOr"}}</span>
     <div style="flex: 1; height: 1px; background: #e5e7eb;"></div>
   </div>
   <div id="passkey-login-status" style="display: none; margin-bottom: 0.75rem;"></div>
   <button
     type="button"
     id="passkey-login-btn"
+    data-label="{{msg "loginWithPasskey"}}"
+    data-waiting="{{msg "loginPasskeyWaiting"}}"
+    data-cancelled="{{msg "loginPasskeyCancelled"}}" data-failed="{{msg "msgSignInFailedTryAgain"}}"
+    data-signed-in="{{msg "loginPasskeySignedIn"}}"
     style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ffffff; color: #374151; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.65rem 1.25rem; font-size: 0.95rem; cursor: pointer; font-weight: 500;"
   >
     <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/>
     </svg>
-    Sign in with a passkey
+    <span id="passkey-login-label">{{msg "loginWithPasskey"}}</span>
   </button>
 </div>
 
@@ -236,7 +240,7 @@
       credentials: 'same-origin',
       signal: signal,
     });
-    if (!optRes.ok) throw new Error((await optRes.json()).message || 'Failed to get options');
+    if (!optRes.ok) throw new Error();
     var options = await optRes.json();
     options.challenge = base64urlToBuffer(options.challenge);
     if (options.allowCredentials) {
@@ -260,16 +264,13 @@
       credentials: 'same-origin',
     });
 
-    if (!verifyRes.ok) {
-      var errData = await verifyRes.json();
-      throw new Error(errData.message || 'Authentication failed');
-    }
+    if (!verifyRes.ok) throw new Error();
 
     var data = await verifyRes.json();
     if (data.redirectUrl) {
       window.location.href = data.redirectUrl;
     } else {
-      showPasskeyStatus('Signed in! Redirecting...', false);
+      showPasskeyStatus(_passkeyBtn.getAttribute('data-signed-in'), false);
       window.location.href = '/realms/' + realmName + '/account';
     }
   }
@@ -316,7 +317,7 @@
       if (controller.signal.aborted || (err && err.name === 'AbortError')) return;
       if (_conditional === controller) _conditional = null;
       if (err && err.name !== 'NotAllowedError') {
-        showPasskeyStatus(err.message || 'Passkey authentication failed', true);
+        showPasskeyStatus(_passkeyBtn.getAttribute('data-failed'), true);
       }
       // Offer the passkeys again (the challenge was spent).
       if (_conditionalRetries-- > 0) startConditionalPasskey();
@@ -326,12 +327,12 @@
   if (_authForm) { _authForm.addEventListener('submit', abortConditional); }
 
   var _passkeyBtn = document.getElementById('passkey-login-btn');
+  var _passkeyLabel = document.getElementById('passkey-login-label');
   if (_passkeyBtn) { _passkeyBtn.addEventListener('click', function() { passkeyLogin(); }); }
 
   async function passkeyLogin() {
-    var btn = document.getElementById('passkey-login-btn');
-    btn.disabled = true;
-    btn.textContent = 'Waiting for device...';
+    _passkeyBtn.disabled = true;
+    _passkeyLabel.textContent = _passkeyBtn.getAttribute('data-waiting');
     abortConditional();
 
     try {
@@ -340,13 +341,14 @@
       var options = await fetchPasskeyOptions();
 
       var assertion = await navigator.credentials.get({ publicKey: options });
-      if (!assertion) throw new Error('Passkey authentication was cancelled');
+      if (!assertion) throw new DOMException('', 'NotAllowedError');
 
       await finishPasskeyLogin(assertion);
     } catch (err) {
-      showPasskeyStatus(err.message || 'Passkey authentication failed', true);
-      btn.disabled = false;
-      btn.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4"/></svg> Sign in with a passkey';
+      var message = err && err.name === 'NotAllowedError' ? 'data-cancelled' : 'data-failed';
+      showPasskeyStatus(_passkeyBtn.getAttribute(message), true);
+      _passkeyBtn.disabled = false;
+      _passkeyLabel.textContent = _passkeyBtn.getAttribute('data-label');
       // Offer the passkeys in the username field again.
       startConditionalPasskey();
     }
@@ -392,11 +394,11 @@
 <div style="margin-top: 1rem;">
   <div style="display: flex; align-items: center; gap: 0.75rem; margin-bottom: 0.75rem;">
     <div style="flex: 1; height: 1px; background: #e5e7eb;"></div>
-    <span style="color: #9ca3af; font-size: 0.8rem;">or</span>
+    <span style="color: #9ca3af; font-size: 0.8rem;">{{msg "loginOr"}}</span>
     <div style="flex: 1; height: 1px; background: #e5e7eb;"></div>
   </div>
   {{#each identityProviders}}
-  <a href="{{this.loginUrl}}" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ffffff; color: #374151; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.65rem 1.25rem; font-size: 0.95rem; text-decoration: none; font-weight: 500; margin-bottom: 0.5rem; box-sizing: border-box;">Sign in with {{this.displayName}}</a>
+  <a href="{{this.loginUrl}}" style="width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ffffff; color: #374151; border: 1px solid #d1d5db; border-radius: 6px; padding: 0.65rem 1.25rem; font-size: 0.95rem; text-decoration: none; font-weight: 500; margin-bottom: 0.5rem; box-sizing: border-box;">{{msgArgs "loginWithProvider" this.displayName}}</a>
   {{/each}}
 </div>
 {{/if}}

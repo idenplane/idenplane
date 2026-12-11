@@ -7,10 +7,23 @@ import { createPrivateKey, createPublicKey, type KeyObject } from 'crypto';
  * - `RS256`: RSASSA-PKCS1-v1_5 with SHA-256 (RFC 7518 §3.3), RSA 2048. Every
  *   realm has an RS256 key: it is the default, OIDC Core §15.1 requires it
  *   to be supported, and SAML signs with it.
+ * - `PS256`, `PS384`, `PS512`: RSASSA-PSS with SHA-256, 384 or 512 (RFC 7518 §3.5).
  * - `ES256`: ECDSA with P-256 and SHA-256 (RFC 7518 §3.4).
  * - `EdDSA`: Ed25519 (RFC 8037 §3.1), JWK `kty` OKP, `crv` Ed25519.
  */
-export const SIGNING_ALGORITHMS = ['RS256', 'ES256', 'EdDSA'] as const;
+export const RSA_PSS_ALGORITHMS = ['PS256', 'PS384', 'PS512'] as const;
+export const SIGNING_ALGORITHMS = [
+  'RS256',
+  'ES256',
+  'EdDSA',
+  ...RSA_PSS_ALGORITHMS,
+] as const;
+
+export function isRsaPssAlgorithm(
+  value: unknown,
+): value is (typeof RSA_PSS_ALGORITHMS)[number] {
+  return (RSA_PSS_ALGORITHMS as readonly unknown[]).includes(value);
+}
 
 export type SigningAlgorithm = (typeof SIGNING_ALGORITHMS)[number];
 
@@ -50,8 +63,9 @@ export function sortedAlgorithms(algs: Iterable<string>): SigningAlgorithm[] {
 /**
  * The JWS algorithm a key signs with, from the key itself: RSA → RS256,
  * EC P-256 → ES256, Ed25519 → EdDSA. Undefined for any other key. Taking
- * the algorithm from the key, never from a token header, is what keeps a
- * token from choosing how it is verified (RFC 8725 §3.1).
+ * the default from the key preserves compatibility for callers without
+ * stored metadata. RSA-PSS uses the same PEM format and needs the key's
+ * stored algorithm.
  */
 export function algorithmOfKey(key: KeyObject): SigningAlgorithm | undefined {
   switch (key.asymmetricKeyType) {

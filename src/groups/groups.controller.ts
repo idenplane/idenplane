@@ -28,6 +28,12 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import {
+  ApiOptionalPagination,
+  OptionalPagination,
+  PaginateList,
+  type PageRequest,
+} from '../common/dto/pagination.dto.js';
 
 @ApiTags('Groups')
 @Controller('admin/realms/:realmName')
@@ -49,11 +55,15 @@ export class GroupsController {
   }
 
   @Get('groups')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List all groups' })
   @ApiResponse({ status: 200, description: 'List of groups' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  findAll(@CurrentRealm() realm: Realm) {
-    return this.groupsService.findAll(realm);
+  findAll(
+    @CurrentRealm() realm: Realm,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.groupsService.findAll(realm, page);
   }
 
   @Get('groups/:groupId')
@@ -92,12 +102,17 @@ export class GroupsController {
   // ─── Group Members ───────────────────────────
 
   @Get('groups/:groupId/members')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List group members' })
   @ApiResponse({ status: 200, description: 'List of group members' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Group not found' })
-  getMembers(@CurrentRealm() realm: Realm, @Param('groupId') groupId: string) {
-    return this.groupsService.getMembers(realm, groupId);
+  getMembers(
+    @CurrentRealm() realm: Realm,
+    @Param('groupId') groupId: string,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.groupsService.getMembers(realm, groupId, page);
   }
 
   @Post('users/:userId/groups/:groupId')
@@ -141,17 +156,23 @@ export class GroupsController {
   }
 
   @Get('users/:userId/groups')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: "List user's groups" })
   @ApiResponse({ status: 200, description: "List of user's groups" })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'User not found' })
-  getUserGroups(@CurrentRealm() realm: Realm, @Param('userId') userId: string) {
-    return this.groupsService.getUserGroups(realm, userId);
+  getUserGroups(
+    @CurrentRealm() realm: Realm,
+    @Param('userId') userId: string,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.groupsService.getUserGroups(realm, userId, page);
   }
 
   // ─── Group Role Mappings ─────────────────────
 
   @Get('groups/:groupId/role-mappings')
+  @PaginateList()
   @ApiOperation({ summary: 'Get group role mappings' })
   @ApiResponse({ status: 200, description: 'Group role mappings' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -202,6 +223,7 @@ export class GroupsController {
   // ─── Group Client Role Mappings ──────────────
 
   @Get('groups/:groupId/role-mappings/clients/:clientId')
+  @PaginateList()
   @ApiOperation({ summary: "List a group's roles of one client" })
   @ApiResponse({ status: 200, description: 'Client roles of the group' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

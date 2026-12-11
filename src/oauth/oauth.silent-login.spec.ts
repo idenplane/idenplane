@@ -103,6 +103,7 @@ describe('OIDC silent authorization decisions', () => {
       stepUp as never,
       theme as never,
       flowRuntime as never,
+      {} as never, // requestObjects
     );
   });
 

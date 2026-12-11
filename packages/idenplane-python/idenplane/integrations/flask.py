@@ -45,6 +45,15 @@ def _client_certificate() -> bytes | None:
     return pem_to_der(pem) if isinstance(pem, str) and pem else None
 
 
+def _request_url() -> str:
+    # WSGI PATH_INFO is decoded. Use the original request target when exposed
+    # by the server so encoded reserved characters remain distinct.
+    target = request.environ.get("RAW_URI") or request.environ.get("REQUEST_URI")
+    if isinstance(target, str) and target.startswith("/"):
+        return request.host_url.rstrip("/") + target
+    return request.url
+
+
 def require_token(
     verifier: TokenVerifier,
     *,
@@ -71,6 +80,9 @@ def require_token(
                     realm_roles=realm_roles,
                     client_roles=client_roles,
                     certificate=_client_certificate(),
+                    dpop_proof=request.headers.getlist("DPoP"),
+                    method=request.method,
+                    url=_request_url() if verifier.dpop_enabled else None,
                 )
             except AuthorizationError as exc:
                 response = jsonify(exc.to_dict())

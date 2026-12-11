@@ -9,6 +9,59 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-10
+
+A minor release:
+- **Security profile and SDKs:**
+  - FAPI 2.0 gaps closed: RSA-PSS signing, signed request objects (JAR), and a PAR lifetime under 600 seconds.
+  - DPoP verification in the Go, Python and Java SDKs, and DPoP-bound tokens in the Android and iOS SDKs.
+- **Admin API, login pages and CLI:**
+  - Optional `first`/`max` on the admin lists that had no paging.
+  - The hosted pages are fully translated, and a browser that signs out without a return URL sees a signed-out page.
+  - CLI 1.2.0 adds group membership commands.
+
+One database migration (additive): read _Before you upgrade_.
+
+### Added
+
+- **RSA-PSS token signing.** Realms and clients can choose PS256, PS384 or PS512 for ID tokens, JWT access tokens and back-channel logout tokens. Each algorithm has its own signing key in JWKS (own `kid`, matching `alg`). The Keycloak importer keeps these selections, and private-key JWT authentication also accepts PS384 and PS512.
+- **Signed authorization requests (RFC 9101).**
+  - Clients can send a signed request object to the authorization endpoint or through PAR. It is verified against the client's `jwks` or `jwks_uri`, and only its parameters are used.
+  - Enable **Require signed request object** in the client settings, or set `require_signed_request_object` in dynamic client registration.
+  - When the client and its redirect URI are valid, an invalid request object is returned to the client as `invalid_request_object`.
+- **Optional paging on every admin list.** About 70 admin lists that returned everything (groups, group members, clients, roles, organizations, sessions, webhooks and more) accept `first` and `max`. Without them the response is unchanged. With them, `max` defaults to 100 and is capped at 1000.
+- **DPoP in more SDKs.**
+  - **Go, Python and Java** resource servers can verify DPoP-bound access tokens (opt-in), including in FastAPI, Flask, Jakarta, JAX-RS, Reactor and Spring.
+  - The **Android and iOS** SDKs can bind tokens to a device key kept in the Android Keystore or the Secure Enclave.
+  - A token bound with `cnf.jkt` and sent as Bearer is refused, as RFC 9449 §7.2 requires.
+- **CLI 1.2.0: group membership.** It adds `idenplane group add-member`, `remove-member` and `members`, and `user bulk-import` accepts a `groups` column.
+- **A signed-out page.** A browser sent to the logout endpoint without `post_logout_redirect_uri` sees a themed, translated "You are signed out" page instead of a blank one. API callers still get `204`.
+
+### Fixed
+
+- **PAR request URIs expire in less than 600 seconds** (FAPI 2.0). The default is 60 seconds and the maximum 599. The migration lowers stored values above 599.
+- **Hosted pages follow the selected language.** The "or" divider, the passkey prompts, the identity-provider buttons, the registration approval notice and sign-out errors are translated in all ten bundled languages.
+- **The upgrade audit's `total`** counts every matching entry, not only the returned page.
+- **`idenplane user list` works with server 1.x.** CLI 1.1.1 sent `skip`/`limit`, while 1.2.0 sends `first`/`max`.
+- **JavaScript SDK:** `getUserInfo()` keeps custom ID token claims such as `groups`. The vanilla JS quickstart stays signed in after the callback redirect.
+- **Docker image:** Node 24 is pinned to Alpine 3.24, so the image keeps the PostgreSQL 16 client used for pre-upgrade backups (Alpine 3.25 dropped it).
+
+### Security
+
+- The docs site uses css-what 8.1.0, which fixes three moderate advisories.
+- The benchmark seeders no longer pipe curl output into an interpreter (Scorecard).
+
+### Documentation
+
+- The API pagination page is reachable at `/api#pagination`.
+- New guide: FAPI 2.0. The JavaScript SDK storage guidance is clearer.
+
+### Before you upgrade
+
+- **One database migration.** It adds `clients.require_signed_request_object` (default `false`) and lowers `realms.par_request_uri_lifespan` to 599 where it was higher. Take a backup first, as for every upgrade.
+- If a client relies on PAR `request_uri` values living 600 seconds, it now gets at most 599, and 60 by default.
+- A **DPoP-bound** token sent with the `Bearer` scheme to an API that uses the updated Go, Python or Java SDK is refused. Send it with `Authorization: DPoP` and a proof.
+
 ## [1.0.1] - 2026-12-10
 
 A patch release with one fix: signing out from a client that sends `client_id` instead of an ID token hint (Gitea, for example) now returns to the client instead of showing an error. No database migration and nothing to do before upgrading from 1.0.0.
@@ -1900,7 +1953,8 @@ The foundation release: core IAM server with OAuth, OIDC, SAML, MFA, and the ini
 - `removeUserRealmRoles` returning 200 instead of 204
 - Login error messages never displayed on failed login
 
-[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/idenplane/idenplane/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/idenplane/idenplane/releases/tag/v1.1.0
 [1.0.1]: https://github.com/idenplane/idenplane/releases/tag/v1.0.1
 [1.0.0]: https://github.com/idenplane/idenplane/releases/tag/v1.0.0
 [0.32.0]: https://github.com/idenplane/idenplane/releases/tag/v0.32.0

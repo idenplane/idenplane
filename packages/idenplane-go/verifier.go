@@ -82,6 +82,7 @@ type verifierOptions struct {
 	introspectionID     string
 	introspectionSecret string
 	introspectAlways    bool
+	dpop                *DPoPConfig
 }
 
 // WithAudience sets the audience, or audiences, this API accepts. A token is
@@ -177,6 +178,7 @@ type VerifyOption func(*verifyOptions)
 
 type verifyOptions struct {
 	certificate *x509.Certificate
+	dpop        *dpopPresentation
 }
 
 // WithClientCertificate passes the client certificate the request was made
@@ -254,6 +256,17 @@ func NewVerifier(ctx context.Context, issuerURL string, opts ...VerifierOption) 
 	}
 	if o.httpClient == nil {
 		o.httpClient = &http.Client{Timeout: DefaultHTTPTimeout}
+	}
+	if o.dpop != nil {
+		if o.dpop.MaxAge < 0 {
+			return nil, ErrInvalidConfig("DPoP MaxAge must not be negative")
+		}
+		if o.dpop.MaxAge == 0 {
+			o.dpop.MaxAge = defaultDPoPMaxAge
+		}
+		if o.dpop.ReplayCache == nil {
+			o.dpop.ReplayCache = &MemoryDPoPReplayCache{}
+		}
 	}
 
 	v := &Verifier{issuer: issuer, opts: o, algorithms: algs, now: time.Now}
@@ -513,12 +526,24 @@ type tokenPayload struct {
 // Verify validates an access token and returns its claims. Errors are
 // *Error: ErrCodeTokenExpired for an expired token, ErrCodeInvalidToken for
 // any other token that is not accepted, and a network or server error when
-// the realm's keys (or the introspection endpoint) could not be reached.
+// the realm's keys, introspection endpoint or replay cache could not be
+// reached. A DPoP-bound token requires WithDPoPProof.
 func (v *Verifier) Verify(ctx context.Context, token string, opts ...VerifyOption) (*Claims, error) {
 	var vo verifyOptions
 	for _, opt := range opts {
 		opt(&vo)
 	}
+	claims, err := v.verify(ctx, token, vo)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.checkDPoP(ctx, claims, token, vo.dpop); err != nil {
+		return nil, err
+	}
+	return claims, nil
+}
+
+func (v *Verifier) verify(ctx context.Context, token string, vo verifyOptions) (*Claims, error) {
 	if token == "" {
 		return nil, ErrInvalidToken("token is empty")
 	}
@@ -567,8 +592,13 @@ func (v *Verifier) Verify(ctx context.Context, token string, opts ...VerifyOptio
 		return nil, err
 	}
 	if v.opts.introspectAlways {
-		if _, err := v.introspect(ctx, token, vo); err != nil {
+		introspected, err := v.introspect(ctx, token, vo)
+		if err != nil {
 			return nil, err
+		}
+		jkt, bound := dpopBinding(raw)
+		if reported, hasBinding := dpopBinding(introspected.Raw); reported != jkt || hasBinding != bound {
+			return nil, &dpopTokenError{"invalid_token", "The access token has inconsistent DPoP bindings"}
 		}
 	}
 	return newClaims(&registered, &payload, raw), nil
@@ -656,7 +686,14 @@ func (v *Verifier) Introspect(ctx context.Context, token string, opts ...VerifyO
 	for _, opt := range opts {
 		opt(&vo)
 	}
-	return v.introspect(ctx, token, vo)
+	claims, err := v.introspect(ctx, token, vo)
+	if err != nil {
+		return nil, err
+	}
+	if err := v.checkDPoP(ctx, claims, token, vo.dpop); err != nil {
+		return nil, err
+	}
+	return claims, nil
 }
 
 func (v *Verifier) introspect(ctx context.Context, token string, vo verifyOptions) (*Claims, error) {
@@ -697,7 +734,13 @@ func (v *Verifier) introspect(ctx context.Context, token string, vo verifyOption
 		return nil, ErrInvalidToken("token is not active")
 	}
 	// Only an access token: a refresh token introspects as active too.
-	if status.TokenType != "" && !strings.EqualFold(status.TokenType, "Bearer") && !strings.EqualFold(status.TokenType, "access_token") {
+	switch strings.ToLower(status.TokenType) {
+	case "dpop":
+		if jkt, _ := dpopBinding(raw); jkt == "" {
+			return nil, &dpopTokenError{"invalid_token", "The access token is missing a valid DPoP binding"}
+		}
+	case "", "bearer", "access_token":
+	default:
 		return nil, ErrInvalidToken(fmt.Sprintf("not an access token (token_type %q)", status.TokenType))
 	}
 	if payload.Type != "" && payload.Type != AccessTokenType {

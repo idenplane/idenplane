@@ -36,6 +36,7 @@ import {
   PaginationQuery,
   type PageRequest,
   type PaginationOptions,
+  PaginateList,
 } from '../common/dto/pagination.dto.js';
 
 /** GET /users: 20 by default, up to 1000. */
@@ -281,6 +282,7 @@ export class UsersController {
   }
 
   @Get(':userId/offline-sessions')
+  @PaginateList()
   @ApiOperation({ summary: 'List offline sessions for a user' })
   @ApiResponse({ status: 200, description: 'List of offline sessions' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -307,6 +309,7 @@ export class UsersController {
   }
 
   @Get(':userId/consents')
+  @PaginateList()
   @ApiOperation({ summary: 'List all consents for a user' })
   @ApiResponse({ status: 200, description: 'List of user consents' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

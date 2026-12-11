@@ -14,13 +14,13 @@ import { CacheBusService } from '../src/cache/cache-bus.service';
 import { TEST_REDIRECT_URI, userTokenResponse } from './helpers/user-tokens';
 
 /**
- * ES256 and EdDSA token signing, against a real database: a realm adds EC
- * P-256 and Ed25519 keys, clients choose the algorithm of their tokens
+ * Token signing against a real database: a realm adds EC P-256, Ed25519
+ * and RSA-PSS keys, clients choose the algorithm of their tokens
  * (admin API and dynamic client registration), the tokens verify against the
  * JWKS with jose, and everything that checks Idenplane's own tokens
  * (introspection, userinfo, refresh, logout's id_token_hint) accepts them.
  */
-describe('ES256 and EdDSA signing (e2e)', () => {
+describe('Token signing algorithms (e2e)', () => {
   let app: INestApplication<App>;
   let ctx: TestContext;
   const REALM = 'e2e-signing-algorithms';
@@ -105,8 +105,8 @@ describe('ES256 and EdDSA signing (e2e)', () => {
     }).expect(400);
   });
 
-  it('adds ES256 and EdDSA keys, published in the JWKS and discovery', async () => {
-    for (const algorithm of ['ES256', 'EdDSA']) {
+  it('adds ES256, EdDSA and PS256 keys, published in the JWKS and discovery', async () => {
+    for (const algorithm of ['ES256', 'EdDSA', 'PS256']) {
       const res = await admin(
         http().post(`/admin/realms/${REALM}/keys/rotate`).send({ algorithm }),
       ).expect(200);
@@ -120,7 +120,7 @@ describe('ES256 and EdDSA signing (e2e)', () => {
         .filter((k) => k.status === 'current')
         .map((k) => k.algorithm)
         .sort(),
-    ).toEqual(['ES256', 'EdDSA', 'RS256']);
+    ).toEqual(['ES256', 'EdDSA', 'PS256', 'RS256']);
 
     await eventually(async () => {
       const set = (await http().get(`${OIDC}/certs`).expect(200)).body as {
@@ -133,10 +133,12 @@ describe('ES256 and EdDSA signing (e2e)', () => {
           ['EC', 'P-256', 'ES256', 'sig'],
           ['OKP', 'Ed25519', 'EdDSA', 'sig'],
           ['RSA', undefined, 'RS256', 'sig'],
+          ['RSA', undefined, 'PS256', 'sig'],
         ].sort(),
       );
       // The realm default's key first; no private parts.
       expect(set.keys[0]!['alg']).toBe('RS256');
+      expect(new Set(set.keys.map((k) => k['kid'])).size).toBe(set.keys.length);
       expect(set.keys.every((k) => k['d'] === undefined)).toBe(true);
     });
     await eventually(async () => {
@@ -149,6 +151,7 @@ describe('ES256 and EdDSA signing (e2e)', () => {
         'RS256',
         'ES256',
         'EdDSA',
+        'PS256',
       ]);
     });
     // SAML keeps signing with RSA: its metadata has the RS256 key only.
@@ -161,6 +164,7 @@ describe('ES256 and EdDSA signing (e2e)', () => {
   it.each([
     ['es-client', 'ES256', 'sha256'],
     ['ed-client', 'EdDSA', 'sha512'],
+    ['ps-client', 'PS256', 'sha256'],
   ])(
     '%s gets %s tokens that verify, introspect, answer userinfo and refresh',
     async (clientId, alg, hash) => {
@@ -347,7 +351,7 @@ describe('ES256 and EdDSA signing (e2e)', () => {
         .post(`/realms/${REALM}/clients-registrations/openid-connect`)
         .send({
           redirect_uris: ['https://app.example.com/cb'],
-          id_token_signed_response_alg: 'PS256',
+          id_token_signed_response_alg: 'ES384',
         })
         .expect(400);
       expect(res.body.error).toBe('invalid_client_metadata');

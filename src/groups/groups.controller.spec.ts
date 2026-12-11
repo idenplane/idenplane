@@ -67,7 +67,7 @@ describe('GroupsController', () => {
 
       const result = controller.findAll(realm);
 
-      expect(mockGroupsService.findAll).toHaveBeenCalledWith(realm);
+      expect(mockGroupsService.findAll).toHaveBeenCalledWith(realm, undefined);
       expect(result).toEqual(expected);
     });
   });
@@ -122,6 +122,7 @@ describe('GroupsController', () => {
       expect(mockGroupsService.getMembers).toHaveBeenCalledWith(
         realm,
         'group-1',
+        undefined,
       );
       expect(result).toEqual(expected);
     });
@@ -167,6 +168,7 @@ describe('GroupsController', () => {
       expect(mockGroupsService.getUserGroups).toHaveBeenCalledWith(
         realm,
         'user-1',
+        undefined,
       );
       expect(result).toEqual(expected);
     });

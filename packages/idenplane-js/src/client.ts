@@ -631,26 +631,11 @@ export class IdenplaneClient {
   }
 
   /**
-   * Get user info from cached data or ID token claims.
+   * Get cached user info or all claims from the ID token, including custom claims.
    * Call fetchUserInfo() first for fresh server data.
    */
   getUserInfo(): UserInfo | null {
-    if (this.cachedUserInfo) return this.cachedUserInfo;
-
-    const idClaims = this.getIdTokenClaims();
-    if (idClaims) {
-      return {
-        sub: idClaims.sub,
-        preferred_username: idClaims.preferred_username,
-        name: idClaims.name,
-        given_name: idClaims.given_name,
-        family_name: idClaims.family_name,
-        email: idClaims.email,
-        email_verified: idClaims.email_verified,
-      };
-    }
-
-    return null;
+    return this.cachedUserInfo ?? this.getIdTokenClaims();
   }
 
   // ── Role Helpers ────────────────────────────────────────────────

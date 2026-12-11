@@ -912,6 +912,8 @@ export class NhiTokenService {
       signingKey.privateKey,
       signingKey.kid,
       expiresIn,
+      undefined,
+      signingKey.algorithm,
     );
 
     this.recordGranted(realm, grant, credential, ip, req.clientId);

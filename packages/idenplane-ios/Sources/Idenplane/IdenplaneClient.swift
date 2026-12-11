@@ -32,6 +32,7 @@ public final class IdenplaneClient: NSObject {
     private let config: AuthConfig
     private let storage: TokenStorage
     private let urlSession: URLSession
+    private let dpopSigner: DpopSigner?
 
     private var oidcConfig: OIDCConfiguration?
     /// Timestamp of the last successful discovery fetch (used for TTL eviction).
@@ -51,13 +52,22 @@ public final class IdenplaneClient: NSObject {
     // MARK: - Init
 
     /// Create a new IdenplaneClient with the given configuration.
-    public init(
+    public convenience init(
         config: AuthConfig,
         urlSession: URLSession = .shared
+    ) {
+        self.init(config: config, urlSession: urlSession) { try KeychainDpopKeyStore.loadOrCreate(config: config) }
+    }
+
+    init(
+        config: AuthConfig,
+        urlSession: URLSession,
+        loadDpopKey: @escaping () throws -> DpopSigningKey
     ) {
         self.config = config
         self.storage = TokenStorage(realm: config.realm, clientId: config.clientId)
         self.urlSession = urlSession
+        self.dpopSigner = config.dpop ? DpopSigner(loadKey: loadDpopKey) : nil
         super.init()
     }
 
@@ -104,6 +114,7 @@ public final class IdenplaneClient: NSObject {
     ) async throws {
         try AuthorizationRequest.validate(options)
         let oidc = try await fetchDiscovery()
+        let dpopJkt = try dpopSigner?.thumbprint()
 
         let verifier = PKCEHelper.generateCodeVerifier()
         let challenge = PKCEHelper.generateCodeChallenge(from: verifier)
@@ -117,7 +128,8 @@ public final class IdenplaneClient: NSObject {
             config: config,
             state: state,
             codeChallenge: challenge,
-            options: options
+            options: options,
+            dpopJkt: dpopJkt
         )
 
         guard let callbackScheme = URL(string: config.redirectUri)?.scheme else {
@@ -242,6 +254,11 @@ public final class IdenplaneClient: NSObject {
         return token
     }
 
+    /// Creates a fresh proof for an API request, or returns nil when DPoP is disabled.
+    public func createDpopProof(method: String, url: URL, accessToken: String, nonce: String? = nil) throws -> String? {
+        try dpopSigner?.proof(method: method, url: url, accessToken: accessToken, nonce: nonce)
+    }
+
     /// Returns the current access token, gated behind a biometric prompt.
     ///
     /// - Parameter reason: The biometric prompt reason string.
@@ -264,31 +281,22 @@ public final class IdenplaneClient: NSObject {
             throw IdenplaneError.noRefreshToken
         }
 
-        guard let tokenURL = URL(string: oidc.tokenEndpoint) else {
-            throw IdenplaneError.serverError("Invalid token endpoint URL: \(oidc.tokenEndpoint)")
-        }
-        var request = URLRequest(url: tokenURL)
-        request.httpMethod = "POST"
-        request.setValue(
-            "application/x-www-form-urlencoded",
-            forHTTPHeaderField: "Content-Type"
-        )
-        request.httpBody = [
+        let (data, response) = try await postToken(to: oidc.tokenEndpoint, form: [
             "grant_type":    "refresh_token",
             "refresh_token": refreshTokenValue,
             "client_id":     config.clientId,
-        ].percentEncoded()
-
-        let (data, response) = try await urlSession.data(for: request)
+        ])
 
         guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
             // Only clear stored tokens when the server definitively rejects the
             // refresh token (4xx — e.g. invalid_grant, revoked token).  On 5xx
             // or network errors the tokens may still be valid; clearing them
             // would silently log the user out due to a transient server problem.
+            let nonceRequired = dpopSigner != nil && (oauthError(from: data)?["error"] as? String) == "use_dpop_nonce"
             if let httpResponse = response as? HTTPURLResponse,
                httpResponse.statusCode >= 400,
-               httpResponse.statusCode < 500 {
+               httpResponse.statusCode < 500,
+               !nonceRequired {
                 storage.clear()
             }
             let message = parseError(from: data) ?? "Token refresh failed"
@@ -314,9 +322,16 @@ public final class IdenplaneClient: NSObject {
             throw IdenplaneError.serverError("Invalid userinfo endpoint URL: \(oidc.userinfoEndpoint)")
         }
         var request = URLRequest(url: userinfoURL)
-        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-
-        let (data, response) = try await urlSession.data(for: request)
+        let confirmation = jwtPayload(from: accessToken)?["cnf"] as? [String: Any]
+        let data: Data
+        let response: URLResponse
+        if let binding = confirmation?["jkt"] as? String, !binding.isEmpty {
+            guard let dpopSigner else { throw IdenplaneError.serverError("DPoP is disabled") }
+            (data, response) = try await dpopSigner.send(request, using: urlSession, accessToken: accessToken)
+        } else {
+            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+            (data, response) = try await urlSession.data(for: request)
+        }
 
         guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
             throw IdenplaneError.serverError("Failed to fetch user info")
@@ -364,24 +379,13 @@ public final class IdenplaneClient: NSObject {
         verifier: String,
         tokenEndpoint: String
     ) async throws -> TokenResponse {
-        guard let tokenURL = URL(string: tokenEndpoint) else {
-            throw IdenplaneError.serverError("Invalid token endpoint URL: \(tokenEndpoint)")
-        }
-        var request = URLRequest(url: tokenURL)
-        request.httpMethod = "POST"
-        request.setValue(
-            "application/x-www-form-urlencoded",
-            forHTTPHeaderField: "Content-Type"
-        )
-        request.httpBody = [
+        let (data, response) = try await postToken(to: tokenEndpoint, form: [
             "grant_type":    "authorization_code",
             "code":          code,
             "redirect_uri":  config.redirectUri,
             "client_id":     config.clientId,
             "code_verifier": verifier,
-        ].percentEncoded()
-
-        let (data, response) = try await urlSession.data(for: request)
+        ])
 
         guard let httpResponse = response as? HTTPURLResponse, httpResponse.statusCode == 200 else {
             let message = parseError(from: data) ?? "Token exchange failed"
@@ -389,6 +393,20 @@ public final class IdenplaneClient: NSObject {
         }
 
         return try JSONDecoder().decode(TokenResponse.self, from: data)
+    }
+
+    func postToken(to endpoint: String, form: [String: String]) async throws -> (Data, URLResponse) {
+        guard let url = URL(string: endpoint) else {
+            throw IdenplaneError.serverError("Invalid token endpoint URL: \(endpoint)")
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
+        request.httpBody = form.percentEncoded()
+        if let dpopSigner {
+            return try await dpopSigner.send(request, using: urlSession)
+        }
+        return try await urlSession.data(for: request)
     }
 
     // MARK: - Auto-refresh scheduling
@@ -433,6 +451,10 @@ public final class IdenplaneClient: NSObject {
     }
 
     private func jwtExpiry(from token: String) -> TimeInterval? {
+        jwtPayload(from: token)?["exp"] as? TimeInterval
+    }
+
+    private func jwtPayload(from token: String) -> [String: Any]? {
         let parts = token.split(separator: ".")
         guard parts.count == 3 else { return nil }
 
@@ -443,18 +465,17 @@ public final class IdenplaneClient: NSObject {
             .replacingOccurrences(of: "-", with: "+")
             .replacingOccurrences(of: "_", with: "/")
 
-        guard let data = Data(base64Encoded: base64),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let exp  = json["exp"] as? TimeInterval
-        else { return nil }
-
-        return exp
+        guard let data = Data(base64Encoded: base64) else { return nil }
+        return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 
     private func parseError(from data: Data) -> String? {
-        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        else { return nil }
-        return (json["error_description"] as? String) ?? (json["error"] as? String)
+        let json = oauthError(from: data)
+        return (json?["error_description"] as? String) ?? (json?["error"] as? String)
+    }
+
+    private func oauthError(from data: Data) -> [String: Any]? {
+        try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
 }
 

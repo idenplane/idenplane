@@ -23,6 +23,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Sessions')
 @Controller('admin/realms/:realmName')
@@ -33,6 +34,7 @@ export class SessionsController {
   constructor(private readonly sessionsService: SessionsService) {}
 
   @Get('sessions')
+  @PaginateList()
   @ApiOperation({ summary: 'List all active sessions in the realm' })
   @ApiResponse({ status: 200, description: 'List of active sessions' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -41,6 +43,7 @@ export class SessionsController {
   }
 
   @Get('users/:userId/sessions')
+  @PaginateList()
   @ApiOperation({ summary: 'List active sessions for a user' })
   @ApiResponse({
     status: 200,

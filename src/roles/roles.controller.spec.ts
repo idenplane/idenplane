@@ -69,7 +69,10 @@ describe('RolesController', () => {
 
       const result = controller.findRealmRoles(realm);
 
-      expect(mockRolesService.findRealmRoles).toHaveBeenCalledWith(realm);
+      expect(mockRolesService.findRealmRoles).toHaveBeenCalledWith(
+        realm,
+        undefined,
+      );
       expect(result).toEqual(expected);
     });
   });
@@ -116,6 +119,7 @@ describe('RolesController', () => {
       expect(mockRolesService.findClientRoles).toHaveBeenCalledWith(
         realm,
         'client-1',
+        undefined,
       );
       expect(result).toEqual(expected);
     });

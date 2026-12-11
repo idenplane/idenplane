@@ -73,7 +73,7 @@ Exported password hashes depend on Keycloak's password hashing algorithm. See [P
 | `ssoSessionIdleTimeout` | `ssoSessionIdleTimeout` (since 0.12.0; a value under 60 is raised to 60, and an absent or `0` value leaves it off) |
 | `rememberMe`, `ssoSessionMaxLifespanRememberMe` | `ssoSessionMaxLifespanRememberMe` (since 0.17.0). With `rememberMe` off it is `0`: remember-me off. With it on, Keycloak's `0` (a remembered session lasts as long as a normal one) becomes the realm's `ssoSessionMaxLifespan`. Without either field, Idenplane's default of 30 days applies. |
 | `ssoSessionIdleTimeoutRememberMe` | `ssoSessionIdleTimeoutRememberMe` (since 0.17.0; `0` means `ssoSessionIdleTimeout` applies in both, and a value under 60 is raised to 60) |
-| `parRequestUriLifespan` (a realm attribute) | `parRequestUriLifespan` (since 0.29.0; held to 10 to 600 seconds) |
+| `parRequestUriLifespan` (a realm attribute) | `parRequestUriLifespan` (since 0.29.0; held to 10 to 599 seconds) |
 
 Keycloak exports always carry `ssoSessionIdleTimeout` (30 minutes by default), so an imported realm signs users out after the same idle time as in Keycloak.
 
@@ -327,6 +327,7 @@ Users that came from an LDAP provider (`federationLink`) stay linked to the impo
 | `implicitFlowEnabled` | Implicit flow |
 | `directAccessGrantsEnabled` | Not imported: Idenplane removed the password grant in 1.0. A client with it on is reported as skipped in `warnings` |
 | `baseUrl` (with `rootUrl`) | Home URL (`baseUrl`), resolved against `rootUrl` when relative; left out unless it is an absolute `http(s)` URL (Keycloak's own clients use `${authBaseUrl}`) |
+| `attributes."id.token.signed.response.alg"`, `attributes."access.token.signed.response.alg"` | `idTokenSignedResponseAlg`, `accessTokenSignedResponseAlg` (including PS256, PS384 and PS512) |
 | `attributes."require.pushed.authorization.requests"` | `requirePushedAuthorizationRequests` (since 0.29.0; see [pushed authorization requests](/guides/pushed-authorization-requests)) |
 | `attributes["dpop.bound.access.tokens"]` | `requireDpopBoundTokens` ([DPoP](../guides/dpop.mdx)): `"true"` turns it on |
 

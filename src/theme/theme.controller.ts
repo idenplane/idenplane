@@ -30,6 +30,7 @@ import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { AdminRolesGuard } from '../common/guards/admin-roles.guard.js';
 import { RequireAdminRoles } from '../common/decorators/require-admin-roles.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Themes')
 @Controller('admin/realms/:realmName/themes')
@@ -85,6 +86,7 @@ export class ThemeController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List all themes for a realm' })
   @ApiResponse({ status: 200, description: 'List of themes' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -95,6 +97,7 @@ export class ThemeController {
   }
 
   @Get('built-in')
+  @PaginateList()
   @ApiOperation({ summary: 'List available built-in themes' })
   @ApiResponse({ status: 200, description: 'List of built-in themes' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -179,6 +182,7 @@ export class ThemeController {
   }
 
   @Get(':themeId/versions')
+  @PaginateList()
   @ApiOperation({ summary: 'Get version history for a theme' })
   @ApiResponse({ status: 200, description: 'List of theme versions' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

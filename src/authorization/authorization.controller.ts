@@ -30,6 +30,7 @@ import { AuthzDecisionService } from './authz-decision.service.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Authorization (ABAC Policies)')
 @Controller('admin/realms/:realmName/policies')
@@ -56,6 +57,7 @@ export class AuthorizationController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List all ABAC policies in a realm' })
   @ApiResponse({ status: 200, description: 'Array of ABAC policies' })
   @ApiResponse({

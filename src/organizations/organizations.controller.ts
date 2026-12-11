@@ -30,6 +30,12 @@ import { VerifyDomainDto } from './dto/verify-domain.dto.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import {
+  ApiOptionalPagination,
+  OptionalPagination,
+  PaginateList,
+  type PageRequest,
+} from '../common/dto/pagination.dto.js';
 
 @ApiTags('Organizations')
 @Controller('admin/realms/:realmName/organizations')
@@ -50,11 +56,15 @@ export class OrganizationsController {
   }
 
   @Get()
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List all organizations in a realm' })
   @ApiResponse({ status: 200, description: 'List of organizations' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  findAll(@CurrentRealm() realm: Realm) {
-    return this.organizationsService.findAll(realm);
+  findAll(
+    @CurrentRealm() realm: Realm,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.organizationsService.findAll(realm, page);
   }
 
   @Get(':slug')
@@ -92,12 +102,17 @@ export class OrganizationsController {
   // ─── Members ─────────────────────────────────────────────
 
   @Get(':slug/members')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List members of an organization' })
   @ApiResponse({ status: 200, description: 'List of organization members' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
   @ApiResponse({ status: 404, description: 'Not found' })
-  listMembers(@CurrentRealm() realm: Realm, @Param('slug') slug: string) {
-    return this.organizationsService.listMembers(realm, slug);
+  listMembers(
+    @CurrentRealm() realm: Realm,
+    @Param('slug') slug: string,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.organizationsService.listMembers(realm, slug, page);
   }
 
   @Post(':slug/members')
@@ -145,6 +160,7 @@ export class OrganizationsController {
   // ─── Invitations ─────────────────────────────────────────
 
   @Get(':slug/invitations')
+  @PaginateList()
   @ApiOperation({ summary: 'List invitations for an organization' })
   @ApiResponse({ status: 200, description: 'List of invitations' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -264,6 +280,7 @@ export class OrganizationsController {
   // ─── SSO Connections ─────────────────────────────────────
 
   @Get(':slug/sso-connections')
+  @PaginateList()
   @ApiOperation({ summary: 'List SSO connections for an organization' })
   @ApiResponse({ status: 200, description: 'List of SSO connections' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

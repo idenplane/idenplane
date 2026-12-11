@@ -14,11 +14,16 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.Date;
+import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.startsWith;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -131,6 +136,28 @@ class IdenplaneAuthenticationFilterTest {
         FilterConfig config = mock(FilterConfig.class);
 
         assertThatThrownBy(() -> webXmlFilter.init(config)).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void enabledFilterSendsDpopChallengeForMissingProof() throws Exception {
+        IdenplaneAuthenticationFilter webXmlFilter = new IdenplaneAuthenticationFilter();
+        FilterConfig config = mock(FilterConfig.class);
+        when(config.getInitParameter("issuer-uri")).thenReturn(oidc.issuer);
+        when(config.getInitParameter("client-id")).thenReturn(CLIENT_ID);
+        when(config.getInitParameter("dpop-enabled")).thenReturn("true");
+        webXmlFilter.init(config);
+        String token = tokens.sign(new JWTClaimsSet.Builder(validClaims())
+                .claim("cnf", Map.of("jkt", "bound")).build());
+        when(request.getHeaders("Authorization")).thenReturn(Collections.enumeration(List.of("DPoP " + token)));
+        when(request.getHeaders("DPoP")).thenReturn(Collections.emptyEnumeration());
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getRequestURL()).thenReturn(new StringBuffer("https://api.example/orders"));
+
+        webXmlFilter.doFilter(request, response, chain);
+
+        verify(response).setStatus(HttpServletResponse.SC_UNAUTHORIZED);
+        verify(response).setHeader(eq("WWW-Authenticate"), startsWith("DPoP error=\"invalid_dpop_proof\""));
+        verify(chain, never()).doFilter(any(), any());
     }
 
     private JWTClaimsSet validClaims() {

@@ -152,9 +152,25 @@ describe('OIDC conformance behaviour (e2e)', () => {
       ),
     );
 
-    expect(params.get('error')).toBe('request_not_supported');
+    expect(params.get('error')).toBe('invalid_request_object');
     expect(params.get('state')).toBe('xyz');
   });
+
+  it.each([
+    ['client_id', 'unknown-client'],
+    ['redirect_uri', 'https://other.example/callback'],
+  ])(
+    'keeps an invalid request object error on the server for an invalid %s',
+    async (name, value) => {
+      const browser = new Browser(app);
+      const res = await browser.post(
+        `${base}/auth`,
+        oauthQuery({ request: 'eyJhbGciOiJub25lIn0.e30.', [name]: value }),
+      );
+      expect(res.status).toBe(400);
+      expect(res.headers['location']).toBeUndefined();
+    },
+  );
 
   it('reports the real sign-in time as auth_time and honours max_age', async () => {
     const browser = new Browser(app);

@@ -425,6 +425,8 @@ export class AdminAuthService implements OnModuleDestroy {
       signingKey.privateKey,
       signingKey.kid,
       ADMIN_TOKEN_TTL_SECONDS,
+      undefined,
+      signingKey.algorithm,
     );
 
     return {
@@ -509,6 +511,8 @@ export class AdminAuthService implements OnModuleDestroy {
       signingKey.privateKey,
       signingKey.kid,
       3600,
+      undefined,
+      signingKey.algorithm,
     );
 
     return { access_token: token, token_type: 'Bearer', expires_in: 3600 };
@@ -558,7 +562,11 @@ export class AdminAuthService implements OnModuleDestroy {
     let payload: Record<string, unknown>;
     try {
       // cert-binding: enforced
-      payload = await this.jwkService.verifyJwt(token, signingKey.publicKey);
+      payload = await this.jwkService.verifyJwt(
+        token,
+        signingKey.publicKey,
+        signingKey.algorithm,
+      );
     } catch {
       throw new UnauthorizedException('Invalid admin token');
     }

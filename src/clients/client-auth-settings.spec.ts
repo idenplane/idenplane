@@ -126,16 +126,14 @@ describe('clientAuthSettingsProblem', () => {
       ).toMatch(/https/);
     });
 
-    it('refuses keys with any other method', () => {
-      expect(problem({ jwks: { keys: [EC_KEY] } })).toMatch(
-        /jwks apply only to private_key_jwt/,
-      );
+    it('accepts signing keys independently of the client authentication method', () => {
+      expect(problem({ jwks: { keys: [EC_KEY] } })).toBeUndefined();
       expect(
         problem({
           tokenEndpointAuthMethod: 'client_secret_basic',
           jwksUri: 'https://app.example.com/jwks',
         }),
-      ).toMatch(/jwksUri apply only to private_key_jwt/);
+      ).toBeUndefined();
     });
 
     it('needs a CONFIDENTIAL client', () => {

@@ -4,14 +4,25 @@
 # dependencies below from the signatures at runtime, and they are local names.
 
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from functools import partial
 from typing import Annotated, Any
 
 import pytest
 import responses
 
 from idenplane.verify import AccessTokenClaims, TokenVerifier
-from tests.verify_helpers import AUDIENCE, ISSUER, FakeRealm, Signer, claims, rsa_signer
+from tests.verify_helpers import (
+    AUDIENCE,
+    ISSUER,
+    FakeRealm,
+    Signer,
+    claims,
+    dpop_proof,
+    dpop_thumbprint,
+    ec_signer,
+    rsa_signer,
+)
 
 fastapi = pytest.importorskip("fastapi")
 flask = pytest.importorskip("flask")
@@ -166,3 +177,29 @@ class TestFlask:
         app.testing = True
         with pytest.raises(RuntimeError, match="require_token"):
             client.get("/open")
+
+
+@pytest.mark.parametrize("framework", ["fastapi", "flask"])
+def test_dpop_request(framework: str, realm: tuple[FakeRealm, Signer, TokenVerifier]) -> None:
+    _, issuer, _ = realm
+    verifier = TokenVerifier(ISSUER, audience=AUDIENCE, dpop=True)
+    origin = "https://api.example.com"
+    get: Callable[..., Any]
+    if framework == "fastapi":
+        get = TestClient(_fastapi_app(verifier), base_url=origin).get
+    else:
+        get = partial(_flask_app(verifier).test_client().get, base_url=origin)
+    key = ec_signer()
+    token = issuer.sign(claims(cnf={"jkt": dpop_thumbprint(key)}))
+    headers = {
+        "Authorization": f"DPoP {token}",
+        "DPoP": dpop_proof(key, token, origin + "/me"),
+    }
+
+    assert get("/me?query=ignored", headers=headers).status_code == 200
+    replay = get("/me", headers=headers)
+    assert replay.status_code == 401
+    assert replay.headers["WWW-Authenticate"].startswith('DPoP error="invalid_dpop_proof"')
+    missing = get("/me")
+    assert missing.status_code == 401
+    assert missing.headers["WWW-Authenticate"].startswith('Bearer, DPoP algs="')

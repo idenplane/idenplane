@@ -83,6 +83,14 @@ public final class ReactiveIdenplaneClient {
     }
 
     /**
+     * @see IdenplaneClient#validateRequest(String, String, String, List)
+     */
+    public Mono<TokenClaims> validateRequest(String authorization, String method, String requestUri,
+                                             List<String> proofs) {
+        return blocking(() -> delegate.validateRequest(authorization, method, requestUri, proofs));
+    }
+
+    /**
      * @see IdenplaneClient#buildAuthorizationUrl(String, String, String, List)
      */
     public Mono<String> buildAuthorizationUrl(String redirectUri, String state, String codeChallenge,

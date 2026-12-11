@@ -232,7 +232,7 @@ async function verifySignature(
  * accepts; `exp` present, not past and at most five minutes ahead (or the
  * caller's `maxLifetimeSeconds`); `nbf` and
  * `iat` not in the future; a `jti`; and a signature by one of the client's
- * keys with RS256, PS256 or ES256. A key the cached key set does not have
+ * keys with RS256, RSA-PSS or ES256. A key the cached key set does not have
  * makes the resolver fetch it again once. The single use of the `jti` is
  * the caller's to enforce, with what this returns.
  *
@@ -242,8 +242,17 @@ export async function verifyClientAssertion(
   input: ClientAssertionInput,
 ): Promise<VerifiedClientAssertion> {
   const { token, jti, rememberUntil } = checkAssertionClaims(input);
+  await verifyClientSignature(token, input.keys);
+  return { jti, rememberUntil };
+}
+
+/** Verifies a JWS with the client's registered keys and bounded JWKS refresh. */
+export async function verifyClientSignature(
+  token: string,
+  keys: ClientKeyResolver,
+): Promise<void> {
   const attempt = async (refresh: boolean): Promise<boolean> => {
-    const { getKey, refreshable } = await input.keys(refresh);
+    const { getKey, refreshable } = await keys(refresh);
     try {
       await verifySignature(token, getKey);
       return true;
@@ -261,5 +270,4 @@ export async function verifyClientAssertion(
     }
   };
   if (!(await attempt(false))) await attempt(true);
-  return { jti, rememberUntil };
 }

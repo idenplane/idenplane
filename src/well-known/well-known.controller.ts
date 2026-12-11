@@ -141,10 +141,10 @@ export class WellKnownController {
       pushed_authorization_request_endpoint: `${protocolUrl}/ext/par/request`,
       require_pushed_authorization_requests:
         realm.requirePushedAuthorizationRequests === true,
-      // Request objects (RFC 9101) are not supported. request_uri is, but
-      // only one the PAR endpoint issued (RFC 9126 §4): a request_uri that
-      // points anywhere else is refused, never fetched.
-      request_parameter_supported: false,
+      request_parameter_supported: true,
+      request_object_signing_alg_values_supported: clientAuthAlgs,
+      // The requirement is per client. References are PAR URNs only.
+      require_signed_request_object: false,
       request_uri_parameter_supported: true,
       token_endpoint_auth_methods_supported: clientAuthMethods,
       token_endpoint_auth_signing_alg_values_supported: clientAuthAlgs,
@@ -236,7 +236,7 @@ export class WellKnownController {
     );
     const jwks = await Promise.all(
       ordered.map((key) =>
-        this.jwkService.publicKeyToJwk(key.publicKey, key.kid),
+        this.jwkService.publicKeyToJwk(key.publicKey, key.kid, key.algorithm),
       ),
     );
 

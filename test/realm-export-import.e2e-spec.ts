@@ -296,6 +296,7 @@ describe('Realm export/import, format 2 (e2e)', () => {
       {
         clientId: 'svc',
         tokenEndpointAuthMethod: 'client_secret_post',
+        jwksUri: 'https://svc.example.com/jwks.json',
         clientSecret: clientSecretHash,
         serviceAccountUserId: sa.id,
         authFlowId: clientFlow.id,
@@ -339,8 +340,8 @@ describe('Realm export/import, format 2 (e2e)', () => {
       ]) {
         g[rule] = null;
       }
-      // Keys only for the private_key_jwt clients (a Json column takes no
-      // plain null).
+      // Use the explicit key sources above. The remaining clients export
+      // null keys, even with generated requireSignedRequestObject enabled.
       delete g['jwks'];
       // A home URL is an http(s) link.
       g['baseUrl'] = `https://app-${i}.example.com/`;
@@ -750,6 +751,21 @@ describe('Realm export/import, format 2 (e2e)', () => {
       const expected = renamed(exportWithSecrets, COPY);
       expected.omitted = [];
       expect(again).toEqual(expected);
+      expect(again.clients).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            clientId: 'svc',
+            requireSignedRequestObject: true,
+            jwksUri: 'https://svc.example.com/jwks.json',
+          }),
+          expect.objectContaining({
+            clientId: 'spa',
+            requireSignedRequestObject: true,
+            jwks: null,
+            jwksUri: null,
+          }),
+        ]),
+      );
     });
 
     it('re-encrypts secrets with this instance and gives the copy its own key', async () => {

@@ -280,7 +280,10 @@ describe('OAuthService', () => {
 
       await service.authorizeWithUser(mockRealm, mockUser, validParams);
 
-      expect(par.redeemGrant).toHaveBeenCalledWith(mockRealm, validParams);
+      expect(par.redeemGrant).toHaveBeenCalledWith(mockRealm, validParams, {
+        pushed: true,
+        signed: false,
+      });
       expect(prisma.authorizationCode.create).toHaveBeenCalledTimes(1);
     });
 

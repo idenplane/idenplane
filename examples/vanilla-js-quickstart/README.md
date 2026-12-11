@@ -47,6 +47,11 @@ differ from the defaults.
 - **`config.js`** — the one file you'd change per environment. There's no
   build step to inject env vars into, so it's just a plain exported object.
 
+Both pages use `storage: 'sessionStorage'` so `index.html` can restore the
+tokens after the callback redirects back in the same tab. Page scripts can
+read tokens in `sessionStorage`. The SDK defaults to `memory` to limit XSS
+exposure, and a full page load discards those tokens.
+
 ## Why an import map instead of a CDN link
 
 You could instead import `idenplane-sdk` from a CDN like `esm.sh` with zero

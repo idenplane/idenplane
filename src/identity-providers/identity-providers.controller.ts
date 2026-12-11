@@ -25,6 +25,7 @@ import { CreateIdentityProviderDto } from './dto/create-identity-provider.dto.js
 import { UpdateIdentityProviderDto } from './dto/update-identity-provider.dto.js';
 import { ReadSamlMetadataDto } from './dto/read-saml-metadata.dto.js';
 import { idpSecrets } from './idp-secrets.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Identity Providers')
 @ApiSecurity('admin-api-key')
@@ -62,6 +63,7 @@ export class IdentityProvidersController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List identity providers' })
   @ApiResponse({ status: 200, description: 'List of identity providers' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

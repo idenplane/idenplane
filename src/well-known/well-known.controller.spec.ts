@@ -55,7 +55,7 @@ describe('WellKnownController', () => {
   });
 
   describe('discovery', () => {
-    it('advertises the PAR endpoint and request_uri, never request objects', async () => {
+    it('advertises PAR and signed request objects', async () => {
       const result = await controller.discovery(realm);
 
       expect(result.pushed_authorization_request_endpoint).toBe(
@@ -63,7 +63,15 @@ describe('WellKnownController', () => {
       );
       expect(result.require_pushed_authorization_requests).toBe(false);
       expect(result.request_uri_parameter_supported).toBe(true);
-      expect(result.request_parameter_supported).toBe(false);
+      expect(result.request_parameter_supported).toBe(true);
+      expect(result.require_signed_request_object).toBe(false);
+      expect(result.request_object_signing_alg_values_supported).toEqual([
+        'RS256',
+        'PS256',
+        'ES256',
+        'PS384',
+        'PS512',
+      ]);
     });
 
     it('says when the realm requires pushed authorization requests', async () => {
@@ -203,7 +211,7 @@ describe('WellKnownController', () => {
         ]);
         expect(
           result[`${endpoint}_endpoint_auth_signing_alg_values_supported`],
-        ).toEqual(['RS256', 'PS256', 'ES256']);
+        ).toEqual(['RS256', 'PS256', 'ES256', 'PS384', 'PS512']);
       }
     });
 
@@ -404,10 +412,12 @@ describe('WellKnownController', () => {
       expect(mockJwkService.publicKeyToJwk).toHaveBeenCalledWith(
         'pk-1',
         'kid-1',
+        undefined,
       );
       expect(mockJwkService.publicKeyToJwk).toHaveBeenCalledWith(
         'pk-2',
         'kid-2',
+        undefined,
       );
       expect(result).toEqual({
         keys: [

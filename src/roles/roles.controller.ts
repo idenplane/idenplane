@@ -30,6 +30,12 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import {
+  ApiOptionalPagination,
+  OptionalPagination,
+  PaginateList,
+  type PageRequest,
+} from '../common/dto/pagination.dto.js';
 
 @ApiTags('Roles')
 @Controller('admin/realms/:realmName')
@@ -51,11 +57,15 @@ export class RolesController {
   }
 
   @Get('roles')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List realm roles' })
   @ApiResponse({ status: 200, description: 'List of realm roles' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
-  findRealmRoles(@CurrentRealm() realm: Realm) {
-    return this.rolesService.findRealmRoles(realm);
+  findRealmRoles(
+    @CurrentRealm() realm: Realm,
+    @OptionalPagination() page?: PageRequest,
+  ) {
+    return this.rolesService.findRealmRoles(realm, page);
   }
 
   @Get('roles/:roleName')
@@ -114,6 +124,7 @@ export class RolesController {
   // ─── Composite Realm Roles ──────────────────────────────
 
   @Get('roles/:roleName/composites')
+  @PaginateList()
   @ApiOperation({
     summary: 'List the roles a realm role contains',
     description:
@@ -184,6 +195,7 @@ export class RolesController {
   }
 
   @Get('clients/:clientId/roles')
+  @ApiOptionalPagination()
   @ApiOperation({ summary: 'List client roles' })
   @ApiResponse({ status: 200, description: 'List of client roles' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -191,8 +203,9 @@ export class RolesController {
   findClientRoles(
     @CurrentRealm() realm: Realm,
     @Param('clientId') clientId: string,
+    @OptionalPagination() page?: PageRequest,
   ) {
-    return this.rolesService.findClientRoles(realm, clientId);
+    return this.rolesService.findClientRoles(realm, clientId, page);
   }
 
   @Get('clients/:clientId/roles/:roleName')
@@ -255,6 +268,7 @@ export class RolesController {
   // ─── Composite Client Roles ─────────────────────────────
 
   @Get('clients/:clientId/roles/:roleName/composites')
+  @PaginateList()
   @ApiOperation({ summary: 'List the roles a client role contains' })
   @ApiResponse({ status: 200, description: 'Contained roles' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -314,10 +328,11 @@ export class RolesController {
   // ─── Effective Roles ────────────────────────────────────
 
   @Get('users/:userId/role-mappings/effective')
+  @ApiOptionalPagination()
   @ApiOperation({
     summary: "A user's effective roles",
     description:
-      "Every realm and client role the user holds: assigned directly, through their groups (and those groups' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`.",
+      "Every realm and client role the user holds: assigned directly, through their groups (and those groups' parents) and through composite roles. What their tokens carry in `realm_access` and `resource_access`. Pages cover realm roles first, then client roles ordered by client ID and role name.",
   })
   @ApiResponse({ status: 200, description: 'Realm roles and client roles' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -325,8 +340,9 @@ export class RolesController {
   getUserEffectiveRoles(
     @CurrentRealm() realm: Realm,
     @Param('userId') userId: string,
+    @OptionalPagination() page?: PageRequest,
   ) {
-    return this.rolesService.getUserEffectiveRoles(realm, userId);
+    return this.rolesService.getUserEffectiveRoles(realm, userId, page);
   }
 
   // ─── User Realm Role Assignment ─────────────────────────
@@ -351,6 +367,7 @@ export class RolesController {
   }
 
   @Get('users/:userId/role-mappings/realm')
+  @PaginateList()
   @ApiOperation({ summary: "List a user's realm roles" })
   @ApiResponse({ status: 200, description: "List of user's realm roles" })
   @ApiResponse({ status: 401, description: 'Unauthorized' })
@@ -404,6 +421,7 @@ export class RolesController {
   }
 
   @Get('users/:userId/role-mappings/clients/:clientId')
+  @PaginateList()
   @ApiOperation({ summary: "List a user's client roles" })
   @ApiResponse({ status: 200, description: "List of user's client roles" })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

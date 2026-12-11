@@ -19,7 +19,7 @@ function seedFromRealm(realm: Realm) {
     ssoSessionIdleTimeoutRememberMe: realm.ssoSessionIdleTimeoutRememberMe ?? 0,
     defaultSigningAlg: realm.defaultSigningAlg ?? ('RS256' as SigningAlgorithm),
     requirePushedAuthorizationRequests: realm.requirePushedAuthorizationRequests ?? false,
-    parRequestUriLifespan: realm.parRequestUriLifespan ?? 60,
+    parRequestUriLifespan: Math.min(realm.parRequestUriLifespan ?? 60, 599),
     dpopNonceRequired: realm.dpopNonceRequired ?? false,
   };
 }
@@ -306,7 +306,7 @@ export default function TokenSettingsForm({ realm }: TokenSettingsFormProps) {
               id="par-request-uri-lifespan"
               type="number"
               min={10}
-              max={600}
+              max={599}
               value={form.parRequestUriLifespan}
               onChange={(e) => setForm({ ...form, parRequestUriLifespan: Number(e.target.value) })}
               className="w-40 rounded-md border border-line-strong px-3 py-2 text-sm shadow-sm focus:border-accent focus:ring-1 focus:ring-accent focus:outline-none"

@@ -2,9 +2,10 @@ import { Command } from 'commander';
 import { readFileSync } from 'fs';
 import chalk from 'chalk';
 import { HttpClient } from '../http.js';
+import { listRealmGroups, resolveGroup, userGroupPath } from '../group-membership.js';
 import { printResult, success, warn } from '../output.js';
 import { confirm, askPassword } from '../prompt.js';
-import type { UserListResponse, BulkUserInput, BulkImportResult } from '../types.js';
+import type { UserListResponse, UserResponse, BulkUserInput, BulkImportResult, GroupResponse } from '../types.js';
 import { parseCsv } from '../csv.js';
 
 /**
@@ -19,9 +20,9 @@ export function registerUserCommands(program: Command): void {
     .command('list')
     .description('List users in a realm')
     .requiredOption('--realm <realm>', 'Realm name')
-    .option('--first <first>', 'Number of users to skip', '0')
+    .option('--first <first>', 'Index of the first user to return (zero-based)', '0')
     .option('--max <max>', 'Max users to return (up to 1000)', '50')
-    .option('--search <query>', 'Search by username or email')
+    .option('--search <query>', 'Search by username, email, first name, or last name')
     .option('--json', 'Output as JSON')
     .action(async (opts) => {
       const client = new HttpClient();
@@ -133,11 +134,12 @@ export function registerUserCommands(program: Command): void {
     .description('Import users from a CSV or JSON file')
     .requiredOption('--realm <realm>', 'Realm name')
     .requiredOption('--file <file>', 'Path to CSV or JSON file')
-    .option('--dry-run', 'Validate without importing')
+    .option('--dry-run', 'Validate rows and referenced groups without importing')
     .option('--json', 'Output result as JSON')
     .action(async (opts) => {
       const file: string = opts.file;
       const realm: string = opts.realm;
+      const usersPath = `/admin/realms/${encodeURIComponent(realm)}/users`;
       const isDryRun: boolean = Boolean(opts.dryRun);
 
       // Parse file
@@ -186,12 +188,14 @@ export function registerUserCommands(program: Command): void {
 
       // Validate
       const validationErrors: Array<{ row: number; username?: string; error: string }> = [];
-      const valid: Array<{ user: BulkUserInput; row: number }> = [];
+      const valid: Array<{ user: BulkUserInput; row: number; groups: GroupResponse[] }> = [];
+      let client: HttpClient | undefined;
+      let realmGroups: Promise<GroupResponse[]> | undefined;
 
       for (let i = 0; i < users.length; i++) {
         const u = users[i];
         const rowNum = i + 1;
-        if (!u.username || typeof u.username !== 'string' || u.username.trim() === '') {
+        if (typeof u?.username !== 'string' || u.username.trim() === '') {
           validationErrors.push({ row: rowNum, error: 'Missing or empty "username" field' });
           continue;
         }
@@ -199,7 +203,22 @@ export function registerUserCommands(program: Command): void {
           validationErrors.push({ row: rowNum, username: u.username, error: 'Invalid "email" field' });
           continue;
         }
-        valid.push({ user: u, row: rowNum });
+        try {
+          const references = parseGroupReferences(u.groups);
+          const groups = new Map<string, GroupResponse>();
+          if (references.length > 0) {
+            client ??= new HttpClient();
+            const available = await (realmGroups ??= listRealmGroups(client, realm));
+            for (const reference of references) {
+              const group = resolveGroup(available, reference);
+              groups.set(group.id, group);
+            }
+          }
+          valid.push({ user: u, row: rowNum, groups: [...groups.values()] });
+        } catch (err: unknown) {
+          const msg = err instanceof Error ? err.message : String(err);
+          validationErrors.push({ row: rowNum, username: u.username, error: msg });
+        }
       }
 
       if (validationErrors.length > 0) {
@@ -227,9 +246,9 @@ export function registerUserCommands(program: Command): void {
         errors: [...validationErrors],
       };
 
-      const client = new HttpClient();
+      client ??= new HttpClient();
       for (let i = 0; i < valid.length; i++) {
-        const { user: u, row } = valid[i];
+        const { user: u, row, groups } = valid[i];
         const pct = Math.round(((i + 1) / valid.length) * 100);
         process.stdout.write(`\r${chalk.dim(`Importing... ${i + 1}/${valid.length} (${pct}%)`)}  `);
         try {
@@ -239,7 +258,19 @@ export function registerUserCommands(program: Command): void {
           if (u.lastName) body.lastName = u.lastName;
           if (u.password) body.password = u.password;
           if (u.enabled !== undefined) body.enabled = u.enabled;
-          await client.post(`/admin/realms/${realm}/users`, body);
+          const created = await client.post<UserResponse>(usersPath, body);
+          const membershipErrors: string[] = [];
+          for (const group of groups) {
+            try {
+              await client.put(userGroupPath(realm, created.id, group.id));
+            } catch (err: unknown) {
+              const msg = err instanceof Error ? err.message : String(err);
+              membershipErrors.push(`"${group.name}": ${msg}`);
+            }
+          }
+          if (membershipErrors.length > 0) {
+            throw new Error(`User created, but group assignment failed for ${membershipErrors.join('; ')}`);
+          }
           result.imported++;
         } catch (err: unknown) {
           const msg = err instanceof Error ? err.message : String(err);
@@ -265,4 +296,13 @@ export function registerUserCommands(program: Command): void {
         success(`All ${result.imported} user(s) imported successfully.`);
       }
     });
+}
+
+function parseGroupReferences(groups: BulkUserInput['groups']): string[] {
+  if (groups === undefined) return [];
+  const references = typeof groups === 'string' ? groups.split(';') : groups;
+  if (!Array.isArray(references) || references.some((reference) => typeof reference !== 'string')) {
+    throw new Error('Invalid "groups" field. Use a string with semicolons between groups or an array of strings.');
+  }
+  return references.map((reference) => reference.trim()).filter(Boolean);
 }
