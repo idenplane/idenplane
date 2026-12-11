@@ -140,7 +140,7 @@
     "seed": "ts-node prisma/seed.ts"
   },
   "optionalDependencies": {
-    "@aws-sdk/client-kms": "^3.1184.0",
+    "@aws-sdk/client-kms": "^3.1186.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.2",
     "@opentelemetry/core": "^3.1.2",
