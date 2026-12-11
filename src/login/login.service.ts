@@ -201,6 +201,9 @@ export class LoginService {
         amr: authContext.amr ?? [],
         rememberMe: lifetime.rememberMe,
         expiresAt: new Date(Date.now() + lifetime.seconds * 1000),
+        // Silent SSO reads auth_time from createdAt: keep it equal to the
+        // auth_time of the code this sign-in issues.
+        ...(authContext.authTime ? { createdAt: authContext.authTime } : {}),
       },
       select: { id: true, createdAt: true },
     });

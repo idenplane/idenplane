@@ -1512,7 +1512,9 @@ export class FlowRuntimeService {
     this.clearTxnCookie(realm, res);
     if (!proof) return this.concurrent();
 
-    const authContext = { acr: acr ?? undefined, amr };
+    // One auth_time for the session and the code issued now, so silent SSO
+    // later reports the same value (OIDC Core 2, prompt=none).
+    const authContext = { acr: acr ?? undefined, amr, authTime: new Date() };
     await this.sessionIssuer.issue(realm, user, authContext, req, res, {
       rememberMe: state.rememberMe,
       client,
