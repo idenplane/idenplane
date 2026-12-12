@@ -45,11 +45,19 @@ One database migration (additive): read _Before you upgrade_.
 - **`idenplane user list` works with server 1.x.** CLI 1.1.1 sent `skip`/`limit`, while 1.2.0 sends `first`/`max`.
 - **JavaScript SDK:** `getUserInfo()` keeps custom ID token claims such as `groups`. The vanilla JS quickstart stays signed in after the callback redirect.
 - **Docker image:** Node 24 is pinned to Alpine 3.24, so the image keeps the PostgreSQL 16 client used for pre-upgrade backups (Alpine 3.25 dropped it).
+- **`auth_time` stays the same under single sign-on.** An ID token issued for a later `prompt=none` request carries the same `auth_time` as the one from the sign-in. Before, the two could differ by a second (OpenID conformance `oidcc-prompt-none-logged-in`).
 
 ### Security
 
 - The docs site uses css-what 8.1.0, which fixes three moderate advisories.
 - The benchmark seeders no longer pipe curl output into an interpreter (Scorecard).
+
+### Dependencies
+
+- Server: jose 6.3.0, twilio 6.4.0, @aws-sdk/client-kms 3.1186.0, @opentelemetry/instrumentation-undici 0.36.1, and the dev-dependency group.
+- Admin console: @tanstack/react-query 5.108.6, Inter and JetBrains Mono 5.3.1, and the dev-dependency group.
+- Java SDK: the Apache HttpComponents group. Next.js quickstart: next 16.5.1 and eslint-config-next 16.5.1.
+- CI: actions/setup-node 7.2.0.
 
 ### Documentation
 
