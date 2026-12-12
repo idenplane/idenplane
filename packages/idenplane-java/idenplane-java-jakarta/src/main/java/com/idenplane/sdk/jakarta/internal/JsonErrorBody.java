@@ -8,8 +8,8 @@ public final class JsonErrorBody {
     private JsonErrorBody() {
     }
 
-    public static String unauthorized(String message) {
-        return "{\"error\":\"unauthorized\",\"error_description\":\"" + escape(message) + "\"}";
+    public static String unauthorized(String error, String message) {
+        return "{\"error\":\"" + escape(error) + "\",\"error_description\":\"" + escape(message) + "\"}";
     }
 
     private static String escape(String value) {

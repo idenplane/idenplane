@@ -21,6 +21,7 @@
 
 export const SERVER_MESSAGES = {
   pageTitleSignIn: 'Sign In',
+  pageTitleSignedOut: 'You are signed out',
   pageTitleSignInExpired: 'Sign-in expired',
   pageTitleTwoFactor: 'Two-Factor Authentication',
   pageTitleChangePassword: 'Change Password',
@@ -287,6 +288,8 @@ export const SERVER_MESSAGES = {
   pageTitleChangeEmail: 'Change email address',
   pageTitleLinkedAccounts: 'Linked accounts',
   msgSessionSignedOut: 'The session has been signed out.',
+  msgLogoutReturnFailed:
+    'Could not return to the application after signing out.',
   msgOtherSessionsSignedOut: 'You have been signed out of every other session.',
   msgSessionNotFound: 'That session was not found. It may have ended already.',
   msgApplicationRevoked: 'Access for {0} has been revoked.',
@@ -482,6 +485,17 @@ export function resolveThemeMessage(
 // English text -> key, for messages without arguments, and a pattern per
 // message with arguments (each `{n}` matches any text).
 const BY_TEXT = new Map<string, ServerMessageKey>();
+// Logout redirects now carry a key. Links from older versions can still carry
+// the original protocol errors.
+for (const text of [
+  'msgLogoutReturnFailed',
+  'Invalid logout request',
+  'id_token_hint is required when post_logout_redirect_uri is specified',
+  'id_token_hint or client_id is required when post_logout_redirect_uri is specified',
+  'post_logout_redirect_uri is not valid for this client',
+]) {
+  BY_TEXT.set(text, 'msgLogoutReturnFailed');
+}
 const PATTERNS: { key: ServerMessageKey; regex: RegExp; order: number[] }[] =
   [];
 for (const key of Object.keys(SERVER_MESSAGES) as ServerMessageKey[]) {

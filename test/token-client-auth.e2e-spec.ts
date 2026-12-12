@@ -89,6 +89,8 @@ describe('Token endpoint client authentication (e2e)', () => {
       'RS256',
       'PS256',
       'ES256',
+      'PS384',
+      'PS512',
     ]);
     expect(res.body.token_endpoint_auth_methods_supported).toContain(
       'client_secret_basic',

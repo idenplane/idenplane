@@ -931,6 +931,8 @@ describe('AuthService', () => {
         signingKey.privateKey,
         signingKey.kid,
         realm.accessTokenLifespan,
+        undefined,
+        signingKey.algorithm,
       ]);
     });
 
@@ -1496,6 +1498,8 @@ describe('AuthService', () => {
         signingKey.privateKey,
         signingKey.kid,
         realm.accessTokenLifespan,
+        undefined,
+        signingKey.algorithm,
       );
     });
 
@@ -1534,6 +1538,8 @@ describe('AuthService', () => {
           signingKey.privateKey,
           signingKey.kid,
           realm.accessTokenLifespan,
+          undefined,
+          signingKey.algorithm,
         );
       });
 

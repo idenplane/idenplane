@@ -18,6 +18,8 @@ describe('OAuthController', () => {
       {} as any, // consentService
       {} as any, // stepUpService
       themeRender as any,
+      {} as never, // flowRuntime
+      {} as never, // requestObjects
     );
   });
 
@@ -91,6 +93,7 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
   let oauthService: { validateAuthRequest: jest.Mock; checkTargets: jest.Mock };
   let themeRender: { render: jest.Mock };
   let par: { consume: jest.Mock; hasGrant: jest.Mock };
+  let requestObjects: { fromAuthorizationEndpoint: jest.Mock };
   let controller: OAuthController;
   let res: { status: jest.Mock; redirect: jest.Mock };
 
@@ -107,6 +110,9 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
       consume: jest.fn().mockResolvedValue(pushed),
       hasGrant: jest.fn().mockResolvedValue(false),
     };
+    requestObjects = {
+      fromAuthorizationEndpoint: jest.fn().mockResolvedValue(pushed),
+    };
     res = { status: jest.fn().mockReturnThis(), redirect: jest.fn() };
     controller = new OAuthController(
       oauthService as any,
@@ -115,12 +121,53 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
       {} as any, // stepUpService
       themeRender as any,
       {} as any, // flowRuntime
+      requestObjects as never,
       undefined, // i18n
       par as any,
     );
   });
 
   const redirectedTo = () => new URL(res.redirect.mock.calls[0][1] as string);
+
+  it('uses only the verified request object parameters', async () => {
+    await controller.authorize(
+      realm,
+      {
+        client_id: 'app',
+        request: 'signed-jwt',
+        state: 'outside',
+        scope: 'other',
+      },
+      {} as any,
+      res as any,
+    );
+    expect(requestObjects.fromAuthorizationEndpoint).toHaveBeenCalledWith(
+      realm,
+      'app',
+      'signed-jwt',
+    );
+    expect(oauthService.validateAuthRequest).toHaveBeenCalledWith(
+      realm,
+      pushed,
+    );
+    expect(redirectedTo().searchParams.get('state')).toBe('pushed-state');
+  });
+
+  it('refuses request and request_uri together before consuming the URI', async () => {
+    await controller.authorize(
+      realm,
+      {
+        client_id: 'app',
+        request: 'signed-jwt',
+        request_uri: 'urn:ietf:params:oauth:request_uri:x',
+      },
+      {} as any,
+      res as any,
+    );
+    expect(par.consume).not.toHaveBeenCalled();
+    expect(requestObjects.fromAuthorizationEndpoint).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(400);
+  });
 
   it('serves the pushed parameters, ignoring everything sent next to request_uri', async () => {
     await controller.authorize(
@@ -220,7 +267,10 @@ describe('OAuthController: pushed authorization requests (RFC 9126)', () => {
 
     await controller.authorize(realm, pushed, {} as any, res as any);
 
-    expect(par.hasGrant).toHaveBeenCalledWith(realm, pushed);
+    expect(par.hasGrant).toHaveBeenCalledWith(realm, pushed, {
+      pushed: true,
+      signed: false,
+    });
     expect(oauthService.checkTargets).toHaveBeenCalled();
   });
 

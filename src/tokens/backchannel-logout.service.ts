@@ -5,7 +5,12 @@ import { JwkService } from '../crypto/jwk.service.js';
 import { createConcurrencyLimiter } from '../common/utils/concurrency-limiter.util.js';
 import { postBackchannelLogout } from '../common/security/safe-http-client.js';
 import { SigningKeyUnavailableError } from '../auth/signing-key-unavailable.error.js';
-import type { Realm } from '@prisma/client';
+import type { Realm, RealmSigningKey } from '@prisma/client';
+
+type LogoutSigningKey = Pick<
+  RealmSigningKey,
+  'privateKey' | 'kid' | 'algorithm'
+>;
 
 /** The `events` member of a logout token (Back-Channel Logout 1.0 §2.4). */
 export const BACKCHANNEL_LOGOUT_EVENT =
@@ -241,7 +246,7 @@ export class BackchannelLogoutService {
     // are used for ID Tokens"; §2.6 validates it as an ID token).
     // Never another algorithm than the client's: a client whose algorithm
     // has no key gets no logout token (tokenSigningKey logs it).
-    const keys = new Map<string, { privateKey: string; kid: string } | null>();
+    const keys = new Map<string, LogoutSigningKey | null>();
     for (const alg of new Set(targets.map((t) => t.alg ?? null))) {
       keys.set(
         String(alg),
@@ -288,7 +293,7 @@ export class BackchannelLogoutService {
   private async deliver(
     realm: Pick<Realm, 'name'>,
     issuer: string,
-    signingKey: { privateKey: string; kid: string },
+    signingKey: LogoutSigningKey,
     target: LogoutTarget,
   ): Promise<void> {
     try {
@@ -307,6 +312,7 @@ export class BackchannelLogoutService {
         signingKey.kid,
         LOGOUT_TOKEN_LIFETIME_SECONDS,
         LOGOUT_TOKEN_TYPE,
+        signingKey.algorithm,
       );
 
       const response = await postBackchannelLogout(

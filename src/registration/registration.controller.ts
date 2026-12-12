@@ -36,6 +36,7 @@ import {
   Pagination,
   type PageRequest,
   type PaginationOptions,
+  PaginateList,
 } from '../common/dto/pagination.dto.js';
 import {
   RegisterDto,
@@ -226,6 +227,7 @@ export class RegistrationController {
   // ─── Admin Registration Fields CRUD ───────────────────────────────────────
 
   @Get('admin/fields')
+  @PaginateList()
   @UseGuards(AdminApiKeyGuard)
   @ApiOperation({ summary: 'Get all registration fields (admin)' })
   @ApiBearerAuth()

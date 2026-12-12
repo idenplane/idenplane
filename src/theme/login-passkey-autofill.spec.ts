@@ -159,25 +159,34 @@ describe('login page passkey autofill', () => {
     },
   );
 
-  it('midnight: the button label and its waiting text come from the theme messages', async () => {
-    const html = await render('midnight', {
-      webAuthnEnabled: true,
-      _messages: {
-        loginWithPasskey: 'Mit einem Passkey anmelden',
-        loginPasskeyWaiting: 'Warten auf Ihr Gerät...',
-      },
-    });
-    const button = passkeyButton(html)!;
-    expect(button[0]).toContain('data-label="Mit einem Passkey anmelden"');
-    expect(button[0]).toContain('data-waiting="Warten auf Ihr Gerät..."');
-    expect(button[1]).toContain('Mit einem Passkey anmelden');
-    const code = autofillScript(html)![2];
-    expect(code).toContain("getAttribute('data-waiting')");
-    expect(code).toContain("getAttribute('data-label')");
-  });
+  it.each(['idenplane', 'midnight'])(
+    '%s uses theme messages for the dividers, provider and passkey prompts',
+    async (theme) => {
+      const html = await render(theme, {
+        webAuthnEnabled: true,
+        identityProviders: [
+          { displayName: 'A $& B', loginUrl: '/realms/acme/broker/example' },
+        ],
+        _messages: {
+          loginOr: 'أو',
+          loginWithPasskey: 'تسجيل الدخول باستخدام مفتاح مرور',
+          loginPasskeyWaiting: 'في انتظار جهازك...',
+          loginWithProvider: 'تسجيل الدخول باستخدام {0}',
+        },
+      });
+      const button = passkeyButton(html)!;
+      expect(html.match(/<span[^>]*>أو<\/span>/g)).toHaveLength(2);
+      expect(html).toContain('تسجيل الدخول باستخدام A $&amp; B');
+      expect(button[0]).toContain('data-waiting="في انتظار جهازك..."');
+      expect(button[1]).toContain('تسجيل الدخول باستخدام مفتاح مرور');
+      const code = autofillScript(html)![2];
+      expect(code).toContain("getAttribute('data-waiting')");
+      expect(code).toContain("getAttribute('data-label')");
+    },
+  );
 
   it.each(['ar', 'de', 'en', 'es', 'fr', 'ja', 'ko', 'pt', 'ru', 'zh'])(
-    'midnight: messages_%s translates the passkey button',
+    'midnight: messages_%s translates the passkey button and divider',
     (locale) => {
       const file = readFileSync(
         join(
@@ -187,7 +196,8 @@ describe('login page passkey autofill', () => {
         ),
         'utf-8',
       );
-      for (const key of ['loginWithPasskey', 'loginPasskeyWaiting']) {
+      const keys = ['loginWithPasskey', 'loginPasskeyWaiting', 'loginOr'];
+      for (const key of keys) {
         const line = file.split('\n').find((l) => l.startsWith(`${key}=`));
         expect(line).toBeDefined();
         expect(line!.slice(key.length + 1).trim()).not.toBe('');
@@ -195,6 +205,7 @@ describe('login page passkey autofill', () => {
       if (locale !== 'en') {
         // A translation, not the English text.
         expect(file).not.toContain('loginWithPasskey=Sign in with a passkey');
+        expect(file).not.toContain('loginOr=or\n');
       }
     },
   );

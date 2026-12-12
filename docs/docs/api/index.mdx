@@ -1,5 +1,6 @@
 ---
 id: index
+slug: /api
 title: API Reference
 sidebar_label: Overview
 description: Complete REST API documentation for Idenplane with OpenAPI/Swagger support
@@ -176,14 +177,14 @@ All errors follow a consistent format:
 
 ## Pagination
 
-Since 0.32.0 every paged list of the admin API uses one convention, Keycloak's:
+Admin lists use Keycloak's `first` and `max` on both `/api/v1/admin/...` and `/admin/...`.
 
 | Parameter | Meaning |
 |---|---|
 | `first` | How many items to skip (an offset). Default `0`. |
-| `max` | How many items to return, from `1` up to the endpoint's limit. The default and the limit are per endpoint (table below). |
+| `max` | How many items to return, from `1` up to the endpoint's limit. See the defaults below. |
 
-Both are non-negative whole numbers (`max` at least 1). Anything else, a `max` over the endpoint's limit, a `first` over 2147483647, or one of the paging names removed in 1.0 (below) is refused with `400`, listing every bad value:
+`first` must be a whole number from `0` to `2147483647`, and `max` must be a whole number from `1` to the endpoint's limit. Invalid values return a `400` that lists each error.
 
 ```json
 {
@@ -206,7 +207,7 @@ The response of each endpoint keeps its shape: some return a plain array, some a
 | `GET /admin/realms/{realm}/risk-assessments`, `.../continuous-verification/events`, `.../continuous-verification/session-profiles`, `.../session-risk` | 50 | 200 | `{"items": [...], "total": 87, "first": 0, "max": 50}` |
 | `GET /realms/{realm}/registration/pending` | 20 | 1000 | `{"users": [...], "total": 3}` |
 | `GET /admin/upgrade/history` | 10 | 100 | A plain array |
-| `GET /admin/upgrade/audit` | 20 | 100 | `{"entries": [...], "total": 5}` (`total` counts the entries returned) |
+| `GET /admin/upgrade/audit` | 20 | 100 | `{"entries": [...], "total": 5}` (`total` counts all matching entries across pages) |
 
 ```bash
 GET /admin/realms/master/users?first=50&max=50
@@ -215,9 +216,20 @@ GET /admin/realms/master/events?first=100&max=100
 
 To read every item of a list without a total, request pages until one comes back shorter than `max`.
 
+### Lists with opt-in pagination
+
+Lists such as realms, groups and their members, clients, realm and client roles, organizations and their members, sessions, client scopes, and identity providers return their full lists when both paging parameters are omitted. Sending `first` or `max` requests a page in the same response format. The offset defaults to `0`, the page size defaults to `100` when only `first` is sent, and `max` accepts up to `1000`.
+
+```http
+GET /api/v1/admin/realms/master/groups?first=100&max=100
+GET /admin/realms/master/organizations/acme/members?max=25
+```
+
+An effective role mapping page includes realm roles first, then client roles by client ID and role name. The device posture and network context histories still return the latest 50 records when both parameters are omitted. On `/admin/secrets/keys`, the same offset and page size apply separately to `keys` and `dataKeys`. See the [OpenAPI document](#swaggeropenapi) for supported parameters on each endpoint.
+
 ### Removed aliases
 
-From 0.32.0 to 1.0, endpoints that used other names before accepted them as deprecated aliases. **1.0 removed them**: every paged list refuses `page`, `limit`, `offset`, `skip` and `take` with a `400`, even next to `first`/`max`, so an old client gets an error instead of the wrong page:
+From 0.32.0 to 1.0, endpoints that used other names before accepted them as deprecated aliases. **1.0 removed them.** The lists in the table above refuse `page`, `limit`, `offset`, `skip` and `take` with a `400`. Lists with opt-in pagination also refuse those names when `first` or `max` is sent. A request to an opt-in list with only the old names still gets the endpoint's default response.
 
 ```json
 {
@@ -237,8 +249,6 @@ To move a client over:
 | `limit` (upgrade history and audit) | `max` = `limit` |
 
 ### Not paged
-
-Other list endpoints, such as realms, clients, roles, groups, client scopes and identity providers, return every item as a plain JSON array and ignore `first`/`max`.
 
 The SCIM endpoints (`/scim/v2/{realm}/Users` and `/Groups`) page as RFC 7644 says, with `startIndex` (from 1) and `count`, and answer with a SCIM `ListResponse`; they are not part of the admin API's convention.
 

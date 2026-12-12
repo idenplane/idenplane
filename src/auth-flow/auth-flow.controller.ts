@@ -33,6 +33,7 @@ import {
   UpdateFlowBindingsDto,
 } from './auth-flow.dto.js';
 import { AdminRealmParam } from '../common/decorators/admin-access.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 type AdminRequest = Request & {
   adminUser?: { userId?: string; id?: string };
@@ -133,6 +134,7 @@ export class AuthFlowController {
   // ── List ─────────────────────────────────────────────────
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List all authentication flows for a realm' })
   @ApiParam({ name: 'realm', description: 'Realm name or ID' })
   @ApiResponse({ status: 200, description: 'Array of authentication flows' })

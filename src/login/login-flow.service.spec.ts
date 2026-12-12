@@ -144,7 +144,11 @@ describe('LoginFlowService', () => {
         res as any,
       );
 
-      const context = { acr: 'urn:idenplane:acr:password', amr: [] };
+      const context = {
+        acr: 'urn:idenplane:acr:password',
+        amr: [],
+        authTime: expect.any(Date),
+      };
       expect(loginService.createLoginSession).toHaveBeenCalledWith(
         realm,
         user,
@@ -154,11 +158,14 @@ describe('LoginFlowService', () => {
         context,
         { rememberMe: false },
       );
+      // The code carries the auth_time the session was created with, so a
+      // later prompt=none sign-in reports the same value.
+      const sessionContext = loginService.createLoginSession.mock.calls[0][5];
       expect(oauthService.authorizeWithUser).toHaveBeenCalledWith(
         realm,
         user,
         oauthParams,
-        { ...context, authTime: expect.any(Date) },
+        { ...context, authTime: sessionContext.authTime },
       );
       expect(res.redirect).toHaveBeenCalledWith(
         302,

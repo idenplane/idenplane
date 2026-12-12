@@ -5,6 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type { Realm, Role } from '@prisma/client';
+import type { PageRequest } from '../common/dto/pagination.dto.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ClientsService } from '../clients/clients.service.js';
 import { loadEffectiveRoles, wouldCreateCycle } from './effective-roles.js';
@@ -43,11 +44,12 @@ export class RolesService {
     });
   }
 
-  async findRealmRoles(realm: Realm) {
+  async findRealmRoles(realm: Realm, page?: PageRequest) {
     const roles = await this.prisma.role.findMany({
       where: { realmId: realm.id, clientId: null },
       include: COMPOSITE_COUNT,
-      orderBy: { name: 'asc' },
+      orderBy: page ? [{ name: 'asc' }, { id: 'asc' }] : { name: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
     return roles.map(withComposite);
   }
@@ -134,7 +136,11 @@ export class RolesService {
     });
   }
 
-  async findClientRoles(realm: Realm, clientIdOrUuid: string) {
+  async findClientRoles(
+    realm: Realm,
+    clientIdOrUuid: string,
+    page?: PageRequest,
+  ) {
     const client = await this.clientsService.findByClientId(
       realm,
       clientIdOrUuid,
@@ -143,6 +149,7 @@ export class RolesService {
       where: { realmId: realm.id, clientId: client.id },
       include: COMPOSITE_COUNT,
       orderBy: { name: 'asc' },
+      ...(page && { skip: page.first, take: page.max }),
     });
     return roles.map(withComposite);
   }
@@ -409,13 +416,27 @@ export class RolesService {
    * composites: what their tokens carry. Read from the database, not the
    * token cache, so it shows a change at once.
    */
-  async getUserEffectiveRoles(realm: Realm, userId: string) {
+  async getUserEffectiveRoles(
+    realm: Realm,
+    userId: string,
+    page?: PageRequest,
+  ) {
     const user = await this.prisma.user.findFirst({
       where: { id: userId, realmId: realm.id },
       select: { id: true },
     });
     if (!user) throw new NotFoundException('User not found');
-    const roles = await loadEffectiveRoles(this.prisma, userId);
+    let roles = await loadEffectiveRoles(this.prisma, userId);
+    if (page) {
+      roles.sort((a, b) => {
+        const aClientId = a.client?.clientId ?? '';
+        const bClientId = b.client?.clientId ?? '';
+        if (aClientId !== bClientId) return aClientId < bClientId ? -1 : 1;
+        if (a.name === b.name) return 0;
+        return a.name < b.name ? -1 : 1;
+      });
+      roles = roles.slice(page.first, page.first + page.max);
+    }
     const realmRoles = roles
       .filter((r) => !r.client)
       .map((r) => r.name)

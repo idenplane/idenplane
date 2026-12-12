@@ -16,16 +16,18 @@
 // Every other alert, of any risk level, fails the run. Every accept and
 // ignore must say why, in rules.tsv, where it is reviewed.
 //
-// One check needs no rule: an SSTI (90035) instance whose alleged result
-// occurs in the proof page only inside hex hashes was not evaluated (see
-// ssti-hex-hash.mjs). Nor does a boolean-based SQL injection (40018)
-// instance raised on a 429 response, or whose "AND false" request, sent again
-// by zap_hooks.py, changes nothing (recorded in <report>-alert-responses.json;
-// see sqli-boolean.mjs). They are listed in the summary, not failed.
+// Evidence checks can also account for SSTI (90035) matches in generated
+// values and PII Disclosure (10062) matches inside audit hashes. The gate
+// also lists SQL Injection (40018) findings from throttled responses or
+// unchanged boolean replays (see sqli-boolean.mjs).
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { isPiiOnlyInsideAuditHash } from './pii-audit-hash.mjs';
 import { isStoredAdditionCollision } from './stored-ssti-collision.mjs';
-import { isResultOnlyInsideHexHash } from './ssti-hex-hash.mjs';
+import {
+  isResultOnlyInsideGeneratedValue,
+  isResultOnlyInsideHexHash,
+} from './ssti-hex-hash.mjs';
 import {
   isFalseConditionWithoutEffect,
   isRaisedOnThrottledResponse,
@@ -55,6 +57,8 @@ const out = ['## OWASP ZAP', ''];
 const failures = [];
 const accepted = new Map();
 const notEvaluated = [];
+const generatedValues = [];
+const auditHashes = [];
 const throttled = [];
 const noEffect = [];
 /** What zap_hooks.py recorded for a report; nothing if absent or unreadable. */
@@ -85,6 +89,14 @@ for (const name of reports) {
         return false;
       if (a.pluginid === '90035' && isResultOnlyInsideHexHash(i)) {
         notEvaluated.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
+        return false;
+      }
+      if (a.pluginid === '90035' && isResultOnlyInsideGeneratedValue(i)) {
+        generatedValues.push(`${i.method} ${i.uri} (${i.param}: ${i.attack})`);
+        return false;
+      }
+      if (a.pluginid === '10062' && isPiiOnlyInsideAuditHash(i, responses)) {
+        auditHashes.push(`${i.method} ${i.uri}`);
         return false;
       }
       if (a.pluginid === '40018' && isRaisedOnThrottledResponse(i, responses)) {
@@ -156,6 +168,22 @@ if (notEvaluated.length) {
     '### Not evaluated: SSTI (90035) result found only inside hex hashes',
     '',
     ...notEvaluated.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
+    '',
+  );
+}
+if (generatedValues.length) {
+  out.push(
+    '### Not evaluated: SSTI (90035) result found only inside generated values',
+    '',
+    ...generatedValues.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
+    '',
+  );
+}
+if (auditHashes.length) {
+  out.push(
+    '### False positive: PII Disclosure (10062) matched only inside audit hashes',
+    '',
+    ...auditHashes.map((x) => `- \`${x.replace(/`/g, "'").slice(0, 200)}\``),
     '',
   );
 }

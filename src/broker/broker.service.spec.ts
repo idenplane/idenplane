@@ -116,6 +116,7 @@ describe('BrokerService', () => {
     kid: 'kid-1',
     publicKey: 'public-key-pem',
     privateKey: 'private-key-pem',
+    algorithm: 'RS256',
     active: true,
     createdAt: new Date(),
   };
@@ -217,6 +218,8 @@ describe('BrokerService', () => {
         'private-key-pem',
         'kid-1',
         600,
+        undefined,
+        mockSigningKey.algorithm,
       );
     });
 
@@ -383,6 +386,11 @@ describe('BrokerService', () => {
         'state-jwt',
       );
 
+      expect(jwkService.verifyJwt).toHaveBeenCalledWith(
+        'state-jwt',
+        mockSigningKey.publicKey,
+        mockSigningKey.algorithm,
+      );
       // The broker no longer mints a code itself: it hands the user and the
       // original OAuth request to the shared login flow, which applies the
       // realm's MFA policy, consent and session like any other sign-in.

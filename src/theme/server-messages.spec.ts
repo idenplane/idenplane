@@ -195,6 +195,21 @@ describe('localizeServerText', () => {
     );
   });
 
+  it.each([
+    'msgLogoutReturnFailed',
+    'Invalid logout request',
+    'id_token_hint is required when post_logout_redirect_uri is specified',
+    'id_token_hint or client_id is required when post_logout_redirect_uri is specified',
+    'post_logout_redirect_uri is not valid for this client',
+  ])('localizes the current or legacy logout error %s', (error) => {
+    expect(localizeServerText(error, ar, 'ar')).toBe(
+      ar['msgLogoutReturnFailed'],
+    );
+    expect(localizeServerText(error, en, 'en')).toBe(
+      'Could not return to the application after signing out.',
+    );
+  });
+
   it('keeps the arguments of a message', () => {
     const text = serverText('msgCodeSentTo', '+20******78');
     expect(localizeServerText(text, ar, 'ar')).toBe(

@@ -55,13 +55,7 @@ export interface RoleResponse {
 export interface GroupResponse {
   id: string;
   name: string;
-  path: string;
-  memberCount?: number;
-}
-
-export interface GroupListResponse {
-  groups: GroupResponse[];
-  total: number;
+  parentId: string | null;
 }
 
 export interface BulkImportResult {
@@ -77,6 +71,7 @@ export interface BulkUserInput {
   lastName?: string;
   password?: string;
   enabled?: boolean;
+  groups?: string | string[];
 }
 
 export interface MigrationEntityStats {

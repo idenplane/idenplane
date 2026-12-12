@@ -255,15 +255,14 @@ export class UpgradeController {
    * GET /admin/upgrade/audit
    *
    * Returns audit entries formatted for CLI consumption.
-   * This is an alias for history that transforms entries into a format
-   * suitable for the upgrade:status command.
+   * Includes the total across all pages.
    */
   @Get('audit')
   @ApiOperation({ summary: 'Get upgrade audit entries for CLI' })
   @ApiPagination(UPGRADE_AUDIT_PAGE)
   @ApiResponse({
     status: 200,
-    description: 'Audit entries response with total count',
+    description: 'Audit entries page and the total count across all pages',
   })
   @ApiResponse({ status: 400, description: 'Invalid first or max' })
   @ApiResponse({
@@ -277,11 +276,7 @@ export class UpgradeController {
     entries: UpgradeAuditEntry[];
     total: number;
   }> {
-    const entries = await this.rollbackService.getUpgradeHistory(
-      page.max,
-      page.first,
-    );
-    return { entries, total: entries.length };
+    return this.rollbackService.getUpgradeAudit(page.max, page.first);
   }
 
   /**

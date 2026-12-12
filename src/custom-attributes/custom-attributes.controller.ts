@@ -24,6 +24,7 @@ import { SetUserAttributesDto } from './dto/set-user-attributes.dto.js';
 import { AdminApiKeyGuard } from '../common/guards/admin-api-key.guard.js';
 import { RealmGuard } from '../common/guards/realm.guard.js';
 import { CurrentRealm } from '../common/decorators/current-realm.decorator.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('Custom Attributes')
 @Controller('admin/realms/:realmName/custom-attributes')
@@ -42,6 +43,7 @@ export class CustomAttributesController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({
     summary: 'List all custom attribute definitions for a realm',
   })
@@ -101,6 +103,7 @@ export class UserAttributesController {
   constructor(private readonly service: CustomAttributesService) {}
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'Get attribute values for a user' })
   @ApiResponse({ status: 200, description: 'User attribute values' })
   @ApiResponse({ status: 401, description: 'Unauthorized' })

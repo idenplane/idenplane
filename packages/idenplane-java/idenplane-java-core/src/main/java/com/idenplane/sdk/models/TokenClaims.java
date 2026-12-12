@@ -1,7 +1,8 @@
 package com.idenplane.sdk.models;
 
-import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -31,6 +32,9 @@ public class TokenClaims {
 
     @JsonProperty("typ")
     private String typ;
+
+    @JsonProperty("cnf")
+    private Object confirmation;
 
     @JsonProperty("azp")
     private String azp;
@@ -186,6 +190,13 @@ public class TokenClaims {
 
     public void setTyp(String typ) {
         this.typ = typ;
+    }
+
+    /** The token's confirmation claim, which can carry a DPoP key thumbprint. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    @JsonProperty("cnf")
+    public Object getConfirmation() {
+        return confirmation;
     }
 
     /**

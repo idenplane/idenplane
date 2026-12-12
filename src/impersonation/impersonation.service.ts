@@ -130,6 +130,8 @@ export class ImpersonationService {
       signingKey.privateKey,
       signingKey.kid,
       maxDuration,
+      undefined,
+      signingKey.algorithm,
     );
 
     // Generate opaque refresh token (shorter lifespan matches impersonation window)

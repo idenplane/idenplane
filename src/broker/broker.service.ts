@@ -365,6 +365,8 @@ export class BrokerService {
       signingKey.privateKey,
       signingKey.kid,
       600, // 10 minutes
+      undefined,
+      signingKey.algorithm,
     );
 
     // The provider gets the address as its login_hint (OIDC Core 3.1.2.1),
@@ -433,6 +435,8 @@ export class BrokerService {
       signingKey.privateKey,
       signingKey.kid,
       600, // 10 minutes, as the login transaction
+      undefined,
+      signingKey.algorithm,
     );
     return this.authorizationUrl(realm, idp, stateJwt, upstream.params);
   }
@@ -613,6 +617,7 @@ export class BrokerService {
       const payload = await this.jwkService.verifyJwt(
         stateJwt,
         signingKey.publicKey,
+        signingKey.algorithm,
       );
       brokerState = payload as unknown as BrokerState;
     } catch {

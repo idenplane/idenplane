@@ -17,7 +17,7 @@ interface Row {
 function fakePrisma() {
   const rows = new Map<string, Row>();
   let seq = 0;
-  const matches = (row: Row, where: Record<string, any>) =>
+  const matches = (row: Row, where: Record<string, any>): boolean =>
     (where.id === undefined || row.id === where.id) &&
     (where.tokenHash === undefined || row.tokenHash === where.tokenHash) &&
     (where.type === undefined ||
@@ -26,6 +26,8 @@ function fakePrisma() {
         : (where.type.in as string[]).includes(row.type))) &&
     (where.expiresAt?.gt === undefined || row.expiresAt > where.expiresAt.gt) &&
     (where.expiresAt?.lt === undefined || row.expiresAt < where.expiresAt.lt) &&
+    (where.OR === undefined ||
+      where.OR.some((clause: Record<string, any>) => matches(row, clause))) &&
     (where.data === undefined ||
       (row.data as Record<string, unknown>)[where.data.path[0]] ===
         where.data.equals);
@@ -182,11 +184,53 @@ describe('PushedAuthorizationService', () => {
     expect(await service.redeemGrant(realm, bound)).toBe(true);
   });
 
+  it('requires a grant of the requested kind at code issuance', async () => {
+    const pushedAndSigned = { pushed: true, signed: true };
+    const signedOnly = { pushed: false, signed: true };
+    const plain = await service.push(realm, 'app', params);
+    await service.consume(realm, 'app', plain.request_uri);
+    expect(await service.redeemGrant(realm, params, pushedAndSigned)).toBe(
+      false,
+    );
+
+    await service.recordSignedRequestGrant(realm, params);
+    expect(await service.signedGrantParams(realm, params, false)).toEqual(
+      params,
+    );
+    expect(
+      await service.signedGrantParams(
+        realm,
+        { ...params, prompt: 'none' },
+        false,
+      ),
+    ).toBeNull();
+    expect(await service.redeemGrant(realm, params, pushedAndSigned)).toBe(
+      false,
+    );
+    expect(await service.redeemGrant(realm, params, signedOnly)).toBe(true);
+
+    const signed = await service.push(realm, 'app', params, true);
+    await service.consume(realm, 'app', signed.request_uri);
+    expect(await service.redeemGrant(realm, params, pushedAndSigned)).toBe(
+      true,
+    );
+    expect(await service.redeemGrant(realm, params, pushedAndSigned)).toBe(
+      false,
+    );
+  });
+
   it('removes expired requests and grants', async () => {
     await service.cleanupExpired();
     expect(store.prisma.pendingAction.deleteMany).toHaveBeenCalledWith({
       where: {
-        type: { in: ['par_request', 'par_grant'] },
+        type: {
+          in: [
+            'par_request',
+            'par_grant',
+            'signed_par_grant',
+            'signed_request_grant',
+          ],
+        },
         expiresAt: { lt: expect.any(Date) },
       },
     });
@@ -199,7 +243,9 @@ describe('parRequestUriLifespan', () => {
     [60, 60],
     [120, 120],
     [1, 10],
-    [100000, 600],
+    [599, 599],
+    [600, 599],
+    [100000, 599],
   ])('%p seconds is %p', (value, expected) => {
     expect(parRequestUriLifespan({ parRequestUriLifespan: value })).toBe(
       expected,

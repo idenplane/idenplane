@@ -954,7 +954,7 @@ export class CreateRealmDto {
     enum: SIGNING_ALGORITHMS,
     default: 'RS256',
     description:
-      "The JWS algorithm of the realm's tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm created with ES256 or EdDSA gets its first key of it. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.",
+      "The JWS algorithm of the realm's tokens (access tokens, ID tokens, logout tokens, admin console tokens) for clients that do not choose their own (idTokenSignedResponseAlg, accessTokenSignedResponseAlg): RS256, RSA-PSS (PS256, PS384, PS512), ES256 (EC P-256) or EdDSA (Ed25519, RFC 8037). Each token is signed with the current key of that algorithm, so the realm must have one (POST .../keys/rotate with the algorithm); a new realm gets its first key for the chosen algorithm. RS256 by default: every client library supports it, while some do not support EdDSA. SAML always signs with RS256.",
   })
   @IsOptional()
   @IsIn(SIGNING_ALGORITHMS)
@@ -1048,7 +1048,7 @@ export class CreateRealmDto {
     minimum: PAR_MIN_LIFESPAN,
     maximum: PAR_MAX_LIFESPAN,
     description:
-      'How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 600.',
+      'How long a request_uri from the pushed authorization request endpoint is valid, in seconds (Keycloak parRequestUriLifespan). It can be used once, within this time. Default 60, at most 599.',
   })
   @IsOptional()
   @IsInt()

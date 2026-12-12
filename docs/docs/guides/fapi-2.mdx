@@ -1,0 +1,25 @@
+---
+title: FAPI 2.0 settings
+description: Configure RSA-PSS token signing, PAR and signed authorization requests for OAuth clients.
+---
+
+Use these settings to configure the relevant parts of the [FAPI 2.0 Security Profile](https://openid.net/specs/fapi-security-profile-2_0-final.html) and [FAPI 2.0 Message Signing](https://openid.net/specs/fapi-message-signing-2_0-final.html) for a client.
+
+## Token signing and PAR
+
+1. On the realm's **Signing keys** tab, add a **PS256** key. Select **PS256** for the client's ID and access tokens in **Settings**, or set `idTokenSignedResponseAlg` and `accessTokenSignedResponseAlg` through the admin API. Each RSA-PSS algorithm has its own RSA key and `kid`, with the corresponding `alg` in JWKS. Use [key rotation](/guides/key-rotation#signing-algorithms-es256-and-eddsa) to provision or replace it.
+2. Enable **Require Pushed Authorization Requests** for the client or realm. Send the authorization code request with an S256 PKCE challenge to the [PAR endpoint](/guides/pushed-authorization-requests). Realm token settings control the lifetime of the returned URI, from 10 to 599 seconds with a default of 60.
+3. Configure [private_key_jwt](/guides/private-key-jwt) or [mTLS client authentication](/guides/mtls-client-auth) and use [DPoP](/guides/dpop) or mTLS to sender-constrain access tokens.
+
+## Signed authorization requests
+
+Register the client's public signing keys in **Client authentication**. Use either an inline JWK Set or a JWKS URL. Enable **Require Signed Request Object** in **Settings** to require a signed JWT for each authorization request. Use `requireSignedRequestObject` in the admin API or `require_signed_request_object` in dynamic client registration. The setting is off by default.
+
+Send the JWT as the `request` form field at PAR with the usual client authentication. Include every authorization parameter in the JWT, including `client_id`, `response_type`, the registered `redirect_uri`, and the PKCE challenge. Idenplane verifies the signature using the client's registered keys and takes the authorization parameters exclusively from the signed claims. The accepted algorithms are listed in `request_object_signing_alg_values_supported`.
+
+- Set `iss` and `client_id` to the client ID. At direct authorization, the outer `client_id` must match. At PAR, the object must name the authenticated client.
+- Set `aud` to the realm issuer published in discovery. An audience array containing that exact issuer is also accepted.
+- Include `nbf` and `exp` as NumericDates. A request can be used from `nbf` until `exp`, with at most 60 minutes between them. Use the protected header `typ: oauth-authz-req+jwt` and the registered key's `kid`.
+- Send the browser to the authorization endpoint with `client_id` and the returned `request_uri`. Where PAR is optional, the authorization endpoint also accepts a by-value `request` with the matching `client_id`. Only Idenplane-issued PAR URNs are accepted as request references.
+
+UserInfo and token introspection return JSON. The settings here cover request signing and token signing.

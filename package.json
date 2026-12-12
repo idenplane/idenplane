@@ -1,6 +1,6 @@
 {
   "name": "idenplane",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "",
   "author": "",
   "private": true,
@@ -61,7 +61,7 @@
     "handlebars": "^4.7.10",
     "helmet": "^8.3.0",
     "ioredis": "^6.1.0",
-    "jose": "^6.2.19",
+    "jose": "^6.3.0",
     "ldapts": "^9.3.6",
     "maxmind": "^5.1.0",
     "nestjs-pino": "^5.3.2",
@@ -77,7 +77,7 @@
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
     "sanitize-html": "^2.18.2",
-    "twilio": "^6.3.1",
+    "twilio": "^6.4.0",
     "ws": "^8.23.1",
     "xml-crypto": "^6.4.0"
   },
@@ -104,7 +104,7 @@
     "fast-check": "^4.11.0",
     "globals": "^17.15.0",
     "jest": "^30.5.2",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.5.1",
     "prettier": "^3.10.2",
     "source-map-support": "^0.5.21",
     "supertest": "^7.3.2",
@@ -113,7 +113,7 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript-eslint": "^8.75.0"
   },
   "overrides": {
     "hono": "^4.12.7",
@@ -140,7 +140,7 @@
     "seed": "ts-node prisma/seed.ts"
   },
   "optionalDependencies": {
-    "@aws-sdk/client-kms": "^3.1184.0",
+    "@aws-sdk/client-kms": "^3.1186.0",
     "@opentelemetry/api": "^1.10.0",
     "@opentelemetry/context-async-hooks": "^3.1.2",
     "@opentelemetry/core": "^3.1.2",
@@ -151,7 +151,7 @@
     "@opentelemetry/instrumentation-ioredis": "^0.73.0",
     "@opentelemetry/instrumentation-pg": "^0.78.0",
     "@opentelemetry/instrumentation-pino": "^0.72.1",
-    "@opentelemetry/instrumentation-undici": "^0.35.1",
+    "@opentelemetry/instrumentation-undici": "^0.36.1",
     "@opentelemetry/resources": "^3.1.2",
     "@opentelemetry/sdk-trace": "^3.1.2",
     "@prisma/instrumentation": "^7.10.1"

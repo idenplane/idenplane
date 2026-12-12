@@ -49,7 +49,7 @@
 <body>
   {{#if languageSwitcher}}
   <div class="lang-switcher" style="position:fixed;top:1rem;right:1rem;z-index:100;">
-    <select id="lang-switcher-select" style="padding:0.25rem 0.5rem;border:1px solid var(--input-border-color);border-radius:4px;background:var(--card-color);color:var(--text-color);font-size:0.8rem;cursor:pointer;" aria-label="Language">
+    <select id="lang-switcher-select" style="padding:0.25rem 0.5rem;border:1px solid var(--input-border-color);border-radius:4px;background:var(--card-color);color:var(--text-color);font-size:0.8rem;cursor:pointer;" aria-label="{{msg "language"}}">
       {{#each languageSwitcher}}
       <option value="{{this.url}}"{{#if this.active}} selected{{/if}}>{{this.label}}</option>
       {{/each}}

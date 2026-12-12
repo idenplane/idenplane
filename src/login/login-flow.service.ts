@@ -248,6 +248,13 @@ export class LoginFlowService {
       );
     }
 
+    // One auth_time for the session and the code issued now, so silent SSO
+    // later reports the same value (OIDC Core 2, prompt=none).
+    authContext = {
+      ...authContext,
+      authTime: authContext.authTime ?? new Date(),
+    };
+
     // Session fixation: any session the browser already holds is replaced.
     await this.sessionIssuer.issue(realm, user, authContext, req, res, {
       rememberMe: options.rememberMe,

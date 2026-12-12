@@ -66,6 +66,7 @@ describe('ClientRegistrationService', () => {
       grantTypes: stored['grantTypes'] ?? ['authorization_code'],
       tokenEndpointAuthMethod: stored['tokenEndpointAuthMethod'] ?? null,
       idTokenSignedResponseAlg: stored['idTokenSignedResponseAlg'] ?? null,
+      requireSignedRequestObject: stored['requireSignedRequestObject'] ?? false,
       jwks: stored['jwks'] ?? null,
       jwksUri: stored['jwksUri'] ?? null,
       serviceAccountUserId: stored['serviceAccountUserId'] ?? null,

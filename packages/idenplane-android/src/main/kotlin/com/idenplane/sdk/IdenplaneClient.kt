@@ -3,6 +3,7 @@ package com.idenplane.sdk
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
@@ -17,10 +18,12 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.util.Base64
+import java.security.KeyPair
 
 /**
  * Main entry point for the Idenplane Android SDK.
@@ -50,22 +53,29 @@ class IdenplaneClient internal constructor(
     private val context: Context,
     private val config: AuthConfig,
     private val storage: TokenStorage,
+    dpop: Boolean = false,
+    loadDpopKey: () -> KeyPair = { AndroidDpopKeyStore.loadOrCreate(config) },
 ) {
 
     /**
      * Public constructor — builds the real AndroidKeyStore-backed [TokenStorage]. The
-     * three-arg primary constructor above is `internal` so tests can inject a plain
+     * primary constructor is `internal` so tests can inject a plain
      * (non-encrypted) [TokenStorage] instead, since AndroidKeyStore has no Robolectric shadow
      * and cannot run outside a real device/emulator.
      */
     constructor(context: Context, config: AuthConfig) :
-        this(context, config, TokenStorage(context, config.realm, config.clientId))
+        this(context, config, dpop = false)
+
+    /** Creates a client with optional DPoP token binding using an Android Keystore key. */
+    constructor(context: Context, config: AuthConfig, dpop: Boolean) :
+        this(context, config, TokenStorage(context, config.realm, config.clientId), dpop)
 
     // -----------------------------------------------------------------------
     // Internal state
     // -----------------------------------------------------------------------
 
     private val json        = Json { ignoreUnknownKeys = true }
+    private val dpopSigner  = if (dpop) DpopSigner(loadDpopKey) else null
     private val scope       = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile private var oidcConfig  : OIDCConfiguration? = null
     /** Epoch-milliseconds of the last successful discovery fetch (used for TTL eviction). */
@@ -140,6 +150,7 @@ class IdenplaneClient internal constructor(
      */
     suspend fun login(activity: FragmentActivity, options: LoginOptions = LoginOptions()) {
         val oidc = fetchDiscovery()
+        val dpopJkt = dpopSigner?.let { withContext(Dispatchers.IO) { it.thumbprint() } }
 
         val verifier  = PKCEHelper.generateCodeVerifier()
         val challenge = PKCEHelper.generateCodeChallenge(verifier)
@@ -148,7 +159,7 @@ class IdenplaneClient internal constructor(
         storage.pkceVerifier = verifier
         storage.authState    = state
 
-        val authUri = buildAuthorizationUri(oidc.authorizationEndpoint, config, state, challenge, options)
+        val authUri = buildAuthorizationUri(oidc.authorizationEndpoint, config, state, challenge, options, dpopJkt)
 
         val customTabsIntent = CustomTabsIntent.Builder()
             .setShowTitle(true)
@@ -276,6 +287,10 @@ class IdenplaneClient internal constructor(
         return if (isTokenExpired(token)) null else token
     }
 
+    /** Creates a fresh proof for an API request, or returns null when DPoP is disabled. */
+    suspend fun createDpopProof(method: String, url: String, accessToken: String, nonce: String? = null): String? =
+        dpopSigner?.let { withContext(Dispatchers.IO) { it.proof(method, url, accessToken, nonce) } }
+
     /**
      * Returns the current access token gated behind a biometric prompt.
      *
@@ -316,6 +331,7 @@ class IdenplaneClient internal constructor(
                 url         = oidc.tokenEndpoint,
                 body        = body,
                 contentType = "application/x-www-form-urlencoded",
+                signer      = dpopSigner,
             )
         } catch (e: IdenplaneException.ServerError) {
             // On a 4xx the server definitively rejects the refresh token
@@ -353,11 +369,13 @@ class IdenplaneClient internal constructor(
     suspend fun getUserInfo(): User {
         val accessToken = getAccessToken() ?: throw IdenplaneException.NotAuthenticated()
         val oidc        = fetchDiscovery()
-
-        val responseBody = httpGet(
-            url     = oidc.userinfoEndpoint,
-            headers = mapOf("Authorization" to "Bearer $accessToken"),
-        )
+        val binding = jwtPayload(accessToken)?.optJSONObject("cnf")?.opt("jkt")
+        val responseBody = if (binding is String && binding.isNotEmpty()) {
+            val signer = dpopSigner ?: throw IdenplaneException.ServerError("DPoP is disabled")
+            httpRequest(oidc.userinfoEndpoint, signer = signer, accessToken = accessToken)
+        } else {
+            httpGet(oidc.userinfoEndpoint, mapOf("Authorization" to "Bearer $accessToken"))
+        }
 
         return json.decodeFromString(responseBody)
     }
@@ -434,6 +452,7 @@ class IdenplaneClient internal constructor(
             url         = tokenEndpoint,
             body        = body,
             contentType = "application/x-www-form-urlencoded",
+            signer      = dpopSigner,
         )
 
         return json.decodeFromString(responseBody)
@@ -480,15 +499,16 @@ class IdenplaneClient internal constructor(
         return System.currentTimeMillis() / 1_000L >= exp
     }
 
-    private fun jwtExpiry(token: String): Long? {
+    private fun jwtExpiry(token: String): Long? =
+        runCatching { jwtPayload(token)?.getLong("exp") }.getOrNull()
+
+    private fun jwtPayload(token: String): JSONObject? {
         val parts = token.split(".")
         if (parts.size != 3) return null
 
         return runCatching {
-            val decoded = Base64.getUrlDecoder().decode(parts[1])
-            val payload = String(decoded, Charsets.UTF_8)
-            val json    = org.json.JSONObject(payload)
-            json.getLong("exp")
+            val decoded = Base64.decode(parts[1], Base64.URL_SAFE)
+            JSONObject(String(decoded, Charsets.UTF_8))
         }.getOrNull()
     }
 
@@ -499,64 +519,79 @@ class IdenplaneClient internal constructor(
     private suspend fun httpGet(
         url: String,
         headers: Map<String, String> = emptyMap(),
-    ): String = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            connectTimeout = 15_000
-            readTimeout    = 15_000
-        }
-
-        try {
-            connection.connect()
-            val code   = connection.responseCode
-            // For error responses the JVM throws if inputStream is read; use
-            // errorStream instead so we can surface a meaningful message.
-            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body   = stream?.bufferedReader()?.readText() ?: ""
-
-            if (code !in 200..299) {
-                throw IdenplaneException.ServerError("HTTP $code: $body")
-            }
-            body
-        } finally {
-            connection.disconnect()
-        }
-    }
+    ): String = httpRequest(url, headers = headers)
 
     private suspend fun httpPost(
         url: String,
         body: String,
         contentType: String,
+        signer: DpopSigner? = null,
+    ): String = httpRequest(url, body, contentType, signer = signer)
+
+    private data class HttpResult(val status: Int, val body: String, val nonce: String?, val challenge: String?)
+
+    private suspend fun httpRequest(
+        url: String,
+        body: String? = null,
+        contentType: String? = null,
         headers: Map<String, String> = emptyMap(),
-    ): String = kotlinx.coroutines.withContext(Dispatchers.IO) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput      = true
-            setRequestProperty("Content-Type", contentType)
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            connectTimeout = 15_000
-            readTimeout    = 15_000
-        }
-
-        try {
-            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-
-            val code     = connection.responseCode
-            val stream   = if (code in 200..299) connection.inputStream else connection.errorStream
-            val response = stream?.bufferedReader()?.readText() ?: ""
-
-            if (code !in 200..299) {
-                val message = runCatching {
-                    val jo = org.json.JSONObject(response)
-                    jo.optString("error_description").ifBlank { jo.optString("error") }
-                }.getOrNull() ?: "HTTP $code"
-                throw IdenplaneException.ServerError(message)
+        signer: DpopSigner? = null,
+        accessToken: String? = null,
+    ): String = withContext(Dispatchers.IO) {
+        val method = if (body == null) "GET" else "POST"
+        fun send(nonce: String? = null): HttpResult {
+            val proof = signer?.proof(method, url, accessToken, nonce)
+            val connection = URL(url).openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = method
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 15_000
+                headers.forEach { (name, value) -> connection.setRequestProperty(name, value) }
+                if (proof != null) {
+                    connection.instanceFollowRedirects = false
+                    connection.setRequestProperty("DPoP", proof)
+                    if (accessToken != null) connection.setRequestProperty("Authorization", "DPoP $accessToken")
+                }
+                if (body != null) {
+                    connection.doOutput = true
+                    connection.setRequestProperty("Content-Type", contentType)
+                    connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                } else {
+                    connection.connect()
+                }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val response = stream?.bufferedReader()?.use { it.readText() } ?: ""
+                if (signer == null) return HttpResult(status, response, null, null)
+                val responseNonce = connection.headerFields.entries
+                    .filter { it.key.equals("DPoP-Nonce", ignoreCase = true) }
+                    .flatMap { it.value }
+                    .singleOrNull()?.takeIf { it.isNotBlank() && ',' !in it }
+                val challenge = connection.headerFields.entries
+                    .filter { it.key.equals("WWW-Authenticate", ignoreCase = true) }
+                    .flatMap { it.value }
+                    .joinToString(", ")
+                if (responseNonce != null) signer.rememberNonce(url, accessToken != null, responseNonce)
+                return HttpResult(status, response, responseNonce, challenge)
+            } finally {
+                connection.disconnect()
             }
-            response
-        } finally {
-            connection.disconnect()
         }
+
+        var result = send()
+        if (signer != null && result.nonce != null
+            && DpopSigner.asksForNonce(result.status, result.body, result.challenge, accessToken != null)
+        ) {
+            result = send(result.nonce)
+        }
+        if (result.status !in 200..299) {
+            val message = if (body == null) "HTTP ${result.status}: ${result.body}" else runCatching {
+                val error = JSONObject(result.body)
+                error.optString("error_description").ifBlank { error.optString("error") }
+            }.getOrNull() ?: "HTTP ${result.status}"
+            throw IdenplaneException.ServerError(message)
+        }
+        result.body
     }
 
     // -----------------------------------------------------------------------
@@ -580,6 +615,7 @@ class IdenplaneClient internal constructor(
             state: String,
             codeChallenge: String,
             options: LoginOptions = LoginOptions(),
+            dpopJkt: String? = null,
         ): Uri {
             val params = LinkedHashMap<String, String>()
             params["response_type"]         = "code"
@@ -604,6 +640,7 @@ class IdenplaneClient internal constructor(
                 // LoginOptions refuses these already; never let them replace a fixed parameter.
                 if (key !in LoginOptions.PROTECTED_PARAMS) params[key] = value
             }
+            if (dpopJkt != null) params["dpop_jkt"] = dpopJkt
 
             val builder = Uri.parse(authorizationEndpoint).buildUpon()
             for ((key, value) in params) builder.appendQueryParameter(key, value)

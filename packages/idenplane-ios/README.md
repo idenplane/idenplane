@@ -186,6 +186,41 @@ do {
 }
 ```
 
+## DPoP-bound tokens
+
+Set `dpop: true` to bind the authorization code, access token and refresh token to an ES256 key. The SDK keeps a Secure Enclave key where available and uses a device-local Keychain key on other devices. The same key is available across app restarts. Token requests and UserInfo handle DPoP nonce challenges automatically and retry once.
+
+```swift
+let client = IdenplaneClient(config: AuthConfig(
+    serverUrl: URL(string: "https://id.example.com")!,
+    realm: "acme",
+    clientId: "mobile",
+    redirectUri: "com.example.app://callback",
+    dpop: true
+))
+```
+
+For a DPoP-protected API, send the same access token used to create the proof.
+
+```swift
+@MainActor
+func ordersRequest(client: IdenplaneClient, nonce: String? = nil) throws -> URLRequest {
+    guard let token = client.getAccessToken() else {
+        throw IdenplaneError.notAuthenticated
+    }
+    let url = URL(string: "https://api.example.com/orders?limit=10")!
+    guard let proof = try client.createDpopProof(method: "GET", url: url, accessToken: token, nonce: nonce) else {
+        throw IdenplaneError.notAuthenticated
+    }
+    var request = URLRequest(url: url)
+    request.setValue("DPoP \(token)", forHTTPHeaderField: "Authorization")
+    request.setValue(proof, forHTTPHeaderField: "DPoP")
+    return request
+}
+```
+
+Generate a new proof for each request. If your API returns HTTP 401 with a `DPoP` challenge containing `error="use_dpop_nonce"` and a `DPoP-Nonce` header, use that nonce for one retry. Users with an existing Bearer session can sign in again to obtain bound tokens before calling a DPoP-only API.
+
 ## Biometric authentication
 
 Require Face ID or Touch ID before granting access to the token:

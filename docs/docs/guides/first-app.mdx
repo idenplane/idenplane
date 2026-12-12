@@ -117,8 +117,11 @@ export const auth = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-web-app',
   redirectUri: `${window.location.origin}/callback`,
+  storage: 'sessionStorage',
 });
 ```
+
+`sessionStorage` lets `init()` restore the tokens after the callback redirects to `/` in the same tab. Scripts on the app's origin can read stored tokens. The SDK default, `memory`, limits XSS exposure and keeps tokens only in the current page. With `memory`, continue in the same document after the callback in a single-page app, or configure silent re-authentication on page load. See [Choosing a storage type](/guides/sdks/javascript-sdk#choosing-a-storage-type).
 
 On startup, restore any existing session and send the user to log in if there isn't one:
 
@@ -166,7 +169,7 @@ If you get that far, the realm, the client, the redirect URI and the token excha
 | CORS error in the console | Your app's origin is missing from the client's **Web origins** |
 | "Client does not support authorization_code grant" | `authorization_code` is missing from the client's grant types |
 | `unauthorized_client` at the token endpoint | The grant type you used is not in the client's grant types |
-| Login succeeds, `init()` still returns false | `storage` is `memory` (the default) and you reloaded — expected, see [Choosing a storage type](/guides/sdks/javascript-sdk#choosing-a-storage-type) |
+| Login succeeds, `init()` still returns false | A full page load clears tokens in `memory`. Use `storage: 'sessionStorage'` on both pages for the flow above. |
 | "Client not found" | The `clientId` does not exist, or is disabled, in the realm you named |
 
 Realm **Events** in the console records failed authentication attempts with a reason, which is usually faster than guessing.

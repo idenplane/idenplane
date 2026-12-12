@@ -1,5 +1,7 @@
 package com.idenplane.sdk.jakarta;
 
+import com.idenplane.sdk.DpopValidationException;
+import com.idenplane.sdk.DpopVerifier;
 import com.idenplane.sdk.IdenplaneClient;
 import com.idenplane.sdk.TokenValidationException;
 import com.idenplane.sdk.jakarta.internal.BearerTokenExtractor;
@@ -16,6 +18,8 @@ import jakarta.servlet.http.HttpServletResponse;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
+import java.util.List;
 import java.util.Objects;
 
 /**
@@ -70,7 +74,11 @@ public class IdenplaneAuthenticationFilter implements Filter {
                     "IdenplaneAuthenticationFilter requires '" + ISSUER_URI_PARAM + "' and '"
                             + CLIENT_ID_PARAM + "' init-params when constructed without an IdenplaneClient");
         }
-        this.client = IdenplaneClient.builder(issuerUri, clientId).build();
+        IdenplaneClient.Builder builder = IdenplaneClient.builder(issuerUri, clientId);
+        if (Boolean.parseBoolean(filterConfig.getInitParameter("dpop-enabled"))) {
+            builder.dpop(new DpopVerifier());
+        }
+        this.client = builder.build();
     }
 
     @Override
@@ -79,17 +87,24 @@ public class IdenplaneAuthenticationFilter implements Filter {
         HttpServletRequest httpRequest = (HttpServletRequest) request;
         HttpServletResponse httpResponse = (HttpServletResponse) response;
 
-        String token = BearerTokenExtractor.extract(httpRequest.getHeader("Authorization"));
-        if (token == null) {
-            unauthorized(httpResponse, "Missing Authorization: Bearer <token> header");
-            return;
-        }
-
         TokenClaims claims;
         try {
-            claims = client.validateAccessToken(token);
+            if (client.isDpopEnabled()) {
+                List<String> authorization = Collections.list(httpRequest.getHeaders("Authorization"));
+                if (authorization.size() != 1) {
+                    throw new TokenValidationException("Send exactly one Authorization header");
+                }
+                claims = client.validateRequest(authorization.get(0), httpRequest.getMethod(),
+                        httpRequest.getRequestURL().toString(), Collections.list(httpRequest.getHeaders("DPoP")));
+            } else {
+                String credential = BearerTokenExtractor.extract(httpRequest.getHeader("Authorization"));
+                if (credential == null) {
+                    throw new TokenValidationException("Missing Authorization: Bearer <token> header");
+                }
+                claims = client.validateAccessToken(credential);
+            }
         } catch (TokenValidationException e) {
-            unauthorized(httpResponse, e.getMessage());
+            unauthorized(httpResponse, e);
             return;
         }
 
@@ -97,10 +112,15 @@ public class IdenplaneAuthenticationFilter implements Filter {
         chain.doFilter(request, response);
     }
 
-    private static void unauthorized(HttpServletResponse response, String message) throws IOException {
+    private static void unauthorized(HttpServletResponse response, TokenValidationException failure) throws IOException {
+        String error = "unauthorized";
+        if (failure instanceof DpopValidationException dpop) {
+            response.setHeader("WWW-Authenticate", dpop.getWwwAuthenticate());
+            error = dpop.getError();
+        }
         response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
         response.setContentType("application/json");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
-        response.getWriter().write(JsonErrorBody.unauthorized(message));
+        response.getWriter().write(JsonErrorBody.unauthorized(error, failure.getMessage()));
     }
 }

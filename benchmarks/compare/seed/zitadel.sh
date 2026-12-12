@@ -115,7 +115,8 @@ ACCESS_TOKEN="" CLIENT_AUTH=""
 deadline=$(( $(date +%s) + 60 ))
 while :; do
   for mode in post basic; do
-    ACCESS_TOKEN="$(token_req "$mode" | jget access_token)"
+    token_json="$(token_req "$mode")"
+    ACCESS_TOKEN="$(jget access_token <<< "$token_json")"
     [ -n "$ACCESS_TOKEN" ] && { CLIENT_AUTH="$mode"; break 2; }
   done
   [ "$(date +%s)" -ge "$deadline" ] && die "client_credentials never worked: $(token_req post)"
@@ -124,15 +125,19 @@ done
 log "client_credentials works with CLIENT_AUTH=$CLIENT_AUTH"
 # Both methods are reported in NOTES if both work.
 other=basic; [ "$CLIENT_AUTH" = basic ] && other=post
-other_ok=no; [ -n "$(token_req "$other" | jget access_token)" ] && other_ok=yes
+other_token_json="$(token_req "$other")" || true
+other_ok=no; [ -n "$(jget access_token <<< "$other_token_json")" ] && other_ok=yes
 
 dots="${ACCESS_TOKEN//[^.]/}"
 if [ "${#dots}" -eq 2 ]; then TOKEN_KIND=JWT; else TOKEN_KIND=opaque; fi
 log "access token is $TOKEN_KIND"
 
 deadline=$(( $(date +%s) + 60 ))
-until [ "$(curl -sS -X POST "$PUBLIC_URL/oauth/v2/introspect" -H "Host: $ZITADEL_HOST" \
-      -u "$INTROSPECT_CLIENT_ID:$INTROSPECT_CLIENT_SECRET" --data-urlencode "token=$ACCESS_TOKEN" | jget active)" = true ]; do
+until
+  introspection_json="$(curl -sS -X POST "$PUBLIC_URL/oauth/v2/introspect" -H "Host: $ZITADEL_HOST" \
+    -u "$INTROSPECT_CLIENT_ID:$INTROSPECT_CLIENT_SECRET" --data-urlencode "token=$ACCESS_TOKEN")" || true
+  [ "$(jget active <<< "$introspection_json")" = true ]
+do
   [ "$(date +%s)" -ge "$deadline" ] && die "introspection never returned active=true"
   sleep 0.5
 done

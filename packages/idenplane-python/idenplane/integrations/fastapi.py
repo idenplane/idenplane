@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import ssl
 from collections.abc import Callable, Mapping, Sequence
+from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request
 
@@ -46,6 +47,18 @@ def _client_certificate(request: Request) -> bytes | None:
     return None
 
 
+def _request_url(request: Request) -> str:
+    url = str(request.url)
+    raw_path = request.scope.get("raw_path")
+    if isinstance(raw_path, bytes) and raw_path.startswith(b"/"):
+        try:
+            origin = urlsplit(url)
+        except ValueError:
+            return url
+        return f"{origin.scheme}://{origin.netloc}{raw_path.decode('latin-1')}"
+    return url
+
+
 def require_token(
     verifier: TokenVerifier,
     *,
@@ -53,7 +66,7 @@ def require_token(
     realm_roles: Sequence[str] = (),
     client_roles: Mapping[str, Sequence[str]] | None = None,
 ) -> Callable[[Request], AccessTokenClaims]:
-    """Return a dependency that verifies the request's bearer token.
+    """Return a dependency that verifies the request's access token.
 
     The dependency returns the token's :class:`AccessTokenClaims`. The token
     must have every one of ``scopes``; the user every one of ``realm_roles``
@@ -70,6 +83,9 @@ def require_token(
                 realm_roles=realm_roles,
                 client_roles=client_roles,
                 certificate=_client_certificate(request),
+                dpop_proof=request.headers.getlist("dpop"),
+                method=request.method,
+                url=_request_url(request) if verifier.dpop_enabled else None,
             )
         except AuthorizationError as exc:
             raise HTTPException(

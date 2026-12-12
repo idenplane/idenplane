@@ -57,20 +57,33 @@ public final class JwsSignatures {
         if (!SUPPORTED_ALGORITHMS.contains(alg)) {
             throw new TokenValidationException("Unexpected JWS algorithm: " + alg);
         }
+        verifySignature(jwt, key);
+    }
+
+    /** Verifies a proof whose algorithm has already been checked by the DPoP verifier. */
+    public static void verifyDpop(SignedJWT jwt, JWK key) {
+        if (key instanceof RSAKey rsa && rsa.getModulus().decodeToBigInteger().bitLength() < 2048) {
+            throw new TokenValidationException("DPoP requires an RSA key of at least 2048 bits");
+        }
+        verifySignature(jwt, key);
+    }
+
+    private static void verifySignature(SignedJWT jwt, JWK key) {
+        JWSAlgorithm alg = jwt.getHeader().getAlgorithm();
         if (key.getAlgorithm() != null && !key.getAlgorithm().getName().equals(alg.getName())) {
             throw new TokenValidationException(
                     "The signing key " + key.getKeyID() + " is for " + key.getAlgorithm() + ", not " + alg);
         }
         boolean valid;
         try {
-            if (JWSAlgorithm.RS256.equals(alg) && key instanceof RSAKey) {
-                valid = jwt.verify(new RSASSAVerifier((RSAKey) key));
-            } else if (JWSAlgorithm.ES256.equals(alg) && key instanceof ECKey
-                    && Curve.P_256.equals(((ECKey) key).getCurve())) {
-                valid = jwt.verify(new ECDSAVerifier((ECKey) key));
-            } else if (JWSAlgorithm.EdDSA.equals(alg) && key instanceof OctetKeyPair
-                    && Curve.Ed25519.equals(((OctetKeyPair) key).getCurve())) {
-                valid = verifyEd25519(jwt, (OctetKeyPair) key);
+            if ((JWSAlgorithm.RS256.equals(alg) || JWSAlgorithm.PS256.equals(alg)) && key instanceof RSAKey rsa) {
+                valid = jwt.verify(new RSASSAVerifier(rsa));
+            } else if (key instanceof ECKey ec && (JWSAlgorithm.ES256.equals(alg) && Curve.P_256.equals(ec.getCurve())
+                    || JWSAlgorithm.ES384.equals(alg) && Curve.P_384.equals(ec.getCurve()))) {
+                valid = jwt.verify(new ECDSAVerifier(ec));
+            } else if (key instanceof OctetKeyPair okp && Curve.Ed25519.equals(okp.getCurve())
+                    && (JWSAlgorithm.EdDSA.equals(alg) || "Ed25519".equals(alg.getName()))) {
+                valid = verifyEd25519(jwt, okp);
             } else {
                 throw new TokenValidationException(
                         "The signing key " + key.getKeyID() + " does not fit the token's algorithm " + alg);

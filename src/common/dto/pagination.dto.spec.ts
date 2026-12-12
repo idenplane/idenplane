@@ -1,11 +1,23 @@
-import { BadRequestException, ValidationPipe } from '@nestjs/common';
-import { ROUTE_ARGS_METADATA } from '@nestjs/common/constants';
 import {
+  BadRequestException,
+  type ExecutionContext,
+  type NestInterceptor,
+  ValidationPipe,
+} from '@nestjs/common';
+import {
+  INTERCEPTORS_METADATA,
+  ROUTE_ARGS_METADATA,
+} from '@nestjs/common/constants';
+import { firstValueFrom, of } from 'rxjs';
+import {
+  ApiOptionalPagination,
   ApiPagination,
   MAX_FIRST,
+  PaginateList,
   Pagination,
   PaginationQuery,
   REMOVED_PAGINATION_NAMES,
+  resolveOptionalPagination,
   resolvePagination,
   type PageRequest,
   type PaginationOptions,
@@ -138,6 +150,74 @@ describe('resolvePagination', () => {
   });
 });
 
+describe('resolveOptionalPagination', () => {
+  it('opts out when both paging values are absent or empty', () => {
+    expect(resolveOptionalPagination(undefined)).toBeUndefined();
+    expect(resolveOptionalPagination({ first: '', max: '' })).toBeUndefined();
+    expect(
+      resolveOptionalPagination({ limit: '2', search: 'x' }),
+    ).toBeUndefined();
+  });
+
+  it('defaults the other paging value when only one is sent', () => {
+    expect(resolveOptionalPagination({ first: '5' })).toEqual({
+      first: 5,
+      max: 100,
+    });
+    expect(resolveOptionalPagination({ max: '1000' })).toEqual({
+      first: 0,
+      max: 1000,
+    });
+  });
+
+  it('uses the shared validation once pagination is requested', () => {
+    expect(
+      errorsOf(() =>
+        resolveOptionalPagination({
+          limit: '2',
+          first: ['1', '2'],
+          max: '1001',
+        }),
+      ),
+    ).toEqual([
+      'limit is not supported: use first and max',
+      'first must be an integer',
+      'max must not be greater than 1000',
+    ]);
+  });
+});
+
+describe('@PaginateList', () => {
+  class Probe {
+    @PaginateList('items')
+    list() {}
+  }
+
+  const [interceptor] = Reflect.getMetadata(
+    INTERCEPTORS_METADATA,
+    Probe.prototype.list,
+  ) as NestInterceptor[];
+  const ctx = (query: Record<string, unknown>) =>
+    ({
+      switchToHttp: () => ({ getRequest: () => ({ query }) }),
+    }) as ExecutionContext;
+
+  it('slices the collection and retains the envelope metadata', async () => {
+    const result = { items: ['one', 'two', 'three'], total: 3 };
+    const handler = { handle: () => of(result) };
+    const paged = await interceptor.intercept(
+      ctx({ first: '1', max: '1' }),
+      handler,
+    );
+    await expect(firstValueFrom(paged)).resolves.toEqual({
+      items: ['two'],
+      total: 3,
+    });
+    const full = await interceptor.intercept(ctx({}), handler);
+    await expect(firstValueFrom(full)).resolves.toBe(result);
+  });
+});
+
 describe('@Pagination', () => {
   const opts: PaginationOptions = { defaultMax: 20, maxCap: 100 };
 
@@ -210,6 +290,9 @@ describe('ApiPagination', () => {
   class Docs {
     @ApiPagination({ defaultMax: 10, maxCap: 100 })
     list() {}
+
+    @ApiOptionalPagination()
+    optionalList() {}
   }
 
   it('documents first and max only', () => {
@@ -226,5 +309,15 @@ describe('ApiPagination', () => {
     expect(byName.max.schema).toMatchObject({ maximum: 100, default: 10 });
     expect(byName.first.schema).toMatchObject({ minimum: 0, default: 0 });
     expect(byName.first.deprecated).toBeFalsy();
+  });
+
+  it('does not document an unconditional max for an opt-in list', () => {
+    const params = Reflect.getMetadata(
+      'swagger/apiParameters',
+      Docs.prototype.optionalList,
+    ) as { name: string; required: boolean; schema: Record<string, number> }[];
+    const max = params.find((param) => param.name === 'max');
+    expect(max).toMatchObject({ required: false, schema: { maximum: 1000 } });
+    expect(max?.schema).not.toHaveProperty('default');
   });
 });

@@ -12,7 +12,7 @@ _idenplane_completion() {
   local user_cmds="list create get update delete set-password bulk-import"
   local client_cmds="list create get update delete rotate-secret"
   local role_cmds="list create get update delete assign unassign"
-  local group_cmds="list create get update delete"
+  local group_cmds="list create get update delete add-member remove-member members"
   local config_cmds="show validate"
   local completion_cmds="bash zsh fish"
   local plugins_cmds="hash"
@@ -98,7 +98,7 @@ _idenplane() {
           local sub=(list create get update delete assign unassign)
           _describe 'subcommand' sub ;;
         group)
-          local sub=(list create get update delete)
+          local sub=(list create get update delete add-member remove-member members)
           _describe 'subcommand' sub ;;
         config)
           local sub=(show validate)
@@ -146,7 +146,7 @@ complete -c idenplane -f -n '__fish_seen_subcommand_from client' -a 'list create
 # role subcommands
 complete -c idenplane -f -n '__fish_seen_subcommand_from role'  -a 'list create get update delete assign unassign'
 # group subcommands
-complete -c idenplane -f -n '__fish_seen_subcommand_from group' -a 'list create get update delete'
+complete -c idenplane -f -n '__fish_seen_subcommand_from group' -a 'list create get update delete add-member remove-member members'
 # config subcommands
 complete -c idenplane -f -n '__fish_seen_subcommand_from config' -a 'show validate'
 # completion subcommands

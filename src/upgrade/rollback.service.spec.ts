@@ -1,10 +1,12 @@
 // Mock Prisma client
 const mockPrisma = {
   $disconnect: jest.fn(),
+  $transaction: jest.fn(),
   upgradeAuditLog: {
     findFirst: jest.fn(),
     findUnique: jest.fn(),
     findMany: jest.fn(),
+    count: jest.fn(),
     create: jest.fn(),
     update: jest.fn(),
   },
@@ -547,6 +549,27 @@ describe('RollbackService', () => {
       const history = await rollbackService.getUpgradeHistory();
 
       expect(history).toEqual([]);
+    });
+  });
+
+  describe('getUpgradeAudit', () => {
+    it('counts all entries even when the requested page is empty', async () => {
+      mockPrisma.$transaction.mockImplementation(
+        (queries: Promise<unknown>[]) => Promise.all(queries),
+      );
+      mockPrisma.upgradeAuditLog.findMany.mockResolvedValue([]);
+      mockPrisma.upgradeAuditLog.count.mockResolvedValue(12);
+
+      await expect(rollbackService.getUpgradeAudit(5, 20)).resolves.toEqual({
+        entries: [],
+        total: 12,
+      });
+      expect(mockPrisma.upgradeAuditLog.findMany).toHaveBeenCalledWith({
+        orderBy: { startedAt: 'desc' },
+        skip: 20,
+        take: 5,
+      });
+      expect(mockPrisma.upgradeAuditLog.count).toHaveBeenCalledWith();
     });
   });
 

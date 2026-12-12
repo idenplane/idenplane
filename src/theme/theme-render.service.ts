@@ -172,6 +172,7 @@ export class ThemeRenderService {
    *              response's request.
    * @param options - `cspSources` adds origins to this page's CSP only
    *              (e.g. a CAPTCHA provider on the registration page).
+   *              `hideLanguageSwitcher` omits links back to this request.
    */
   render(
     res: Response,
@@ -180,7 +181,7 @@ export class ThemeRenderService {
     templateName: string,
     data: Record<string, unknown>,
     req?: Request,
-    options?: { cspSources?: ThemeCspSources },
+    options?: { cspSources?: ThemeCspSources; hideLanguageSwitcher?: boolean },
   ): void {
     const themeName = this.themeService.getRealmThemeName(realm, themeType);
     const templatePath = this.templateService.resolve(
@@ -228,7 +229,9 @@ export class ThemeRenderService {
     // Build the language switcher data: list of supported locales for the dropdown
     // Only the locales the realm accepts; no switcher when there is one.
     const currentUrl = request ? this.buildCurrentUrl(request) : '';
-    const accepted = this.i18n.acceptedLocales(realm);
+    const accepted = options?.hideLanguageSwitcher
+      ? []
+      : this.i18n.acceptedLocales(realm);
     const switcherLocales = accepted.length > 1 ? accepted : [];
     const languageSwitcher = switcherLocales.map((code) => ({
       code,

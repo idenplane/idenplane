@@ -33,6 +33,7 @@ import {
   RateLimitGuard,
   RateLimitByIp,
 } from '../rate-limit/rate-limit.guard.js';
+import { PaginateList } from '../common/dto/pagination.dto.js';
 
 @ApiTags('User Federation')
 @Controller('admin/realms/:realmName/user-federation')
@@ -58,6 +59,7 @@ export class UserFederationController {
   }
 
   @Get()
+  @PaginateList()
   @ApiOperation({ summary: 'List user federation providers' })
   @ApiResponse({
     status: 200,
@@ -201,6 +203,7 @@ export class UserFederationController {
   // ─── Mappers ─────────────────────────────────────────────────────────────
 
   @Get(':id/mappers')
+  @PaginateList()
   @ApiOperation({ summary: 'List the mappers of a user federation provider' })
   @ApiResponse({ status: 200, description: 'Array of mappers' })
   @ApiResponse({

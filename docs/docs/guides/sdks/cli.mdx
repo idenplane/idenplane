@@ -101,6 +101,22 @@ Every `client`, `user`, `role` and `group` subcommand requires `--realm <realm>`
 | `user set-password <id>` | Set a user's password |
 | `user bulk-import` | Import users from a CSV or JSON file |
 
+Page through `user list` with `--first` (zero-based, default `0`) and `--max` (default `50`, up to `1000`).
+
+To assign groups during `user bulk-import`, add an optional `groups` field. Use semicolons between group names, IDs, or full paths in CSV. In JSON, use the same string format or an array of strings.
+
+```csv
+username,email,groups
+alice,alice@example.com,/Engineering/Backend;On-call
+bob,bob@example.com,
+```
+
+```bash
+idenplane user bulk-import --realm acme --file users.csv --dry-run
+```
+
+`--dry-run` checks that referenced groups exist in the realm without creating users or changing memberships. A row with an unknown group is reported and skipped. After creating a user, the CLI attempts every group assignment and reports any failures for that row. The user and any successful assignments are kept.
+
 ### Roles
 
 | Command | Description |
@@ -122,6 +138,11 @@ Every `client`, `user`, `role` and `group` subcommand requires `--realm <realm>`
 | `group get <id>` | Get group details |
 | `group update <id>` | Update a group |
 | `group delete <id>` | Delete a group |
+| `group add-member <group> <user> --realm <realm>` | Add a user to a group |
+| `group remove-member <group> <user> --realm <realm>` | Remove a user from a group |
+| `group members <group> --realm <realm>` | List direct group members (supports `--json`) |
+
+Use a group name, ID, or full path such as `/Engineering/Backend`, and a username or user ID.
 
 ### Other commands
 

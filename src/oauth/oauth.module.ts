@@ -7,6 +7,7 @@ import { LoginCoreModule } from '../login/login-core.module.js';
 import { StepUpCoreModule } from '../step-up/step-up-core.module.js';
 import { ThemeModule } from '../theme/theme.module.js';
 import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js';
+import { RequestObjectService } from './request-object.service.js';
 import { DpopModule } from '../dpop/dpop.module.js';
 
 @Module({
@@ -21,6 +22,7 @@ import { DpopModule } from '../dpop/dpop.module.js';
     // ... and checks DPoP proofs as it does (RFC 9449 §10.1).
     DpopModule,
   ],
+  providers: [RequestObjectService],
   controllers: [OAuthController, PushedAuthorizationController],
 })
 export class OAuthModule {}

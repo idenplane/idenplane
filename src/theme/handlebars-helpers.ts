@@ -22,7 +22,7 @@ export function registerHandlebarsHelpers(): void {
     let text = messages[key] ?? key;
 
     for (let i = 0; i < args.length; i++) {
-      text = text.replace(`{${i}}`, String(args[i] ?? ''));
+      text = text.replace(`{${i}}`, () => String(args[i] ?? ''));
     }
 
     return text;

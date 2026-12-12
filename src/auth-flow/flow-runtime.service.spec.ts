@@ -744,14 +744,19 @@ describe('FlowRuntimeService.dispatch', () => {
       expect(store.claim).toHaveBeenCalledTimes(1);
       const [, user, context, , , options] = sessionIssuer.issue.mock.calls[0];
       expect(user).toBe(alice);
-      expect(context).toEqual({ acr: ACR_PASSWORD, amr: ['pwd'] });
+      expect(context).toEqual({
+        acr: ACR_PASSWORD,
+        amr: ['pwd'],
+        authTime: expect.any(Date),
+      });
       expect(options.proof).toMatchObject({ kind: 'flow', userId: alice.id });
       expect(postAuth.continueAuthorization).toHaveBeenCalledWith(
         realm,
         alice,
         expect.objectContaining({ id: 'client-pk' }),
         current.state.oauthParams,
-        { acr: ACR_PASSWORD, amr: ['pwd'] },
+        // The same auth_time as the session, for silent SSO later.
+        context,
         // The request, for a pending SAML request of a client-less sign-in.
         expect.objectContaining({ cookies: expect.any(Object) }),
       );
@@ -787,6 +792,7 @@ describe('FlowRuntimeService.dispatch', () => {
       expect(sessionIssuer.issue.mock.calls[0][2]).toEqual({
         acr: ACR_MFA,
         amr: ['pwd', 'otp'],
+        authTime: expect.any(Date),
       });
     });
 
@@ -855,6 +861,7 @@ describe('FlowRuntimeService.dispatch', () => {
       expect(sessionIssuer.issue.mock.calls[0][2]).toEqual({
         acr: ACR_MFA,
         amr: ['pwd', 'otp'],
+        authTime: expect.any(Date),
       });
     });
 
@@ -869,6 +876,7 @@ describe('FlowRuntimeService.dispatch', () => {
         expect(sessionIssuer.issue.mock.calls[0][2]).toEqual({
           acr: ACR_MFA,
           amr: ['pwd', amr],
+          authTime: expect.any(Date),
         });
       },
     );
@@ -967,7 +975,11 @@ describe('FlowRuntimeService.dispatch', () => {
       const [, user, context] = sessionIssuer.issue.mock.calls[0];
       expect(user).toBe(alice);
       // An identifying step of its own factor: the password level, no AMR.
-      expect(context).toEqual({ acr: ACR_PASSWORD, amr: [] });
+      expect(context).toEqual({
+        acr: ACR_PASSWORD,
+        amr: [],
+        authTime: expect.any(Date),
+      });
     });
 
     it('never falls back to the built-in login without a transaction', async () => {
