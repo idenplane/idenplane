@@ -10,6 +10,11 @@ const codeTheme = {
     backgroundColor: 'var(--ifm-pre-background)',
     color: 'var(--ifm-pre-color)',
   },
+  styles: prismThemes.oneDark.styles.map((rule) =>
+    rule.types.includes('comment')
+      ? { ...rule, style: { ...rule.style, color: '#a0aec0' } }
+      : rule,
+  ),
 };
 
 const config: Config = {
@@ -73,7 +78,7 @@ const config: Config = {
     navbar: {
       title: 'Idenplane',
       logo: {
-        alt: 'Idenplane Logo',
+        alt: '',
         src: 'img/logo.svg',
         srcDark: 'img/logo-dark.svg',
       },
@@ -98,9 +103,10 @@ const config: Config = {
     },
 
     footer: {
+      style: 'dark',
       links: [
         {
-          title: 'Docs',
+          title: 'Documentation',
           items: [
             {
               label: 'Quickstart',
@@ -117,7 +123,7 @@ const config: Config = {
           ],
         },
         {
-          title: 'SDKs',
+          title: 'SDK Guides',
           items: [
             {
               label: 'React',
@@ -164,7 +170,7 @@ const config: Config = {
           ],
         },
       ],
-      copyright: `Copyright © ${new Date().getFullYear()} Idenplane. Built with Docusaurus.`,
+      copyright: `Copyright © ${new Date().getFullYear()} Idenplane`,
     },
 
     prism: {
@@ -183,8 +189,8 @@ const config: Config = {
     announcementBar: {
       id: 'support_us',
       content: '⭐️ If you like Idenplane, give it a star on <a href="https://github.com/idenplane/idenplane" target="_blank" rel="noopener noreferrer">GitHub</a>!',
-      backgroundColor: 'var(--ifm-color-primary)',
-      textColor: 'var(--idenplane-on-primary)',
+      backgroundColor: 'var(--idenplane-active-background)',
+      textColor: 'var(--ifm-color-content)',
       isCloseable: true,
     },
   } satisfies Config['themeConfig'],

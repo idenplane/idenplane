@@ -365,6 +365,16 @@ const sidebars: SidebarsConfig = {
           id: 'security/verify-releases',
           label: 'Verifying Releases',
         },
+        {
+          type: 'doc',
+          id: 'security/acknowledgments',
+          label: 'Acknowledgments',
+        },
+        {
+          type: 'doc',
+          id: 'security/security-txt',
+          label: 'security.txt',
+        },
       ],
     },
     {
@@ -452,22 +462,6 @@ const sidebars: SidebarsConfig = {
           type: 'doc',
           id: 'migration/authentik',
           label: 'From Authentik',
-        },
-      ],
-    },
-    {
-      type: 'category',
-      label: 'Security',
-      items: [
-        {
-          type: 'doc',
-          id: 'security/acknowledgments',
-          label: 'Acknowledgments',
-        },
-        {
-          type: 'doc',
-          id: 'security/security-txt',
-          label: 'security.txt',
         },
       ],
     },
