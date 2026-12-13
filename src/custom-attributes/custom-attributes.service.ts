@@ -15,6 +15,17 @@ import {
   ldapWriteFailed,
 } from '../user-federation/ldap-write.service.js';
 
+/** A multiple select posts one string or repeated values from the form parser. */
+export function registrationAttributeValue(type: string, raw: unknown): string {
+  if (typeof raw === 'string') return raw.trim();
+  if (type !== 'multi-select' || !Array.isArray(raw)) return '';
+  return raw
+    .filter((value): value is string => typeof value === 'string')
+    .map((value) => value.trim())
+    .filter(Boolean)
+    .join(',');
+}
+
 @Injectable()
 export class CustomAttributesService {
   constructor(
@@ -235,16 +246,15 @@ export class CustomAttributesService {
   async validateAndSaveRegistrationAttributes(
     realm: Realm,
     userId: string,
-    body: Record<string, string>,
+    body: Record<string, unknown>,
   ) {
     const attributes = await this.getRegistrationAttributes(realm.id);
-    if (attributes.length === 0) return;
+    const values = attributes.map((attr) => ({
+      attr,
+      value: registrationAttributeValue(attr.type, body[`attr_${attr.name}`]),
+    }));
 
-    for (const attr of attributes) {
-      const fieldKey = `attr_${attr.name}`;
-      const rawValue = body[fieldKey] ?? '';
-      const value = rawValue.trim();
-
+    for (const { attr, value } of values) {
       if (attr.required && !value) {
         throw new BadRequestException(`'${attr.displayName}' is required`);
       }
@@ -259,18 +269,13 @@ export class CustomAttributesService {
       }
     }
 
-    // Save values
-    const ops = attributes
-      .filter((attr) => {
-        const val = (body[`attr_${attr.name}`] ?? '').trim();
-        return val.length > 0;
-      })
-      .map((attr) => {
-        const value = (body[`attr_${attr.name}`] ?? '').trim();
-        return this.prisma.userAttribute.create({
+    const ops = values
+      .filter(({ value }) => value)
+      .map(({ attr, value }) =>
+        this.prisma.userAttribute.create({
           data: { userId, attributeId: attr.id, value },
-        });
-      });
+        }),
+      );
 
     if (ops.length > 0) {
       await this.prisma.$transaction(ops);

@@ -197,7 +197,11 @@ describe('ConsentService', () => {
 
     it('grantConsent tags history with the resolved categoryKeys', async () => {
       prisma.userConsent.findUnique.mockResolvedValue(null);
-      prisma.userConsent.upsert.mockResolvedValue({ userId, clientId, scopes: ['profile'] });
+      prisma.userConsent.upsert.mockResolvedValue({
+        userId,
+        clientId,
+        scopes: ['profile'],
+      });
       prisma.consentCategory.findMany.mockResolvedValue([{ key: 'profile' }]);
 
       await service.grantConsent(realmId, userId, clientId, ['profile']);
@@ -214,7 +218,11 @@ describe('ConsentService', () => {
 
     it('grantConsent records JsonNull metadata when no category matches', async () => {
       prisma.userConsent.findUnique.mockResolvedValue(null);
-      prisma.userConsent.upsert.mockResolvedValue({ userId, clientId, scopes: ['openid'] });
+      prisma.userConsent.upsert.mockResolvedValue({
+        userId,
+        clientId,
+        scopes: ['openid'],
+      });
       prisma.consentCategory.findMany.mockResolvedValue([]);
 
       await service.grantConsent(realmId, userId, clientId, ['openid']);
@@ -288,7 +296,10 @@ describe('ConsentService', () => {
     it('should return undefined when no pending action is found', async () => {
       prisma.pendingAction.findUnique.mockResolvedValue(null);
 
-      const result = await service.getConsentRequest('some-token');
+      const result = await service.getConsentRequest(
+        'some-token',
+        mockConsentRequest.realmName,
+      );
 
       expect(result).toBeUndefined();
       expect(crypto.sha256).toHaveBeenCalledWith('some-token');
@@ -306,13 +317,16 @@ describe('ConsentService', () => {
         expiresAt: new Date(Date.now() + 60_000),
       });
 
-      const result = await service.getConsentRequest('some-token');
+      const result = await service.getConsentRequest(
+        'some-token',
+        mockConsentRequest.realmName,
+      );
 
       expect(result).toBeUndefined();
       expect(prisma.pendingAction.delete).not.toHaveBeenCalled();
     });
 
-    it('should return undefined and clean up when action is expired', async () => {
+    it('ignores expired requests when rendering', async () => {
       const expiredDate = new Date(Date.now() - 60_000);
       prisma.pendingAction.findUnique.mockResolvedValue({
         id: 'action-1',
@@ -323,49 +337,54 @@ describe('ConsentService', () => {
       });
       prisma.pendingAction.delete.mockResolvedValue({});
 
-      const result = await service.getConsentRequest('some-token');
+      const result = await service.getConsentRequest(
+        'some-token',
+        mockConsentRequest.realmName,
+      );
 
       expect(result).toBeUndefined();
-      expect(prisma.pendingAction.delete).toHaveBeenCalledWith({
-        where: { id: 'action-1' },
-      });
+      expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('should delete and return data for a valid consent request', async () => {
-      const futureDate = new Date(Date.now() + 5 * 60 * 1000);
+    it('returns the same request on repeated reads without writing', async () => {
       prisma.pendingAction.findUnique.mockResolvedValue({
         id: 'action-1',
-        tokenHash: 'hashed-token-123',
         type: 'consent_request',
         data: mockConsentRequest,
-        expiresAt: futureDate,
+        expiresAt: new Date(Date.now() + 60_000),
       });
-      prisma.pendingAction.delete.mockResolvedValue({});
-
-      const result = await service.getConsentRequest('some-token');
-
-      expect(result).toEqual(mockConsentRequest);
-      expect(prisma.pendingAction.delete).toHaveBeenCalledWith({
-        where: { id: 'action-1' },
-      });
+      for (let i = 0; i < 2; i++) {
+        await expect(
+          service.getConsentRequest('token', mockConsentRequest.realmName),
+        ).resolves.toEqual(mockConsentRequest);
+      }
+      expect(prisma.pendingAction.delete).not.toHaveBeenCalled();
+      expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
     });
 
-    it('should consume the request (one-time use) by deleting it', async () => {
-      const futureDate = new Date(Date.now() + 5 * 60 * 1000);
+    it('returns the request only to the decision that deletes it', async () => {
       prisma.pendingAction.findUnique.mockResolvedValue({
         id: 'action-42',
-        tokenHash: 'hashed-token-123',
         type: 'consent_request',
-        data: { some: 'data' },
-        expiresAt: futureDate,
+        data: mockConsentRequest,
+        expiresAt: new Date(Date.now() + 60_000),
       });
-      prisma.pendingAction.delete.mockResolvedValue({});
+      prisma.pendingAction.deleteMany
+        .mockResolvedValueOnce({ count: 1 })
+        .mockResolvedValueOnce({ count: 0 });
 
-      await service.getConsentRequest('token');
-
-      expect(prisma.pendingAction.delete).toHaveBeenCalledTimes(1);
-      expect(prisma.pendingAction.delete).toHaveBeenCalledWith({
-        where: { id: 'action-42' },
+      const decide = () =>
+        service.getConsentRequest('token', mockConsentRequest.realmName, true);
+      await expect(Promise.all([decide(), decide()])).resolves.toEqual([
+        mockConsentRequest,
+        undefined,
+      ]);
+      expect(prisma.pendingAction.deleteMany).toHaveBeenCalledWith({
+        where: {
+          id: 'action-42',
+          type: 'consent_request',
+          expiresAt: { gt: expect.any(Date) },
+        },
       });
     });
   });

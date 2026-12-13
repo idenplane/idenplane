@@ -1,3 +1,7 @@
+{{#if error}}
+<div class="auth-error">{{error}}</div>
+{{/if}}
+
 <h2 class="auth-subtitle">{{msgArgs "deviceConfirmTitle" clientName}}</h2>
 
 {{#if clientDescription}}

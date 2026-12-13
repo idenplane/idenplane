@@ -134,6 +134,7 @@ export function createMockPrismaService(): MockPrismaService {
       deleteMany: jest.fn(),
     },
     userCredential: {
+      updateMany: jest.fn(),
       findUnique: jest.fn(),
       findMany: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
@@ -190,6 +191,8 @@ export function createMockPrismaService(): MockPrismaService {
       delete: jest.fn(),
     },
     verificationToken: {
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
       findUnique: jest.fn(),
       create: jest.fn(),
       delete: jest.fn(),

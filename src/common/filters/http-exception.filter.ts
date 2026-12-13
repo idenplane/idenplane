@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { HostedCsrfException } from '../csrf/csrf.service.js';
 
 /**
  * A database error that the request itself caused, as an HTTP client error.
@@ -83,6 +84,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const isProduction = process.env.NODE_ENV === 'production';
+
+    if (exception instanceof HostedCsrfException) {
+      response.clearCookie(exception.cookieName, {
+        path: exception.cookiePath,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'strict',
+      });
+      response.redirect(HttpStatus.SEE_OTHER, exception.retryUrl);
+      return;
+    }
 
     const clientError = prismaClientError(exception);
     if (clientError) {

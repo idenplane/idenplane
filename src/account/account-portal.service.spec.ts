@@ -785,7 +785,13 @@ describe('AccountPortalService', () => {
       expect(prisma.verificationToken.deleteMany).toHaveBeenCalledWith({
         where: {
           userId: 'user-1',
-          type: { in: ['email_verification', 'password_reset'] },
+          type: {
+            in: [
+              'email_verification',
+              'email_verification_used',
+              'password_reset',
+            ],
+          },
         },
       });
       expect(events.recordLoginEvent).toHaveBeenCalledWith(

@@ -55,6 +55,11 @@
   <button type="submit" class="btn-primary">{{msg "totpSetupVerifyActivate"}}</button>
 </form>
 
+<form method="POST" action="/realms/{{realmName}}/account/totp-setup" style="margin-top: 1rem; text-align: center;">
+  <input type="hidden" name="_csrf" value="{{csrfToken}}">
+  <button type="submit" name="newSecret" value="1" class="btn-secondary">{{msg "totpSetupNewSecret"}}</button>
+</form>
+
 {{#if smsSetupUrl}}
 <div style="margin-top: 1rem; text-align: center;">
   <a href="{{smsSetupUrl}}" style="color: #06b6d4; font-size: 0.85rem;">{{msg "totpSetupUseSms"}}</a>

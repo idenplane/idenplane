@@ -13,6 +13,27 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
+- **Email verification waits for confirmation.** Opening an emailed link shows a confirmation button, so mail scanners and link previews leave the link usable.
+- **Consent decisions are single use.** Refreshing the consent page keeps the request, and simultaneous submissions can issue only one authorization code.
+
+### Fixed
+
+- **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the setup page.
+- **Hosted forms work across tabs.** Forms in the same realm share a CSRF token. If a form expires, the server shows the form again with a translated notice and a fresh token.
+- **Verification emails can be resent from the hosted pages.** The resend form is available when email verification blocks sign-in and when a link is invalid or expired.
+- **Verification results survive a refresh.** A completed confirmation leads to a refreshable success page, and reopening a used link shows that the address is already verified.
+- **An emailed password reset verifies the email address.** Users who complete a reset can sign in to realms that require verification.
+- **Registration explains when an administrator must verify the address.** The success notice no longer tells users to check their inbox when the server could not send a verification email.
+- **Application sign-in survives recovery steps.** Password reset, email verification and expired MFA or forced password changes let users return to the application that started sign-in.
+- **Email address matching ignores letter case.** Hosted and API registration and admin user updates refuse duplicates. Password reset and verification resends find the stored address when users type a different case.
+- **Hosted registration validates email addresses.** Invalid addresses get a translated message on the form.
+- **Hosted registration supports multiple selections.** The form saves every selected value for a multi-select custom attribute.
+- **Registration keeps entries after an error.** Users can correct the form without retyping their details or choosing their selections again. Passwords and CAPTCHA answers must be entered again.
+- **Account sign-out shows a translated notice.** Users see confirmation on the sign-in page.
+- **Risk-based sign-in blocks use the page language.**
+- **Pasted sign-in codes can contain spaces.** The hosted passwordless form accepts whitespace in a code.
+- **The language switcher follows the reading direction.** It moves to the left in Arabic in both bundled themes.
+
 ## [1.1.0] - 2026-12-10
 
 A minor release:

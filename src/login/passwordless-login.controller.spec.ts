@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -115,6 +116,10 @@ describe('PasswordlessLoginController', () => {
     themeRender = { render: jest.fn() };
     events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
     const csrf = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       generateToken: () => 'c',
       cookieName: () => 'csrf',
       validate: () => csrfValid,

@@ -486,7 +486,7 @@ export class AdminMfaService {
     if ((await this.factors(user.id)).totp) {
       throw new ConflictException('An authenticator app is already set up');
     }
-    return this.mfa.setupTotp(user.id, MASTER_REALM, user.username);
+    return this.mfa.setupTotp(user.id, MASTER_REALM, user.username, true);
   }
 
   /**

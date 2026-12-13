@@ -245,11 +245,15 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
     await settle();
     const link = linkIn(mailTo(user.email as string)[0].html);
     const token = new URL(link, 'http://x').searchParams.get('token') as string;
-    const forged = await new Browser(app).post(
+    const forgedBrowser = new Browser(app);
+    const forged = await forgedBrowser.post(
       `/realms/${REALM}/login/passwordless/link`,
       { token },
     );
-    expect(forged.status).toBe(403);
+    expect(forged.status).toBe(303);
+    const retry = await forgedBrowser.get(forged.headers.location as string);
+    expect(retry.text).toContain('This page has expired. Please try again.');
+    expect(csrfFrom(retry.text)).toBeTruthy();
     // Still usable.
     const browser = new Browser(app);
     const page = await browser.get(link);
@@ -299,7 +303,11 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
       'Invalid code. 4 attempt(s) remaining.',
     );
 
-    const ok = await postCode(browser, csrf, code);
+    const ok = await postCode(
+      browser,
+      csrf,
+      `${code.slice(0, 3)} ${code.slice(3)}`,
+    );
     expect(ok.status).toBe(302);
     const claims = await idTokenClaims(
       app,

@@ -716,7 +716,13 @@ export class AccountPortalService {
     await this.prisma.verificationToken.deleteMany({
       where: {
         userId: user.id,
-        type: { in: ['email_verification', 'password_reset'] },
+        type: {
+          in: [
+            'email_verification',
+            'email_verification_used',
+            'password_reset',
+          ],
+        },
       },
     });
     await this.deletePendingEmailChanges(user.id);

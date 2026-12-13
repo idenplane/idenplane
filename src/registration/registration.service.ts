@@ -1,3 +1,5 @@
+import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
+import { findUserByEmail } from '../login/login-identifier.js';
 import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Injectable,
@@ -117,8 +119,11 @@ export class RegistrationService {
 
     // Check if email already exists
     if (dto.email) {
-      const existingEmail = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email: dto.email } },
+      const existingEmail = await this.prisma.user.findFirst({
+        where: {
+          realmId: realm.id,
+          email: emailEquals(dto.email),
+        },
       });
       if (existingEmail) {
         throw new ConflictException(`Email '${dto.email}' is already in use`);
@@ -163,25 +168,32 @@ export class RegistrationService {
 
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username: dto.username,
-          email: dto.email,
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          enabled: userEnabled,
-          passwordHash,
-          passwordChangedAt: passwordHash ? new Date() : null,
-          emailVerified: !realm.requireEmailVerification, // Skip verification if disabled in realm
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        dto.email,
+        () => new ConflictException(`Email '${dto.email}' is already in use`),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username: dto.username,
+              email: dto.email,
+              firstName: dto.firstName,
+              lastName: dto.lastName,
+              enabled: userEnabled,
+              passwordHash,
+              passwordChangedAt: passwordHash ? new Date() : null,
+              emailVerified: !realm.requireEmailVerification, // Skip verification if disabled in realm
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+          }),
+      );
     } catch (err) {
       await entry?.undo();
       throw err;
@@ -290,7 +302,7 @@ export class RegistrationService {
     realm: Realm,
     userId: string,
     email: string,
-    opts: { resend?: boolean } = {},
+    opts: { resend?: boolean; linkSuffix?: string } = {},
   ): Promise<boolean> {
     const configured = await this.emailService.isConfigured(realm.name);
     if (!configured) {
@@ -316,7 +328,7 @@ export class RegistrationService {
       'BASE_URL',
       'http://localhost:3000',
     );
-    const verifyUrl = `${baseUrl}/realms/${realm.name}/verify-email?token=${rawToken}`;
+    const verifyUrl = `${baseUrl}/realms/${realm.name}/verify-email?token=${rawToken}${opts.linkSuffix ?? ''}`;
 
     const locale = await this.themeEmail.localeFor(realm, { userId });
     const subject = this.themeEmail.getSubject(
@@ -368,36 +380,17 @@ export class RegistrationService {
     realm: Realm,
     token: string,
   ): Promise<{ success: boolean; userId?: string }> {
-    const result = await this.verificationService.validateToken(
+    const verified = await this.verificationService.confirmEmail(
       token,
-      'email_verification',
+      realm.id,
     );
-    if (!result) {
-      return { success: false };
-    }
+    if (!verified) return { success: false };
 
-    // Verify the user belongs to this realm
-    const user = await this.prisma.user.findFirst({
-      where: { id: result.userId, realmId: realm.id },
-    });
-
-    if (!user) {
-      return { success: false };
-    }
-
-    // Only the address is verified. A disabled account stays disabled:
-    // approving a pending registration is an admin action
-    // (approveRegistration), and an account an admin disabled must not come
-    // back because its owner still holds a verification link.
-    const verified = await this.prisma.user.update({
-      where: { id: user.id },
-      data: { emailVerified: true },
-    });
     // A proven address in an organization's verified domain makes the user
     // a member, where the organization auto-assigns members.
     await this.organizations?.autoAssignUserByEmailDomain(realm.id, verified);
 
-    return { success: true, userId: user.id };
+    return { success: true, userId: verified.id };
   }
 
   /**
@@ -406,24 +399,28 @@ export class RegistrationService {
   async resendVerificationEmail(
     realm: Realm,
     email: string,
+    linkSuffix?: string,
   ): Promise<{ sent: boolean }> {
-    const user = await this.prisma.user.findFirst({
-      where: { realmId: realm.id, email },
-    });
+    const user = await findUserByEmail(this.prisma, realm.id, email);
+    if (!user?.email || user.emailVerified) return { sent: false };
 
-    if (!user) {
-      // Don't reveal if user exists for security
+    try {
+      const sent = await this.sendVerificationEmail(
+        realm,
+        user.id,
+        user.email,
+        {
+          resend: true,
+          linkSuffix,
+        },
+      );
+      return { sent };
+    } catch (err) {
+      this.logger.warn(
+        `Could not resend verification email in realm "${realm.name}": ${(err as Error).message}`,
+      );
       return { sent: false };
     }
-
-    if (user.emailVerified) {
-      return { sent: false };
-    }
-
-    const sent = await this.sendVerificationEmail(realm, user.id, email, {
-      resend: true,
-    });
-    return { sent };
   }
 
   /**

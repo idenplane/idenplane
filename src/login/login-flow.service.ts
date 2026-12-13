@@ -1,3 +1,4 @@
+import { rememberMfaRestart } from './hosted-oauth.js';
 import { Injectable } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -81,6 +82,7 @@ export class LoginFlowService {
       maxAge: 5 * 60 * 1000,
       path: `/realms/${realm.name}`,
     });
+    rememberMfaRestart(realm.name, oauthParams, res);
     return res.redirect(`/realms/${realm.name}/totp`);
   }
 

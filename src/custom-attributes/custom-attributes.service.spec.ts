@@ -356,6 +356,28 @@ describe('CustomAttributesService', () => {
   // ─── Registration Helpers ──────────────────────────────────────────
 
   describe('validateAndSaveRegistrationAttributes', () => {
+    it.each([
+      ['blue', 'blue'],
+      [['blue', 'green'], 'blue,green'],
+    ])('stores a multi-select submitted as %j', async (input, value) => {
+      mockPrisma.customAttribute.findMany.mockResolvedValue([
+        {
+          id: 'colors',
+          name: 'colors',
+          displayName: 'Colors',
+          type: 'multi-select',
+          options: ['blue', 'green'],
+          required: true,
+        },
+      ]);
+      await service.validateAndSaveRegistrationAttributes(mockRealm, 'user-1', {
+        attr_colors: input,
+      });
+      expect(mockPrisma.userAttribute.create).toHaveBeenCalledWith({
+        data: { userId: 'user-1', attributeId: 'colors', value },
+      });
+    });
+
     it('should throw BadRequestException for missing required field', async () => {
       mockPrisma.customAttribute.findMany.mockResolvedValue([
         {

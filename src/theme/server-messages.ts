@@ -90,6 +90,17 @@ export const SERVER_MESSAGES = {
   registerHintSpecial: 'a special character',
   msgUsernameTooShort: 'Username must be at least 2 characters.',
   msgNoHtmlInFields: 'Fields must not contain HTML tags or angle brackets.',
+  msgFormExpired: 'This page has expired. Please try again.',
+  msgConsentExpired: 'This consent request is invalid or has expired.',
+  msgAccountCreatedAwaitingVerification:
+    'Your account was created. Ask an administrator to verify your email address.',
+  msgEmailAwaitsAdministrator:
+    'An administrator must verify your email address before you can sign in.',
+  msgVerificationResent:
+    'If the address belongs to an account awaiting verification, we will send a verification email.',
+  msgRiskBlocked:
+    'Sign-in was blocked due to suspicious activity. Check your email for details.',
+  msgSignedOut: 'You are signed out.',
   msgEmailRequired: 'Email is required.',
   msgEmailDomainNotAllowed:
     'Registration is only allowed for email domains: {0}',

@@ -238,6 +238,11 @@ describe('WebAuthn passwordless login (e2e)', () => {
     const res = await passkeySignIn(browser);
 
     expect(res.status).toBe(403);
+    const retry = new URL(res.body.redirectUrl as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/verify-email`);
+    expect(retry.searchParams.get('client_id')).toBe(oauthBody.client_id);
+    const page = await browser.get(retry.pathname + retry.search);
+    expect(page.text).toContain('Send the email again');
     expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
   });
 

@@ -68,13 +68,13 @@ export const OAUTH_RELAY_PARAM_KEYS = [
 
 /** The non-empty values of `keys` in `src`, in the order of `keys`. */
 export function pickOAuthParams(
-  src: Record<string, string | undefined>,
+  src: Record<string, unknown>,
   keys: readonly string[],
 ): Record<string, string> {
   const picked: Record<string, string> = {};
   for (const key of keys) {
     const value = src[key];
-    if (value) picked[key] = value;
+    if (typeof value === 'string' && value) picked[key] = value;
   }
   return picked;
 }

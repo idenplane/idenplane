@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   HttpException,
   HttpStatus,
@@ -107,7 +106,16 @@ export class PasswordlessLoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/login',
+      pickOAuthParams(
+        body as unknown as Record<string, unknown>,
+        loginFormParamKeys(),
+      ),
+    );
     const form = body as unknown as Record<string, string | undefined>;
     const oauthParams = pickOAuthParams(form, loginFormParamKeys());
     const method: PasswordlessMethod | null =
@@ -226,7 +234,7 @@ export class PasswordlessLoginController {
         }),
       );
     }
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -246,6 +254,9 @@ export class PasswordlessLoginController {
           Math.round(PasswordlessLoginService.expirySeconds(realm) / 60),
         ),
         loginUrl: this.loginUrl(realm, txn.data.oauthParams),
+        resendUrl: realm.requireEmailVerification
+          ? `/realms/${realm.name}/resend-verification?${new URLSearchParams(txn.data.oauthParams)}`
+          : '',
         csrfToken,
       },
       req,
@@ -262,7 +273,7 @@ export class PasswordlessLoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(realm.name, body, req, '/login/passwordless');
     const ip = resolveClientIp(req);
     const result = await this.passwordless.verifyCode(
       realm,
@@ -347,7 +358,7 @@ export class PasswordlessLoginController {
       typeof token === 'string' ? token : undefined,
     );
     if (!txn || !txn.data.userId) return this.linkInvalid(realm, req, res);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -355,6 +366,7 @@ export class PasswordlessLoginController {
       'passwordless-link',
       {
         pageTitle: serverText('pageTitleFinishSignIn'),
+        error: req.query?.['error'] ?? '',
         token,
         csrfToken,
       },
@@ -372,7 +384,13 @@ export class PasswordlessLoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      '/login/passwordless/link',
+      { token: body.token ?? '' },
+    );
     res.setHeader('Referrer-Policy', 'no-referrer');
     const txn = await this.passwordless.claimLink(realm, body.token);
     if (!txn || !txn.data.userId) {
@@ -534,27 +552,5 @@ export class PasswordlessLoginController {
       sameSite: 'strict',
       path: `/realms/${realm.name}`,
     });
-  }
-
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
-  }
-
-  private validateCsrf(realm: Realm, body: object, req: Request): void {
-    const bodyToken = (body as Record<string, unknown>)['_csrf'] as
-      string | undefined;
-    const cookieToken = (req.cookies as Record<string, string | undefined>)?.[
-      this.csrfService.cookieName(realm.name)
-    ];
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
   }
 }

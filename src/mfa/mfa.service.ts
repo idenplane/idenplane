@@ -1,4 +1,9 @@
-import { Injectable, Logger, Optional } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import * as OTPAuth from 'otpauth';
 import * as QRCode from 'qrcode';
 import { Interval } from '@nestjs/schedule';
@@ -113,6 +118,8 @@ export function webAuthnMfaBinding(
 ): string {
   return `mfa-${purpose}:${token}`;
 }
+
+const TOTP_SETUP_TTL_MS = 15 * 60 * 1000;
 
 /** The shape of the JSON object stored in PendingAction.data for MFA challenges. */
 interface MfaChallengeData {
@@ -278,40 +285,84 @@ export class MfaService {
     return false;
   }
 
-  async setupTotp(userId: string, realmName: string, username: string) {
-    // Delete any existing unverified credential
-    await this.prisma.userCredential.deleteMany({
-      where: { userId, type: 'totp', verified: false },
-    });
-
-    const secret = new OTPAuth.Secret({ size: 20 });
-
-    const totp = new OTPAuth.TOTP({
-      issuer: `Idenplane (${realmName})`,
-      label: username,
-      algorithm: 'SHA1',
-      digits: 6,
-      period: 30,
-      secret,
-    });
-
-    await this.prisma.userCredential.create({
-      data: {
-        userId,
-        type: 'totp',
+  async setupTotp(
+    userId: string,
+    realmName: string,
+    username: string,
+    renew = false,
+  ) {
+    const where = { userId_type: { userId, type: 'totp' } };
+    let credential = await this.prisma.userCredential.findUnique({ where });
+    while (
+      !credential ||
+      renew ||
+      credential.createdAt.getTime() <= Date.now() - TOTP_SETUP_TTL_MS
+    ) {
+      if (credential?.verified) {
+        throw new ConflictException(
+          'Two-factor authentication is already enabled',
+        );
+      }
+      const secret = new OTPAuth.Secret({ size: 20 });
+      const data = {
         secretKey: totpSecret.forCreate(this.crypto, secret.base32),
         algorithm: 'SHA1',
         digits: 6,
         period: 30,
         verified: false,
-      },
-    });
+        createdAt: new Date(),
+      };
+      if (credential) {
+        const { count } = await this.prisma.userCredential.updateMany({
+          where: {
+            id: credential.id,
+            verified: false,
+            secretKey: credential.secretKey,
+          },
+          data,
+        });
+        if (count === 1) {
+          credential = { ...credential, ...data };
+          break;
+        }
+      } else {
+        try {
+          credential = await this.prisma.userCredential.create({
+            data: { userId, type: 'totp', ...data },
+          });
+          break;
+        } catch (err) {
+          if (
+            !(err instanceof Prisma.PrismaClientKnownRequestError) ||
+            err.code !== 'P2002'
+          ) {
+            throw err;
+          }
+        }
+      }
+      // A concurrent setup or activation won the write.
+      credential = await this.prisma.userCredential.findUnique({ where });
+    }
+    if (credential.verified) {
+      throw new ConflictException(
+        'Two-factor authentication is already enabled',
+      );
+    }
 
+    const secret = totpSecret.base32(this.crypto, credential);
+    const totp = new OTPAuth.TOTP({
+      issuer: `Idenplane (${realmName})`,
+      label: username,
+      algorithm: credential.algorithm,
+      digits: credential.digits,
+      period: credential.period,
+      secret: OTPAuth.Secret.fromBase32(secret),
+    });
     const otpauthUrl = totp.toString();
     const qrCodeDataUrl = await QRCode.toDataURL(otpauthUrl);
 
     return {
-      secret: secret.base32,
+      secret,
       qrCodeDataUrl,
       otpauthUrl,
     };
@@ -325,7 +376,10 @@ export class MfaService {
       where: { userId_type: { userId, type: 'totp' } },
     });
 
-    if (!credential || credential.verified) return null;
+    const recent = new Date(Date.now() - TOTP_SETUP_TTL_MS);
+    if (!credential || credential.verified || credential.createdAt <= recent) {
+      return null;
+    }
 
     const totp = new OTPAuth.TOTP({
       secret: OTPAuth.Secret.fromBase32(
@@ -339,10 +393,16 @@ export class MfaService {
     const delta = totp.validate({ token: code, window: 1 });
     if (delta === null) return null;
 
-    await this.prisma.userCredential.update({
-      where: { id: credential.id },
+    const { count } = await this.prisma.userCredential.updateMany({
+      where: {
+        id: credential.id,
+        verified: false,
+        secretKey: credential.secretKey,
+        createdAt: { gt: recent },
+      },
       data: { verified: true },
     });
+    if (count !== 1) return null;
 
     // First factor enrolled: issue recovery codes. If another factor already
     // gave the user codes, keep them (an empty list means "unchanged").

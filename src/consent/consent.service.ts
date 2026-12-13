@@ -90,26 +90,36 @@ export class ConsentService {
     return token;
   }
 
-  /**
-   * Retrieve and remove a pending consent request.
-   */
-  async getConsentRequest(token: string): Promise<ConsentRequest | undefined> {
-    const tokenHash = this.crypto.sha256(token);
-
+  /** Read a live request while rendering the consent form. */
+  async getConsentRequest(
+    token: string,
+    realmName: string,
+    consume = false,
+  ): Promise<ConsentRequest | undefined> {
     const action = await this.prisma.pendingAction.findUnique({
-      where: { tokenHash },
+      where: { tokenHash: this.crypto.sha256(token) },
     });
-
-    if (!action || action.type !== 'consent_request') return undefined;
-    if (action.expiresAt < new Date()) {
-      await this.prisma.pendingAction.delete({ where: { id: action.id } });
+    if (
+      !action ||
+      action.type !== 'consent_request' ||
+      action.expiresAt <= new Date()
+    ) {
       return undefined;
     }
+    const data = action.data as unknown as ConsentRequest;
+    if (data.realmName !== realmName) return undefined;
 
-    // Consume the request (one-time use)
-    await this.prisma.pendingAction.delete({ where: { id: action.id } });
-
-    return action.data as unknown as ConsentRequest;
+    if (consume) {
+      const { count } = await this.prisma.pendingAction.deleteMany({
+        where: {
+          id: action.id,
+          type: 'consent_request',
+          expiresAt: { gt: new Date() },
+        },
+      });
+      if (count !== 1) return undefined;
+    }
+    return data;
   }
 
   @Interval(120_000)

@@ -72,6 +72,40 @@ describe('SCIM provisioning cycle (e2e)', () => {
     [ENTERPRISE]: { department: 'Research', employeeNumber: '1815' },
   });
 
+  it('refuses a case-insensitive email collision on SCIM create and patch', async () => {
+    await scim('post', '/Users', entraUser('case-address')).expect(201);
+    const emails = [
+      { primary: true, type: 'work', value: 'CASE-ADDRESS@example.com' },
+    ];
+    await scim('post', '/Users', {
+      ...entraUser('case-collision'),
+      emails,
+    }).expect(409);
+    const other = await scim('post', '/Users', entraUser('case-edit')).expect(
+      201,
+    );
+    await scim(
+      'patch',
+      `/Users/${other.body.id}`,
+      patchOp({
+        op: 'replace',
+        path: 'emails',
+        value: emails,
+      }),
+    ).expect(409);
+  });
+
+  it('treats special characters in email addresses literally', async () => {
+    await scim('post', '/Users', {
+      ...entraUser('literal-one'),
+      emails: [{ primary: true, value: 'ax@example.com' }],
+    }).expect(201);
+    await scim('post', '/Users', {
+      ...entraUser('literal-two'),
+      emails: [{ primary: true, value: 'a_@example.com' }],
+    }).expect(201);
+  });
+
   const signIn = async (username: string) =>
     (await userTokens(app, {
       realm: REALM,

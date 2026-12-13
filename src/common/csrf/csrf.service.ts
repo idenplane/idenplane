@@ -1,52 +1,92 @@
-import { Injectable } from '@nestjs/common';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import { randomBytes, timingSafeEqual } from 'crypto';
+import type { Request, Response } from 'express';
+import { serverText } from '../../theme/server-messages.js';
 
-/**
- * CSRF protection via the double-submit cookie pattern.
- *
- * On each GET request that renders a form:
- *   1. A random token is generated (32 bytes → 64 hex chars).
- *   2. The token is set as an HttpOnly cookie `XSRF-TOKEN-<realmName>`.
- *   3. The same token is embedded as a hidden field `_csrf` in the HTML form.
- *
- * On every POST that processes a form submission:
- *   1. Read the `_csrf` field from the request body.
- *   2. Read the `XSRF-TOKEN-<realmName>` cookie.
- *   3. Compare them with `timingSafeEqual`; reject if they do not match.
- *
- * Because an attacker-controlled page cannot read the HttpOnly cookie via
- * JavaScript they cannot forge the matching hidden field value, preventing
- * CSRF attacks.
- */
+export class HostedCsrfException extends ForbiddenException {
+  constructor(
+    readonly retryUrl: string,
+    readonly cookieName: string,
+    readonly cookiePath: string,
+  ) {
+    super('Invalid or missing CSRF token');
+  }
+}
+
+/** Double-submit CSRF protection for realm-scoped hosted forms. */
 @Injectable()
 export class CsrfService {
-  /** Generate a fresh, URL-safe random token. */
   generateToken(): string {
     return randomBytes(32).toString('hex');
   }
 
-  /** Cookie name scoped to the realm to avoid cross-realm cookie collisions. */
   cookieName(realmName: string): string {
     return `XSRF-TOKEN-${realmName}`;
   }
 
-  /**
-   * Validate that the CSRF token submitted in the form body matches the one
-   * stored in the cookie.  Returns `true` when they match, `false` otherwise.
-   *
-   * Uses a constant-time comparison to prevent timing-based attacks.
-   */
-  validate(
-    bodyToken: string | undefined,
-    cookieToken: string | undefined,
-  ): boolean {
-    if (!bodyToken || !cookieToken) return false;
-    if (bodyToken.length !== cookieToken.length) return false;
+  private isToken(value: unknown): value is string {
+    return typeof value === 'string' && /^[0-9a-f]{64}$/.test(value);
+  }
 
-    try {
-      return timingSafeEqual(Buffer.from(bodyToken), Buffer.from(cookieToken));
-    } catch {
-      return false;
+  formToken(realmName: string, req: Request, res: Response): string {
+    const name = this.cookieName(realmName);
+    const cookie: unknown = req.cookies?.[name];
+    if (this.isToken(cookie)) return cookie;
+
+    return this.refreshFormToken(realmName, req, res);
+  }
+
+  refreshFormToken(realmName: string, req: Request, res: Response): string {
+    const name = this.cookieName(realmName);
+    const token = this.generateToken();
+    (req.cookies ??= {})[name] = token;
+    res.cookie(name, token, {
+      httpOnly: true,
+      secure: true,
+      sameSite: 'strict',
+      path: `/realms/${realmName}`,
+    });
+    return token;
+  }
+
+  validate(bodyToken: unknown, cookieToken: unknown): boolean {
+    return (
+      this.isToken(bodyToken) &&
+      this.isToken(cookieToken) &&
+      timingSafeEqual(Buffer.from(bodyToken), Buffer.from(cookieToken))
+    );
+  }
+
+  assertValid(
+    realmName: string,
+    body: object | undefined,
+    req: Request,
+    retry?: string,
+    fields: Record<string, string> = {},
+  ): void {
+    const name = this.cookieName(realmName);
+    if (
+      this.validate(
+        (body as Record<string, unknown> | undefined)?.['_csrf'],
+        req.cookies?.[name],
+      )
+    )
+      return;
+
+    const mediaType = req.headers?.['content-type']
+      ?.split(';')[0]
+      .trim()
+      .toLowerCase();
+    if (
+      retry !== undefined &&
+      (mediaType === 'application/x-www-form-urlencoded' ||
+        mediaType === 'multipart/form-data')
+    ) {
+      const path = `/realms/${realmName}`;
+      const params = new URLSearchParams(fields);
+      params.set('error', serverText('msgFormExpired'));
+      throw new HostedCsrfException(`${path}${retry}?${params}`, name, path);
     }
+    throw new ForbiddenException('Invalid or missing CSRF token');
   }
 }

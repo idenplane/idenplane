@@ -99,7 +99,11 @@ export class RegistrationController {
     return {
       message: result.requiresApproval
         ? 'Registration submitted successfully. Your account will be activated after admin approval.'
-        : 'Registration successful! Please check your email to verify your account.',
+        : result.emailSent
+          ? 'Registration successful! Please check your email to verify your account.'
+          : realm.requireEmailVerification
+            ? 'Registration successful. An administrator must verify your email address before you can sign in.'
+            : 'Registration successful. You can now sign in.',
       userId: result.userId,
       requiresApproval: result.requiresApproval,
       emailSent: result.emailSent,

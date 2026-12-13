@@ -1094,7 +1094,10 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
 
     // A name only the directory has: refused, and nothing local.
     const taken = await signUp('nina');
-    expect(taken.headers['location']).toContain('register?error=');
+    expect(taken.status).toBe(400);
+    expect(taken.text).toContain(
+      'An account with that username or email already exists.',
+    );
     expect(
       await ctx.prisma.user.findFirst({
         where: { realmId: seeded.realm.id, username: 'nina' },

@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { AccountController } from './account.controller.js';
 import { serverText } from '../theme/server-messages.js';
 import {
@@ -125,6 +126,10 @@ describe('AccountController', () => {
     webAuthnService = { getUserCredentials: jest.fn().mockResolvedValue([]) };
     emailService = { sendEmail: jest.fn().mockResolvedValue(undefined) };
     const csrfService = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       validate: jest.fn().mockReturnValue(true),
       generateToken: jest.fn().mockReturnValue('csrf-token-test'),
       cookieName: jest.fn().mockReturnValue('XSRF-TOKEN-test'),
@@ -930,6 +935,8 @@ describe('AccountController', () => {
           undefined as any,
           {
             validate: jest.fn().mockReturnValue(true),
+            formToken: jest.fn().mockReturnValue('csrf-token-test'),
+            assertValid: jest.fn(),
             generateToken: jest.fn().mockReturnValue('csrf-token-test'),
             cookieName: jest.fn().mockReturnValue('XSRF-TOKEN-test'),
           } as any,
@@ -1604,6 +1611,8 @@ describe('AccountController', () => {
         accountDeletionService as any,
         {
           validate: jest.fn().mockReturnValue(true),
+          formToken: jest.fn().mockReturnValue('csrf-token-test'),
+          assertValid: jest.fn(),
           generateToken: jest.fn().mockReturnValue('csrf-token-test'),
           cookieName: jest.fn().mockReturnValue('XSRF-TOKEN-test'),
         } as any,

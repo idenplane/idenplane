@@ -1,3 +1,5 @@
+import { encodeOAuthCookie } from './hosted-oauth.js';
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import {
   BadRequestException,
   ServiceUnavailableException,
@@ -27,9 +29,13 @@ describe('LoginController CAPTCHA', () => {
   let captcha: { verifyToken: jest.Mock };
   let prisma: {
     identityProvider: { findMany: jest.Mock };
-    user: { findUnique: jest.Mock };
+    user: { findUnique: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock };
   };
   let emailService: { isConfigured: jest.Mock };
+  let verification: { validateToken: jest.Mock };
+  let registration: { sendVerificationEmail: jest.Mock };
+  let passwordPolicy: { validate: jest.Mock; recordHistory: jest.Mock };
+  let sessions: { revokeAllUserSessions: jest.Mock };
   let events: { recordLoginEvent: jest.Mock };
   let controller: LoginController;
 
@@ -43,6 +49,7 @@ describe('LoginController CAPTCHA', () => {
       captchaOnLogin: true,
       captchaLoginAfterFailures: 3,
       captchaOnResetPassword: false,
+      allowedEmailDomains: [],
       captchaProvider: 'hcaptcha',
       hcaptchaSiteKey: 'hc-site',
       recaptchaSiteKey: null,
@@ -61,6 +68,8 @@ describe('LoginController CAPTCHA', () => {
       cookie: jest.fn(),
       redirect: jest.fn(),
       status: jest.fn(),
+      setHeader: jest.fn(),
+      clearCookie: jest.fn(),
     }) as unknown as Response & { redirect: jest.Mock };
 
   /** The view model and render options of the last rendered page. */
@@ -84,11 +93,30 @@ describe('LoginController CAPTCHA', () => {
     captcha = { verifyToken: jest.fn().mockResolvedValue(undefined) };
     prisma = {
       identityProvider: { findMany: jest.fn().mockResolvedValue([]) },
-      user: { findUnique: jest.fn().mockResolvedValue(null) },
+      user: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        findMany: jest.fn().mockResolvedValue([]),
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({ id: 'new-user' }),
+        update: jest.fn(),
+      },
     };
     emailService = { isConfigured: jest.fn().mockResolvedValue(false) };
+    verification = { validateToken: jest.fn() };
+    registration = {
+      sendVerificationEmail: jest.fn().mockResolvedValue(false),
+    };
+    passwordPolicy = {
+      validate: jest.fn().mockResolvedValue({ valid: true }),
+      recordHistory: jest.fn(),
+    };
+    sessions = { revokeAllUserSessions: jest.fn() };
     events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
     const csrfService = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       generateToken: () => 'csrf-token',
       cookieName: () => 'csrf',
       validate: () => true,
@@ -99,6 +127,7 @@ describe('LoginController CAPTCHA', () => {
     };
     const flowRuntime = {
       showLoginPage: jest.fn().mockResolvedValue(false),
+      showTotpPage: jest.fn().mockResolvedValue(false),
       dispatch: jest.fn().mockResolvedValue(false),
     };
     const any = {} as any;
@@ -106,17 +135,22 @@ describe('LoginController CAPTCHA', () => {
       loginService as any, // loginService
       any, // oauthService
       any, // consentService
-      any, // verificationService
+      verification as any,
       emailService as any,
       prisma as any,
-      any, // crypto
+      { hashPassword: jest.fn().mockResolvedValue('hashed-new') } as any,
       config as any,
-      any, // passwordPolicyService
+      passwordPolicy as any,
       any, // mfaService
       themeRender as any,
       any, // themeEmail
       events as any,
-      any, // customAttributesService
+      {
+        validateAndSaveRegistrationAttributes: jest.fn(),
+        getRegistrationAttributes: async () => [
+          { name: 'colors', type: 'multi-select', options: ['blue', 'green'] },
+        ],
+      } as any,
       csrfService as any,
       any, // loginFlow
       any, // smsOtp
@@ -125,7 +159,7 @@ describe('LoginController CAPTCHA', () => {
       flowRuntime as any,
       captcha as any,
       any, // passwords
-      any, // sessions
+      sessions as any,
       loginCaptcha as any,
       // No organization routes sign-ins by domain.
       {
@@ -134,6 +168,7 @@ describe('LoginController CAPTCHA', () => {
         identityProviderFor: jest.fn().mockResolvedValue(null),
         identityProviderByHint: jest.fn().mockResolvedValue(null),
       } as any,
+      registration as any,
     );
   });
 
@@ -276,6 +311,127 @@ describe('LoginController CAPTCHA', () => {
     });
   });
 
+  describe('hosted retry pages', () => {
+    it('marks the address verified when an emailed password reset succeeds', async () => {
+      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      await controller.handleResetPassword(
+        realm(),
+        {
+          token: 'emailed-token',
+          password: 'NewPassword123!',
+          confirmPassword: 'NewPassword123!',
+        },
+        req(),
+        res(),
+      );
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: { id: 'user-1' },
+        data: {
+          passwordHash: 'hashed-new',
+          passwordChangedAt: expect.any(Date),
+          emailVerified: true,
+        },
+      });
+      expect(sessions.revokeAllUserSessions).toHaveBeenCalledWith(
+        realm(),
+        'user-1',
+      );
+    });
+
+    it('puts the original authorization request on the forgot-password link', async () => {
+      await controller.showLoginForm(
+        realm(),
+        { client_id: 'app', state: 'a&b' },
+        req(),
+        res(),
+      );
+      expect(rendered().vars['forgotPasswordUrl']).toBe(
+        '/realms/acme/forgot-password?client_id=app&state=a%26b',
+      );
+    });
+
+    it('shows the signed-out notice on login', async () => {
+      await controller.showLoginForm(realm(), { signedOut: '1' }, req(), res());
+      expect(rendered().vars['info']).toBe('You are signed out.');
+    });
+
+    it('restarts an expired MFA challenge with the original OAuth parameters', async () => {
+      const request = req();
+      request.cookies['IDENPLANE_MFA_RESTART'] = encodeOAuthCookie({
+        client_id: 'app',
+        state: 'a&b',
+      });
+      const response = res();
+      await controller.showTotpForm(realm(), '', request, response);
+      const retry = new URL(
+        response.redirect.mock.calls[0][0],
+        'https://idp.example.com',
+      );
+      expect(retry.pathname).toBe('/realms/acme/login');
+      expect(retry.searchParams.get('state')).toBe('a&b');
+      expect(retry.searchParams.get('error')).toContain('session expired');
+    });
+
+    it('keeps typed registration fields on the form and does not expose passwords or CAPTCHA', async () => {
+      const response = res();
+      await controller.handleRegistration(
+        realm({ registrationAllowed: true }),
+        {
+          username: 'Alice',
+          email: 'Alice@example.com',
+          firstName: 'Alice',
+          lastName: 'Example',
+          terms_accepted: '1',
+          attr_colors: ['blue', 'green'],
+          client_id: 'app',
+          password: 'private-password',
+          confirmPassword: 'does-not-match',
+          'h-captcha-response': 'private-captcha',
+        },
+        req(),
+        response,
+      );
+      expect(response.redirect).not.toHaveBeenCalled();
+      expect(rendered().vars).toMatchObject({
+        username: 'Alice',
+        email: 'Alice@example.com',
+        firstName: 'Alice',
+        lastName: 'Example',
+        termsAccepted: true,
+        client_id: 'app',
+        error: 'Passwords do not match.',
+        customAttributes: [
+          {
+            multiOptions: [
+              { value: 'blue', selected: true },
+              { value: 'green', selected: true },
+            ],
+          },
+        ],
+      });
+      expect(JSON.stringify(rendered().vars)).not.toMatch(
+        /private-password|does-not-match|private-captcha/,
+      );
+    });
+
+    it('shows an email format error before account lookup', async () => {
+      await controller.handleRegistration(
+        realm({ registrationAllowed: true }),
+        {
+          username: 'Alice',
+          email: 'invalid-address',
+        },
+        req(),
+        res(),
+      );
+      expect(rendered().vars).toMatchObject({
+        email: 'invalid-address',
+        error: 'Enter a valid email address.',
+      });
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+    });
+  });
+
   describe('forgot password', () => {
     const body = (over: Record<string, string> = {}) =>
       ({
@@ -343,7 +499,7 @@ describe('LoginController CAPTCHA', () => {
         response,
       );
       expect(response.redirect).toHaveBeenCalledWith(
-        '/realms/acme/forgot-password?error=CAPTCHA%20required',
+        '/realms/acme/forgot-password?error=CAPTCHA+required',
       );
       expect(prisma.user.findUnique).not.toHaveBeenCalled();
     });

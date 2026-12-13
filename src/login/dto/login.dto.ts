@@ -169,7 +169,7 @@ export class PasswordlessCodeDto {
 
   @IsOptional()
   @IsString()
-  @Matches(/^[0-9s]{0,16}$/, { message: 'code must be digits' })
+  @Matches(/^[0-9\s]{0,16}$/, { message: 'code must be digits' })
   code?: string;
 }
 

@@ -8,6 +8,10 @@ description: Complete guide to OAuth 2.0 and OpenID Connect authentication flows
 
 Idenplane implements OAuth 2.0 and OpenID Connect (OIDC) for secure authentication and authorization. This guide covers all supported flows, security considerations, and implementation patterns.
 
+On hosted pages, users can open forms for the same realm in several tabs. If a form's CSRF token expires, the browser returns to the form with a new token and a message. A consent prompt can be refreshed or opened in another language until it expires. Only the first submitted decision is accepted.
+
+Users who open **Forgot password?** during application sign-in can return to the application from the reset flow. The same return is available after email verification when users open the link in the browser that started sign-in.
+
 ## Supported Flows
 
 Idenplane supports the following OAuth 2.0 flows:

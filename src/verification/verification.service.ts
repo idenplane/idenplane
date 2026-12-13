@@ -102,6 +102,51 @@ export class VerificationService {
     return { userId: record.userId };
   }
 
+  /** Reads the verification link without accepting it on a prefetch. */
+  async emailVerificationStatus(
+    rawToken: string,
+    realmId: string,
+  ): Promise<'pending' | 'verified' | 'invalid'> {
+    const record = await this.prisma.verificationToken.findUnique({
+      where: { tokenHash: this.crypto.sha256(rawToken), user: { realmId } },
+      include: { user: { select: { emailVerified: true } } },
+    });
+    if (!record) return 'invalid';
+    if (record.type === 'email_verification_used') {
+      return record.user.emailVerified ? 'verified' : 'invalid';
+    }
+    if (
+      record.type !== 'email_verification' ||
+      record.expiresAt <= new Date()
+    ) {
+      return 'invalid';
+    }
+    return record.user.emailVerified ? 'verified' : 'pending';
+  }
+
+  async confirmEmail(rawToken: string, realmId: string) {
+    const where = {
+      tokenHash: this.crypto.sha256(rawToken),
+      type: 'email_verification',
+      expiresAt: { gt: new Date() },
+      user: { realmId },
+    };
+    return this.prisma.$transaction(async (tx) => {
+      const record = await tx.verificationToken.findFirst({ where });
+      if (!record) return null;
+      // Leave a receipt so revisiting a used link has a meaningful result.
+      const { count } = await tx.verificationToken.updateMany({
+        where,
+        data: { type: 'email_verification_used' },
+      });
+      if (count !== 1) return null;
+      return tx.user.update({
+        where: { id: record.userId },
+        data: { emailVerified: true },
+      });
+    });
+  }
+
   async validateToken(
     rawToken: string,
     type: string,
@@ -113,19 +158,13 @@ export class VerificationService {
       where: { tokenHash, ...(realmId ? { user: { realmId } } : {}) },
     });
 
-    if (!record || record.type !== type || record.expiresAt < new Date()) {
-      // Clean up expired token if found
-      if (record) {
-        await this.prisma.verificationToken.delete({
-          where: { id: record.id },
-        });
-      }
-      return null;
-    }
+    if (!record || record.type !== type) return null;
 
-    // One-time use: delete the token
-    await this.prisma.verificationToken.delete({ where: { id: record.id } });
-
-    return { userId: record.userId };
+    // Only a live token of this type can be claimed. In particular a
+    // verification receipt remains readable if submitted to another form.
+    const { count } = await this.prisma.verificationToken.deleteMany({
+      where: { id: record.id, type, expiresAt: { gt: new Date() } },
+    });
+    return count === 1 ? { userId: record.userId } : null;
   }
 }
