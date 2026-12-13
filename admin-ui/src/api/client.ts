@@ -7,14 +7,16 @@
  * the exported helpers below.
  */
 
-import axios from 'axios';
+import axios, { type InternalAxiosRequestConfig } from 'axios';
 import { translate } from '../i18n/core';
+import { loginPath } from '../auth/returnTo';
 
 // ---------------------------------------------------------------------------
 // In-memory credential store — module-level, never written to Web Storage.
 // ---------------------------------------------------------------------------
 let _apiKey: string | null = null;
 let _token: string | null = null;
+let pendingRefresh: Promise<string | null> | null = null;
 
 /** Called by AuthContext after a successful login. */
 export function setCredentials(opts: { apiKey?: string; token?: string }) {
@@ -38,19 +40,21 @@ export function hasCredentials(): boolean {
  * admin_rt cookie via GET /admin/auth/refresh.  Returns the token on
  * success, null if the cookie is missing or expired.
  */
-export async function refreshSession(): Promise<string | null> {
-  try {
-    const resp = await axios.get<{ access_token: string }>('/admin/auth/refresh', {
-      withCredentials: true,
-    });
-    const token = resp.data.access_token;
-    if (token) {
-      setCredentials({ token });
-    }
-    return token ?? null;
-  } catch {
-    return null;
-  }
+export function refreshSession(): Promise<string | null> {
+  if (pendingRefresh) return pendingRefresh;
+
+  const currentToken = _token;
+  const currentApiKey = _apiKey;
+  pendingRefresh = axios
+    .get<{ access_token: string }>('/admin/auth/refresh', { withCredentials: true })
+    .then(({ data }) => {
+      if (_token !== currentToken || _apiKey !== currentApiKey) return null;
+      if (data.access_token) setCredentials({ token: data.access_token });
+      return data.access_token ?? null;
+    })
+    .catch(() => null)
+    .finally(() => { pendingRefresh = null; });
+  return pendingRefresh;
 }
 
 // ---------------------------------------------------------------------------
@@ -129,6 +133,8 @@ export function waitForStepUp(): Promise<boolean> {
 // (mounted under `/admin/...`), while `rootClient` targets root-mounted
 // controllers that have no `/admin` prefix (e.g. setup-wizard, the realm
 // registration endpoints) — mirroring how getHealthStatus reaches `/health`.
+type AdminRequestConfig = InternalAxiosRequestConfig & { retriedSession?: boolean };
+
 function createClient(baseURL: string) {
   const instance = axios.create({ baseURL });
 
@@ -144,11 +150,24 @@ function createClient(baseURL: string) {
 
   instance.interceptors.response.use(
     (response) => response,
-    (error) => {
+    async (error) => {
       const isOnLoginPage = window.location.pathname === '/console/login';
       if (error.response?.status === 401 && !isOnLoginPage) {
+        const request = error.config as AdminRequestConfig | undefined;
+        const authorization = request?.headers.get('Authorization');
+        if (request && !request.retriedSession && _token &&
+            typeof authorization === 'string' && authorization.startsWith('Bearer ')) {
+          // A different tab can renew the cookie while this tab still holds
+          // the old bearer. Retry only if there is a replacement bearer.
+          const failedToken = authorization.slice(7);
+          const latest = _token === failedToken ? await refreshSession() : _token;
+          if (latest && latest !== failedToken && latest === _token) {
+            request.retriedSession = true;
+            return instance.request(request);
+          }
+        }
         clearCredentials();
-        window.location.href = '/console/login';
+        window.location.href = loginPath(window.location.pathname + window.location.search + window.location.hash);
       }
       // 403: signed in, but the admin role doesn't allow it. Tell the admin
       // (ForbiddenNotice) and keep the session; the page still gets the error.

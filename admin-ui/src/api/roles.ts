@@ -2,7 +2,7 @@ import apiClient from './client';
 import type { Role } from '../types';
 
 export async function getRealmRoles(realmName: string): Promise<Role[]> {
-  const { data } = await apiClient.get<Role[]>(`/realms/${realmName}/roles`);
+  const { data } = await apiClient.get<Role[]>(`/realms/${encodeURIComponent(realmName)}/roles`);
   return data;
 }
 
@@ -11,7 +11,7 @@ export async function createRealmRole(
   role: { name: string; description?: string },
 ): Promise<Role> {
   const { data } = await apiClient.post<Role>(
-    `/realms/${realmName}/roles`,
+    `/realms/${encodeURIComponent(realmName)}/roles`,
     role,
   );
   return data;
@@ -21,7 +21,7 @@ export async function deleteRealmRole(
   realmName: string,
   roleName: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/roles/${roleName}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/roles/${encodeURIComponent(roleName)}`);
 }
 
 export async function getUserRealmRoles(
@@ -29,7 +29,7 @@ export async function getUserRealmRoles(
   userId: string,
 ): Promise<Role[]> {
   const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/users/${userId}/role-mappings/realm`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/realm`,
   );
   return data;
 }
@@ -40,7 +40,7 @@ export async function assignUserRealmRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${realmName}/users/${userId}/role-mappings/realm`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/realm`,
     { roleNames },
   );
 }
@@ -51,7 +51,7 @@ export async function removeUserRealmRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/role-mappings/realm`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/realm`,
     { data: { roleNames } },
   );
 }
@@ -63,7 +63,7 @@ export async function getClientRoles(
   clientId: string,
 ): Promise<Role[]> {
   const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/clients/${clientId}/roles`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/roles`,
   );
   return data;
 }
@@ -74,7 +74,7 @@ export async function createClientRole(
   role: { name: string; description?: string },
 ): Promise<Role> {
   const { data } = await apiClient.post<Role>(
-    `/realms/${realmName}/clients/${clientId}/roles`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/roles`,
     role,
   );
   return data;
@@ -87,7 +87,7 @@ export async function updateClientRole(
   changes: { name?: string; description?: string },
 ): Promise<Role> {
   const { data } = await apiClient.patch<Role>(
-    `/realms/${realmName}/clients/${clientId}/roles/${encodeURIComponent(roleName)}`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/roles/${encodeURIComponent(roleName)}`,
     changes,
   );
   return data;
@@ -99,7 +99,7 @@ export async function deleteClientRole(
   roleName: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/clients/${clientId}/roles/${encodeURIComponent(roleName)}`,
+    `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/roles/${encodeURIComponent(roleName)}`,
   );
 }
 
@@ -109,7 +109,7 @@ export async function getUserClientRoles(
   clientId: string,
 ): Promise<Role[]> {
   const { data } = await apiClient.get<Role[]>(
-    `/realms/${realmName}/users/${userId}/role-mappings/clients/${clientId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
   );
   return data;
 }
@@ -121,7 +121,7 @@ export async function assignUserClientRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.post(
-    `/realms/${realmName}/users/${userId}/role-mappings/clients/${clientId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
     { roleNames },
   );
 }
@@ -133,7 +133,7 @@ export async function removeUserClientRoles(
   roleNames: string[],
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/role-mappings/clients/${clientId}`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/clients/${encodeURIComponent(clientId)}`,
     { data: { roleNames } },
   );
 }
@@ -157,8 +157,8 @@ function compositesPath(
 ) {
   const role = encodeURIComponent(roleName);
   return clientId
-    ? `/realms/${realmName}/clients/${clientId}/roles/${role}/composites`
-    : `/realms/${realmName}/roles/${role}/composites`;
+    ? `/realms/${encodeURIComponent(realmName)}/clients/${encodeURIComponent(clientId)}/roles/${role}/composites`
+    : `/realms/${encodeURIComponent(realmName)}/roles/${role}/composites`;
 }
 
 export async function getRoleComposites(
@@ -209,7 +209,7 @@ export async function getUserEffectiveRoles(
   userId: string,
 ): Promise<EffectiveRoles> {
   const { data } = await apiClient.get<EffectiveRoles>(
-    `/realms/${realmName}/users/${userId}/role-mappings/effective`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/role-mappings/effective`,
   );
   return data;
 }

@@ -30,10 +30,10 @@ export class CreateIdentityProviderDto {
   })
   alias!: string;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsString()
-  displayName?: string;
+  displayName?: string | null;
 
   @ApiProperty({ required: false, default: true })
   @IsOptional()
@@ -80,20 +80,20 @@ export class CreateIdentityProviderDto {
   @IsUrl({ require_tld: false })
   tokenUrl!: string;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsUrl({ require_tld: false })
-  userinfoUrl?: string;
+  userinfoUrl?: string | null;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsUrl({ require_tld: false })
-  jwksUrl?: string;
+  jwksUrl?: string | null;
 
-  @ApiProperty({ required: false })
+  @ApiProperty({ type: String, nullable: true, required: false })
   @IsOptional()
   @IsString()
-  issuer?: string;
+  issuer?: string | null;
 
   @ApiProperty({ required: false, default: 'openid email profile' })
   @IsOptional()

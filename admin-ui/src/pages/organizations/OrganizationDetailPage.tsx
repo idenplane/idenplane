@@ -13,7 +13,9 @@ import {
   createOrgInvitation,
   revokeOrgInvitation,
 } from '../../api/organizations';
-import type { OrgMember } from '../../api/organizations';
+import type { OrgMemberWithUser } from '../../api/organizations';
+import { getUsers, type UserListFilters } from '../../api/users';
+import UserSearchFilters from '../../components/users/UserSearchFilters';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import OrganizationSsoCard from './OrganizationSsoCard';
 import { useCanWriteRealm } from '../../hooks/usePermissions';
@@ -54,6 +56,7 @@ export default function OrganizationDetailPage() {
   const [removingMemberId, setRemovingMemberId] = useState<string | null>(null);
   const [pendingRoles, setPendingRoles] = useState<Record<string, OrgRole>>({});
   const [addForm, setAddForm] = useState({ userId: '', role: 'member' as OrgRole });
+  const [memberFilters, setMemberFilters] = useState<UserListFilters | null>(null);
   const [inviteForm, setInviteForm] = useState({ email: '', role: 'member' as OrgRole });
 
   const { data: org, isLoading } = useQuery({
@@ -68,6 +71,12 @@ export default function OrganizationDetailPage() {
     enabled: !!name && !!slug,
   });
 
+  const { data: userResults } = useQuery({
+    queryKey: ['org-member-users', name, memberFilters],
+    queryFn: () => getUsers(name!, 1, 20, memberFilters ?? {}),
+    enabled: !!name && canWrite && memberFilters !== null,
+  });
+
   const { data: invitations } = useQuery({
     queryKey: ['org-invitations', name, slug],
     queryFn: () => getOrgInvitations(name!, slug!),
@@ -79,7 +88,7 @@ export default function OrganizationDetailPage() {
     displayName: '',
     description: '',
     logoUrl: '',
-    primaryColor: '#6366f1',
+    primaryColor: '',
     requireMfa: false,
     enabled: true,
   });
@@ -92,13 +101,13 @@ export default function OrganizationDetailPage() {
       displayName: org.displayName ?? '',
       description: org.description ?? '',
       logoUrl: org.logoUrl ?? '',
-      primaryColor: org.primaryColor ?? '#6366f1',
+      primaryColor: org.primaryColor ?? '',
       requireMfa: org.requireMfa,
       enabled: org.enabled,
     });
   }
 
-  const [seededMembers, setSeededMembers] = useState<OrgMember[] | undefined>(members);
+  const [seededMembers, setSeededMembers] = useState<OrgMemberWithUser[] | undefined>(members);
   if (members && members !== seededMembers) {
     setSeededMembers(members);
     const roles: Record<string, OrgRole> = {};
@@ -112,10 +121,12 @@ export default function OrganizationDetailPage() {
     mutationFn: () =>
       updateOrganization(name!, slug!, {
         name: form.name,
-        displayName: form.displayName || undefined,
-        description: form.description || undefined,
-        logoUrl: form.logoUrl || undefined,
-        primaryColor: form.primaryColor || undefined,
+        displayName: form.displayName || null,
+        description: form.description || null,
+        logoUrl: form.logoUrl || null,
+        ...((org?.primaryColor ?? '') !== form.primaryColor
+          ? { primaryColor: form.primaryColor || null }
+          : {}),
         requireMfa: form.requireMfa,
         enabled: form.enabled,
       }),
@@ -206,7 +217,7 @@ export default function OrganizationDetailPage() {
 
   function handleAddMember(e: FormEvent) {
     e.preventDefault();
-    addMemberMutation.mutate();
+    if (addForm.userId) addMemberMutation.mutate();
   }
 
   function handleInvite(e: FormEvent) {
@@ -319,10 +330,12 @@ export default function OrganizationDetailPage() {
             <label htmlFor="field-org-primaryColor" className="mb-1.5 block text-sm font-medium text-muted">{t('form.primaryColor')}</label>
             <input
               id="field-org-primaryColor"
-              type="color"
+              type="text"
+              dir="ltr"
+              placeholder={t('form.primaryColorPlaceholder')}
               value={form.primaryColor}
               onChange={(e) => set('primaryColor', e.target.value)}
-              className="h-10 w-full cursor-pointer rounded-md border border-line-strong px-1 py-1"
+              className={INPUT_CLS}
             />
           </div>
           <div className="space-y-3 pt-6">
@@ -390,6 +403,7 @@ export default function OrganizationDetailPage() {
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.username')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.email')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.role')}</th>
+                  <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('members.columns.joinedAt')}</th>
                   <th className="px-6 py-3 text-start text-xs font-medium uppercase tracking-wider text-subtle">{t('columns.actions')}</th>
                 </tr>
               </thead>
@@ -404,6 +418,9 @@ export default function OrganizationDetailPage() {
                     </td>
                     <td className="whitespace-nowrap px-6 py-4 text-sm">
                       <RoleBadge role={member.role} />
+                    </td>
+                    <td className="whitespace-nowrap px-6 py-4 text-sm text-subtle">
+                      {format.date(member.joinedAt)}
                     </td>
                     <td className="whitespace-nowrap px-6 py-4">
                       <div className="flex items-center gap-2">
@@ -454,52 +471,64 @@ export default function OrganizationDetailPage() {
           <div className="px-6 py-8 text-center text-sm text-subtle">{t('members.empty')}</div>
         )}
 
-        <div className="border-t border-line px-6 py-4">
-          <h3 className="mb-3 text-sm font-semibold text-muted">{t('members.addTitle')}</h3>
-          <form onSubmit={handleAddMember} className="flex items-end gap-3">
-            <div className="flex-1">
-              <label htmlFor="field-add-userId" className="mb-1 block text-xs font-medium text-muted">
-                {t('members.userId')}
-              </label>
-              <input
-                id="field-add-userId"
-                dir="ltr"
-                type="text"
-                required
-                value={addForm.userId}
-                onChange={(e) => setAddForm((f) => ({ ...f, userId: e.target.value }))}
-                className={INPUT_CLS}
-              />
-            </div>
-            <div>
-              <label htmlFor="field-add-role" className="mb-1 block text-xs font-medium text-muted">
-                {t('columns.role')}
-              </label>
-              <select
-                id="field-add-role"
-                value={addForm.role}
-                onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
-                className={ROLE_SELECT_CLS}
+        {canWrite && (
+          <div className="border-t border-line px-6 py-4">
+            <h3 className="mb-3 text-sm font-semibold text-muted">{t('members.addTitle')}</h3>
+            <UserSearchFilters realmName={name!} onApply={(filters) => {
+              setMemberFilters(filters);
+              setAddForm((f) => ({ ...f, userId: '' }));
+            }} />
+            <form onSubmit={handleAddMember} className="flex items-end gap-3">
+              <div className="flex-1">
+                <label htmlFor="field-add-userId" className="mb-1 block text-xs font-medium text-muted">
+                  {t('members.columns.username')}
+                </label>
+                <select
+                  id="field-add-userId"
+                  dir="ltr"
+                  required
+                  value={addForm.userId}
+                  onChange={(e) => setAddForm((f) => ({ ...f, userId: e.target.value }))}
+                  className={INPUT_CLS}
+                >
+                  <option value="">{t('members.selectUser')}</option>
+                  {userResults?.users.filter((user) => !members?.some((member) => member.userId === user.id)).map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.email ? `${user.username} (${user.email})` : user.username}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="field-add-role" className="mb-1 block text-xs font-medium text-muted">
+                  {t('columns.role')}
+                </label>
+                <select
+                  id="field-add-role"
+                  value={addForm.role}
+                  onChange={(e) => setAddForm((f) => ({ ...f, role: e.target.value as OrgRole }))}
+                  className={ROLE_SELECT_CLS}
+                >
+                  <option value="member">{t('roles.member')}</option>
+                  <option value="admin">{t('roles.admin')}</option>
+                  <option value="owner">{t('roles.owner')}</option>
+                </select>
+              </div>
+              <button
+                type="submit"
+                disabled={!addForm.userId || addMemberMutation.isPending}
+                className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
               >
-                <option value="member">{t('roles.member')}</option>
-                <option value="admin">{t('roles.admin')}</option>
-                <option value="owner">{t('roles.owner')}</option>
-              </select>
-            </div>
-            <button
-              type="submit"
-              disabled={!canWrite || addMemberMutation.isPending}
-              className="rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent-hover disabled:opacity-50"
-            >
-              {addMemberMutation.isPending ? t('members.adding') : t('common:actions.add')}
-            </button>
-          </form>
-          {addMemberMutation.isError && (
-            <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
-              {t('members.addFailed')}
-            </div>
-          )}
-        </div>
+                {addMemberMutation.isPending ? t('members.adding') : t('common:actions.add')}
+              </button>
+            </form>
+            {addMemberMutation.isError && (
+              <div className="mt-2 rounded-md bg-danger-soft p-2 text-xs text-danger-fg">
+                {t('members.addFailed')}
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Invitations */}

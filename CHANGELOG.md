@@ -9,6 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **Client scope settings save correctly.** The scope name is read-only after creation.
+- **Custom registration field settings save correctly.** The field name is read-only after creation.
+- **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
+- **Groups can be moved to the top level.** Choose the option for no parent on the group settings page.
+- **Optional settings can be cleared.** This includes group descriptions, client back-channel logout URLs, LDAP search filters, identity provider details, organization branding details, webhook and identity descriptions, NHI purpose, and the SMS sender.
+- **Organization members show their username, email and join date.** Search for a realm user when adding a member.
+- **Role names with characters such as `#`, `?` and `/` work in the admin console.**
+- **Active admins stay signed in as they work.** Sessions renew for up to 12 hours from sign-in. If you have to sign in again, the console returns you to the page you were using.
+- **Long lists have paging controls.** Browse older pending registrations, login events, admin events and webhook deliveries.
+- **Organization branding keeps the selected colour.** A new colour is saved only when entered, and an existing colour can be cleared.
+- **Organization portal controls are read-only for realm admins.** The console shows that a super-admin is required.
+
 ### Security
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.

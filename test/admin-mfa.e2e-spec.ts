@@ -310,6 +310,38 @@ describe('Admin console MFA (e2e)', () => {
       ).toBe(1);
     });
 
+    it('renews a valid console cookie past half-life without updating MFA proof', async () => {
+      const token = await signIn('alice', 'totp', await freshCode(alice.totp));
+      const before = claims(token);
+      const cookie = (value: string) => ['Cookie', `admin_rt=${value}`] as const;
+      const early = await http().get('/admin/auth/refresh').set(...cookie(token)).expect(200);
+      expect(early.body.access_token).toBe(token);
+      expect(early.headers['cache-control']).toBe('no-store');
+      expect(early.headers['set-cookie']).toBeUndefined();
+
+      const clock = jest.spyOn(Date, 'now').mockReturnValue((Number(before.iat) + 1801) * 1000);
+      const renewal = await (async () => {
+        try {
+          return await http().get('/admin/auth/refresh').set(...cookie(token)).expect(200);
+        } finally {
+          clock.mockRestore();
+        }
+      })();
+      const renewed = renewal.body.access_token as string;
+      expect(renewed).not.toBe(token);
+      expect(String(renewal.headers['set-cookie'])).toContain(`admin_rt=${renewed}`);
+      expect(String(renewal.headers['set-cookie'])).toContain('HttpOnly');
+      expect(claims(renewed)).toMatchObject({
+        acr: before.acr,
+        amr: before.amr,
+        auth_time: before.auth_time,
+      });
+      expect(Number(claims(renewed).exp)).toBeGreaterThan(Number(before.exp));
+
+      await http().post('/admin/auth/logout').set(...cookie(token)).expect(200);
+      await http().get('/admin/auth/refresh').set(...cookie(renewed)).expect(401);
+    });
+
     it('signs in with the code, with MFA claims, and only once per code', async () => {
       const code = await freshCode(alice.totp);
       const first = await login('alice').expect(200);

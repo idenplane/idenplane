@@ -10,12 +10,13 @@ export function setAdminSessionCookie(
   res: Response,
   token: string,
   config: ConfigService,
+  expiresInSeconds = ADMIN_TOKEN_TTL_SECONDS,
 ): void {
   res.cookie(ADMIN_RT_COOKIE, token, {
     httpOnly: true,
     secure: config.get<string>('NODE_ENV') === 'production',
     sameSite: 'strict',
-    maxAge: ADMIN_TOKEN_TTL_SECONDS * 1000,
+    maxAge: expiresInSeconds * 1000,
     path: '/admin/auth',
   });
 }

@@ -82,7 +82,7 @@ export default function IdpDetailPage() {
     mutationFn: () =>
       isSaml
         ? updateIdentityProvider(name!, alias!, {
-            displayName: form.displayName || undefined,
+            displayName: form.displayName || null,
             providerType: form.providerType,
             enabled: form.enabled,
             trustEmail: form.trustEmail,
@@ -91,16 +91,16 @@ export default function IdpDetailPage() {
             samlConfig: samlConfigFromForm(samlForm),
           })
         : updateIdentityProvider(name!, alias!, {
-        displayName: form.displayName || undefined,
+        displayName: form.displayName || null,
         providerType: form.providerType,
         clientId: form.clientId,
         clientSecret: form.clientSecret,
         authorizationUrl: form.authorizationUrl,
         tokenUrl: form.tokenUrl,
-        userinfoUrl: form.userinfoUrl || undefined,
-        jwksUrl: form.jwksUrl || undefined,
-        issuer: form.issuer || undefined,
-        defaultScopes: form.defaultScopes || undefined,
+        userinfoUrl: form.userinfoUrl || null,
+        jwksUrl: form.jwksUrl || null,
+        issuer: form.issuer || null,
+        defaultScopes: form.defaultScopes,
         enabled: form.enabled,
         trustEmail: form.trustEmail,
         linkOnly: form.linkOnly,

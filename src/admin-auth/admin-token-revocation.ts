@@ -1,16 +1,16 @@
 import type { PrismaService } from '../prisma/prisma.service.js';
-import { ADMIN_TOKEN_TTL_SECONDS } from './admin-token-ttl.js';
+import { ADMIN_SESSION_MAX_AGE_SECONDS } from './admin-token-ttl.js';
 
 /**
  * Ending every admin console token of one admin at once.
  *
- * Console tokens are stateless JWTs, revoked one by one by their `jti` in
+ * Console tokens are stateless JWTs, revoked by their session proof's `jti` in
  * `admin_revoked_tokens`. When an admin's credentials change (a password set
  * or reset, a second-factor reset, the account disabled), every token they
  * hold must stop working, and their `jti`s are not known. A row keyed
- * `user:<id>` records when that happened: a token of that admin issued
- * (`iat`) before `revokedAt` is refused. The row expires with the last token
- * it can affect, one token lifetime later, and is purged with the others.
+ * `user:<id>` records when that happened: a session started before
+ * `revokedAt` is refused. The row stays until the maximum session age has
+ * elapsed, including when a renewal or step-up raced with revocation.
  *
  * `validateAdminToken` reads the token's `jti` row and this one in the same
  * query, so the check costs no extra round trip.
@@ -29,7 +29,7 @@ export function revokeAdminTokensOfUser(
   now: Date = new Date(),
 ) {
   const jti = adminUserRevocationKey(userId);
-  const expiresAt = new Date(now.getTime() + ADMIN_TOKEN_TTL_SECONDS * 1000);
+  const expiresAt = new Date(now.getTime() + ADMIN_SESSION_MAX_AGE_SECONDS * 1000);
   return prisma.adminRevokedToken.upsert({
     where: { jti },
     create: { jti, revokedAt: now, expiresAt },
@@ -38,7 +38,7 @@ export function revokeAdminTokensOfUser(
 }
 
 /**
- * The private claim with an admin token's issue time in milliseconds.
+ * The private claim with the initial admin token's issue time in milliseconds.
  * `iat` has whole-second precision, which cannot tell a token issued just
  * before a revocation from one issued just after it in the same second (an
  * admin signing in again right after their password was set).

@@ -15,31 +15,31 @@ export class UpdateOrganizationDto {
   @MaxLength(128)
   name?: string;
 
-  @ApiPropertyOptional({ example: 'Acme Corp' })
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'Acme Corp' })
   @IsOptional()
   @IsString()
   @MaxLength(128)
-  displayName?: string;
+  displayName?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  logoUrl?: string;
+  logoUrl?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  primaryColor?: string;
+  primaryColor?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

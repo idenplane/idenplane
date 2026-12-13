@@ -17,13 +17,15 @@ The portal is a realm setting, `orgAdminPortalEnabled`:
 - **on** for realms created from 0.24.0 on;
 - **off** for realms that existed before the upgrade, so nobody gets new powers without an admin's decision.
 
-Turn it on in the admin console (**Organizations**, the **Organization admin portal** panel, **Turn on portal**) or with the admin API:
+A super-admin can turn it on in the admin console (**Organizations**, the **Organization admin portal** panel, **Turn on portal**) or with the admin API:
 
 ```bash
 curl -X PUT https://idp.example.com/admin/realms/acme \
   -H "Authorization: Bearer $ADMIN_TOKEN" -H "Content-Type: application/json" \
   -d '{"orgAdminPortalEnabled": true}'
 ```
+
+Realm admins can see the portal switch and the recent sign-in window. A super-admin changes these settings.
 
 With the setting off, every portal URL answers `404` and the account console shows no link. The setting is carried by realm export and import.
 

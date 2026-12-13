@@ -177,8 +177,8 @@ export default function NhiDetailPage() {
     mutationFn: () =>
       updateNhiIdentity(name!, id!, {
         name: form.name,
-        description: form.description || undefined,
-        agentPurpose: form.agentPurpose || undefined,
+        description: form.description || null,
+        agentPurpose: form.agentPurpose || null,
         enabled: form.enabled,
       }),
     onSuccess: () => {

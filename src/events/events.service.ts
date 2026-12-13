@@ -341,7 +341,7 @@ export class EventsService implements OnApplicationBootstrap {
 
     return this.prisma.loginEvent.findMany({
       where: where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: params.first ?? 0,
       take: params.max ?? 100,
     });
@@ -360,7 +360,7 @@ export class EventsService implements OnApplicationBootstrap {
 
     const events = await this.prisma.adminEvent.findMany({
       where: where,
-      orderBy: { createdAt: 'desc' },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       skip: params.first ?? 0,
       take: params.max ?? 100,
     });

@@ -667,6 +667,96 @@ describe('AdminAuthService', () => {
     });
   });
 
+  describe('refreshAdminSession', () => {
+    const now = 2_000_000_000;
+    const original = {
+      typ: 'admin',
+      sub: 'user-1',
+      jti: 'console-session',
+      auth_time: now - 2_000,
+      acr: 'urn:idenplane:acr:mfa',
+      amr: ['pwd', 'otp', 'mfa'],
+      iat: now - 1_801,
+      exp: now + 1_799,
+    };
+
+    beforeEach(() => {
+      jest.spyOn(Date, 'now').mockReturnValue(now * 1000);
+      prisma.realm.findUnique.mockResolvedValue(masterRealm);
+      prisma.user.findUnique.mockResolvedValue(adminUser);
+      prisma.userRole.findMany.mockResolvedValue([{ role: { name: 'super-admin' } }]);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(signingKey);
+      prisma.adminRevokedToken.findMany.mockResolvedValue([]);
+      jwkService.verifyJwt.mockResolvedValue(original);
+      jwkService.signJwt.mockResolvedValue('new-token');
+    });
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it('returns the current bearer until it is past half its lifetime', async () => {
+      jwkService.verifyJwt.mockResolvedValue({ ...original, iat: now - 1_800, exp: now + 1_800 });
+      await expect(service.refreshAdminSession('old-token')).resolves.toEqual({
+        access_token: 'old-token',
+        token_type: 'Bearer',
+        expires_in: 1_800,
+      });
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('renews the proof with its existing MFA and revocation claims', async () => {
+      await expect(service.refreshAdminSession('old-token')).resolves.toEqual({
+        access_token: 'new-token',
+        token_type: 'Bearer',
+        expires_in: 3_600,
+      });
+      const [claims, , , , , , options] = jwkService.signJwt.mock.calls[0];
+      expect(claims).toMatchObject({
+        auth_time: original.auth_time,
+        acr: original.acr,
+        amr: original.amr,
+        iat_ms: original.iat * 1000,
+      });
+      expect(options).toEqual({ jwtId: original.jti, expiresAt: now + 3_600 });
+    });
+
+    it('caps renewal and step-up at the original sign-in plus 12 hours', async () => {
+      const sessionStartedAt = (now - 12 * 3600 + 2_000) * 1000;
+      jwkService.verifyJwt.mockResolvedValue({ ...original, iat_ms: sessionStartedAt });
+      await expect(service.refreshAdminSession('old-token')).resolves.toMatchObject({
+        expires_in: 2_000,
+      });
+      await expect(service.stepUp(
+        { userId: 'user-1', roles: ['super-admin'], sessionStartedAt },
+        undefined,
+        async () => ({ method: 'totp', amr: original.amr, acr: original.acr }),
+      )).resolves.toMatchObject({ expires_in: 2_000 });
+      expect(jwkService.signJwt.mock.calls[1][0]).toMatchObject({
+        auth_time: now,
+        iat_ms: sessionStartedAt,
+      });
+    });
+
+    it('refuses expired and revoked bearers and disabled admins', async () => {
+      jwkService.verifyJwt.mockResolvedValueOnce({ ...original, exp: now });
+      await expect(service.refreshAdminSession('old-token')).rejects.toBeInstanceOf(UnauthorizedException);
+
+      jwkService.verifyJwt.mockResolvedValueOnce({
+        ...original,
+        iat_ms: (now - 12 * 3600) * 1000,
+      });
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow('Session expired');
+
+      prisma.adminRevokedToken.findMany.mockResolvedValueOnce([
+        { jti: original.jti, expiresAt: new Date((now + 100) * 1000) },
+      ]);
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow('revoked');
+
+      prisma.user.findUnique.mockResolvedValueOnce({ ...adminUser, enabled: false });
+      await expect(service.refreshAdminSession('old-token')).rejects.toBeInstanceOf(UnauthorizedException);
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+  });
+
   describe('validateAdminToken MFA claims', () => {
     beforeEach(() => {
       prisma.realm.findUnique.mockResolvedValue(masterRealm);
@@ -879,6 +969,7 @@ describe('AdminAuthService', () => {
         await expect(service.validateAdminToken('t')).resolves.toEqual({
           userId: 'user-1',
           roles: ['super-admin'],
+          sessionStartedAt: now * 1000,
         });
       });
 

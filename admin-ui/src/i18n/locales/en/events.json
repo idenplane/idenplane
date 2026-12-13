@@ -1,6 +1,8 @@
 {
   "count_one": "{{count}} event",
+  "pageCount_one": "{{count}} event on this page",
   "count_other": "{{count}} events",
+  "pageCount_other": "{{count}} events on this page",
   "unexpectedError": "An unexpected error occurred.",
   "filter.all": "All",
   "filter.clear": "Clear filters",

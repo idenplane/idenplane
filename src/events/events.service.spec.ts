@@ -523,7 +523,7 @@ describe('EventsService', () => {
             lte: dateTo,
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 10,
         take: 50,
       });
@@ -574,7 +574,7 @@ describe('EventsService', () => {
             lte: dateTo,
           },
         },
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: 0,
         take: 25,
       });
