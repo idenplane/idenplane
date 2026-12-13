@@ -498,6 +498,7 @@ jobs:
           cache-dependency-path: |
             packages/idenplane-js/package-lock.json
             packages/idenplane-angular/package-lock.json
+            packages/angular-aot-check/package-lock.json
             admin-ui/package-lock.json
 
       - name: Build and pack both SDKs
@@ -508,12 +509,19 @@ jobs:
             (cd "packages/$package" && npm pack --pack-destination "$RUNNER_TEMP")
           done
 
-      - name: Build a fresh Angular app using the quick start
-        working-directory: ${{ runner.temp }}
+      # The app in packages/angular-aot-check is committed with a lockfile, so
+      # the Angular toolchain is installed from pinned hashes (Scorecard
+      # Pinned-Dependencies) and a new Angular release cannot fail this job on
+      # an unrelated PR. The two SDKs are what is under test, so they come from
+      # the tarballs packed above and are unpacked in place of an npm install.
+      - name: Build the AOT check app with the packed SDKs and the quick start
+        working-directory: packages/angular-aot-check
         run: |
-          npx --yes --package @angular/cli@latest ng new idenplane-aot --defaults --interactive=false --skip-git --skip-install --routing --ssr=false --package-manager npm
-          cd idenplane-aot
-          npm install "$RUNNER_TEMP"/idenplane-sdk-*.tgz "$RUNNER_TEMP"/idenplane-angular-*.tgz
+          npm ci
+          for package in idenplane-sdk idenplane-angular; do
+            mkdir -p "node_modules/$package"
+            tar -xzf "$RUNNER_TEMP"/"$package"-*.tgz -C "node_modules/$package" --strip-components=1
+          done
           node --input-type=module <<'JS'
           import { readFileSync, writeFileSync } from 'node:fs';
           const guide = readFileSync(process.env.GITHUB_WORKSPACE + '/docs/docs/guides/sdks/angular.mdx', 'utf8');
@@ -525,39 +533,7 @@ jobs:
             writeFileSync('src/app/' + file, snippet);
           }
           JS
-          cat > src/app/app.routes.ts <<'TS'
-          import { Component } from '@angular/core';
-          import { Routes } from '@angular/router';
-          import { authGuard } from 'idenplane-angular';
-
-          @Component({ standalone: true, template: '' })
-          class Page {}
-
-          export const routes: Routes = [
-            { path: '', component: Page, pathMatch: 'full' },
-            { path: 'login', component: Page },
-            { path: 'callback', component: Page },
-            { path: 'dashboard', component: Page, canActivate: [authGuard] },
-          ];
-          TS
-          cat > src/main.ts <<'TS'
-          import { Component } from '@angular/core';
-          import { bootstrapApplication } from '@angular/platform-browser';
-          import { RouterOutlet } from '@angular/router';
-          import { appConfig } from './app/app.config';
-          import { NavComponent } from './app/nav.component';
-
-          @Component({
-            selector: 'app-root',
-            standalone: true,
-            imports: [NavComponent, RouterOutlet],
-            template: '<app-nav /><router-outlet />',
-          })
-          class AppComponent {}
-
-          bootstrapApplication(AppComponent, appConfig).catch(error => console.error(error));
-          TS
-          npx ng build --configuration production
+          npm run build
 
       - name: Install Playwright and Chromium
         working-directory: admin-ui
@@ -575,7 +551,7 @@ jobs:
           import { join, extname } from 'node:path';
           import { chromium, expect } from '@playwright/test';
 
-          const output = join(process.env.RUNNER_TEMP, 'idenplane-aot/dist/idenplane-aot/browser');
+          const output = join(process.env.GITHUB_WORKSPACE, 'packages/angular-aot-check/dist/angular-aot-check/browser');
           const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
           const server = createServer(async (req, res) => {
             const path = new URL(req.url, 'http://localhost').pathname;

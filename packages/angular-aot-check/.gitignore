@@ -1,0 +1,6 @@
+/dist
+/node_modules
+/.angular
+# Written by CI from the Angular guide's quick start snippets.
+/src/app/app.config.ts
+/src/app/nav.component.ts

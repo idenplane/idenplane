@@ -322,6 +322,7 @@ updates:
       - "/packages/idenplane-mcp"
       - "/packages/idenplane-vue"
       - "/packages/idenplane-angular"
+      - "/packages/angular-aot-check"
       - "/packages/idenplane-nextjs"
       - "/packages/idenplane-cli"
       - "/packages/idenplane-http-internal"
