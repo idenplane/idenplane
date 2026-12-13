@@ -153,14 +153,15 @@ export class JwkService {
     /** The `typ` header: `JWT` unless the token type is explicitly typed. */
     typ = 'JWT',
     algorithm?: string,
+    options?: { jwtId?: string; expiresAt?: number },
   ): Promise<string> {
     const { key, alg } = await this.privateKeys.get(privateKeyPem, algorithm);
 
     return new SignJWT(payload)
       .setProtectedHeader({ alg, kid, typ })
       .setIssuedAt()
-      .setExpirationTime(`${expiresInSeconds}s`)
-      .setJti(randomUUID())
+      .setExpirationTime(options?.expiresAt ?? `${expiresInSeconds}s`)
+      .setJti(options?.jwtId ?? randomUUID())
       .sign(key);
   }
 

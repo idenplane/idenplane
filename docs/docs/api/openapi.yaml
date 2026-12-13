@@ -6248,7 +6248,7 @@ paths:
           description: No valid session cookie
       security:
         - admin-api-key: []
-      summary: Rehydrate admin session from httpOnly cookie
+      summary: Resume or renew an admin session from its HttpOnly cookie
       tags:
         - Admin Auth
   /api/v1/admin/auth/logout:
@@ -12840,7 +12840,7 @@ paths:
             maximum: 1000
       responses:
         '200':
-          description: List of organization members
+          description: List of organization members with joinedAt and user (id, username, email, firstName, lastName), or null for a missing user
         '400':
           description: Invalid first or max
         '401':
@@ -18388,6 +18388,7 @@ components:
           example: updated-service-name
         description:
           type: string
+          nullable: true
           example: Updated description
         enabled:
           type: boolean
@@ -18796,6 +18797,7 @@ components:
           type: string
         description:
           type: string
+          nullable: true
         identityType:
           type: string
           enum:
@@ -18814,6 +18816,7 @@ components:
             - DECOMMISSIONED
         agentPurpose:
           type: string
+          nullable: true
         permissionScopes:
           type: array
           items:
@@ -19046,6 +19049,7 @@ components:
             type: string
         description:
           type: string
+          nullable: true
           example: Updated description
         enabled:
           type: boolean
@@ -19111,6 +19115,7 @@ components:
           default: false
         backchannelLogoutUri:
           type: string
+          nullable: true
           example: https://example.com/backchannel-logout
         backchannelLogoutSessionRequired:
           type: boolean
@@ -19288,6 +19293,7 @@ components:
           default: false
         backchannelLogoutUri:
           type: string
+          nullable: true
           example: https://example.com/backchannel-logout
         backchannelLogoutSessionRequired:
           type: boolean
@@ -19453,6 +19459,7 @@ components:
           description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
         searchFilter:
           type: string
+          nullable: true
         syncMode:
           type: string
           default: on_demand
@@ -19546,6 +19553,7 @@ components:
           description: 'The LDAP attribute holding each entry''s stable id, stored on the linked user so a renamed DN or username keeps the same user: entryUUID (OpenLDAP and most servers), objectGUID (Active Directory; its binary value is read as the usual GUID string) or nsuniqueid (389 Directory Server, Red Hat Directory Server).'
         searchFilter:
           type: string
+          nullable: true
         syncMode:
           type: string
           default: on_demand
@@ -19883,6 +19891,7 @@ components:
           type: string
         displayName:
           type: string
+          nullable: true
         enabled:
           type: boolean
           default: true
@@ -19908,12 +19917,16 @@ components:
           description: Required for oidc/oauth2; unused for saml
         userinfoUrl:
           type: string
+          nullable: true
         jwksUrl:
           type: string
+          nullable: true
         issuer:
           type: string
+          nullable: true
         defaultScopes:
           type: string
+          nullable: true
           default: openid email profile
         trustEmail:
           type: boolean
@@ -19948,6 +19961,7 @@ components:
       properties:
         displayName:
           type: string
+          nullable: true
         enabled:
           type: boolean
           default: true
@@ -19973,12 +19987,16 @@ components:
           description: Required for oidc/oauth2; unused for saml
         userinfoUrl:
           type: string
+          nullable: true
         jwksUrl:
           type: string
+          nullable: true
         issuer:
           type: string
+          nullable: true
         defaultScopes:
           type: string
+          nullable: true
           default: openid email profile
         trustEmail:
           type: boolean
@@ -20157,8 +20175,10 @@ components:
           type: string
         description:
           type: string
+          nullable: true
         parentId:
           type: string
+          nullable: true
         path:
           type: string
       required:
@@ -20170,8 +20190,10 @@ components:
           type: string
         description:
           type: string
+          nullable: true
         parentId:
           type: string
+          nullable: true
         path:
           type: string
     CreateConsentCategoryDto:
@@ -20897,6 +20919,7 @@ components:
           default: none
         smsFrom:
           type: string
+          nullable: true
           description: Sender ID or phone number. Falls back to the provider's env variable.
         smsProviderConfig:
           $ref: '#/components/schemas/RealmSmsProviderConfigDto'
@@ -21392,6 +21415,7 @@ components:
           default: none
         smsFrom:
           type: string
+          nullable: true
           description: Sender ID or phone number. Falls back to the provider's env variable.
         smsProviderConfig:
           $ref: '#/components/schemas/RealmSmsProviderConfigDto'
@@ -21733,12 +21757,15 @@ components:
         email:
           type: string
           example: john@example.com
+          nullable: true
         firstName:
           type: string
           example: John
+          nullable: true
         lastName:
           type: string
           example: Doe
+          nullable: true
         enabled:
           type: boolean
           default: true
@@ -21771,12 +21798,15 @@ components:
         email:
           type: string
           example: john@example.com
+          nullable: true
         firstName:
           type: string
           example: John
+          nullable: true
         lastName:
           type: string
           example: Doe
+          nullable: true
         enabled:
           type: boolean
         emailVerified:
@@ -21879,6 +21909,8 @@ components:
           example: https://cdn.example.com/logo.png
         primaryColor:
           type: string
+          nullable: true
+          pattern: ^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$
           example: '#FF5733'
         requireMfa:
           type: boolean
@@ -21902,15 +21934,20 @@ components:
           example: Acme Corporation
         displayName:
           type: string
+          nullable: true
           example: Acme Corp
         description:
           type: string
+          nullable: true
         enabled:
           type: boolean
         logoUrl:
           type: string
+          nullable: true
         primaryColor:
           type: string
+          nullable: true
+          pattern: ^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$
         requireMfa:
           type: boolean
         ssoRedirectByEmailDomain:

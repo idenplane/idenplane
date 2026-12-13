@@ -8,6 +8,7 @@ import {
   Matches,
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { SUPPORTED_LOCALES } from '../../theme/i18n.service.js';
 
 const NO_HTML = /^[^<>]*$/;
@@ -20,22 +21,29 @@ export class CreateUserDto {
   @Matches(NO_HTML, { message: `username ${NO_HTML_MSG}` })
   username!: string;
 
-  @ApiPropertyOptional({ example: 'john@example.com' })
+  @ApiPropertyOptional({
+    example: 'john@example.com',
+    type: String,
+    nullable: true,
+  })
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsEmail()
-  email?: string;
+  email?: string | null;
 
-  @ApiPropertyOptional({ example: 'John' })
+  @ApiPropertyOptional({ example: 'John', type: String, nullable: true })
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsString()
   @Matches(NO_HTML, { message: `firstName ${NO_HTML_MSG}` })
-  firstName?: string;
+  firstName?: string | null;
 
-  @ApiPropertyOptional({ example: 'Doe' })
+  @ApiPropertyOptional({ example: 'Doe', type: String, nullable: true })
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsString()
   @Matches(NO_HTML, { message: `lastName ${NO_HTML_MSG}` })
-  lastName?: string;
+  lastName?: string | null;
 
   @ApiPropertyOptional({ default: true })
   @IsOptional()

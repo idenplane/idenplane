@@ -36,40 +36,40 @@ export interface UpdateWebhookDto {
   url?: string;
   secret?: string;
   eventTypes?: string[];
-  description?: string;
+  description?: string | null;
   enabled?: boolean;
 }
 
 export async function getWebhooks(realmName: string): Promise<Webhook[]> {
-  const { data } = await apiClient.get<Webhook[]>(`/realms/${realmName}/webhooks`);
+  const { data } = await apiClient.get<Webhook[]>(`/realms/${encodeURIComponent(realmName)}/webhooks`);
   return data;
 }
 
 export async function getWebhook(realmName: string, id: string): Promise<Webhook> {
-  const { data } = await apiClient.get<Webhook>(`/realms/${realmName}/webhooks/${id}`);
+  const { data } = await apiClient.get<Webhook>(`/realms/${encodeURIComponent(realmName)}/webhooks/${id}`);
   return data;
 }
 
 export async function createWebhook(realmName: string, dto: CreateWebhookDto): Promise<Webhook> {
-  const { data } = await apiClient.post<Webhook>(`/realms/${realmName}/webhooks`, dto);
+  const { data } = await apiClient.post<Webhook>(`/realms/${encodeURIComponent(realmName)}/webhooks`, dto);
   return data;
 }
 
 export async function updateWebhook(realmName: string, id: string, dto: UpdateWebhookDto): Promise<Webhook> {
-  const { data } = await apiClient.put<Webhook>(`/realms/${realmName}/webhooks/${id}`, dto);
+  const { data } = await apiClient.put<Webhook>(`/realms/${encodeURIComponent(realmName)}/webhooks/${id}`, dto);
   return data;
 }
 
 export async function deleteWebhook(realmName: string, id: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/webhooks/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/webhooks/${id}`);
 }
 
 export async function testWebhook(realmName: string, id: string): Promise<void> {
-  await apiClient.post(`/realms/${realmName}/webhooks/${id}/test`);
+  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/webhooks/${id}/test`);
 }
 
-export async function getWebhookDeliveries(realmName: string, id: string): Promise<WebhookDelivery[]> {
-  const { data } = await apiClient.get<WebhookDelivery[]>(`/realms/${realmName}/webhooks/${id}/deliveries`);
+export async function getWebhookDeliveries(realmName: string, id: string, params?: { first: number; max: number }): Promise<WebhookDelivery[]> {
+  const { data } = await apiClient.get<WebhookDelivery[]>(`/realms/${encodeURIComponent(realmName)}/webhooks/${id}/deliveries`, { params });
   return data;
 }
 
@@ -81,6 +81,6 @@ export interface WebhookEventType {
 }
 
 export async function getWebhookEventTypes(realmName: string): Promise<WebhookEventType[]> {
-  const { data } = await apiClient.get<WebhookEventType[]>(`/realms/${realmName}/webhooks/event-types`);
+  const { data } = await apiClient.get<WebhookEventType[]>(`/realms/${encodeURIComponent(realmName)}/webhooks/event-types`);
   return data;
 }

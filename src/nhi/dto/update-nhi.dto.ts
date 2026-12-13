@@ -15,10 +15,10 @@ export class UpdateNhiIdentityDto {
   @IsString()
   name?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional({ enum: NhiIdentityType })
   @IsOptional()
@@ -35,10 +35,10 @@ export class UpdateNhiIdentityDto {
   @IsEnum(NhiLifecycleStatus)
   lifecycleStatus?: NhiLifecycleStatus;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  agentPurpose?: string;
+  agentPurpose?: string | null;
 
   @ApiPropertyOptional({ type: [String] })
   @IsOptional()

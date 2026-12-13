@@ -170,7 +170,7 @@ export default function ClientDetailPage() {
           : {}),
         requireDpopBoundTokens: form.requireDpopBoundTokens,
         enabled: form.enabled,
-        backchannelLogoutUri: form.backchannelLogoutUri || undefined,
+        backchannelLogoutUri: form.backchannelLogoutUri || null,
         backchannelLogoutSessionRequired: form.backchannelLogoutSessionRequired,
         // Sent only when changed (the server refuses an algorithm the realm
         // has no key for); empty means the realm default (null).

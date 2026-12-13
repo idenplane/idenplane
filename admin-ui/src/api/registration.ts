@@ -33,7 +33,7 @@ export async function getPendingRegistrations(
   take = 20,
 ): Promise<{ users: PendingRegistration[]; total: number }> {
   const { data } = await rootClient.get<{ users: PendingRegistration[]; total: number }>(
-    `/realms/${realmName}/registration/pending`,
+    `/realms/${encodeURIComponent(realmName)}/registration/pending`,
     { params: { first: skip, max: take } },
   );
   return data;
@@ -45,7 +45,7 @@ export async function approveRegistration(
   note?: string,
 ): Promise<{ success: boolean; note?: string }> {
   const { data } = await rootClient.post<{ success: boolean; note?: string }>(
-    `/realms/${realmName}/registration/approve/${userId}`,
+    `/realms/${encodeURIComponent(realmName)}/registration/approve/${userId}`,
     { note },
   );
   return data;
@@ -57,7 +57,7 @@ export async function rejectRegistration(
   reason?: string,
 ): Promise<{ success: boolean }> {
   const { data } = await rootClient.post<{ success: boolean }>(
-    `/realms/${realmName}/registration/reject/${userId}`,
+    `/realms/${encodeURIComponent(realmName)}/registration/reject/${userId}`,
     { reason },
   );
   return data;
@@ -65,7 +65,7 @@ export async function rejectRegistration(
 
 export async function getRegistrationFields(realmName: string): Promise<RegistrationField[]> {
   const { data } = await rootClient.get<RegistrationField[]>(
-    `/realms/${realmName}/registration/admin/fields`,
+    `/realms/${encodeURIComponent(realmName)}/registration/admin/fields`,
   );
   return data;
 }
@@ -75,7 +75,7 @@ export async function createRegistrationField(
   field: Partial<RegistrationField>,
 ): Promise<RegistrationField> {
   const { data } = await rootClient.post<RegistrationField>(
-    `/realms/${realmName}/registration/admin/fields`,
+    `/realms/${encodeURIComponent(realmName)}/registration/admin/fields`,
     field,
   );
   return data;
@@ -84,10 +84,10 @@ export async function createRegistrationField(
 export async function updateRegistrationField(
   realmName: string,
   fieldId: string,
-  field: Partial<RegistrationField>,
+  field: Partial<Omit<RegistrationField, 'name'>>,
 ): Promise<RegistrationField> {
   const { data } = await rootClient.put<RegistrationField>(
-    `/realms/${realmName}/registration/admin/fields/${fieldId}`,
+    `/realms/${encodeURIComponent(realmName)}/registration/admin/fields/${fieldId}`,
     field,
   );
   return data;
@@ -97,5 +97,5 @@ export async function deleteRegistrationField(
   realmName: string,
   fieldId: string,
 ): Promise<void> {
-  await rootClient.delete(`/realms/${realmName}/registration/admin/fields/${fieldId}`);
+  await rootClient.delete(`/realms/${encodeURIComponent(realmName)}/registration/admin/fields/${fieldId}`);
 }

@@ -105,7 +105,7 @@ export default function FederationDetailPage() {
         usernameLdapAttr: form.usernameLdapAttr,
         rdnLdapAttr: form.rdnLdapAttr,
         uuidLdapAttr: form.uuidLdapAttr,
-        searchFilter: form.searchFilter || undefined,
+        searchFilter: form.searchFilter || null,
         syncMode: form.syncMode,
         syncPeriod: form.syncPeriod,
         importEnabled: form.importEnabled,

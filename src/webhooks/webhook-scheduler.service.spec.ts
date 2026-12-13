@@ -232,7 +232,7 @@ describe('WebhookSchedulerService', () => {
       [2, 60_000],
       [3, 600_000],
     ])(
-      "schedules a %dms-old event's retry after %dms",
+      'schedules a retry with %d prior attempts and a %dms delay',
       async (attemptsBefore, expectedDelayMs) => {
         const event = {
           ...pendingEvent,
@@ -248,14 +248,19 @@ describe('WebhookSchedulerService', () => {
 
         mockSafePost.mockRejectedValueOnce(new Error('Connection refused'));
 
-        const before = Date.now();
-        await service.processQueue();
+        const now = Date.now();
+        const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+          await service.processQueue();
+        } finally {
+          clock.mockRestore();
+        }
 
         const updateCall = prisma.webhookEvent.update.mock.calls[0][0];
         expect(updateCall.data.status).toBe('FAILED');
-        const actualDelayMs = updateCall.data.nextRetryAt.getTime() - before;
-        expect(actualDelayMs).toBeGreaterThanOrEqual(expectedDelayMs);
-        expect(actualDelayMs).toBeLessThan(expectedDelayMs + 2_000);
+        expect(updateCall.data.nextRetryAt).toEqual(
+          new Date(now + expectedDelayMs),
+        );
       },
     );
 

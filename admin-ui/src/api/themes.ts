@@ -44,7 +44,7 @@ export async function getThemes(
 
   const queryString = searchParams.toString();
   const { data } = await apiClient.get<Theme[]>(
-    `/realms/${realmName}/themes${queryString ? `?${queryString}` : ''}`,
+    `/realms/${encodeURIComponent(realmName)}/themes${queryString ? `?${queryString}` : ''}`,
   );
   return data;
 }
@@ -54,7 +54,7 @@ export async function getThemeById(
   id: string,
 ): Promise<Theme> {
   const { data } = await apiClient.get<Theme>(
-    `/realms/${realmName}/themes/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}`,
   );
   return data;
 }
@@ -64,7 +64,7 @@ export async function createTheme(
   payload: CreateThemePayload,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes`,
+    `/realms/${encodeURIComponent(realmName)}/themes`,
     payload,
   );
   return data;
@@ -76,7 +76,7 @@ export async function updateTheme(
   payload: UpdateThemePayload,
 ): Promise<Theme> {
   const { data } = await apiClient.put<Theme>(
-    `/realms/${realmName}/themes/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}`,
     payload,
   );
   return data;
@@ -86,7 +86,7 @@ export async function deleteTheme(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/themes/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/themes/${id}`);
 }
 
 export async function publishTheme(
@@ -94,7 +94,7 @@ export async function publishTheme(
   id: string,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/${id}/publish`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/publish`,
   );
   return data;
 }
@@ -104,7 +104,7 @@ export async function archiveTheme(
   id: string,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/${id}/archive`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/archive`,
   );
   return data;
 }
@@ -115,7 +115,7 @@ export async function duplicateTheme(
   newName: string,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/${id}/duplicate`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/duplicate`,
     { name: newName },
   );
   return data;
@@ -126,7 +126,7 @@ export async function setActiveTheme(
   id: string,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/${id}/activate`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/activate`,
   );
   return data;
 }
@@ -136,7 +136,7 @@ export async function getThemeVersions(
   id: string,
 ): Promise<ThemeVersion[]> {
   const { data } = await apiClient.get<ThemeVersion[]>(
-    `/realms/${realmName}/themes/${id}/versions`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/versions`,
   );
   return data;
 }
@@ -147,7 +147,7 @@ export async function rollbackTheme(
   version: number,
 ): Promise<Theme> {
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/${id}/restore/${version}`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/restore/${version}`,
   );
   return data;
 }
@@ -162,7 +162,7 @@ export async function exportTheme(
   id: string,
 ): Promise<Record<string, unknown>> {
   const { data } = await apiClient.get<Record<string, unknown>>(
-    `/realms/${realmName}/themes/${id}/export`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/export`,
   );
   return data;
 }
@@ -183,7 +183,7 @@ export async function importTheme(
 
   const queryString = params.toString();
   const { data } = await apiClient.post<Theme>(
-    `/realms/${realmName}/themes/import${queryString ? `?${queryString}` : ''}`,
+    `/realms/${encodeURIComponent(realmName)}/themes/import${queryString ? `?${queryString}` : ''}`,
     payload,
   );
   return data;
@@ -214,7 +214,7 @@ export async function renderThemePreview(
   params: RenderPreviewParams,
 ): Promise<RenderPreviewResponse> {
   const { data } = await apiClient.post<RenderPreviewResponse>(
-    `/realms/${realmName}/themes/preview`,
+    `/realms/${encodeURIComponent(realmName)}/themes/preview`,
     params,
   );
   return data;
@@ -229,7 +229,7 @@ export async function uploadThemeAsset(
   formData.append('file', file);
 
   const { data } = await apiClient.post<UploadedAsset>(
-    `/realms/${realmName}/themes/${id}/assets`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/assets`,
     formData,
     {
       headers: {
@@ -246,6 +246,6 @@ export async function deleteThemeAsset(
   assetId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/themes/${id}/assets/${assetId}`,
+    `/realms/${encodeURIComponent(realmName)}/themes/${id}/assets/${assetId}`,
   );
 }

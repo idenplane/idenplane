@@ -10,7 +10,7 @@ export async function getConsentCategories(
   includeDisabled = false,
 ): Promise<ConsentCategory[]> {
   const { data } = await apiClient.get<ConsentCategory[]>(
-    `/realms/${realmName}/consent-categories`,
+    `/realms/${encodeURIComponent(realmName)}/consent-categories`,
     { params: { includeDisabled } },
   );
   return data;
@@ -21,7 +21,7 @@ export async function getConsentCategoryById(
   categoryId: string,
 ): Promise<ConsentCategory> {
   const { data } = await apiClient.get<ConsentCategory>(
-    `/realms/${realmName}/consent-categories/${categoryId}`,
+    `/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}`,
   );
   return data;
 }
@@ -31,7 +31,7 @@ export async function createConsentCategory(
   category: Partial<ConsentCategory>,
 ): Promise<ConsentCategory> {
   const { data } = await apiClient.post<ConsentCategory>(
-    `/realms/${realmName}/consent-categories`,
+    `/realms/${encodeURIComponent(realmName)}/consent-categories`,
     category,
   );
   return data;
@@ -43,7 +43,7 @@ export async function updateConsentCategory(
   category: Partial<ConsentCategory>,
 ): Promise<ConsentCategory> {
   const { data } = await apiClient.put<ConsentCategory>(
-    `/realms/${realmName}/consent-categories/${categoryId}`,
+    `/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}`,
     category,
   );
   return data;
@@ -53,7 +53,7 @@ export async function deleteConsentCategory(
   realmName: string,
   categoryId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/consent-categories/${categoryId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}`);
 }
 
 // ---------------------------------------------------------------------------
@@ -89,7 +89,7 @@ export async function getUserConsents(
   userId: string,
 ): Promise<UserConsent[]> {
   const { data } = await apiClient.get<UserConsent[]>(
-    `/realms/${realmName}/users/${userId}/consents`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/consents`,
   );
   return data;
 }
@@ -108,7 +108,7 @@ export async function getUserConsentHistory(
   limit = 20,
 ): Promise<UserConsentHistoryResponse> {
   const { data } = await apiClient.get<UserConsentHistoryResponse>(
-    `/realms/${realmName}/users/${userId}/consents/history`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/consents/history`,
     { params: { first: (page - 1) * limit, max: limit } },
   );
   return data;
@@ -147,7 +147,7 @@ export async function getConsentStatistics(
   realmName: string,
 ): Promise<ConsentStatistics> {
   const { data } = await apiClient.get<ConsentStatistics>(
-    `/realms/${realmName}/stats/consents`,
+    `/realms/${encodeURIComponent(realmName)}/stats/consents`,
   );
   return data;
 }
@@ -175,7 +175,7 @@ export async function getCategoryStatistics(
   categoryId: string,
 ): Promise<CategoryStatistics> {
   const { data } = await apiClient.get<CategoryStatistics>(
-    `/realms/${realmName}/consent-categories/${categoryId}/stats`,
+    `/realms/${encodeURIComponent(realmName)}/consent-categories/${categoryId}/stats`,
   );
   return data;
 }

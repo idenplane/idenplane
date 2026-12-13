@@ -210,10 +210,14 @@ export class CreateClientDto {
   @IsBoolean()
   requireConsent?: boolean;
 
-  @ApiPropertyOptional({ example: 'https://example.com/backchannel-logout' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'https://example.com/backchannel-logout',
+  })
   @IsOptional()
   @IsString()
-  backchannelLogoutUri?: string;
+  backchannelLogoutUri?: string | null;
 
   @ApiPropertyOptional({ default: true })
   @NotNullIfPresent()

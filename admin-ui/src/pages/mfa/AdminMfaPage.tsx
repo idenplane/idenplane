@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
+import { consoleReturnPath } from '../../auth/returnTo';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   activateTotp,
@@ -159,6 +160,8 @@ export default function AdminMfaPage() {
   const formatDate = (value: string | null) => (value ? format.date(value) : t('never'));
   const queryClient = useQueryClient();
   const { keepToken, logout } = useAuth();
+  const { search } = useLocation();
+  const destination = consoleReturnPath(new URLSearchParams(search).get('returnTo'));
   const [codes, setCodes] = useState<string[] | null>(null);
   const [confirm, setConfirm] = useState<
     { kind: 'totp' } | { kind: 'passkey'; id: string; name: string } | null
@@ -203,7 +206,7 @@ export default function AdminMfaPage() {
         </div>
         <div className="flex items-center gap-2">
           {!mustEnrol && (
-            <Link to="/console" className="text-sm font-medium text-accent hover:text-accent-hover">
+            <Link to={destination} className="text-sm font-medium text-accent hover:text-accent-hover">
               {t('backToConsole')}
             </Link>
           )}

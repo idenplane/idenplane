@@ -41,7 +41,7 @@ import {
   createMockPrismaService,
   MockPrismaService,
 } from '../prisma/prisma.mock.js';
-import type { Realm } from '@prisma/client';
+import type { Realm, User } from '@prisma/client';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { clearUpstreamJwksCache } from './upstream-oidc.js';
 import { LdapOperationError } from '../user-federation/ldap.client.js';
@@ -81,6 +81,7 @@ describe('BrokerService', () => {
     displayName: 'Google',
     enabled: true,
     providerType: 'oidc',
+    samlConfig: null,
     clientId: 'google-client-id',
     clientSecret: 'google-client-secret',
     authorizationUrl: 'https://accounts.google.com/o/oauth2/v2/auth',
@@ -130,12 +131,13 @@ describe('BrokerService', () => {
     firstName: 'Test',
     lastName: 'User',
     enabled: true,
-  };
+  } as User;
 
   beforeEach(() => {
     originalFetch = global.fetch;
 
     prisma = createMockPrismaService();
+    prisma.user.findMany.mockResolvedValue([]);
     jwkService = {
       signJwt: jest.fn(),
       verifyJwt: jest.fn(),
@@ -165,6 +167,16 @@ describe('BrokerService', () => {
     global.fetch = originalFetch;
   });
 
+  async function handleCallback(
+    realm: Realm,
+    alias: string,
+    code: string,
+    stateJwt: string,
+  ) {
+    const state = await service.readState(realm, alias, stateJwt);
+    return service.handleCallback(realm, alias, code, state);
+  }
+
   describe('initiateLogin', () => {
     const params = {
       client_id: 'my-app',
@@ -181,7 +193,7 @@ describe('BrokerService', () => {
       jwkService.signJwt.mockResolvedValue('signed-state-jwt');
 
       const result = await service.initiateLogin(mockRealm, 'google', params);
-      const url = new URL(result);
+      const url = new URL(result.redirectUrl);
 
       expect(url.origin + url.pathname).toBe(
         'https://accounts.google.com/o/oauth2/v2/auth',
@@ -193,6 +205,53 @@ describe('BrokerService', () => {
       expect(url.searchParams.get('redirect_uri')).toContain(
         '/realms/test-realm/broker/google/callback',
       );
+    });
+
+    it('binds signed state to a random cookie value kept out of the redirect', async () => {
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.signJwt.mockResolvedValue('signed-state-jwt');
+
+      const first = await service.initiateLogin(mockRealm, 'google', params);
+      const second = await service.initiateLogin(mockRealm, 'google', params);
+      const sameBrowser = await service.initiateLogin(
+        mockRealm,
+        'google',
+        params,
+        first.browserCookie,
+      );
+      const malformed = await service.initiateLogin(
+        mockRealm,
+        'google',
+        params,
+        'not-a-browser-handle',
+      );
+      const state = jwkService.signJwt.mock.calls[0][0] as BrokerState;
+
+      expect(first.browserCookie).toMatch(/^[\w-]{43}$/);
+      expect(first.browserCookie).not.toBe(second.browserCookie);
+      expect(sameBrowser.browserCookie).toBe(first.browserCookie);
+      expect(jwkService.signJwt.mock.calls[2][0].browserHash).toBe(
+        state.browserHash,
+      );
+      expect(malformed.browserCookie).toMatch(/^[\w-]{43}$/);
+      expect(first.redirectUrl).not.toContain(first.browserCookie);
+      expect(state.browserHash).not.toBe(first.browserCookie);
+      expect(() =>
+        service.assertLoginBrowser(state, first.browserCookie),
+      ).not.toThrow();
+      for (const cookie of [second.browserCookie, undefined]) {
+        expect(() => service.assertLoginBrowser(state, cookie)).toThrow(
+          serverText('msgBrokerOtherBrowser'),
+        );
+      }
+      expect(() =>
+        service.assertLoginBrowser(
+          { ...state, browserHash: undefined },
+          first.browserCookie,
+        ),
+      ).toThrow(serverText('msgBrokerOtherBrowser'));
     });
 
     it('should call signJwt with broker state payload', async () => {
@@ -274,7 +333,7 @@ describe('BrokerService', () => {
         redirect_uri: '',
       });
 
-      expect(new URL(result).searchParams.get('state')).toBe(
+      expect(new URL(result.redirectUrl).searchParams.get('state')).toBe(
         'signed-state-jwt',
       );
       expect(prisma.client.findUnique).not.toHaveBeenCalled();
@@ -379,7 +438,7 @@ describe('BrokerService', () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      const result = await service.handleCallback(
+      const result = await handleCallback(
         mockRealm,
         'google',
         'auth-code',
@@ -431,12 +490,7 @@ describe('BrokerService', () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'google',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt');
 
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
@@ -456,13 +510,11 @@ describe('BrokerService', () => {
 
       // No existing federated identity
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      // trustEmail is false, so email matching is skipped
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user-1' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      const result = await service.handleCallback(
+      const result = await handleCallback(
         mockRealm,
         'google',
         'auth-code',
@@ -476,18 +528,17 @@ describe('BrokerService', () => {
           username: 'testuser',
           email: 'test@example.com',
           enabled: true,
-        }),
-      });
-      expect(prisma.federatedIdentity.create).toHaveBeenCalledWith({
-        data: expect.objectContaining({
-          userId: 'new-user-1',
-          identityProviderId: 'idp-1',
-          externalUserId: 'ext-user-123',
+          federatedIdentities: {
+            create: expect.objectContaining({
+              identityProviderId: 'idp-1',
+              externalUserId: 'ext-user-123',
+            }),
+          },
         }),
       });
     });
 
-    it('should link existing user by email when trustEmail is true', async () => {
+    it('links one verified local account regardless of email case when trustEmail is true', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
       jwkService.verifyJwt.mockResolvedValue(brokerState);
       idpService.findByAlias.mockResolvedValue({
@@ -497,21 +548,26 @@ describe('BrokerService', () => {
       setupFetchMocks();
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      prisma.user.findFirst.mockResolvedValue(mockUser);
+      const localUser = { ...mockUser, email: 'Test@Example.com' };
+      prisma.user.findMany.mockResolvedValue([localUser]);
       prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      const result = await service.handleCallback(
+      const result = await handleCallback(
         mockRealm,
         'google',
         'auth-code',
         'state-jwt',
       );
 
-      expect(result.user).toBe(mockUser);
-      expect(prisma.user.findFirst).toHaveBeenCalledWith({
-        where: { realmId: 'realm-1', email: 'test@example.com' },
+      expect(result.user).toBe(localUser);
+      expect(prisma.user.findMany).toHaveBeenCalledWith({
+        where: {
+          realmId: 'realm-1',
+          email: { equals: 'test@example.com', mode: 'insensitive' },
+        },
+        take: 2,
       });
       expect(prisma.federatedIdentity.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -522,6 +578,7 @@ describe('BrokerService', () => {
       });
       // Should NOT create a new user
       expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.update).not.toHaveBeenCalled();
     });
 
     it('should throw UnauthorizedException for link-only IdP with no matching user', async () => {
@@ -535,10 +592,9 @@ describe('BrokerService', () => {
       setupFetchMocks();
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      prisma.user.findFirst.mockResolvedValue(null);
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -570,7 +626,7 @@ describe('BrokerService', () => {
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -579,7 +635,7 @@ describe('BrokerService', () => {
       jwkService.verifyJwt.mockRejectedValue(new Error('Invalid JWT'));
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'bad-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'bad-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -591,7 +647,7 @@ describe('BrokerService', () => {
       });
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
       ).rejects.toThrow(BadRequestException);
     });
 
@@ -603,11 +659,11 @@ describe('BrokerService', () => {
       });
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
       ).rejects.toThrow(BadRequestException);
     });
 
-    it('does not link an existing account by an email the provider has not verified', async () => {
+    it('refuses a duplicate email when the provider did not verify it', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
       jwkService.verifyJwt.mockResolvedValue(brokerState);
       idpService.findByAlias.mockResolvedValue({
@@ -629,21 +685,209 @@ describe('BrokerService', () => {
         });
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      prisma.user.findFirst.mockResolvedValue(mockUser);
-      prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user-9' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
+      prisma.user.findMany.mockResolvedValue([mockUser]);
 
-      const result = await service.handleCallback(
+      await expect(
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+      ).rejects.toThrow(serverText('msgBrokerEmailExists'));
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [
+        'two local accounts match',
+        [mockUser, { ...mockUser, id: 'other', email: 'TEST@example.com' }],
+        true,
+      ],
+      ['the provider is not trusted for email', [mockUser], false],
+    ])(
+      'refuses automatic linking when %s',
+      async (_reason, users, trustEmail) => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        jwkService.verifyJwt.mockResolvedValue(brokerState);
+        idpService.findByAlias.mockResolvedValue({ ...mockIdp, trustEmail });
+        setupFetchMocks();
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.user.findMany.mockResolvedValue(users);
+
+        await expect(
+          handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        ).rejects.toThrow(serverText('msgBrokerEmailExists'));
+        expect(prisma.user.create).not.toHaveBeenCalled();
+        expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+      },
+    );
+
+    it('refuses an unverified local account that already has a password', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue(brokerState);
+      idpService.findByAlias.mockResolvedValue({
+        ...mockIdp,
+        trustEmail: true,
+      });
+      setupFetchMocks();
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.findMany.mockResolvedValue([
+        {
+          ...mockUser,
+          emailVerified: false,
+          passwordHash: 'local-password-hash',
+        },
+      ]);
+      prisma.user.update.mockRejectedValue({ code: 'P2025' });
+
+      await expect(
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+      ).rejects.toThrow(serverText('msgBrokerEmailExists'));
+      expect(prisma.user.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ passwordHash: null }),
+        }),
+      );
+      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
+    });
+
+    it('links and verifies a provisioned account only while it still has no sign-in credential', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue(brokerState);
+      idpService.findByAlias.mockResolvedValue({
+        ...mockIdp,
+        trustEmail: true,
+      });
+      setupFetchMocks();
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.findMany.mockResolvedValue([
+        { ...mockUser, emailVerified: false, passwordHash: null },
+      ]);
+      prisma.user.update.mockResolvedValue(mockUser);
+
+      const result = await handleCallback(
         mockRealm,
         'google',
         'auth-code',
         'state-jwt',
       );
 
-      // Not the existing account: registering someone else's address at the
-      // provider must not be enough to sign in as them here.
-      expect(prisma.user.findFirst).not.toHaveBeenCalled();
-      expect(result.user.id).toBe('new-user-9');
+      expect(result.user.emailVerified).toBe(true);
+      expect(prisma.user.update).toHaveBeenCalledWith({
+        where: {
+          id: mockUser.id,
+          email: mockUser.email,
+          emailVerified: false,
+          passwordHash: null,
+          federationLink: null,
+          webAuthnCredentials: { none: {} },
+          userCredentials: { none: { type: 'totp', verified: true } },
+          federatedIdentities: { none: {} },
+        },
+        data: {
+          emailVerified: true,
+          federatedIdentities: {
+            create: expect.objectContaining({
+              identityProviderId: 'idp-1',
+              externalUserId: 'ext-user-123',
+            }),
+          },
+        },
+      });
+      expect(prisma.user.create).not.toHaveBeenCalled();
+    });
+
+    it('skips occupied usernames and retries if another signup takes the selected username', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue(brokerState);
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      setupFetchMocks();
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.findUnique
+        .mockResolvedValueOnce({ id: 'base-name-owner' })
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: 'suffix-one-owner' })
+        .mockResolvedValueOnce(null);
+      prisma.user.create
+        .mockRejectedValueOnce({ code: 'P2002' })
+        .mockResolvedValueOnce({ ...mockUser, username: 'testuser-2' });
+
+      const result = await handleCallback(
+        mockRealm,
+        'google',
+        'auth-code',
+        'state-jwt',
+      );
+
+      expect(result.user.username).toBe('testuser-2');
+      expect(
+        prisma.user.create.mock.calls.map(([args]) => args.data.username),
+      ).toEqual(['testuser-1', 'testuser-2']);
+    });
+
+    it.each([false, true])(
+      'stops at the subject fallback after 20 occupied usernames (fallback occupied: %s)',
+      async (taken) => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        jwkService.verifyJwt.mockResolvedValue(brokerState);
+        idpService.findByAlias.mockResolvedValue(mockIdp);
+        setupFetchMocks();
+        prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+        prisma.user.findUnique.mockImplementation(async ({ where }) => {
+          const { username } = where.realmId_username;
+          return username === 'testuser-20' ||
+            (username === 'google-ext-user-123' && !taken)
+            ? null
+            : { id: 'owner' };
+        });
+        prisma.user.create.mockResolvedValue({
+          ...mockUser,
+          username: 'google-ext-user-123',
+        });
+
+        const callback = handleCallback(
+          mockRealm,
+          'google',
+          'auth-code',
+          'state-jwt',
+        );
+        if (taken) {
+          await expect(callback).rejects.toThrow(
+            serverText('msgSignInNotCompleted'),
+          );
+          expect(prisma.user.create).not.toHaveBeenCalled();
+        } else {
+          await expect(callback).resolves.toMatchObject({
+            user: { username: 'google-ext-user-123' },
+          });
+          expect(prisma.user.create).toHaveBeenCalledTimes(1);
+        }
+        expect(
+          prisma.user.findUnique.mock.calls.map(
+            ([{ where }]) => where.realmId_username.username,
+          ),
+        ).toEqual([
+          'testuser',
+          ...Array.from({ length: 19 }, (_, index) => `testuser-${index + 1}`),
+          'google-ext-user-123',
+        ]);
+      },
+    );
+
+    it('refuses with the email message when registration wins the create race', async () => {
+      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+      jwkService.verifyJwt.mockResolvedValue(brokerState);
+      idpService.findByAlias.mockResolvedValue(mockIdp);
+      setupFetchMocks();
+      prisma.federatedIdentity.findUnique.mockResolvedValue(null);
+      prisma.user.findMany
+        .mockResolvedValueOnce([])
+        .mockResolvedValueOnce([mockUser]);
+      prisma.user.create.mockRejectedValueOnce({ code: 'P2002' });
+
+      await expect(
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+      ).rejects.toThrow(serverText('msgBrokerEmailExists'));
+      expect(prisma.user.create).toHaveBeenCalledTimes(1);
+      expect(prisma.federatedIdentity.create).not.toHaveBeenCalled();
     });
 
     it('should not carry a state param when broker state has no state', async () => {
@@ -663,7 +907,7 @@ describe('BrokerService', () => {
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      const result = await service.handleCallback(
+      const result = await handleCallback(
         mockRealm,
         'google',
         'auth-code',
@@ -696,16 +940,10 @@ describe('BrokerService', () => {
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user-2' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'google',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt');
 
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -736,16 +974,10 @@ describe('BrokerService', () => {
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user-3' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'google',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt');
 
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -765,7 +997,7 @@ describe('BrokerService', () => {
       });
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'bad-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'bad-code', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -787,7 +1019,7 @@ describe('BrokerService', () => {
         });
 
       await expect(
-        service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
@@ -813,7 +1045,7 @@ describe('BrokerService', () => {
           .mockResolvedValueOnce({ ok: false, status: 401 });
 
         await expect(
-          service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+          handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
         ).rejects.toThrow(UnauthorizedException);
 
         expect(safePost).toHaveBeenCalledWith(
@@ -843,7 +1075,7 @@ describe('BrokerService', () => {
         );
 
         await expect(
-          service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+          handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
         ).rejects.toThrow('Failed to exchange code with external provider');
         expect(safeGet).not.toHaveBeenCalled();
       });
@@ -866,7 +1098,7 @@ describe('BrokerService', () => {
         );
 
         await expect(
-          service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+          handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
         ).rejects.toThrow('Failed to fetch user info from external provider');
       });
 
@@ -878,7 +1110,7 @@ describe('BrokerService', () => {
         });
 
         await expect(
-          service.handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
+          handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt'),
         ).rejects.toThrow(UnauthorizedException);
       });
     });
@@ -919,18 +1151,11 @@ describe('BrokerService', () => {
         });
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      prisma.user.findFirst.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'gh-user-1' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'github',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'github', 'auth-code', 'state-jwt');
 
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -975,16 +1200,10 @@ describe('BrokerService', () => {
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'gh-user-2' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'github',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'github', 'auth-code', 'state-jwt');
 
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: expect.objectContaining({ email: undefined }),
@@ -1017,16 +1236,10 @@ describe('BrokerService', () => {
 
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'gh-user-3' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
       prisma.client.findUnique.mockResolvedValue(mockClient);
       prisma.authorizationCode.create.mockResolvedValue({});
 
-      await service.handleCallback(
-        mockRealm,
-        'github',
-        'auth-code',
-        'state-jwt',
-      );
+      await handleCallback(mockRealm, 'github', 'auth-code', 'state-jwt');
 
       expect(prisma.user.create).toHaveBeenCalledWith({
         data: expect.objectContaining({
@@ -1079,10 +1292,12 @@ describe('BrokerService', () => {
       jwkService.signJwt.mockResolvedValue('signed-state-jwt');
 
       const url = new URL(
-        await service.initiateLogin(mockRealm, 'google', {
-          client_id: 'my-app',
-          redirect_uri: 'https://example.com/callback',
-        }),
+        (
+          await service.initiateLogin(mockRealm, 'google', {
+            client_id: 'my-app',
+            redirect_uri: 'https://example.com/callback',
+          })
+        ).redirectUrl,
       );
 
       const state = jwkService.signJwt.mock.calls[0][0];
@@ -1098,7 +1313,10 @@ describe('BrokerService', () => {
 
     function setupCallback(
       tokenAnswer: Record<string, unknown>,
-      userinfoSub = 'ext-user-123',
+      userinfo = { sub: 'ext-user-123', email: 'test@example.com' } as Record<
+        string,
+        unknown
+      >,
     ) {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
       jwkService.verifyJwt.mockResolvedValue({
@@ -1122,7 +1340,7 @@ describe('BrokerService', () => {
         }
         return {
           ok: true,
-          json: async () => ({ sub: userinfoSub, email: 'test@example.com' }),
+          json: async () => userinfo,
         };
       });
       prisma.federatedIdentity.findUnique.mockResolvedValue({
@@ -1137,7 +1355,7 @@ describe('BrokerService', () => {
     it('redeems the code with the verifier and accepts a valid ID token', async () => {
       setupCallback({ access_token: 'at', id_token: await idToken() });
 
-      const result = await service.handleCallback(
+      const result = await handleCallback(
         mockRealm,
         'google',
         'code-1',
@@ -1152,6 +1370,47 @@ describe('BrokerService', () => {
         'verifier-1',
       );
     });
+
+    it.each<
+      [Record<string, unknown>, boolean | undefined, boolean | undefined]
+    >([
+      [{}, true, true],
+      [{ email: 'TEST@example.com' }, true, true],
+      [{ email: 'different@example.com' }, true, undefined],
+      [{ email: 'test@example.com', email_verified: false }, true, false],
+      [{}, undefined, undefined],
+    ])(
+      'uses verified ID-token profile claims with userinfo %j',
+      async (userinfo, emailVerified, expected) => {
+        setupCallback(
+          {
+            access_token: 'at',
+            id_token: await idToken({
+              email: 'test@example.com',
+              email_verified: emailVerified,
+              preferred_username: 'token-user',
+              name: 'Token User',
+            }),
+          },
+          { sub: 'ext-user-123', ...userinfo },
+        );
+
+        const { external } = await service.fetchExternalIdentity(
+          mockRealm,
+          'google',
+          'code-1',
+          { v: (service as any).crypto.encrypt('verifier-1'), n: 'nonce-1' },
+        );
+        expect(external).toMatchObject({
+          email: userinfo.email ?? 'test@example.com',
+          emailVerified: expected,
+          preferredUsername: 'token-user',
+          name: 'Token User',
+          givenName: 'Token',
+          familyName: 'User',
+        });
+      },
+    );
 
     it("hands the provider's mappers the ID token's claims overlaid with the userinfo answer", async () => {
       const mappers = { apply: jest.fn().mockResolvedValue(undefined) };
@@ -1174,7 +1433,7 @@ describe('BrokerService', () => {
         }),
       });
 
-      await service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt');
+      await handleCallback(mockRealm, 'google', 'code-1', 'state-jwt');
 
       expect(mappers.apply).toHaveBeenCalledTimes(1);
       const [idp, claims, userId, firstLogin] = mappers.apply.mock.calls[0];
@@ -1207,24 +1466,24 @@ describe('BrokerService', () => {
           : await idToken(claims);
       setupCallback({ access_token: 'at', id_token: token });
       await expect(
-        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
     it('refuses a userinfo answer about another user than the ID token', async () => {
       setupCallback(
         { access_token: 'at', id_token: await idToken() },
-        'someone-else',
+        { sub: 'someone-else', email: 'test@example.com' },
       );
       await expect(
-        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
 
     it('refuses an openid answer without an ID token from a provider set up to verify one', async () => {
       setupCallback({ access_token: 'at' });
       await expect(
-        service.handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
+        handleCallback(mockRealm, 'google', 'code-1', 'state-jwt'),
       ).rejects.toThrow(UnauthorizedException);
     });
   });
@@ -1375,7 +1634,7 @@ describe('BrokerService', () => {
             ? null
             : { externalUserId: 'old-subject' },
       );
-      prisma.user.findFirst.mockResolvedValue(mockUser);
+      prisma.user.findMany.mockResolvedValue([mockUser]);
       return { ...mockIdp, trustEmail: true, ...idp } as any;
     };
 
@@ -1448,9 +1707,12 @@ describe('BrokerService', () => {
             email_verified: true,
           }),
         });
-      const err = await service
-        .handleCallback(mockRealm, 'google', 'auth-code', 'state-jwt')
-        .catch((e: unknown) => e);
+      const err = await handleCallback(
+        mockRealm,
+        'google',
+        'auth-code',
+        'state-jwt',
+      ).catch((e: unknown) => e);
       expect(err).toBeInstanceOf(FederatedLinkConflictException);
       expect((err as FederatedLinkConflictException).getStatus()).toBe(409);
     });
@@ -1482,7 +1744,7 @@ describe('BrokerService', () => {
             ? { externalUserId: 'same-subject' }
             : null,
       );
-      prisma.user.findFirst.mockResolvedValue(mockUser);
+      prisma.user.findMany.mockResolvedValue([mockUser]);
       prisma.federatedIdentity.create.mockImplementation(async () => {
         linked = true;
         throw Object.assign(new Error('unique'), { code: 'P2002' });
@@ -1528,7 +1790,6 @@ describe('BrokerService', () => {
       );
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
     });
 
     it('creates the entry first (no password) and links the new user to it', async () => {
@@ -1682,21 +1943,25 @@ describe('BrokerService', () => {
       jwkService.signJwt.mockResolvedValue('signed-state-jwt');
 
       const url = new URL(
-        await service.initiateLogin(mockRealm, 'google', {
-          client_id: 'my-app',
-          redirect_uri: 'https://example.com/callback',
-          login_hint: ' bob@corp.example ',
-        }),
+        (
+          await service.initiateLogin(mockRealm, 'google', {
+            client_id: 'my-app',
+            redirect_uri: 'https://example.com/callback',
+            login_hint: ' bob@corp.example ',
+          })
+        ).redirectUrl,
       );
       expect(url.searchParams.get('login_hint')).toBe('bob@corp.example');
       // PKCE and the nonce towards the provider are still there.
       expect(url.searchParams.get('code_challenge_method')).toBe('S256');
 
       const plain = new URL(
-        await service.initiateLogin(mockRealm, 'google', {
-          client_id: 'my-app',
-          redirect_uri: 'https://example.com/callback',
-        }),
+        (
+          await service.initiateLogin(mockRealm, 'google', {
+            client_id: 'my-app',
+            redirect_uri: 'https://example.com/callback',
+          })
+        ).redirectUrl,
       );
       expect(plain.searchParams.has('login_hint')).toBe(false);
     });
@@ -1726,7 +1991,7 @@ describe('BrokerService', () => {
         user: mockUser,
       });
       prisma.user.update.mockResolvedValue(mockUser);
-      await service.handleCallback(mockRealm, 'google', 'code', 'state');
+      await handleCallback(mockRealm, 'google', 'code', 'state');
     }
 
     it('offers the user to the organizations that auto-assign, with the address the provider verified', async () => {
@@ -1894,7 +2159,7 @@ describe('BrokerService', () => {
           ok: true,
           json: jest.fn().mockResolvedValue(userinfo),
         });
-      return service.handleCallback(mockRealm, 'google', 'code', 'state');
+      return handleCallback(mockRealm, 'google', 'code', 'state');
     }
 
     it('runs them at a later sign-in of a linked account (not the first)', async () => {
@@ -1955,7 +2220,6 @@ describe('BrokerService', () => {
     it('runs them as the first sign-in for an account it creates', async () => {
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
       prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
-      prisma.federatedIdentity.create.mockResolvedValue({});
 
       await callback(mockIdp);
 
@@ -1970,7 +2234,7 @@ describe('BrokerService', () => {
 
     it('runs them as the first sign-in for an account it links by email', async () => {
       prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-      prisma.user.findFirst.mockResolvedValue(mockUser);
+      prisma.user.findMany.mockResolvedValue([mockUser]);
       prisma.federatedIdentity.create.mockResolvedValue({});
 
       await callback({ ...mockIdp, trustEmail: true });
@@ -1999,7 +2263,7 @@ describe('BrokerService', () => {
 
       it('takes back the link it made by email', async () => {
         prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.user.findMany.mockResolvedValue([mockUser]);
         prisma.federatedIdentity.create.mockResolvedValue({});
 
         await refused(callback({ ...mockIdp, trustEmail: true }));
@@ -2021,7 +2285,6 @@ describe('BrokerService', () => {
       it('deletes the account it created (its link goes with it)', async () => {
         prisma.federatedIdentity.findUnique.mockResolvedValue(null);
         prisma.user.create.mockResolvedValue({ ...mockUser, id: 'new-user' });
-        prisma.federatedIdentity.create.mockResolvedValue({});
 
         await refused(callback(mockIdp));
 
@@ -2047,7 +2310,7 @@ describe('BrokerService', () => {
           .mockResolvedValueOnce(null) // no link by subject
           .mockResolvedValueOnce(null) // the user has none for the provider
           .mockResolvedValueOnce({ externalUserId: 'ext-user-123' });
-        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.user.findMany.mockResolvedValue([mockUser]);
         prisma.federatedIdentity.create.mockRejectedValue({ code: 'P2002' });
 
         await refused(callback({ ...mockIdp, trustEmail: true }));
@@ -2058,7 +2321,7 @@ describe('BrokerService', () => {
       it('takes nothing back for any other failure', async () => {
         mappers.apply.mockRejectedValue(new Error('database down'));
         prisma.federatedIdentity.findUnique.mockResolvedValue(null);
-        prisma.user.findFirst.mockResolvedValue(mockUser);
+        prisma.user.findMany.mockResolvedValue([mockUser]);
         prisma.federatedIdentity.create.mockResolvedValue({});
 
         await expect(
@@ -2179,6 +2442,7 @@ describe('BrokerService', () => {
       expect(url.searchParams.get('state')).toBe('signed-state-jwt');
       const payload = jwkService.signJwt.mock.calls[0][0];
       expect(payload).toMatchObject({ alias: 'google', link });
+      expect(payload.browserHash).toBeUndefined();
       expect(payload.clientId).toBeUndefined();
       expect(payload.noClient).toBeUndefined();
     });

@@ -76,7 +76,7 @@ curl -X GET "http://localhost:3000/admin/realms/master/users?first=0&max=20&sear
 POST /admin/realms/:realmName/users
 ```
 
-Creates a new user in the realm.
+Creates a new user in the realm. The optional email, first name and last name may be omitted, set to `null` or sent as empty strings. Empty strings are stored as `null`.
 
 ### Request Body
 
@@ -159,6 +159,8 @@ PUT /admin/realms/:realmName/users/:userId
 ```
 
 Updates an existing user. Only the fields you send change: `PUT` and `PATCH` behave the same. The username cannot be changed; sending `username` is rejected with `400`.
+
+Send `null` or an empty string to remove the email, first name or last name. Clearing the email also clears its verified status. Omit a field to keep its stored value.
 
 ### Request Body
 

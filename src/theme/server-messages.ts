@@ -137,6 +137,8 @@ export const SERVER_MESSAGES = {
   msgSignInNotCompleted: 'Sign-in could not be completed. Please try again.',
   msgBrokerOtherBrowser:
     'This sign-in can only be finished in the browser where it started. Please sign in again.',
+  msgBrokerEmailExists:
+    'An account with this email address already exists. Sign in to that account and link the identity provider from the account page.',
   msgIdpDidNotSignIn: 'The identity provider did not sign you in.',
   msgFlowMisconfigured:
     'Sign-in for this application is not configured correctly. Please contact the administrator.',
