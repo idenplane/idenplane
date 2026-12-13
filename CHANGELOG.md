@@ -37,8 +37,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Risk-based sign-in blocks use the page language.**
 - **Pasted sign-in codes can contain spaces.** The hosted passwordless form accepts whitespace in a code.
 - **The language switcher follows the reading direction.** It moves to the left in Arabic in both bundled themes.
-### Fixed
-
 - **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
 - **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
 - **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
