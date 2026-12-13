@@ -48,6 +48,8 @@ import { isEnforceAcrOnFreshLoginEnabled } from '../authn-core/acr-enforcement.j
 import { serverText } from '../theme/server-messages.js';
 import { resolveClientIp } from '../common/utils/proxy-ip.util.js';
 
+const BROKER_LOGIN_COOKIE = 'IDENPLANE_BROKER_LOGIN';
+
 /** A single string query parameter, or undefined. */
 function queryString(req: Request, name: string): string | undefined {
   const value = (req.query as Record<string, unknown> | undefined)?.[name];
@@ -103,19 +105,34 @@ export class BrokerController {
           claims: queryString(req, 'claims'),
         }
       : {};
-    const redirectUrl = await this.brokerService.initiateLogin(realm, alias, {
-      client_id: clientId,
-      redirect_uri: redirectUri,
-      scope,
-      state,
-      nonce,
-      code_challenge: codeChallenge,
-      code_challenge_method: codeChallengeMethod,
-      dpop_jkt: queryString(req, 'dpop_jkt'),
-      login_hint: queryString(req, 'login_hint'),
-      ...acrRequest,
-    });
+    const { redirectUrl, browserCookie } =
+      await this.brokerService.initiateLogin(
+        realm,
+        alias,
+        {
+          client_id: clientId,
+          redirect_uri: redirectUri,
+          scope,
+          state,
+          nonce,
+          code_challenge: codeChallenge,
+          code_challenge_method: codeChallengeMethod,
+          dpop_jkt: queryString(req, 'dpop_jkt'),
+          login_hint: queryString(req, 'login_hint'),
+          ...acrRequest,
+        },
+        req.cookies?.[BROKER_LOGIN_COOKIE],
+      );
 
+    if (browserCookie) {
+      res.cookie(BROKER_LOGIN_COOKIE, browserCookie, {
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+        path: `/realms/${realm.name}/broker/${alias}`,
+        maxAge: 10 * 60_000,
+      });
+    }
     res.redirect(302, redirectUrl);
   }
 
@@ -139,6 +156,7 @@ export class BrokerController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    let backUrl: string | undefined;
     try {
       // A sign-in a flow's social step started goes back into its login
       // transaction, in this browser only; never the built-in path.
@@ -185,11 +203,24 @@ export class BrokerController {
         throw new ForbiddenException(serverText('msgBrokerOtherBrowser'));
       }
 
+      const cookie: unknown = req.cookies?.[BROKER_LOGIN_COOKIE];
+      this.brokerService.assertLoginBrowser(brokerState, cookie);
+      if (typeof code !== 'string' || !code) {
+        if (queryString(req, 'error')) {
+          const params = new URLSearchParams(
+            this.brokerService.oauthParamsOf(brokerState),
+          );
+          backUrl = `/realms/${realm.name}/login${params.size ? `?${params}` : ''}`;
+          throw new BadRequestException(serverText('msgIdpCancelled'));
+        }
+        throw new UnauthorizedException(serverText('msgIdpDidNotSignIn'));
+      }
+
       const { user, oauthParams } = await this.brokerService.handleCallback(
         realm,
         alias,
         code,
-        state,
+        brokerState,
       );
       if (!user.enabled) {
         throw new ForbiddenException(serverText('msgAccountDisabled'));
@@ -210,7 +241,14 @@ export class BrokerController {
       // A broker callback is reached by the end-user's browser, so failures
       // (link-only, token-exchange, invalid/expired state) must render a themed
       // error page rather than leak a raw JSON exception to the user.
-      this.renderBrokerError(realm, err, req, res);
+      this.renderBrokerError(
+        realm,
+        err,
+        req,
+        res,
+        'pageTitleSignInFailed',
+        backUrl,
+      );
     }
   }
 
@@ -519,6 +557,7 @@ export class BrokerController {
     title:
       | 'pageTitleSignInFailed'
       | 'pageTitleRequestError' = 'pageTitleSignInFailed',
+    backUrl?: string,
   ): void {
     const status = err instanceof HttpException ? err.getStatus() : 400;
     res.status(status);
@@ -531,6 +570,7 @@ export class BrokerController {
         pageTitle: serverText(title),
         errorTitle: serverText(title),
         errorMessage: this.describeBrokerError(err),
+        ...(backUrl ? { backUrl } : {}),
       },
       req,
     );
