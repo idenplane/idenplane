@@ -105,7 +105,6 @@ export function signEnveloped(
   const sig = new SignedXml({
     privateKey: privateKeyPem,
     publicCert: certificatePem,
-    getKeyInfoContent: certificatePem ? SignedXml.getKeyInfoContent : undefined,
     signatureAlgorithm: alg.uri,
     canonicalizationAlgorithm: EXC_C14N,
   });

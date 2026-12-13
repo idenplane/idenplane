@@ -20,6 +20,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Large Active Directory groups keep their memberships and roles after sync.** The sync reads every membership range and preserves memberships when the directory returns an incomplete result.
 - **Federated sign-in reaches MFA challenges and required enrolment.** The browser can carry the matching cookie on the return redirect from an external identity provider.
 - **Webhook retries skip subscribers whose delivery already succeeded.**
+- **Replicas starting together no longer deadlock while applying the webhook delivery index migration.**
 
 ### Security
 

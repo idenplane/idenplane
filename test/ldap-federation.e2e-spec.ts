@@ -680,15 +680,13 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
     // Nobody was disabled by the failed sync.
     expect((await usersByName()).get('alice')!.enabled).toBe(true);
 
-    const events = await ctx.prisma.adminEvent.findMany({
+    const event = await ctx.prisma.adminEvent.findFirst({
       where: {
         realmId: seeded.realm.id,
         resourcePath: `/admin/realms/${REALM}/user-federation/${fedId}/sync`,
+        representation: { path: ['error'], equals: res.body.message },
       },
     });
-    const event = events.find(
-      (e) => (e.representation as { ok?: boolean } | null)?.ok === false,
-    );
     expect(event?.representation).toMatchObject({
       action: 'sync',
       trigger: 'manual',
