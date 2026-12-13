@@ -61,6 +61,8 @@ npm run start:dev
 
 The [development setup guide](https://docs.idenplane.com/contributing/development-setup) covers the admin console, the docs site, using your own Postgres and the common failures. Its steps are run in CI on Linux, macOS and WSL.
 
+The [fresh-install walkthrough](walkthrough/README.md) exercises hosted pages and the bundled console in Chromium against the shipped Docker Compose install.
+
 ### Required Tools
 
 - Node.js 24 (the version CI and the Docker image use; 22 is not tested)

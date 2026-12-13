@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from '@playwright/test';
+import { detailFields, persistDetailValue, saveChanges, saveDetail } from './detail-settings.helpers';
 
 test('saves and reloads admin detail settings against the server', async ({ page }) => {
   test.setTimeout(90_000);
@@ -24,17 +25,8 @@ test('saves and reloads admin detail settings against the server', async ({ page
     return response.json();
   }
 
-  async function save(path: string, button: Locator) {
-    const put = page.waitForResponse((response) =>
-      new URL(response.url()).pathname === path && response.request().method() === 'PUT',
-    );
-    await button.click();
-    const response = await put;
-    expect(response.status(), `PUT ${path}`).toBe(200);
-    return response.request().postDataJSON();
-  }
-
-  const saveChanges = () => page.getByRole('button', { name: 'Save Changes', exact: true });
+  const save = (path: string, button: Locator) => saveDetail(page, expect, path, button);
+  const saveButton = () => saveChanges(page);
 
   await create('/admin/realms', { name: realm, displayName: 'Detail settings E2E' });
   try {
@@ -46,14 +38,12 @@ test('saves and reloads admin detail settings against the server', async ({ page
       });
       const path = `/client-scopes/${id}`;
       await page.goto(consoleBase + path);
-      const description = page.locator('#description');
-      await expect(page.locator('#name')).not.toBeEditable();
+      const description = page.locator(detailFields.scopeDescription);
+      await expect(page.locator(detailFields.scopeName)).not.toBeEditable();
       await expect(description).toHaveValue('Old scope description');
-      await description.fill('New scope description');
-      expect(await save(apiBase + path, page.getByRole('button', { name: 'Save', exact: true })))
-        .toEqual({ description: 'New scope description' });
-      await page.reload();
-      await expect(description).toHaveValue('New scope description');
+      const button = page.getByRole('button', { name: 'Save', exact: true });
+      expect(await persistDetailValue(page, expect, apiBase + path, description, button,
+        'New scope description', 'the scope description')).toEqual({ description: 'New scope description' });
     });
 
     await test.step('change a custom registration field label', async () => {
@@ -74,13 +64,11 @@ test('saves and reloads admin detail settings against the server', async ({ page
       const { id } = await create(`${apiBase}/users`, { username: 'console-user', firstName: 'Old name' });
       const path = `/users/${id}`;
       await page.goto(consoleBase + path);
-      const firstName = page.locator('#field-user-firstName');
+      const firstName = page.locator(detailFields.userFirstName);
       await expect(firstName).toHaveValue('Old name');
-      await firstName.fill('New name');
-      expect(await save(apiBase + path, saveChanges())).toMatchObject({ email: null });
-      await page.reload();
-      await expect(firstName).toHaveValue('New name');
-      await expect(page.locator('#field-user-email')).toHaveValue('');
+      expect(await persistDetailValue(page, expect, apiBase + path, firstName, saveButton(),
+        'New name', 'the first name')).toMatchObject({ email: null });
+      await expect(page.locator(detailFields.userEmail)).toHaveValue('');
     });
 
     await test.step('move a subgroup to the top level', async () => {
@@ -88,12 +76,10 @@ test('saves and reloads admin detail settings against the server', async ({ page
       const { id } = await create(`${apiBase}/groups`, { name: 'Console child', parentId });
       const path = `/groups/${id}`;
       await page.goto(consoleBase + path);
-      const parent = page.locator('#field-group-parentId');
+      const parent = page.locator(detailFields.groupParent);
       await expect(parent).toHaveValue(parentId);
-      await parent.selectOption({ value: '' });
-      expect(await save(apiBase + path, saveChanges())).toMatchObject({ parentId: null });
-      await page.reload();
-      await expect(parent).toHaveValue('');
+      expect(await persistDetailValue(page, expect, apiBase + path, parent, saveButton(), '',
+        'the parent group', { edit: (value) => parent.selectOption({ value }) })).toMatchObject({ parentId: null });
     });
 
     await test.step('clear the back-channel logout URI', async () => {
@@ -108,12 +94,10 @@ test('saves and reloads admin detail settings against the server', async ({ page
       });
       const path = `/clients/${id}`;
       await page.goto(consoleBase + path);
-      const logoutUri = page.locator('#field-client-backchannelLogoutUri');
+      const logoutUri = page.locator(detailFields.clientLogoutUri);
       await expect(logoutUri).toHaveValue(uri);
-      await logoutUri.fill('');
-      expect(await save(apiBase + path, saveChanges())).toMatchObject({ backchannelLogoutUri: null });
-      await page.reload();
-      await expect(logoutUri).toHaveValue('');
+      expect(await persistDetailValue(page, expect, apiBase + path, logoutUri, saveButton(), '',
+        'the back-channel logout URI')).toMatchObject({ backchannelLogoutUri: null });
     });
 
     await test.step('clear organization display fields without choosing a brand colour', async () => {
@@ -127,15 +111,15 @@ test('saves and reloads admin detail settings against the server', async ({ page
       });
       const path = `/organizations/${slug}`;
       await page.goto(consoleBase + path);
-      const displayName = page.locator('#field-org-displayName');
-      const description = page.locator('#field-org-description');
-      const logoUrl = page.locator('#field-org-logoUrl');
-      const color = page.locator('#field-org-primaryColor');
+      const displayName = page.locator(detailFields.orgDisplayName);
+      const description = page.locator(detailFields.orgDescription);
+      const logoUrl = page.locator(detailFields.orgLogo);
+      const color = page.locator(detailFields.orgColor);
       await expect(displayName).toHaveValue('Old display name');
       await displayName.fill('');
       await description.fill('');
       await logoUrl.fill('');
-      const body = await save(apiBase + path, saveChanges());
+      const body = await save(apiBase + path, saveButton());
       expect(body).toMatchObject({ displayName: null, description: null, logoUrl: null });
       expect(body).not.toHaveProperty('primaryColor');
       await page.reload();
@@ -145,11 +129,11 @@ test('saves and reloads admin detail settings against the server', async ({ page
       await expect(color).toHaveValue('');
 
       await color.fill('#008877');
-      await save(apiBase + path, saveChanges());
+      await save(apiBase + path, saveButton());
       await page.reload();
       await expect(color).toHaveValue('#008877');
       await color.fill('');
-      expect(await save(apiBase + path, saveChanges())).toMatchObject({ primaryColor: null });
+      expect(await save(apiBase + path, saveButton())).toMatchObject({ primaryColor: null });
       await page.reload();
       await expect(color).toHaveValue('');
     });
