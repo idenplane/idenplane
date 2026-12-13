@@ -27,6 +27,12 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
 - **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
 - **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
+- **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
+- **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
+- **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
+- **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
+- **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
+- **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
 
 ### Changed
 
@@ -43,14 +49,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 ### Before you upgrade
 
 - **Angular applications:** Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `providers`. For the functional interceptor, add `provideHttpClient(withInterceptors([authInterceptor]))`. For DI-based interception, put `IdenplaneModule.forRoot(config)` directly in `providers` with `provideHttpClient(withInterceptorsFromDi())`, or use `AUTH_INTERCEPTOR_PROVIDER` with your own config provider. See the [migration examples](./docs/docs/guides/sdks/angular.mdx#migrate-from-idenplanemodule).
-### Fixed
-
-- **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
-- **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
-- **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
-- **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
-- **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
-- **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
 
 ## [1.1.0] - 2026-12-10
 
