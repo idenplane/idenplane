@@ -21,7 +21,10 @@ describe('UsersService', () => {
     generateSecret: jest.Mock;
     sha256: jest.Mock;
   };
-  let verificationService: { createToken: jest.Mock; validateToken: jest.Mock };
+  let verificationService: {
+    createEmailToken: jest.Mock;
+    validateToken: jest.Mock;
+  };
   let emailService: { isConfigured: jest.Mock; sendEmail: jest.Mock };
   let configService: { get: jest.Mock };
 
@@ -51,6 +54,10 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
+    // Both forms are in use: a callback, and an array of queued operations.
+    prisma.$transaction.mockImplementation(async (write) =>
+      typeof write === 'function' ? write(prisma) : Promise.all(write),
+    );
     cryptoService = {
       hashPassword: jest.fn(),
       verifyPassword: jest.fn(),
@@ -58,7 +65,7 @@ describe('UsersService', () => {
       sha256: jest.fn(),
     };
     verificationService = {
-      createToken: jest.fn().mockResolvedValue('raw-token'),
+      createEmailToken: jest.fn().mockResolvedValue('raw-token'),
       validateToken: jest.fn(),
     };
     emailService = {
@@ -163,18 +170,37 @@ describe('UsersService', () => {
       ).rejects.toThrow(ConflictException);
     });
 
-    it('should throw ConflictException when email already exists', async () => {
-      // First call (username check) returns null, second call (email check) returns existing user
-      prisma.user.findUnique
-        .mockResolvedValueOnce(null)
-        .mockResolvedValueOnce(mockUser);
-
+    it('refuses to create an account with a differently cased address', async () => {
+      prisma.user.findUnique.mockResolvedValueOnce(null);
+      prisma.user.findFirst.mockResolvedValueOnce(mockUser);
       await expect(
         service.create(mockRealm, {
           username: 'newuser',
-          email: 'test@example.com',
+          email: 'TEST@example.com',
         }),
       ).rejects.toThrow(ConflictException);
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          email: { equals: 'TEST@example.com', mode: 'insensitive' },
+        },
+      });
+    });
+
+    it('refuses an email edit that would collide with another account', async () => {
+      prisma.user.findFirst
+        .mockResolvedValueOnce(mockUser)
+        .mockResolvedValueOnce({ id: 'other' });
+      await expect(
+        service.update(mockRealm, mockUser.id, { email: 'OTHER@example.com' }),
+      ).rejects.toThrow(ConflictException);
+      expect(prisma.user.findFirst).toHaveBeenLastCalledWith({
+        where: {
+          realmId: mockRealm.id,
+          id: { not: mockUser.id },
+          email: { equals: 'OTHER@example.com', mode: 'insensitive' },
+        },
+      });
     });
   });
 

@@ -11,6 +11,7 @@ import type { AuthenticationFlow, Client, Realm, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { loadEffectiveRoles } from '../roles/effective-roles.js';
 import { LoginService } from '../login/login.service.js';
+import { rememberMfaRestart } from '../login/hosted-oauth.js';
 import { SessionIssuer } from '../login/session-issuer.service.js';
 import {
   PostAuthService,
@@ -38,6 +39,7 @@ import { ACR_MFA, riskStepUpAcr, satisfiesAcr } from '../authn-core/acr.js';
 import {
   UNMET_AUTHENTICATION_REQUIREMENTS,
   isEnforceAcrOnFreshLoginEnabled,
+  loginFormParamKeys,
 } from '../authn-core/acr-enforcement.js';
 import {
   AUTHN_TXN_COOKIE,
@@ -460,7 +462,7 @@ export class FlowRuntimeService {
         maskedPhone = SmsOtpService.maskPhone(phone);
       }
     }
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -1811,9 +1813,13 @@ export class FlowRuntimeService {
     const committed = await this.store.commit(active.txn, state, { rotate });
     if (!committed) return this.concurrent();
     if (committed.token) this.setTxnCookie(realm, res, committed.token);
+    const next = { ...active, txn: committed.txn };
+    if (this.currentStep(next)?.type === 'totp' && !state.enrolling) {
+      rememberMfaRestart(realm.name, state.oauthParams, res);
+    }
     return {
       kind: 'redirect',
-      url: this.pageOf(realm, { ...active, txn: committed.txn }, {}),
+      url: this.pageOf(realm, next, {}),
     };
   }
 
@@ -1985,7 +1991,7 @@ export class FlowRuntimeService {
     const fallback = state.synthetic
       ? undefined
       : active.graph.fallbackOf(step);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
 
     if (step.type === 'email_otp') {
       this.themeRender.render(
@@ -2093,6 +2099,9 @@ export class FlowRuntimeService {
     const registerQs = new URLSearchParams(
       pickOAuthParams(state.oauthParams, OAUTH_FORM_PARAM_KEYS),
     ).toString();
+    const forgotPasswordQs = new URLSearchParams(
+      pickOAuthParams(state.oauthParams, loginFormParamKeys()),
+    ).toString();
     // The password form's CAPTCHA (captchaOnLogin), as on the built-in page.
     const captcha = passwordStep
       ? await this.formCaptchaWidget(
@@ -2137,6 +2146,7 @@ export class FlowRuntimeService {
         info: messages.info,
         login_hint: pinned?.username ?? state.loginHint ?? '',
         registerUrl: `/realms/${realm.name}/register${registerQs ? `?${registerQs}` : ''}`,
+        forgotPasswordUrl: `/realms/${realm.name}/forgot-password${forgotPasswordQs ? `?${forgotPasswordQs}` : ''}`,
         // Only the providers of this step (or its fallback): a social step.
         identityProviders,
         csrfToken,
@@ -2389,17 +2399,6 @@ export class FlowRuntimeService {
 
   private clearTxnCookie(realm: Realm, res: Response): void {
     res.clearCookie(AUTHN_TXN_COOKIE, { path: `/realms/${realm.name}` });
-  }
-
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
   }
 
   private findClient(

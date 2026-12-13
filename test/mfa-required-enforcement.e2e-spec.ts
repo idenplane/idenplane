@@ -145,6 +145,14 @@ describe('Required MFA enforcement (e2e)', () => {
     const secret = /<code[^>]*>([A-Z2-7]+)<\/code>/.exec(setupPage.text)?.[1];
     expect(secret).toBeTruthy();
 
+    const wrong = await browser.post(`/realms/${REALM}/account/totp-setup`, {
+      code: 'invalid',
+      _csrf: csrfFrom(setupPage.text),
+    });
+    const retry = await browser.get(`${wrong.headers.location}&lang=fr`);
+    expect(retry.status).toBe(200);
+    expect(retry.text).toContain(`>${secret}</code>`);
+
     const totp = new OTPAuth.TOTP({
       secret: OTPAuth.Secret.fromBase32(secret as string),
       algorithm: 'SHA1',

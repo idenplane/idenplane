@@ -31,7 +31,7 @@
       <input type="checkbox" id="rememberMe" name="rememberMe" value="true">
       <label for="rememberMe">{{msg "loginRememberMe"}}</label>
     </div>
-    <a href="/realms/{{realmName}}/forgot-password" style="color: #4f46e5; text-decoration: none; font-size: 0.85rem;">{{msg "loginForgotPassword"}}</a>
+    <a href="{{#if forgotPasswordUrl}}{{forgotPasswordUrl}}{{else}}/realms/{{realmName}}/forgot-password{{/if}}" style="color: #4f46e5; text-decoration: none; font-size: 0.85rem;">{{msg "loginForgotPassword"}}</a>
   </div>
 
   <input type="hidden" name="_csrf" value="{{csrfToken}}">
@@ -265,7 +265,17 @@
       credentials: 'same-origin',
     });
 
-    if (!verifyRes.ok) throw new Error();
+    if (!verifyRes.ok) {
+      if (verifyRes.status === 403) {
+        var refusal = await verifyRes.json();
+        if (typeof refusal.redirectUrl === 'string' &&
+            refusal.redirectUrl.startsWith('/realms/' + realmName + '/verify-email?')) {
+          window.location.href = refusal.redirectUrl;
+          return;
+        }
+      }
+      throw new Error();
+    }
 
     var data = await verifyRes.json();
     if (data.formPost) {

@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { HostedCsrfException } from '../csrf/csrf.service.js';
 import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 
 /**
@@ -84,6 +85,17 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse<Response>();
     const isProduction = process.env.NODE_ENV === 'production';
+
+    if (exception instanceof HostedCsrfException) {
+      response.clearCookie(exception.cookieName, {
+        path: exception.cookiePath,
+        httpOnly: true,
+        secure: true,
+        sameSite: 'lax',
+      });
+      response.redirect(HttpStatus.SEE_OTHER, exception.retryUrl);
+      return;
+    }
 
     const clientError = prismaClientError(exception);
     if (clientError) {

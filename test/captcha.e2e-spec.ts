@@ -402,9 +402,7 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
         const csp = res.headers['content-security-policy'] as string;
         const hc = 'https://hcaptcha.com https://*.hcaptcha.com';
         expect(csp).toMatch(
-          new RegExp(
-            `script-src 'self' 'nonce-[^']+' ${escapeRegExp(hc)};`,
-          ),
+          new RegExp(`script-src 'self' 'nonce-[^']+' ${escapeRegExp(hc)};`),
         );
         expect(csp).toContain(`frame-src 'self' ${hc}`);
         expect(csp).toContain(`connect-src 'self' ${hc}`);
@@ -444,14 +442,12 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
           `/realms/${REALM}/register`,
           fillForm(page.text, user),
         );
-        expect(res.status).toBe(302);
-        expect(res.headers.location).toContain(
-          `/realms/${REALM}/register?error=`,
-        );
-        expect(res.headers.location).not.toContain(PASSWORD);
-        const again = await browser.get(res.headers.location as string);
-        expect(again.text).toContain('CAPTCHA required');
-        expect(again.text).toContain('class="h-captcha"');
+        expect(res.status).toBe(400);
+        expect(res.headers.location).toBeUndefined();
+        expect(res.text).toContain('CAPTCHA required');
+        expect(res.text).toContain('class="h-captcha"');
+        expect(res.text).toContain(`value="${user.username}"`);
+        expect(res.text).not.toContain(PASSWORD);
         expect(received).toHaveLength(0);
         expect(await userExists(user.username)).toBe(false);
       });
@@ -464,9 +460,10 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
           ...fillForm(page.text, user),
           'h-captcha-response': 'bad',
         });
-        expect(res.status).toBe(302);
-        const again = await browser.get(res.headers.location as string);
-        expect(again.text).toContain('CAPTCHA verification failed');
+        expect(res.status).toBe(400);
+        expect(res.text).toContain('CAPTCHA verification failed');
+        expect(res.text).toContain(`value="${user.email}"`);
+        expect(res.text).not.toContain('value="bad"');
         expect(await userExists(user.username)).toBe(false);
       });
 
@@ -478,7 +475,7 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
           ...fillForm(page.text, user),
           'g-recaptcha-response': 'good',
         });
-        expect(res.headers.location).toContain('register?error=');
+        expect(res.status).toBe(400);
         expect(await userExists(user.username)).toBe(false);
       });
 
@@ -553,7 +550,7 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
           ...fillForm(page.text, user),
           'g-recaptcha-response': 'other-host',
         });
-        expect(res.headers.location).toContain('register?error=');
+        expect(res.status).toBe(400);
         expect(await userExists(user.username)).toBe(false);
       });
     });
@@ -632,7 +629,7 @@ describe('CAPTCHA enforcement on registration (e2e)', () => {
           ...fillForm(page.text, user),
           attr_department: 'Sales',
         });
-        expect(res.headers.location).toContain('register?error=');
+        expect(res.status).toBe(400);
         expect(await userExists(user.username)).toBe(false);
       });
 

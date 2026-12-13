@@ -1058,14 +1058,14 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
     const ivan = await user('ivan.petrov');
     const token = await app
       .get(VerificationService)
-      .createToken(ivan.id, 'password_reset', 3600);
+      .createEmailToken(ivan.id, ivan.email!, 'password_reset', 3600);
     const browser = new Browser(app);
     const form = await browser.get(
       `/realms/${W_REALM}/reset-password?token=${token}`,
     );
     expect(form.status).toBe(200);
     const res = await browser.post(`/realms/${W_REALM}/reset-password`, {
-      token,
+      token: token!,
       password: 'Ivan-new-Passw0rd!',
       confirmPassword: 'Ivan-new-Passw0rd!',
       _csrf: csrfFrom(form.text),
@@ -1292,7 +1292,10 @@ describeLdap('LDAP federation write-back (e2e, OpenLDAP with StartTLS)', () => {
 
     // A name only the directory has: refused, and nothing local.
     const taken = await signUp('nina');
-    expect(taken.headers['location']).toContain('register?error=');
+    expect(taken.status).toBe(400);
+    expect(taken.text).toContain(
+      'An account with that username or email already exists.',
+    );
     expect(
       await ctx.prisma.user.findFirst({
         where: { realmId: seeded.realm.id, username: 'nina' },

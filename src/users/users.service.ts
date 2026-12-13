@@ -1,3 +1,4 @@
+import { emailEquals, writeWithUniqueEmail } from './user-email.js';
 import {
   Injectable,
   ConflictException,
@@ -10,7 +11,10 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { VerificationService } from '../verification/verification.service.js';
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+  VerificationService,
+} from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
@@ -120,8 +124,11 @@ export class UsersService {
     }
 
     if (dto.email) {
-      const emailTaken = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email: dto.email } },
+      const emailTaken = await this.prisma.user.findFirst({
+        where: {
+          realmId: realm.id,
+          email: emailEquals(dto.email),
+        },
       });
       if (emailTaken) {
         throw new ConflictException(`Email '${dto.email}' is already in use`);
@@ -165,27 +172,34 @@ export class UsersService {
 
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username: dto.username,
-          email: dto.email,
-          firstName: dto.firstName,
-          lastName: dto.lastName,
-          enabled: dto.enabled,
-          emailVerified: dto.email === null ? false : dto.emailVerified,
-          locale: dto.locale || undefined,
-          passwordHash,
-          passwordChangedAt: passwordHash ? new Date() : undefined,
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-        select: USER_SELECT,
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        dto.email,
+        () => new ConflictException(`Email '${dto.email}' is already in use`),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username: dto.username,
+              email: dto.email,
+              firstName: dto.firstName,
+              lastName: dto.lastName,
+              enabled: dto.enabled,
+              emailVerified: dto.email === null ? false : dto.emailVerified,
+              locale: dto.locale || undefined,
+              passwordHash,
+              passwordChangedAt: passwordHash ? new Date() : undefined,
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+            select: USER_SELECT,
+          }),
+      );
     } catch (error) {
       await entry?.undo();
       if (
@@ -232,11 +246,13 @@ export class UsersService {
     const configured = await this.emailService.isConfigured(realm.name);
     if (!configured) return;
 
-    const rawToken = await this.verificationService.createToken(
+    const rawToken = await this.verificationService.createEmailToken(
       userId,
+      email,
       'email_verification',
-      86400,
+      EMAIL_VERIFICATION_TTL_SECONDS,
     );
+    if (!rawToken) return;
     const baseUrl = this.config.get<string>(
       'BASE_URL',
       'http://localhost:3000',
@@ -428,8 +444,12 @@ export class UsersService {
     }
 
     if (dto.email && dto.email !== user.email) {
-      const emailTaken = await this.prisma.user.findUnique({
-        where: { realmId_email: { realmId: realm.id, email: dto.email } },
+      const emailTaken = await this.prisma.user.findFirst({
+        where: {
+          realmId: realm.id,
+          id: { not: user.id },
+          email: emailEquals(dto.email),
+        },
       });
       if (emailTaken) {
         throw new ConflictException(`Email '${dto.email}' is already in use`);
@@ -455,20 +475,28 @@ export class UsersService {
       }
     }
 
-    const updated = await this.prisma.user.update({
-      where: { id: userId },
-      data: {
-        email: dto.email,
-        firstName: dto.firstName,
-        lastName: dto.lastName,
-        enabled: dto.enabled,
-        ...(dto.enabled === undefined ? {} : { federationDisabled: null }),
-        emailVerified: dto.email === null ? false : dto.emailVerified,
-        // '' clears the saved language.
-        locale: dto.locale === '' ? null : dto.locale,
-      },
-      select: USER_SELECT,
-    });
+    const updated = await writeWithUniqueEmail(
+      this.prisma,
+      realm.id,
+      dto.email !== user.email ? dto.email : undefined,
+      () => new ConflictException(`Email '${dto.email}' is already in use`),
+      (db) =>
+        db.user.update({
+          where: { id: userId },
+          data: {
+            email: dto.email,
+            firstName: dto.firstName,
+            lastName: dto.lastName,
+            enabled: dto.enabled,
+            ...(dto.enabled === undefined ? {} : { federationDisabled: null }),
+            emailVerified: dto.email === null ? false : dto.emailVerified,
+            // '' clears the saved language.
+            locale: dto.locale === '' ? null : dto.locale,
+          },
+          select: USER_SELECT,
+        }),
+      userId,
+    );
 
     // Disabling a user signs them out everywhere, as SCIM deactivation does:
     // every session ends and its refresh tokens (offline ones included) are

@@ -6,7 +6,7 @@
 <div class="auth-error">{{error}}</div>
 {{/if}}
 
-<form method="POST" action="/realms/{{realmName}}/register" class="auth-form" id="register-form"{{#if captcha}} data-captcha-provider="{{captcha.provider}}" data-captcha-site-key="{{captcha.siteKey}}" data-captcha-error="{{msg "captchaUnavailable"}}" data-captcha-incomplete="{{msg "captchaIncomplete"}}"{{/if}}>
+<form method="POST" action="{{formUrl}}" class="auth-form" id="register-form"{{#if captcha}} data-captcha-provider="{{captcha.provider}}" data-captcha-site-key="{{captcha.siteKey}}" data-captcha-error="{{msg "captchaUnavailable"}}" data-captcha-incomplete="{{msg "captchaIncomplete"}}"{{/if}}>
   <input type="hidden" name="_csrf" value="{{csrfToken}}">
   <input type="hidden" name="client_id" value="{{client_id}}">
   <input type="hidden" name="redirect_uri" value="{{redirect_uri}}">
@@ -80,8 +80,8 @@
     {{else}}
     {{#if_eq type "multi-select"}}
     <select id="attr_{{name}}" name="attr_{{name}}" multiple{{#if required}} required{{/if}}>
-      {{#each options}}
-      <option value="{{this}}">{{this}}</option>
+      {{#each multiOptions}}
+      <option value="{{value}}"{{#if selected}} selected{{/if}}>{{value}}</option>
       {{/each}}
     </select>
     {{else}}
@@ -99,7 +99,7 @@
 
   {{#if termsOfServiceUrl}}
   <div class="form-group form-checkbox">
-    <input type="checkbox" id="terms_accepted" name="terms_accepted" value="1" required>
+    <input type="checkbox" id="terms_accepted" name="terms_accepted" value="1"{{#if termsAccepted}} checked{{/if}} required>
     <label for="terms_accepted">
       {{msg "registerTermsBefore"}} <a href="{{termsOfServiceUrl}}" target="_blank" rel="noopener noreferrer">{{msg "registerTermsLink"}}</a>{{msg "registerTermsAfter"}}
     </label>

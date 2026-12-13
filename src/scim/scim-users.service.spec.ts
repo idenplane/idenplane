@@ -101,7 +101,12 @@ function setup(
       upsert: jest.fn((args: unknown) => Promise.resolve(args)),
       deleteMany: jest.fn(() => Promise.resolve({ count: 1 })),
     },
-    $transaction: jest.fn((list: Array<Promise<unknown>>) => Promise.all(list)),
+    $executeRaw: jest.fn(),
+    $transaction: jest.fn(
+      async (
+        ops: Array<Promise<unknown>> | ((db: unknown) => Promise<unknown>),
+      ) => (typeof ops === 'function' ? ops(prisma) : Promise.all(ops)),
+    ),
     passwordHistory: {
       findMany: jest.fn(() => Promise.resolve([...history])),
       findFirst: jest.fn(() => Promise.resolve(history[0] ?? null)),

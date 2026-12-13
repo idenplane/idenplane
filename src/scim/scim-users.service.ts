@@ -3,6 +3,7 @@
  * Implements RFC 7644 Section 3.2 - User Operations
  */
 
+import { emailEquals, writeWithUniqueEmail } from '../users/user-email.js';
 import {
   Injectable,
   NotFoundException,
@@ -196,31 +197,38 @@ export class ScimUsersService {
 
     let user;
     try {
-      user = await this.prisma.user.create({
-        data: {
-          realmId: realm.id,
-          username: next.username,
-          email: next.email,
-          firstName: next.firstName,
-          lastName: next.lastName,
-          enabled: next.enabled,
-          scimExternalId: next.externalId ?? null,
-          scimProfile: profileColumn(next.profile),
-          ...(mapped.locale ? { locale: mapped.locale } : {}),
-          ...(localPassword
-            ? {
-                passwordHash: localPassword.hash,
-                passwordChangedAt: new Date(),
-              }
-            : {}),
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
-        },
-      });
+      user = await writeWithUniqueEmail(
+        this.prisma,
+        realm.id,
+        next.email,
+        () => scimConflict(`Email '${next.email}' is already in use`),
+        (db) =>
+          db.user.create({
+            data: {
+              realmId: realm.id,
+              username: next.username,
+              email: next.email,
+              firstName: next.firstName,
+              lastName: next.lastName,
+              enabled: next.enabled,
+              scimExternalId: next.externalId ?? null,
+              scimProfile: profileColumn(next.profile),
+              ...(mapped.locale ? { locale: mapped.locale } : {}),
+              ...(localPassword
+                ? {
+                    passwordHash: localPassword.hash,
+                    passwordChangedAt: new Date(),
+                  }
+                : {}),
+              ...(entry
+                ? {
+                    federationLink: entry.federationId,
+                    federationExternalId: entry.externalId,
+                  }
+                : {}),
+            },
+          }),
+      );
     } catch (err) {
       await entry?.undo();
       throw err;
@@ -604,7 +612,14 @@ export class ScimUsersService {
 
     if (Object.keys(data).length > 0) {
       try {
-        await this.prisma.user.update({ where: { id: existing.id }, data });
+        await writeWithUniqueEmail(
+          this.prisma,
+          realm.id,
+          data.email !== undefined ? next.email : undefined,
+          () => scimConflict(`Email '${next.email}' is already in use`),
+          (db) => db.user.update({ where: { id: existing.id }, data }),
+          existing.id,
+        );
       } catch (err) {
         await renamed?.undo();
         throw err;
@@ -1029,7 +1044,7 @@ export class ScimUsersService {
       const taken = await this.prisma.user.findFirst({
         where: {
           realmId,
-          email: { equals: next.email, mode: 'insensitive' },
+          email: emailEquals(next.email),
           ...notSelf,
         },
         select: { id: true },

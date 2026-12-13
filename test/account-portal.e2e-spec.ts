@@ -169,7 +169,10 @@ describe('Account console: sessions, applications, email, linked accounts (e2e)'
       `/realms/${REALM}/account/sessions/sign-out-others`,
       {},
     );
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(303);
+    const retry = await alice.get(res.headers.location as string);
+    expect(retry.text).toContain('This page has expired. Please try again.');
+    expect(csrfFrom(retry.text)).toBeTruthy();
   });
 
   describe('sessions', () => {

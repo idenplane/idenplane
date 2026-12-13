@@ -77,9 +77,7 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(arabic.text).toContain('lang="ar" dir="rtl"');
     expect(arabic.text).toMatch(/<span[^>]*>أو<\/span>/);
     expect(arabic.text).toContain('id="passkey-login-btn"');
-    expect(arabic.text).toContain(
-      'تعذّرت العودة إلى التطبيق بعد تسجيل الخروج.',
-    );
+    expect(arabic.text).toContain('تعذّرت العودة إلى التطبيق بعد تسجيل الخروج.');
     expect(arabic.text).not.toContain('post_logout_redirect_uri');
   });
 
@@ -181,6 +179,92 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(titleOf(english.text)).toContain('Forgot Password');
   });
 
+  it('keeps the form in the first tab usable and recovers an expired form in Arabic', async () => {
+    const browser = new Browser(app);
+    const login = `/realms/${REALM}/login`;
+    const forgot = `/realms/${REALM}/forgot-password`;
+    const first = await browser.get(
+      `${forgot}?lang=ar&client_id=test-client&state=retry`,
+    );
+    const token = csrfFrom(first.text);
+    const otherTab = await browser.get(login);
+    expect(csrfFrom(otherTab.text)).toBe(token);
+
+    const posted = await browser.post(
+      `${forgot}?client_id=test-client&state=retry`,
+      {
+        _csrf: token,
+        email: 'unknown@example.com',
+      },
+    );
+    expect(posted.status).toBe(302);
+
+    const stale = await browser.post(
+      `${forgot}?client_id=test-client&state=retry`,
+      {
+        _csrf: 'expired',
+        email: 'unknown@example.com',
+      },
+    );
+    expect(stale.status).toBe(303);
+    expect(stale.headers.location).toContain('state=retry');
+    const retry = await browser.get(stale.headers.location as string);
+    expect(retry.status).toBe(200);
+    expect(retry.text).toContain('انتهت صلاحية هذه الصفحة');
+    expect(csrfFrom(retry.text)).not.toBe(token);
+
+    const json = await browser.postJson(forgot, {
+      _csrf: 'expired',
+      email: 'unknown@example.com',
+    });
+    expect(json.status).toBe(403);
+    expect(json.body.message).toBe('Invalid or missing CSRF token');
+  });
+
+  it('reuses the Lax token on navigation and makes a form retryable if the cookie is absent', async () => {
+    const browser = new Browser(app);
+    const base = `/realms/${REALM}`;
+    const cookieName = `XSRF-TOKEN-${REALM}`;
+    const first = await browser.get(`${base}/login`);
+    const original = csrfFrom(first.text);
+    expect(browser.raw.get(cookieName)).toContain('SameSite=Lax');
+
+    const navigation = () =>
+      request(app.getHttpServer())
+        .get(`${base}/forgot-password`)
+        .set('Sec-Fetch-Site', 'cross-site')
+        .set('Sec-Fetch-Mode', 'navigate');
+    // A top-level cross-site GET normally sends a Lax cookie.
+    const crossSite = await navigation()
+      .set('Cookie', `${cookieName}=${original}`)
+      .expect(200);
+    expect(csrfFrom(crossSite.text)).toBe(original);
+
+    // If the browser omits it anyway, simulate both tabs sharing the new cookie.
+    const omitted = await navigation().expect(200);
+    const replacement = csrfFrom(omitted.text);
+    expect(replacement).not.toBe(original);
+    browser.jar.set(cookieName, replacement);
+    const stale = await browser.post(`${base}/login`, {
+      username: 'testuser',
+      password: PASSWORD,
+      _csrf: original,
+    });
+    expect(stale.status).toBe(303);
+    const retry = await browser.get(stale.headers.location as string);
+    expect(retry.text).toContain('This page has expired. Please try again.');
+    expect(csrfFrom(retry.text)).not.toBe(original);
+  });
+
+  it('shows the translated notice after account logout', async () => {
+    const browser = await signIn();
+    await browser.get(`/realms/${REALM}/account?lang=ar`);
+    const logout = await browser.get(`/realms/${REALM}/account/logout`);
+    const login = await browser.get(logout.headers.location as string);
+    expect(login.text).toContain('تم تسجيل خروجك.');
+    expect(login.text).toContain('inset-inline-end:1rem');
+  });
+
   it('shows the account two-factor setup page and its errors in Arabic', async () => {
     const browser = await signIn();
     const setup = await browser.get(
@@ -190,8 +274,18 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(titleOf(setup.text)).toContain('إعداد التحقق بخطوتين');
     expect(setup.text).not.toContain('Set Up Two-Factor Authentication');
 
+    const secret = (html: string) =>
+      /<code[^>]*>([A-Z2-7]+)<\/code>/.exec(html)?.[1];
+    const qr = (html: string) =>
+      /<img src="(data:image\/png;base64,[^"]+)"/.exec(html)?.[1];
+    expect(secret(setup.text)).toBeTruthy();
+    expect(qr(setup.text)).toBeTruthy();
+    const otherTab = await browser.get(`/realms/${REALM}/account/totp-setup`);
+    expect(secret(otherTab.text)).toBe(secret(setup.text));
+    expect(qr(otherTab.text)).toBe(qr(setup.text));
+
     const wrong = await browser.post(`/realms/${REALM}/account/totp-setup`, {
-      code: '000000',
+      code: 'not-a-code',
       _csrf: csrfFrom(setup.text),
     });
     expect(wrong.status).toBe(302);
@@ -200,6 +294,20 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(page.status).toBe(200);
     expect(page.text).toContain('الرمز غير صحيح. يُرجى المحاولة مرة أخرى.');
     expect(page.text).not.toContain('Invalid code. Please try again.');
+    expect(secret(page.text)).toBe(secret(setup.text));
+    expect(qr(page.text)).toBe(qr(setup.text));
+
+    const startedOver = await browser.post(
+      `/realms/${REALM}/account/totp-setup`,
+      {
+        newSecret: '1',
+        _csrf: csrfFrom(setup.text),
+      },
+    );
+    expect(startedOver.status).toBe(303);
+    const newPage = await browser.get(startedOver.headers.location as string);
+    expect(secret(newPage.text)).toBeTruthy();
+    expect(secret(newPage.text)).not.toBe(secret(setup.text));
   });
 
   it('uses the realm minimum password length on the reset, account and registration pages', async () => {
@@ -222,10 +330,15 @@ describe('Hosted page text in the page language (e2e)', () => {
     try {
       const token = await ctx.app
         .get(VerificationService)
-        .createToken(seeded.user.id, 'password_reset', 3600);
+        .createEmailToken(
+          seeded.user.id,
+          seeded.user.email!,
+          'password_reset',
+          3600,
+        );
       const browser = new Browser(app);
       const reset = await browser.get(
-        `/realms/${REALM}/reset-password?token=${encodeURIComponent(token)}`,
+        `/realms/${REALM}/reset-password?token=${encodeURIComponent(token!)}`,
       );
       expect(reset.status).toBe(200);
       expect(reset.text).toContain('name="confirmPassword"');

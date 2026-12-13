@@ -1,3 +1,4 @@
+import { CsrfService } from '../common/csrf/csrf.service.js';
 import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import type { Realm, User } from '@prisma/client';
@@ -115,6 +116,10 @@ describe('PasswordlessLoginController', () => {
     themeRender = { render: jest.fn() };
     events = { recordLoginEvent: jest.fn().mockResolvedValue(undefined) };
     const csrf = {
+      formToken: CsrfService.prototype.formToken,
+      refreshFormToken: CsrfService.prototype.refreshFormToken,
+      isToken: () => false,
+      assertValid: CsrfService.prototype.assertValid,
       generateToken: () => 'c',
       cookieName: () => 'csrf',
       validate: () => csrfValid,
@@ -297,9 +302,15 @@ describe('PasswordlessLoginController', () => {
   describe('GET login/passwordless', () => {
     it('shows the code form, the same for every sign-in', async () => {
       passwordless.findByBrowser.mockResolvedValue(txn({ userId: null }));
-      await controller.showSent(realm, undefined, req(), res());
+      await controller.showSent(
+        { ...realm, requireEmailVerification: true },
+        undefined,
+        req(),
+        res(),
+      );
       const [, , , page, vars] = themeRender.render.mock.calls[0];
       expect(page).toBe('passwordless');
+      expect(vars).not.toHaveProperty('resendUrl');
       expect(vars).toMatchObject({
         codeMethod: true,
         minutes: 5,

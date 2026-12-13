@@ -1,7 +1,6 @@
 import {
   Body,
   Controller,
-  ForbiddenException,
   Get,
   NotFoundException,
   Param,
@@ -97,28 +96,6 @@ export class OrganizationAdminController {
     return user;
   }
 
-  private setCsrfCookie(realm: Realm, res: Response): string {
-    const token = this.csrfService.generateToken();
-    res.cookie(this.csrfService.cookieName(realm.name), token, {
-      httpOnly: true,
-      secure: true,
-      sameSite: 'strict',
-      path: `/realms/${realm.name}`,
-    });
-    return token;
-  }
-
-  private validateCsrf(realm: Realm, body: object, req: Request): void {
-    const bodyToken = (body as Record<string, unknown>)['_csrf'] as
-      string | undefined;
-    const cookieToken = (req.cookies as Record<string, string | undefined>)?.[
-      this.csrfService.cookieName(realm.name)
-    ];
-    if (!this.csrfService.validate(bodyToken, cookieToken)) {
-      throw new ForbiddenException('Invalid or missing CSRF token');
-    }
-  }
-
   private notices(req: Request) {
     const query = req.query as Record<string, unknown>;
     return {
@@ -194,7 +171,13 @@ export class OrganizationAdminController {
     req: Request,
     res: Response,
   ) {
-    this.validateCsrf(realm, body, req);
+    const page = req.path?.includes('/sso/') ? '/sso' : '';
+    this.csrfService.assertValid(
+      realm.name,
+      body,
+      req,
+      `/account/organizations/${encodeURIComponent(slug)}${page}`,
+    );
     return this.context(realm, slug, req, res);
   }
 
@@ -323,7 +306,7 @@ export class OrganizationAdminController {
     const isOwner = ctx.role === 'owner';
     const reauth = await this.reauthView(realm, ctx, req, '');
     this.clearReauthReturn(realm, req, res);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
@@ -391,7 +374,7 @@ export class OrganizationAdminController {
     const view = await this.sso.view(ctx);
     const reauth = await this.reauthView(realm, ctx, req, 'sso');
     this.clearReauthReturn(realm, req, res);
-    const csrfToken = this.setCsrfCookie(realm, res);
+    const csrfToken = this.csrfService.formToken(realm.name, req, res);
     this.themeRender.render(
       res,
       realm,
