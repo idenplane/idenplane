@@ -49,7 +49,7 @@ export interface CreateServiceAccountDto {
 
 export interface UpdateServiceAccountDto {
   name?: string;
-  description?: string;
+  description?: string | null;
   enabled?: boolean;
 }
 
@@ -77,37 +77,37 @@ export interface UpdateApiKeyDto {
 }
 
 export async function getServiceAccounts(realmName: string): Promise<ServiceAccount[]> {
-  const { data } = await apiClient.get<ServiceAccount[]>(`/realms/${realmName}/service-accounts`);
+  const { data } = await apiClient.get<ServiceAccount[]>(`/realms/${encodeURIComponent(realmName)}/service-accounts`);
   return data;
 }
 
 export async function getServiceAccount(realmName: string, accountId: string): Promise<ServiceAccount> {
-  const { data } = await apiClient.get<ServiceAccount>(`/realms/${realmName}/service-accounts/${accountId}`);
+  const { data } = await apiClient.get<ServiceAccount>(`/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}`);
   return data;
 }
 
 export async function createServiceAccount(realmName: string, dto: CreateServiceAccountDto): Promise<ServiceAccount> {
-  const { data } = await apiClient.post<ServiceAccount>(`/realms/${realmName}/service-accounts`, dto);
+  const { data } = await apiClient.post<ServiceAccount>(`/realms/${encodeURIComponent(realmName)}/service-accounts`, dto);
   return data;
 }
 
 export async function updateServiceAccount(realmName: string, accountId: string, dto: UpdateServiceAccountDto): Promise<ServiceAccount> {
-  const { data } = await apiClient.put<ServiceAccount>(`/realms/${realmName}/service-accounts/${accountId}`, dto);
+  const { data } = await apiClient.put<ServiceAccount>(`/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}`, dto);
   return data;
 }
 
 export async function deleteServiceAccount(realmName: string, accountId: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/service-accounts/${accountId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}`);
 }
 
 export async function getApiKeys(realmName: string, accountId: string): Promise<ApiKey[]> {
-  const { data } = await apiClient.get<ApiKey[]>(`/realms/${realmName}/service-accounts/${accountId}/api-keys`);
+  const { data } = await apiClient.get<ApiKey[]>(`/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}/api-keys`);
   return data;
 }
 
 export async function createApiKey(realmName: string, accountId: string, dto: CreateApiKeyDto): Promise<ApiKeyCreateResult> {
   const { data } = await apiClient.post<ApiKeyCreateResult>(
-    `/realms/${realmName}/service-accounts/${accountId}/api-keys`,
+    `/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}/api-keys`,
     dto,
   );
   return data;
@@ -120,19 +120,19 @@ export async function updateApiKey(
   dto: UpdateApiKeyDto,
 ): Promise<ApiKey> {
   const { data } = await apiClient.put<ApiKey>(
-    `/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}`,
+    `/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}/api-keys/${keyId}`,
     dto,
   );
   return data;
 }
 
 export async function revokeApiKey(realmName: string, accountId: string, keyId: string): Promise<void> {
-  await apiClient.post(`/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}/revoke`);
+  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}/api-keys/${keyId}/revoke`);
 }
 
 export async function rotateApiKey(realmName: string, accountId: string, keyId: string): Promise<ApiKeyRotateResult> {
   const { data } = await apiClient.post<ApiKeyRotateResult>(
-    `/realms/${realmName}/service-accounts/${accountId}/api-keys/${keyId}/rotate`,
+    `/realms/${encodeURIComponent(realmName)}/service-accounts/${accountId}/api-keys/${keyId}/rotate`,
   );
   return data;
 }

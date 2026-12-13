@@ -4,12 +4,13 @@ import {
   Logger,
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Optional,
   UnauthorizedException,
 } from '@nestjs/common';
-import { timingSafeEqual } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
 import type { Realm, IdentityProvider, User } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { isIdleExpired } from '../sessions/session-lifetime.js';
@@ -52,6 +53,7 @@ import {
 
 /** Largest token or userinfo answer read from an external provider. */
 const MAX_PROVIDER_RESPONSE_BYTES = 1024 * 1024;
+const BROKER_USERNAME_ATTEMPTS = 20;
 
 function isOk(response: SafePostResult): boolean {
   return response.statusCode >= 200 && response.statusCode < 300;
@@ -168,7 +170,9 @@ export interface BrokerState {
    * in this browser).
    */
   noClient?: true;
-  /** The OAuth request of a built-in (unbound) federated sign-in. */
+  /** SHA-256 of the browser's cookie for a built-in OIDC/OAuth sign-in. */
+  browserHash?: string;
+  /** The OAuth request of a built-in federated sign-in. */
   clientId?: string;
   redirectUri?: string;
   scope?: string;
@@ -280,7 +284,8 @@ export class BrokerService {
       /** The address the user typed or was hinted (home-realm discovery). */
       login_hint?: string;
     },
-  ): Promise<string> {
+    browserCookie?: unknown,
+  ): Promise<{ redirectUrl: string; browserCookie?: string }> {
     // Neither: the login page was opened without a client. Like a password
     // sign-in there, this one ends at the account page, or at a SAML request
     // or device verification waiting in this browser (PostAuthService).
@@ -302,6 +307,7 @@ export class BrokerService {
         idp,
         { realmId: realm.id, realmName: realm.name, alias, noClient: true },
         params.login_hint,
+        browserCookie,
       );
     }
 
@@ -337,7 +343,13 @@ export class BrokerService {
       acrValues: params.acr_values,
       claims: params.claims,
     };
-    return this.startUpstream(realm, idp, brokerState, params.login_hint);
+    return this.startUpstream(
+      realm,
+      idp,
+      brokerState,
+      params.login_hint,
+      browserCookie,
+    );
   }
 
   /**
@@ -349,17 +361,36 @@ export class BrokerService {
     idp: IdentityProvider,
     brokerState: BrokerState,
     loginHintParam: string | undefined,
-  ): Promise<string> {
+    existingBrowserCookie?: unknown,
+  ): Promise<{ redirectUrl: string; browserCookie?: string }> {
     // SAML: the state stays on the server, the browser gets a one-time
     // start link (see SamlBrokerService).
     if (idp.providerType === 'saml') {
-      return this.samlBroker().createStart(realm, idp, brokerState);
+      return {
+        redirectUrl: await this.samlBroker().createStart(
+          realm,
+          idp,
+          brokerState,
+        ),
+      };
     }
 
     // Build broker state as signed JWT
     const signingKey = await this.getActiveSigningKey(realm.id);
     const upstream = startUpstream(this.crypto, idp);
     brokerState.upstream = upstream.state;
+    let browserCookie: string | undefined;
+    if (!brokerState.link) {
+      // Share the browser handle across sign-ins, each with its own upstream
+      // PKCE verifier and authorization code.
+      browserCookie =
+        typeof existingBrowserCookie === 'string' &&
+        existingBrowserCookie.length === 43 &&
+        /^[\w-]+$/.test(existingBrowserCookie)
+          ? existingBrowserCookie
+          : randomBytes(32).toString('base64url');
+      brokerState.browserHash = this.crypto.sha256(browserCookie);
+    }
     const stateJwt = await this.jwkService.signJwt(
       { ...brokerState, typ: 'broker_state' },
       signingKey.privateKey,
@@ -376,7 +407,24 @@ export class BrokerService {
     if (loginHint && loginHint.length <= 320) {
       providerParams['login_hint'] = loginHint;
     }
-    return this.authorizationUrl(realm, idp, stateJwt, providerParams);
+    return {
+      redirectUrl: this.authorizationUrl(realm, idp, stateJwt, providerParams),
+      browserCookie,
+    };
+  }
+
+  assertLoginBrowser(state: BrokerState, cookie: unknown): void {
+    const expected = Buffer.from(state.browserHash ?? '');
+    const presented = Buffer.from(
+      typeof cookie === 'string' && cookie ? this.crypto.sha256(cookie) : '',
+    );
+    if (
+      !expected.length ||
+      expected.length !== presented.length ||
+      !timingSafeEqual(expected, presented)
+    ) {
+      throw new ForbiddenException(serverText('msgBrokerOtherBrowser'));
+    }
   }
 
   /** The provider's authorization URL, with our callback and signed state. */
@@ -455,12 +503,13 @@ export class BrokerService {
     if (!idp.enabled) {
       throw new BadRequestException(`Identity provider '${alias}' is disabled`);
     }
-    return this.startUpstream(
+    const { redirectUrl } = await this.startUpstream(
       realm,
       idp,
       { realmId: realm.id, realmName: realm.name, alias, link },
       undefined,
     );
+    return redirectUrl;
   }
 
   /**
@@ -672,6 +721,7 @@ export class BrokerService {
     const external = await this.fetchExternalUserInfo(
       idp,
       tokenResponse.access_token,
+      idTokenClaims,
     );
     if (!external.sub) {
       throw new UnauthorizedException(
@@ -910,15 +960,9 @@ export class BrokerService {
     realm: Realm,
     alias: string,
     code: string,
-    stateJwt: string,
+    brokerState: BrokerState,
   ): Promise<{ user: User; oauthParams: Record<string, string> }> {
-    const brokerState = await this.readState(realm, alias, stateJwt);
-    if (
-      !brokerState.noClient &&
-      (!brokerState.clientId || !brokerState.redirectUri)
-    ) {
-      throw new BadRequestException('Broker state mismatch');
-    }
+    const oauthParams = this.oauthParamsOf(brokerState);
 
     // Exchange the code, fetch user info, then link or create the user.
     const identity = await this.fetchExternalIdentity(
@@ -933,11 +977,11 @@ export class BrokerService {
     // sign-in (account status, MFA policy, session, consent, code) is the
     // same as after a password and is done by the caller via LoginFlowService.
     // The original OAuth request travels with it.
-    return { user, oauthParams: this.oauthParamsOf(brokerState) };
+    return { user, oauthParams };
   }
 
   /**
-   * The original OAuth request of a built-in (unbound) federated sign-in,
+   * The original OAuth request of a built-in federated sign-in,
    * from its broker state, for LoginFlowService.
    */
   oauthParamsOf(brokerState: BrokerState): Record<string, string> {
@@ -1047,6 +1091,7 @@ export class BrokerService {
   private async fetchExternalUserInfo(
     idp: IdentityProvider,
     accessToken: string,
+    idTokenClaims?: Record<string, unknown>,
   ): Promise<ExternalUserInfo> {
     const url = idp.userinfoUrl ?? idp.tokenUrl.replace('/token', '/userinfo');
 
@@ -1076,12 +1121,12 @@ export class BrokerService {
     >;
 
     const subject = toStr(data['sub'] ?? data['id']) ?? '';
-    const name = toStr(data['name']);
+    const name = toStr(data['name']) ?? toStr(idTokenClaims?.['name']);
     let givenName = toStr(data['given_name'] ?? data['first_name']);
     let familyName = toStr(data['family_name'] ?? data['last_name']);
-    const preferredUsername = toStr(
-      data['preferred_username'] ?? data['login'],
-    );
+    const preferredUsername =
+      toStr(data['preferred_username'] ?? data['login']) ??
+      toStr(idTokenClaims?.['preferred_username']);
 
     // Finding #17: providers like GitHub return a single full `name` (e.g.
     // "Islam Awad") rather than OIDC-style given/family names. Derive them by
@@ -1098,10 +1143,19 @@ export class BrokerService {
     }
 
     let email = toStr(data['email']);
+    const tokenEmail = toStr(idTokenClaims?.['email']);
+    let verified = data['email_verified'];
+    // Verification is evidence for the address from the same source.
+    if (!email || tokenEmail?.toLowerCase() === email.toLowerCase()) {
+      verified = email
+        ? (verified ?? idTokenClaims?.['email_verified'])
+        : idTokenClaims?.['email_verified'];
+      email ??= tokenEmail;
+    }
     let emailVerified =
-      data['email_verified'] === true || data['email_verified'] === 'true'
+      verified === true || verified === 'true'
         ? true
-        : data['email_verified'] === false || data['email_verified'] === 'false'
+        : verified === false || verified === 'false'
           ? false
           : undefined;
 
@@ -1201,6 +1255,20 @@ export class BrokerService {
     return user;
   }
 
+  private usersWithEmail(realmId: string, email: string): Promise<User[]> {
+    return this.prisma.user.findMany({
+      where: {
+        realmId,
+        // Prisma passes insensitive equality to PostgreSQL ILIKE without escaping.
+        email: {
+          equals: email.replace(/[\\%_]/g, '\\$&'),
+          mode: 'insensitive',
+        },
+      },
+      take: 2,
+    });
+  }
+
   /**
    * The account the external identity resolves to; `synced`: the profile
    * values `syncUserProfile` sets on an existing account (applyMappers
@@ -1217,15 +1285,17 @@ export class BrokerService {
     undo?: () => Promise<void>;
   }> {
     // Case A: Existing federated identity
-    const existingLink = await this.prisma.federatedIdentity.findUnique({
+    const linkQuery = {
       where: {
         identityProviderId_externalUserId: {
           identityProviderId: idp.id,
           externalUserId: external.sub,
         },
       },
-      include: { user: true },
-    });
+      include: { user: true as const },
+    };
+    const existingLink =
+      await this.prisma.federatedIdentity.findUnique(linkQuery);
 
     if (existingLink) {
       // Optionally sync profile (saved with the mappers' changes, and
@@ -1240,15 +1310,37 @@ export class BrokerService {
       return { user: existingLink.user, firstLogin: false, synced };
     }
 
-    // Case B: Match by email. Only an address the provider says it verified
-    // may claim an existing account — otherwise anyone could register the
-    // victim's address at the provider and sign in as them here.
-    if (external.email && idp.trustEmail && external.emailVerified === true) {
-      const existingUser = await this.prisma.user.findFirst({
-        where: { realmId: realm.id, email: external.email },
-      });
+    // Case B: A trusted provider may claim a single verified or unclaimed account.
+    const emailVerified = idp.trustEmail && external.emailVerified === true;
+    if (external.email) {
+      const matches = await this.usersWithEmail(realm.id, external.email);
+      const existingUser = matches[0];
 
       if (existingUser) {
+        if (matches.length > 1 || !emailVerified) {
+          throw new UnauthorizedException(serverText('msgBrokerEmailExists'));
+        }
+        if (!existingUser.emailVerified) {
+          const user = await this.linkUnclaimedAccount(
+            idp,
+            external,
+            existingUser,
+          );
+          if (user) {
+            return {
+              user,
+              firstLogin: true,
+              undo: () => this.removeLink(idp, external, user),
+            };
+          }
+          // Another callback may have claimed this account with the same subject.
+          const linked =
+            await this.prisma.federatedIdentity.findUnique(linkQuery);
+          if (linked?.user.id === existingUser.id) {
+            return { user: linked.user, firstLogin: false };
+          }
+          throw new UnauthorizedException(serverText('msgBrokerEmailExists'));
+        }
         const linked = await this.linkByEmail(idp, external, existingUser);
         return {
           user: existingUser,
@@ -1267,75 +1359,143 @@ export class BrokerService {
       );
     }
 
-    const username =
+    const fallbackUsername = `${idp.alias}-${external.sub}`;
+    const baseUsername =
       external.preferredUsername ??
       external.email?.split('@')[0] ??
-      `${idp.alias}-${external.sub}`;
+      fallbackUsername;
+    const usernames = new Set([
+      baseUsername,
+      ...Array.from(
+        { length: BROKER_USERNAME_ATTEMPTS - 1 },
+        (_, index) => `${baseUsername}-${index + 1}`,
+      ),
+      fallbackUsername,
+    ]);
 
-    // A realm whose WRITABLE LDAP provider syncs registrations: the entry
-    // is created first (with no password: the user signs in through the
-    // provider) and the user linked to it, as for an admin or a sign-up;
-    // if LDAP refuses, no account is created.
-    let entry: CreatedLdapEntry | null = null;
-    if (this.ldapWrite) {
+    for (const username of usernames) {
+      const usernameQuery = {
+        where: { realmId_username: { realmId: realm.id, username } },
+        select: { id: true as const },
+      };
+      if (await this.prisma.user.findUnique(usernameQuery)) continue;
+
+      const entry = await this.createLdapEntry(realm, idp, external, username);
       try {
-        entry = await this.ldapWrite.createEntry(realm.id, {
-          username,
-          email: external.email,
-          firstName: external.givenName,
-          lastName: external.familyName,
+        const user = await this.prisma.user.create({
+          data: {
+            realmId: realm.id,
+            username,
+            email: external.email,
+            emailVerified,
+            firstName: external.givenName,
+            lastName: external.familyName,
+            enabled: true,
+            ...(entry
+              ? {
+                  federationLink: entry.federationId,
+                  federationExternalId: entry.externalId,
+                }
+              : {}),
+            federatedIdentities: {
+              create: {
+                identityProviderId: idp.id,
+                externalUserId: external.sub,
+                externalUsername: external.preferredUsername,
+                externalEmail: external.email,
+              },
+            },
+          },
         });
+        // If LDAP then refuses the profile the mappers change, the account
+        // (and its link, by cascade) and its entry go again.
+        const undo = async () => {
+          await this.prisma.user.delete({ where: { id: user.id } });
+          await entry?.undo();
+        };
+        return { user, firstLogin: true, undo };
       } catch (err) {
-        if (!(err instanceof LdapOperationError)) throw err;
-        this.logger.warn(
-          `First sign-in of '${username}' through '${idp.alias}' not written to LDAP: ${err.message}`,
-        );
-        throw new BrokeredUserNotCreatedException(err);
+        await entry?.undo();
+        if ((err as { code?: string }).code !== 'P2002') throw err;
+        // The nested create rolls back the user if another callback linked
+        // this subject first. A concurrent registration may also win a name.
+        const linked =
+          await this.prisma.federatedIdentity.findUnique(linkQuery);
+        if (linked) return { user: linked.user, firstLogin: false };
+        if (
+          external.email &&
+          (await this.usersWithEmail(realm.id, external.email)).length
+        ) {
+          throw new UnauthorizedException(serverText('msgBrokerEmailExists'));
+        }
+        if (!(await this.prisma.user.findUnique(usernameQuery))) {
+          throw new ConflictException(serverText('msgSignInNotCompleted'));
+        }
       }
     }
+    throw new ConflictException(serverText('msgSignInNotCompleted'));
+  }
 
-    let user: User;
+  // A realm whose WRITABLE LDAP provider syncs registrations creates the
+  // entry first (with no password). If LDAP refuses, no account is created.
+  private async createLdapEntry(
+    realm: Realm,
+    idp: IdentityProvider,
+    external: ExternalUserInfo,
+    username: string,
+  ): Promise<CreatedLdapEntry | null> {
+    if (!this.ldapWrite) return null;
     try {
-      user = await this.prisma.user.create({
+      return await this.ldapWrite.createEntry(realm.id, {
+        username,
+        email: external.email,
+        firstName: external.givenName,
+        lastName: external.familyName,
+      });
+    } catch (err) {
+      if (!(err instanceof LdapOperationError)) throw err;
+      this.logger.warn(
+        `First sign-in of '${username}' through '${idp.alias}' not written to LDAP: ${err.message}`,
+      );
+      throw new BrokeredUserNotCreatedException(err);
+    }
+  }
+
+  /** Verifies the address and links it in one write, while it is unclaimed. */
+  private async linkUnclaimedAccount(
+    idp: IdentityProvider,
+    external: ExternalUserInfo,
+    user: User,
+  ): Promise<User | null> {
+    try {
+      return await this.prisma.user.update({
+        where: {
+          id: user.id,
+          email: user.email,
+          emailVerified: false,
+          passwordHash: null,
+          federationLink: null,
+          webAuthnCredentials: { none: {} },
+          userCredentials: { none: { type: 'totp', verified: true } },
+          federatedIdentities: { none: {} },
+        },
         data: {
-          realmId: realm.id,
-          username,
-          email: external.email,
-          emailVerified: idp.trustEmail && (external.emailVerified ?? false),
-          firstName: external.givenName,
-          lastName: external.familyName,
-          enabled: true,
-          ...(entry
-            ? {
-                federationLink: entry.federationId,
-                federationExternalId: entry.externalId,
-              }
-            : {}),
+          emailVerified: true,
+          federatedIdentities: {
+            create: {
+              identityProviderId: idp.id,
+              externalUserId: external.sub,
+              externalUsername: external.preferredUsername,
+              externalEmail: external.email,
+            },
+          },
         },
       });
     } catch (err) {
-      await entry?.undo();
+      const code = (err as { code?: string }).code;
+      if (code === 'P2025' || code === 'P2002') return null;
       throw err;
     }
-
-    await this.prisma.federatedIdentity.create({
-      data: {
-        userId: user.id,
-        identityProviderId: idp.id,
-        externalUserId: external.sub,
-        externalUsername: external.preferredUsername,
-        externalEmail: external.email,
-      },
-    });
-
-    // If LDAP then refuses the profile the mappers change, the account
-    // (and its link, by cascade) and its entry go again.
-    const created = user;
-    const undo = async () => {
-      await this.prisma.user.delete({ where: { id: created.id } });
-      await entry?.undo();
-    };
-    return { user, firstLogin: true, undo };
   }
 
   /**

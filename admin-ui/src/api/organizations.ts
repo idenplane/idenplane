@@ -25,8 +25,17 @@ export interface OrgMember {
   organizationId: string;
   userId: string;
   role: 'owner' | 'admin' | 'member';
-  user?: { id: string; username: string; email: string | null };
-  createdAt: string;
+  joinedAt: string;
+}
+
+export interface OrgMemberWithUser extends OrgMember {
+  user: {
+    id: string;
+    username: string;
+    email: string | null;
+    firstName: string | null;
+    lastName: string | null;
+  } | null;
 }
 
 export interface OrgInvitation {
@@ -40,13 +49,13 @@ export interface OrgInvitation {
 }
 
 export async function getOrganizations(realmName: string): Promise<Organization[]> {
-  const { data } = await apiClient.get<Organization[]>(`/realms/${realmName}/organizations`);
+  const { data } = await apiClient.get<Organization[]>(`/realms/${encodeURIComponent(realmName)}/organizations`);
   return data;
 }
 
 export async function getOrganization(realmName: string, slug: string): Promise<Organization> {
   const { data } = await apiClient.get<Organization>(
-    `/realms/${realmName}/organizations/${slug}`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`,
   );
   return data;
 }
@@ -65,7 +74,7 @@ export async function createOrganization(
   },
 ): Promise<Organization> {
   const { data } = await apiClient.post<Organization>(
-    `/realms/${realmName}/organizations`,
+    `/realms/${encodeURIComponent(realmName)}/organizations`,
     payload,
   );
   return data;
@@ -76,30 +85,30 @@ export async function updateOrganization(
   slug: string,
   payload: {
     name?: string;
-    displayName?: string;
-    description?: string;
+    displayName?: string | null;
+    description?: string | null;
     enabled?: boolean;
-    logoUrl?: string;
-    primaryColor?: string;
+    logoUrl?: string | null;
+    primaryColor?: string | null;
     requireMfa?: boolean;
     ssoRedirectByEmailDomain?: boolean;
     autoAssignMembers?: boolean;
   },
 ): Promise<Organization> {
   const { data } = await apiClient.put<Organization>(
-    `/realms/${realmName}/organizations/${slug}`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`,
     payload,
   );
   return data;
 }
 
 export async function deleteOrganization(realmName: string, slug: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/organizations/${slug}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}`);
 }
 
-export async function getOrgMembers(realmName: string, slug: string): Promise<OrgMember[]> {
-  const { data } = await apiClient.get<OrgMember[]>(
-    `/realms/${realmName}/organizations/${slug}/members`,
+export async function getOrgMembers(realmName: string, slug: string): Promise<OrgMemberWithUser[]> {
+  const { data } = await apiClient.get<OrgMemberWithUser[]>(
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members`,
   );
   return data;
 }
@@ -110,7 +119,7 @@ export async function addOrgMember(
   payload: { userId: string; role?: 'owner' | 'admin' | 'member' },
 ): Promise<OrgMember> {
   const { data } = await apiClient.post<OrgMember>(
-    `/realms/${realmName}/organizations/${slug}/members`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members`,
     payload,
   );
   return data;
@@ -123,7 +132,7 @@ export async function updateOrgMember(
   payload: { role: 'owner' | 'admin' | 'member' },
 ): Promise<OrgMember> {
   const { data } = await apiClient.put<OrgMember>(
-    `/realms/${realmName}/organizations/${slug}/members/${userId}`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members/${userId}`,
     payload,
   );
   return data;
@@ -134,7 +143,7 @@ export async function removeOrgMember(
   slug: string,
   userId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/organizations/${slug}/members/${userId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/members/${userId}`);
 }
 
 export async function getOrgInvitations(
@@ -142,7 +151,7 @@ export async function getOrgInvitations(
   slug: string,
 ): Promise<OrgInvitation[]> {
   const { data } = await apiClient.get<OrgInvitation[]>(
-    `/realms/${realmName}/organizations/${slug}/invitations`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/invitations`,
   );
   return data;
 }
@@ -166,7 +175,7 @@ export async function createOrgInvitation(
   payload: { email: string; role?: 'owner' | 'admin' | 'member' },
 ): Promise<CreatedOrgInvitation> {
   const { data } = await apiClient.post<CreatedOrgInvitation>(
-    `/realms/${realmName}/organizations/${slug}/invitations`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/invitations`,
     payload,
   );
   return data;
@@ -189,7 +198,7 @@ export async function getOrgSsoConnections(
   slug: string,
 ): Promise<OrgSsoConnection[]> {
   const { data } = await apiClient.get<OrgSsoConnection[]>(
-    `/realms/${realmName}/organizations/${slug}/sso-connections`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections`,
   );
   return data;
 }
@@ -206,7 +215,7 @@ export async function createOrgSsoConnection(
   },
 ): Promise<OrgSsoConnection> {
   const { data } = await apiClient.post<OrgSsoConnection>(
-    `/realms/${realmName}/organizations/${slug}/sso-connections`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections`,
     payload,
   );
   return data;
@@ -219,7 +228,7 @@ export async function updateOrgSsoConnection(
   payload: { name?: string; enabled?: boolean; identityProviderAlias?: string | null },
 ): Promise<OrgSsoConnection> {
   const { data } = await apiClient.put<OrgSsoConnection>(
-    `/realms/${realmName}/organizations/${slug}/sso-connections/${connectionId}`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections/${connectionId}`,
     payload,
   );
   return data;
@@ -230,7 +239,7 @@ export async function deleteOrgSsoConnection(
   slug: string,
   connectionId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/organizations/${slug}/sso-connections/${connectionId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/sso-connections/${connectionId}`);
 }
 
 /** Revokes an invitation that has not been accepted: its link stops working. */
@@ -240,6 +249,6 @@ export async function revokeOrgInvitation(
   invitationId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/organizations/${slug}/invitations/${invitationId}`,
+    `/realms/${encodeURIComponent(realmName)}/organizations/${encodeURIComponent(slug)}/invitations/${invitationId}`,
   );
 }

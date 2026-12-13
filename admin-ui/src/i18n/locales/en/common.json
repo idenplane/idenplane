@@ -1,4 +1,6 @@
 {
+  "pagination.label": "Pagination",
+  "pagination.page": "Page {{page}}",
   "actions.add": "Add",
   "actions.back": "Back",
   "actions.cancel": "Cancel",

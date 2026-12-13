@@ -336,6 +336,15 @@ describe('Admin RBAC (e2e)', () => {
       ).expect(403);
     });
 
+    it('reserves organization portal realm settings for super-admins', async () => {
+      const path = `/admin/realms/${REALM_A}`;
+      await put('realmAdmin', path, { orgAdminPortalEnabled: true }).expect(403);
+      await put('realmAdmin', path, { orgAdminReauthMinutes: 15 }).expect(403);
+      const { body } = await put('super', path, { orgAdminPortalEnabled: true }).expect(200);
+      expect(body.orgAdminPortalEnabled).toBe(true);
+      await put('super', path, { orgAdminPortalEnabled: false }).expect(200);
+    });
+
     it('guards the registration admin routes off /admin', async () => {
       const someone = '00000000-0000-4000-8000-000000000000';
       await post(

@@ -111,6 +111,15 @@ describe('FederationDetailPage', () => {
     ).toBeInTheDocument();
   });
 
+  it('sends null to clear the LDAP search filter', async () => {
+    federation = makeFederation({ searchFilter: '(mail=*)' });
+    const user = userEvent.setup();
+    renderDetail();
+    await user.clear(await screen.findByLabelText('Search Filter', { exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({ searchFilter: null }));
+  });
+
   it('offers the server’s sync modes and saves the sync settings', async () => {
     const user = userEvent.setup();
     renderDetail();

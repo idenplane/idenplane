@@ -9,7 +9,7 @@ export async function getFederations(
   realmName: string,
 ): Promise<UserFederation[]> {
   const { data } = await apiClient.get<UserFederation[]>(
-    `/realms/${realmName}/user-federation`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation`,
   );
   return data;
 }
@@ -19,7 +19,7 @@ export async function getFederation(
   id: string,
 ): Promise<UserFederation> {
   const { data } = await apiClient.get<UserFederation>(
-    `/realms/${realmName}/user-federation/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}`,
   );
   return data;
 }
@@ -54,7 +54,7 @@ export async function createFederation(
   payload: CreateFederationPayload,
 ): Promise<UserFederation> {
   const { data } = await apiClient.post<UserFederation>(
-    `/realms/${realmName}/user-federation`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation`,
     payload,
   );
   return data;
@@ -63,10 +63,10 @@ export async function createFederation(
 export async function updateFederation(
   realmName: string,
   id: string,
-  payload: Partial<CreateFederationPayload>,
+  payload: Partial<Omit<CreateFederationPayload, 'searchFilter'>> & { searchFilter?: string | null },
 ): Promise<UserFederation> {
   const { data } = await apiClient.put<UserFederation>(
-    `/realms/${realmName}/user-federation/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}`,
     payload,
   );
   return data;
@@ -77,7 +77,7 @@ export async function deleteFederation(
   id: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/user-federation/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}`,
   );
 }
 
@@ -86,7 +86,7 @@ export async function testConnection(
   id: string,
 ): Promise<{ success: boolean; error?: string }> {
   const { data } = await apiClient.post<{ success: boolean; error?: string }>(
-    `/realms/${realmName}/user-federation/${id}/test-connection`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}/test-connection`,
   );
   return data;
 }
@@ -98,7 +98,7 @@ export async function syncFederation(
   mode: 'full' | 'changed' = 'full',
 ): Promise<LdapSyncResult> {
   const { data } = await apiClient.post<LdapSyncResult>(
-    `/realms/${realmName}/user-federation/${id}/sync`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}/sync`,
     undefined,
     { params: { mode } },
   );
@@ -119,7 +119,7 @@ export async function createFederationMapper(
   payload: FederationMapperPayload,
 ): Promise<UserFederationMapper> {
   const { data } = await apiClient.post<UserFederationMapper>(
-    `/realms/${realmName}/user-federation/${id}/mappers`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}/mappers`,
     payload,
   );
   return data;
@@ -132,7 +132,7 @@ export async function updateFederationMapper(
   payload: Partial<FederationMapperPayload>,
 ): Promise<UserFederationMapper> {
   const { data } = await apiClient.put<UserFederationMapper>(
-    `/realms/${realmName}/user-federation/${id}/mappers/${mapperId}`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}/mappers/${mapperId}`,
     payload,
   );
   return data;
@@ -144,6 +144,6 @@ export async function deleteFederationMapper(
   mapperId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/user-federation/${id}/mappers/${mapperId}`,
+    `/realms/${encodeURIComponent(realmName)}/user-federation/${id}/mappers/${mapperId}`,
   );
 }

@@ -225,13 +225,33 @@ export class OrganizationsService {
 
   async listMembers(realm: Realm, slug: string, page?: PageRequest) {
     const org = await this.findOne(realm, slug);
-    return this.prisma.organizationMember.findMany({
+    const members = await this.prisma.organizationMember.findMany({
       where: { organizationId: org.id },
       orderBy: page
         ? [{ joinedAt: 'asc' }, { id: 'asc' }]
         : { joinedAt: 'asc' },
       ...(page && { skip: page.first, take: page.max }),
     });
+    if (members.length === 0) return [];
+
+    const users = await this.prisma.user.findMany({
+      where: {
+        id: { in: members.map((member) => member.userId) },
+        realmId: realm.id,
+      },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+      },
+    });
+    const byId = new Map(users.map((user) => [user.id, user]));
+    return members.map((member) => ({
+      ...member,
+      user: byId.get(member.userId) ?? null,
+    }));
   }
 
   async updateMemberRole(
