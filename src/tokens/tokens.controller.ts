@@ -317,12 +317,23 @@ export class TokensController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    for (const [name, value] of [
+      ['refresh_token', body?.refresh_token],
+      ['id_token_hint', body?.id_token_hint],
+      ['post_logout_redirect_uri', body?.post_logout_redirect_uri],
+      ['client_id', body?.client_id],
+      ['state', body?.state],
+    ]) {
+      if (value !== undefined && typeof value !== 'string') {
+        throw new OAuthTokenError(
+          'invalid_request',
+          `${name} must be sent once as a string`,
+        );
+      }
+    }
     if (
       !body?.refresh_token &&
-      (body?.id_token_hint !== undefined ||
-        body?.post_logout_redirect_uri !== undefined ||
-        body?.state !== undefined ||
-        body?.client_id !== undefined)
+      (body?.id_token_hint || body?.post_logout_redirect_uri || body?.client_id)
     ) {
       return this.logoutGet(
         realm,

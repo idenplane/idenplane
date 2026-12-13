@@ -1567,6 +1567,22 @@ describe('AuthService', () => {
   // refresh_token grant
   // -----------------------------------------------------------------------
 
+  it('ignores JSON fields the selected token grant does not read', async () => {
+    setupValidClient();
+    setupSigningKey();
+    setupEmptyRoles();
+
+    const result = await service.handleTokenRequest(realm, {
+      grant_type: 'client_credentials',
+      client_id: 'my-client',
+      client_secret: 'correct-secret',
+      refresh_token: null,
+      extension: 1,
+    } as never);
+
+    expect(result.access_token).toBe(FAKE_ACCESS_TOKEN);
+  });
+
   it('returns invalid_request for repeated token parameters', async () => {
     await expectOAuthError(
       service.handleTokenRequest(realm, {
@@ -1608,14 +1624,17 @@ describe('AuthService', () => {
       else process.env[graceKey] = previousGrace;
     });
 
-    it('recognizes a concurrent rotation and issues another pair without touching the old token', async () => {
+    it('recognizes a concurrent rotation without extending the old token grace period', async () => {
       process.env[graceKey] = '10';
       setupValidClient();
       setupSigningKey();
       setupEmptyRoles();
       setupRefreshTokenCreate();
       prisma.refreshToken.findUnique.mockResolvedValue(storedRefreshToken);
-      prisma.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+      prisma.refreshToken.updateMany
+        .mockResolvedValueOnce({ count: 0 })
+        .mockResolvedValue({ count: 1 });
+      prisma.$transaction.mockImplementation(async (fn) => fn(prisma));
       prisma.refreshToken.findFirst.mockResolvedValue({
         id: storedRefreshToken.id,
       });
@@ -1633,7 +1652,13 @@ describe('AuthService', () => {
           sessionId: storedRefreshToken.sessionId,
         }),
       });
-      expect(prisma.refreshToken.updateMany).toHaveBeenCalledTimes(1);
+      expect(prisma.refreshToken.updateMany).toHaveBeenLastCalledWith({
+        where: expect.objectContaining({
+          id: storedRefreshToken.id,
+          rotatedAt: { gt: expect.any(Date) },
+        }),
+        data: { revoked: true },
+      });
       expect(prisma.refreshToken.findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
           where: expect.objectContaining({
@@ -1644,6 +1669,38 @@ describe('AuthService', () => {
       );
       expect(deletedSessions()).toEqual([]);
       expect(backchannel.notifySessionsEnded).not.toHaveBeenCalled();
+    });
+
+    it('refuses an in-flight retry when explicit revocation closes the window before issuance', async () => {
+      process.env[graceKey] = '10';
+      setupValidClient();
+      setupSigningKey();
+      setupEmptyRoles();
+      setupRefreshTokenCreate();
+      prisma.refreshToken.findUnique.mockResolvedValue({
+        ...storedRefreshToken,
+        revoked: true,
+        rotatedAt: new Date(),
+      });
+      prisma.refreshToken.findFirst.mockResolvedValue({
+        id: storedRefreshToken.id,
+      });
+      prisma.$transaction.mockImplementation(async (fn) => fn(prisma));
+      prisma.refreshToken.updateMany.mockResolvedValue({ count: 0 });
+
+      await expectOAuthError(
+        service.handleTokenRequest(realm, {
+          grant_type: 'refresh_token',
+          refresh_token: 'orig-opaque-rt',
+          client_id: 'my-client',
+          client_secret: 'correct-secret',
+        }),
+        'invalid_grant',
+        400,
+      );
+
+      expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+      expect(deletedSessions()).toEqual([[storedRefreshToken.sessionId]]);
     });
 
     it('ends the session when the recorded rotation is outside the grace window', async () => {

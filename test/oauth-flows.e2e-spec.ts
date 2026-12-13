@@ -41,6 +41,20 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
   // ─── 1. CLIENT CREDENTIALS GRANT ─────────────────────────────
 
   describe('Client Credentials Grant', () => {
+    it('accepts JSON values in fields that client credentials does not use', async () => {
+      const res = await request(app.getHttpServer())
+        .post(TOKEN_URL)
+        .send({
+          grant_type: 'client_credentials',
+          client_id: 'test-client',
+          client_secret: 'test-client-secret',
+          refresh_token: null,
+          extension: 1,
+        })
+        .expect(200);
+      expect(res.body.access_token).toEqual(expect.any(String));
+    });
+
     it('should return an access_token with no refresh_token', async () => {
       const res = await request(app.getHttpServer())
         .post(TOKEN_URL)
@@ -100,52 +114,71 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
       },
     );
 
-    it('posts the code and state to the callback after a fresh hosted sign-in', async () => {
-      ensureThemeViews(app);
-      const browser = new Browser(app);
-      const response = await browser.get(
-        authorizeUrl(REALM_NAME, { response_mode: 'form_post' }),
-      );
-      expect(response.status).toBe(302);
-      const login = await browser.get(response.headers['location'] as string);
-      expect(login.text).toContain('name="response_mode" value="form_post"');
-      const reply = await browser.post(`/realms/${REALM_NAME}/login`, {
-        username: 'testuser',
-        password: TEST_PASSWORD,
-        _csrf: csrfFrom(login.text),
-        client_id: 'test-client',
-        redirect_uri: TEST_REDIRECT_URI,
-        response_type: 'code',
-        response_mode: 'form_post',
-        scope: 'openid',
-        state: 'xyz',
-      });
+    it.each(['form_post', 'fragment'])(
+      'completes password sign-in with response_mode=%s and redeems the code',
+      async (mode) => {
+        ensureThemeViews(app);
+        const browser = new Browser(app);
+        const response = await browser.get(
+          authorizeUrl(REALM_NAME, { response_mode: mode }),
+        );
+        expect(response.status).toBe(302);
+        const login = await browser.get(response.headers['location'] as string);
+        expect(login.status).toBe(200);
+        const form = Object.fromEntries(
+          Array.from(
+            login.text.matchAll(
+              /<input type="hidden" name="([^"]+)" value="([^"]*)">/g,
+            ),
+            ([, name, value]) => [name, value],
+          ),
+        );
+        expect(form.response_mode).toBe(mode);
+        const reply = await browser.post(`/realms/${REALM_NAME}/login`, {
+          ...form,
+          username: 'testuser',
+          password: TEST_PASSWORD,
+          _csrf: csrfFrom(login.text),
+        });
 
-      expect(reply.status).toBe(200);
-      expect(reply.headers['cache-control']).toBe('no-store');
-      const csp = reply.headers['content-security-policy'] as string;
-      expect(csp).toContain('form-action http://localhost:3000');
-      const nonce = /<script nonce="([^"]+)"/.exec(reply.text)?.[1];
-      expect(nonce).toBeTruthy();
-      expect(csp).toContain(`'nonce-${nonce}'`);
-      expect(reply.text).toContain(
-        `method="POST" action="${TEST_REDIRECT_URI}"`,
-      );
-      const code = /name="code" value="([^"]+)"/.exec(reply.text)?.[1];
-      expect(code).toBeTruthy();
-      expect(reply.text).toContain('name="state" value="xyz"');
-      await request(app.getHttpServer())
-        .post(TOKEN_URL)
-        .type('form')
-        .send({
-          grant_type: 'authorization_code',
-          client_id: 'test-client',
-          client_secret: 'test-client-secret',
-          redirect_uri: TEST_REDIRECT_URI,
-          code,
-        })
-        .expect(200);
-    });
+        let code: string | null | undefined;
+        if (mode === 'form_post') {
+          expect(reply.status).toBe(200);
+          expect(reply.headers['cache-control']).toBe('no-store');
+          const csp = reply.headers['content-security-policy'] as string;
+          expect(csp).toContain('form-action http://localhost:3000');
+          const nonce = /<script nonce="([^"]+)"/.exec(reply.text)?.[1];
+          expect(nonce).toBeTruthy();
+          expect(csp).toContain(`'nonce-${nonce}'`);
+          expect(reply.text).toContain(
+            `method="POST" action="${TEST_REDIRECT_URI}"`,
+          );
+          expect(reply.text).toContain('.submit();');
+          expect(reply.text).toContain('name="state" value="xyz"');
+          code = /name="code" value="([^"]+)"/.exec(reply.text)?.[1];
+        } else {
+          expect(reply.status).toBe(302);
+          const callback = new URL(reply.headers['location'] as string);
+          expect(callback.origin + callback.pathname).toBe(TEST_REDIRECT_URI);
+          expect(callback.search).toBe('');
+          const fields = new URLSearchParams(callback.hash.slice(1));
+          expect(fields.get('state')).toBe('xyz');
+          code = fields.get('code');
+        }
+        expect(code).toMatch(/^[a-f0-9]+$/);
+        await request(app.getHttpServer())
+          .post(TOKEN_URL)
+          .type('form')
+          .send({
+            grant_type: 'authorization_code',
+            client_id: 'test-client',
+            client_secret: 'test-client-secret',
+            redirect_uri: TEST_REDIRECT_URI,
+            code,
+          })
+          .expect(200);
+      },
+    );
 
     it.each([
       [{ response_mode: 'example' }, 'Unsupported response_mode'],
@@ -179,6 +212,45 @@ describe('OAuth2 / OIDC Token Flows (e2e)', () => {
           .expect(400);
       },
     );
+
+    it('does not give an assigned client removed built-in scopes', async () => {
+      const client = await createClient(
+        ctx.prisma,
+        seeded.realm.id,
+        'assigned-scopes',
+      );
+      const openid = await ctx.prisma.clientScope.upsert({
+        where: { realmId_name: { realmId: seeded.realm.id, name: 'openid' } },
+        update: {},
+        create: { realmId: seeded.realm.id, name: 'openid' },
+      });
+      await ctx.prisma.clientOptionalScope.create({
+        data: { clientId: client.id, clientScopeId: openid.id },
+      });
+      const tokens = await userTokens(app, {
+        realm: REALM_NAME,
+        clientId: client.clientId,
+        scope: 'openid profile email roles',
+      });
+
+      expect(tokens.scope).toBe('openid');
+      expect(decodeJwt(tokens.id_token!)).not.toHaveProperty('email');
+      expect(decodeJwt(tokens.access_token)).not.toHaveProperty(
+        'preferred_username',
+      );
+
+      // The only assigned scope is optional, and this request omits it.
+      const filtered = await userTokens(app, {
+        realm: REALM_NAME,
+        clientId: client.clientId,
+        scope: 'profile email roles',
+      });
+      expect(filtered.scope).toBe('');
+      expect(filtered.id_token).toBeUndefined();
+      expect(decodeJwt(filtered.access_token)).not.toHaveProperty(
+        'realm_access',
+      );
+    });
 
     it('keeps built-in claims for a client with only a custom default scope', async () => {
       const client = await createClient(

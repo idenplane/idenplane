@@ -347,6 +347,40 @@ describe('TokensController', () => {
         vary: jest.fn(),
       }) as any;
 
+    it('keeps a state-only POST a no-op even with an SSO cookie', async () => {
+      const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
+      const res = mockRes();
+
+      await controller.logout(realm, { state: 'state' }, req, res);
+
+      expect(res.status).toHaveBeenCalledWith(204);
+      expect(res.clearCookie).not.toHaveBeenCalled();
+      expect(mockTokensService.invalidateLoginSession).not.toHaveBeenCalled();
+      expect(mockTokensService.logoutByIdToken).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      'state',
+      'refresh_token',
+      'id_token_hint',
+      'client_id',
+      'post_logout_redirect_uri',
+    ])('refuses a repeated %s before starting logout', async (field) => {
+      const res = mockRes();
+
+      await expect(
+        controller.logout(
+          realm,
+          { [field]: ['one', 'two'] } as never,
+          mockReq(),
+          res,
+        ),
+      ).rejects.toMatchObject({ response: { error: 'invalid_request' } });
+
+      expect(mockTokensService.logout).not.toHaveBeenCalled();
+      expect(mockTokensService.logoutByIdToken).not.toHaveBeenCalled();
+    });
+
     it('uses the RP logout parameters from a POST body', async () => {
       const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
       const res = mockRes();

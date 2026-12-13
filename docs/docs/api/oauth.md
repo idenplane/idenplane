@@ -150,7 +150,7 @@ GET  /realms/:realmName/protocol/openid-connect/logout
 POST /realms/:realmName/protocol/openid-connect/logout
 ```
 
-Ends the browser SSO session when presented and the OAuth session identified by a verified ID token hint. The browser can send the following parameters in a query or a form POST. A POST with `refresh_token` ends the session identified by the refresh token and returns 204. See [Logout](../guides/authentication.mdx#logout).
+Ends the browser SSO session when presented and the OAuth session identified by a verified ID token hint. The browser can send the following parameters in a query or a form POST. A POST with only `state` returns 204 without ending the session. Repeated logout form fields return `invalid_request`. A POST with `refresh_token` ends the session identified by the refresh token and returns 204. See [Logout](../guides/authentication.mdx#logout).
 
 ### Logout Parameters
 

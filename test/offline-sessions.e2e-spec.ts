@@ -276,6 +276,30 @@ describe('Offline sessions (e2e)', () => {
     }
   });
 
+  it('closes the retry window when an admin revokes the new offline token', async () => {
+    const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+    const previous = process.env[key];
+    process.env[key] = '60';
+    try {
+      const original = await offlineSignIn();
+      await refreshed(original.refresh_token);
+      const current = await ctx.prisma.refreshToken.findFirstOrThrow({
+        where: { sessionId: original.sid, isOffline: true, revoked: false },
+      });
+
+      await admin(
+        'delete',
+        `/users/${seeded.user.id}/offline-sessions/${current.id}`,
+      ).expect(204);
+      expect(await sessionExists(original.sid)).toBe(true);
+      await refused(original.refresh_token);
+      expect(await sessionExists(original.sid)).toBe(false);
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
+  });
+
   describe('the per-user session cap (maxSessionsPerUser)', () => {
     // Through the admin API, which drops the cached realm the token
     // endpoint reads; a direct database write would not be seen.

@@ -184,7 +184,7 @@ export class JwkService {
     token: string,
     publicKeyPem: string,
     algorithm: string | undefined,
-    issuer: string,
+    issuer: string | string[],
   ): Promise<JWTPayload> {
     const { key, alg } = await this.publicKeys.get(publicKeyPem, algorithm);
     // cert-binding: exempt: an ID token is never certificate-bound

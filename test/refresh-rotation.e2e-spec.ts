@@ -123,6 +123,32 @@ describe('Refresh token rotation (e2e)', () => {
     await refresh(retry.body.refresh_token).expect(400);
   });
 
+  it('refuses a grace-window retry after the new token is explicitly revoked', async () => {
+    process.env[graceKey] = '60';
+    const original = await signIn();
+    const rotated = await refresh(original).expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/realms/${REALM}/protocol/openid-connect/revoke`)
+      .type('form')
+      .send({
+        ...client,
+        token: rotated.body.refresh_token,
+        token_type_hint: 'refresh_token',
+      })
+      .expect(200);
+    const sid = decodeJwt(rotated.body.access_token)['sid'] as string;
+    expect(
+      await ctx.prisma.session.findUnique({ where: { id: sid } }),
+    ).not.toBeNull();
+
+    const refused = await refresh(original).expect(400);
+    expect(refused.body.error).toBe('invalid_grant');
+    expect(
+      await ctx.prisma.session.findUnique({ where: { id: sid } }),
+    ).toBeNull();
+  });
+
   it('refuses a scope the token was not granted', async () => {
     const res = await refresh(await signIn(), {
       scope: 'openid profile email',

@@ -57,12 +57,12 @@ Discovery (`/.well-known/openid-configuration`) lists the realm's client scopes 
 
 | Requested scope | Result |
 |---|---|
-| A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | Granted when requested, including when the client has only custom default scope assignments. |
+| A built-in OIDC scope (`openid`, `profile`, `email`, `roles`, `offline_access`) | For the authorization code flow, default assignments are included and optional assignments are included when requested. Clients without any built-in OIDC scope assignments can request built-in scopes, including after an import. |
 | A client scope assigned to the application (default or optional) | Granted. Its protocol mappers run. |
 | A client scope of the realm **not** assigned to the application | Refused with `invalid_scope`, as in Keycloak. |
 | A name that is no client scope of the realm | Ignored (RFC 6749 §3.3 allows it), as before. The token response's `scope` tells the application what it got. |
 
-A refresh may narrow the scope, never widen it. If an assignment is removed later, the scope is dropped from tokens issued from older codes and refresh tokens.
+A refresh may narrow the scope, never widen it. If a custom scope assignment is removed later, new tokens issued from older codes and refresh tokens drop that scope.
 
 ## 3. Ask for a token for the API
 

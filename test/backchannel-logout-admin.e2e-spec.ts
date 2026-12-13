@@ -418,6 +418,29 @@ describe('Back-channel logout on administrative sign-out (e2e)', () => {
     ).toBe(claims['sid']);
   });
 
+  it('leaves SSO active on state-only POST and refuses repeated RP form fields', async () => {
+    const browser = new Browser(app);
+    await userTokens(app, { realm: REALM, scope: 'openid', browser });
+    const sso = browser.jar.get('IDENPLANE_SESSION');
+    expect(sso).toBeTruthy();
+    const url = `/realms/${REALM}/protocol/openid-connect/logout`;
+
+    const noOp = await browser.post(url, { state: 'return-state' });
+    expect(noOp.status).toBe(204);
+    expect(browser.jar.get('IDENPLANE_SESSION')).toBe(sso);
+
+    await http()
+      .post(url)
+      .set('Cookie', `IDENPLANE_SESSION=${sso}`)
+      .type('form')
+      .send('client_id=test-client&client_id=unused-client')
+      .expect(400, {
+        error: 'invalid_request',
+        error_description: 'client_id must be sent once as a string',
+      })
+      .expect((res) => expect(res.headers['set-cookie']).toBeUndefined());
+  });
+
   it('clears browser SSO on client_id-only logout without ending an OAuth session', async () => {
     await quietlyClearSessions();
     const browser = new Browser(app);

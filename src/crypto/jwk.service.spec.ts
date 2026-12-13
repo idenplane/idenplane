@@ -115,6 +115,7 @@ describe('JwkService', () => {
 
   it('accepts an expired logout hint only after verifying its issuer, signature and nbf', async () => {
     const issuer = 'https://auth.example/realms/acme';
+    const legacyIssuer = 'https://auth.example//realms/acme';
     const keys = await service.generateRsaKeyPair();
     const privateKey = await importPKCS8(keys.privateKeyPem, 'RS256');
     const now = Math.floor(Date.now() / 1000);
@@ -127,6 +128,15 @@ describe('JwkService', () => {
         .sign(privateKey);
     const verifyHint = (token: string) =>
       service.verifyLogoutHint(token, keys.publicKeyPem, 'RS256', issuer);
+
+    const legacy = await sign(legacyIssuer, now - 60);
+    await expect(
+      service.verifyLogoutHint(legacy, keys.publicKeyPem, 'RS256', [
+        issuer,
+        legacyIssuer,
+      ]),
+    ).resolves.toMatchObject({ iss: legacyIssuer, sid: 'session-1' });
+    await expect(verifyHint(legacy)).rejects.toMatchObject({ claim: 'iss' });
 
     const expired = await sign(issuer, now - 60);
     await expect(verifyHint(expired)).resolves.toMatchObject({

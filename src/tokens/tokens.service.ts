@@ -12,6 +12,7 @@ import {
 import type { ProtocolMapper, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { revokeRefreshToken } from '../sessions/revoke-refresh-token.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import { splitScopes } from '../scopes/scope-names.js';
@@ -431,10 +432,7 @@ export class TokensService {
       });
 
       if (storedToken) {
-        await this.prisma.refreshToken.update({
-          where: { id: storedToken.id },
-          data: { revoked: true, rotatedAt: null },
-        });
+        await revokeRefreshToken(this.prisma, storedToken);
         return;
       }
     }
@@ -494,7 +492,11 @@ export class TokensService {
       token,
       key.publicKey,
       key.algorithm,
-      `${baseUrl}/realms/${realm.name}`,
+      [
+        `${baseUrl}/realms/${realm.name}`,
+        // Older installations could add a slash to an already suffixed URL.
+        `${baseUrl}//realms/${realm.name}`,
+      ],
     );
     if (payload['typ'] === 'ID') return payload;
   }

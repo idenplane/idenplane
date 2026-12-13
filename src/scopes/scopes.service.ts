@@ -207,9 +207,16 @@ export class ScopesService {
     // Combine: all defaults + any requested scopes that are in optional.
     // `organization:<alias>` is the `organization` scope with a parameter:
     // granted when that scope is assigned, as a default or an optional one.
+    // Imports can omit every built-in assignment. Keep their requested
+    // OIDC scopes, but respect assignments when a client has any.
+    const hasBuiltInAssignments =
+      defaultNames.some(isBuiltInScope) || optionalNames.some(isBuiltInScope);
     const effective = new Set(defaultNames);
     for (const s of requestedScopes) {
-      if (isBuiltInScope(s) || optionalNames.includes(s)) {
+      if (
+        optionalNames.includes(s) ||
+        (!hasBuiltInAssignments && isBuiltInScope(s))
+      ) {
         effective.add(s);
       } else if (
         isOrganizationScope(s) &&

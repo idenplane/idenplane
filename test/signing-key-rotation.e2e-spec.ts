@@ -170,7 +170,9 @@ describe('Signing key rotation (e2e)', () => {
     const oldKey = await ctx.prisma.realmSigningKey.findUniqueOrThrow({
       where: { id: seeded.signingKey.id },
     });
-    const expiredHint = await new SignJWT(decodeJwt(before.id))
+    const claims = decodeJwt(before.id);
+    const expiredHint = await new SignJWT(claims)
+      .setIssuer(claims.iss!.replace(`/realms/${REALM}`, `//realms/${REALM}`))
       .setProtectedHeader({ alg: 'RS256', kid: oldKey.kid })
       .setExpirationTime(Math.floor(Date.now() / 1000) - 60)
       .sign(await importPKCS8(oldKey.privateKey, 'RS256'));

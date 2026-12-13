@@ -298,9 +298,9 @@ export class OAuthService {
       requestedScopes,
     );
     const effectiveScope =
-      effectiveScopes.length > 0
+      effectiveScopes.length > 0 || params.scope !== undefined
         ? this.scopesService.toString(effectiveScopes)
-        : params.scope;
+        : undefined;
 
     const code = randomBytes(32).toString('hex');
 

@@ -362,6 +362,22 @@ describe('OAuthService', () => {
   });
 
   describe('authorizeWithUser', () => {
+    it('does not fall back to the requested scope when no scope is granted', async () => {
+      prisma.client.findUnique.mockResolvedValue(mockClient);
+      mockScopesService.getClientEffectiveScopes.mockResolvedValueOnce([]);
+
+      await service.authorizeWithUser(mockRealm, mockUser, {
+        ...validParams,
+        scope: 'email',
+      });
+
+      expect(prisma.authorizationCode.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({ scope: '' }),
+        }),
+      );
+    });
+
     it('keeps the callback query and returns code and state in the fragment', async () => {
       const uri = 'https://example.com/callback?tenant=one';
       prisma.client.findUnique.mockResolvedValue({

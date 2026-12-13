@@ -7,6 +7,7 @@ import {
   Logger,
 } from '@nestjs/common';
 import type { Response } from 'express';
+import { OAuthTokenError } from '../../auth/oauth-token-error.js';
 
 /**
  * A database error that the request itself caused, as an HTTP client error.
@@ -163,11 +164,19 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ? exception.getResponse()
         : 'Internal server error';
 
+    // These protocol endpoints also use plain HttpExceptions for client and
+    // binding failures. Keep the usual envelope on other endpoints.
+    const route = ctx.getRequest<{ route?: { path?: unknown } }>()?.route?.path;
     if (
-      message &&
-      typeof message === 'object' &&
-      'error' in message &&
-      'error_description' in message
+      typeof route === 'string' &&
+      /^\/realms\/:realmName\/protocol\/openid-connect\/(?:token(?:\/introspect)?|revoke|userinfo|logout)$/.test(
+        route,
+      ) &&
+      (exception instanceof OAuthTokenError ||
+        (message &&
+          typeof message === 'object' &&
+          'error' in message &&
+          'error_description' in message))
     ) {
       response.status(status).json(message);
       return;

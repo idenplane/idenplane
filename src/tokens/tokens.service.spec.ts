@@ -795,6 +795,41 @@ describe('TokensService', () => {
       });
     });
 
+    it('allows the issuer with a legacy trailing BASE_URL slash for an ID token hint', async () => {
+      await service.validatePostLogoutRedirectUri(
+        mockRealm,
+        registeredUri,
+        'id-token-hint',
+      );
+
+      const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+      expect(jwkService.verifyLogoutHint).toHaveBeenCalledWith(
+        'id-token-hint',
+        mockSigningKey.publicKey,
+        mockSigningKey.algorithm,
+        [
+          `${baseUrl}/realms/${mockRealm.name}`,
+          `${baseUrl}//realms/${mockRealm.name}`,
+        ],
+      );
+    });
+
+    it('refuses an access token as a logout hint', async () => {
+      jwkService.verifyLogoutHint.mockResolvedValue({
+        typ: 'Bearer',
+        azp: 'my-app',
+      });
+
+      await expect(
+        service.validatePostLogoutRedirectUri(
+          mockRealm,
+          registeredUri,
+          'access-token',
+        ),
+      ).rejects.toThrow('id_token_hint or client_id is required');
+      expect(prisma.client.findUnique).not.toHaveBeenCalled();
+    });
+
     it('accepts a registered URI with only client_id', async () => {
       await expect(
         service.validatePostLogoutRedirectUri(
@@ -949,6 +984,7 @@ describe('TokensService', () => {
       cryptoService.sha256.mockReturnValue(tokenHash);
       prisma.refreshToken.findUnique.mockResolvedValue({
         id: 'rt-1',
+        sessionId: 'session-1',
         tokenHash,
         revoked: false,
       });
@@ -960,10 +996,15 @@ describe('TokensService', () => {
       expect(prisma.refreshToken.findUnique).toHaveBeenCalledWith({
         where: { tokenHash },
       });
+      expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { sessionId: 'session-1', rotatedAt: { not: null } },
+        data: { rotatedAt: null },
+      });
       expect(prisma.refreshToken.update).toHaveBeenCalledWith({
         where: { id: 'rt-1' },
         data: { revoked: true, rotatedAt: null },
       });
+      expect(prisma.$transaction).toHaveBeenCalledTimes(1);
     });
 
     it('should be a no-op when the refresh token does not exist', async () => {
