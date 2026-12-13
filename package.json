@@ -59,7 +59,7 @@
     "express": "5.3.0",
     "fast-xml-parser": "^5.12.1",
     "handlebars": "^4.7.10",
-    "helmet": "^8.3.0",
+    "helmet": "^9.0.0",
     "ioredis": "^6.1.0",
     "jose": "^6.3.1",
     "ldapts": "^9.3.6",
