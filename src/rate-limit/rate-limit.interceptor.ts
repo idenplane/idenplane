@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Observable } from 'rxjs';
-import type { Request, Response } from 'express';
+import type { Request } from 'express';
 import { RateLimitService } from './rate-limit.service.js';
 import { MetricsService } from '../metrics/metrics.service.js';
 import { RATE_LIMIT_TYPE_KEY, type RateLimitType } from './rate-limit.guard.js';

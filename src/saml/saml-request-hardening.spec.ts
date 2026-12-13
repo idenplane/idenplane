@@ -703,8 +703,11 @@ describe('SAML AuthnRequest hardening', () => {
 
     it('accepts the Location the metadata publishes, whatever BASE_URL looks like', async () => {
       process.env['BASE_URL'] = 'https://idp.example.com/';
+      prisma.realmSigningKey.findMany.mockResolvedValue([]);
       const metadata = await new SamlMetadataService(
         lookupsBackedBy(prisma as any) as any,
+        prisma as any,
+        {} as any,
       ).generateMetadata(REALM, process.env['BASE_URL']);
       const location = /Location="([^"]+)"/.exec(metadata)?.[1];
       expect(location).toBe(

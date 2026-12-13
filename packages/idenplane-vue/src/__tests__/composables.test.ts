@@ -1,7 +1,7 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { defineComponent, provide, h } from 'vue';
-import { mount } from '@vue/test-utils';
-import { IDENPLANE_KEY } from '../plugin.js';
+import { flushPromises, mount } from '@vue/test-utils';
+import { IDENPLANE_KEY, IdenplanePlugin } from '../plugin.js';
 import { useAuth, useUser, usePermissions } from '../composables.js';
 
 // ── Fake IdenplaneClient ─────────────────────────────────────────────
@@ -73,6 +73,8 @@ describe('useAuth', () => {
     vi.stubGlobal('window', { location: { href: 'http://localhost/' } });
   });
 
+  afterEach(() => vi.unstubAllGlobals());
+
   it('throws when used outside AuthProvider', () => {
     const Bad = defineComponent({
       setup() {
@@ -124,6 +126,62 @@ describe('useAuth', () => {
     const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;
     await auth.logout();
     expect(client.logout).toHaveBeenCalled();
+  });
+
+  it('stays loading during the callback exchange, including when ready(false) fires', async () => {
+    vi.stubGlobal('window', { location: { href: 'http://localhost/callback?code=c&state=s' } });
+    const client = buildClient();
+    let finish!: (success: boolean) => void;
+    client.handleCallback.mockImplementation(() => new Promise<boolean>((resolve) => { finish = resolve; }));
+    const Probe = defineComponent({
+      setup() {
+        const { isAuthenticated, isLoading } = useAuth();
+        return () => h('p', isLoading.value ? 'loading' : isAuthenticated.value ? 'signed in' : 'signed out');
+      },
+    });
+    const view = mount(Probe, { global: { plugins: [[IdenplanePlugin, { client: client as never }]] } });
+    try {
+      client.emit('ready', false);
+      await flushPromises();
+      expect(view.text()).toBe('loading');
+      expect(client.init).not.toHaveBeenCalled();
+      expect(client.handleCallback).toHaveBeenCalledOnce();
+
+      client.isAuthenticated.mockReturnValue(true);
+      finish(true);
+      await flushPromises();
+      expect(view.text()).toBe('signed in');
+
+      client.isAuthenticated.mockReturnValue(false);
+      client.emit('logout', 'session-expired');
+      await flushPromises();
+      expect(view.text()).toBe('signed out');
+    } finally {
+      view.unmount();
+    }
+  });
+
+  it.each(['code only', 'exchange returns false', 'exchange rejects', 'initialization rejects'])('settles loading when %s', async (scenario) => {
+    const query = scenario === 'code only' ? 'code=unrelated' : 'code=c&state=s';
+    vi.stubGlobal('window', { location: { href: `http://localhost/callback?${query}` } });
+    const client = buildClient();
+    const rejectsInit = scenario === 'initialization rejects';
+    if (rejectsInit) {
+      client.init.mockRejectedValue(new Error('discovery failed'));
+    } else {
+      client.init.mockImplementation(async () => {
+        client.isAuthenticated.mockReturnValue(true);
+        return true;
+      });
+    }
+    if (scenario === 'exchange rejects') client.handleCallback.mockRejectedValue(new Error('exchange failed'));
+
+    const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;
+    await flushPromises();
+    expect(client.handleCallback).toHaveBeenCalledTimes(scenario === 'code only' ? 0 : 1);
+    expect(client.init).toHaveBeenCalledOnce();
+    expect(auth.isAuthenticated.value).toBe(!rejectsInit);
+    expect(auth.isLoading.value).toBe(false);
   });
 });
 

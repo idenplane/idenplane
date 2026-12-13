@@ -22,6 +22,9 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
 /**
@@ -55,6 +58,7 @@ public final class IdenplaneClient {
 
     private final String issuer;
     private final String clientId;
+    private final List<String> acceptedAudiences;
     private final String clientSecret;
     private final HttpTransport transport;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -62,6 +66,7 @@ public final class IdenplaneClient {
     private final Duration discoveryTtl;
     private final List<String> uiLocales;
     private final DpopVerifier dpopVerifier;
+    private final Map<String, CompletableFuture<TokenResponse>> refreshes = new ConcurrentHashMap<>();
 
     private OpenIDConfiguration discoveryCache;
     private Instant discoveryFetchedAt = Instant.EPOCH;
@@ -72,6 +77,7 @@ public final class IdenplaneClient {
         this.dpopVerifier = builder.dpopVerifier;
         this.issuer = stripTrailingSlash(Objects.requireNonNull(builder.issuer, "issuer is required"));
         this.clientId = Objects.requireNonNull(builder.clientId, "clientId is required");
+        this.acceptedAudiences = builder.acceptedAudiences.isEmpty() ? List.of(clientId) : builder.acceptedAudiences;
         this.clientSecret = builder.clientSecret;
         this.transport = builder.transport != null ? builder.transport : new ApacheHttpTransport();
         this.clock = builder.clock != null ? builder.clock : Clock.systemUTC();
@@ -117,7 +123,7 @@ public final class IdenplaneClient {
      * @throws TokenValidationException if the signature or any claim check fails
      */
     public TokenClaims validateIdToken(String idToken) {
-        TokenClaims claims = validate(idToken);
+        TokenClaims claims = validate(idToken, List.of(clientId));
         if (!"ID".equals(claims.getTyp())) {
             throw new TokenValidationException("Expected an ID token (typ=ID), got typ=" + claims.getTyp());
         }
@@ -181,7 +187,7 @@ public final class IdenplaneClient {
     }
 
     private TokenClaims validateAccessTokenClaims(String accessToken) {
-        TokenClaims claims = validate(accessToken);
+        TokenClaims claims = validate(accessToken, acceptedAudiences);
         if (!"Bearer".equals(claims.getTyp())) {
             throw new TokenValidationException("Expected an access token (typ=Bearer), got typ=" + claims.getTyp());
         }
@@ -271,11 +277,37 @@ public final class IdenplaneClient {
 
     /**
      * Exchanges a refresh token for a new token response.
+     * Concurrent exchanges of the same token on this client share the response.
      *
      * @param refreshToken a refresh token previously issued to this client
      * @return the new token response
      */
     public TokenResponse refreshToken(String refreshToken) {
+        Objects.requireNonNull(refreshToken, "refreshToken is required");
+        CompletableFuture<TokenResponse> pending = new CompletableFuture<>();
+        CompletableFuture<TokenResponse> existing = refreshes.putIfAbsent(refreshToken, pending);
+        if (existing != null) {
+            try {
+                return existing.join();
+            } catch (CompletionException e) {
+                if (e.getCause() instanceof RuntimeException cause) throw cause;
+                if (e.getCause() instanceof Error cause) throw cause;
+                throw e;
+            }
+        }
+        try {
+            TokenResponse tokens = exchangeRefreshToken(refreshToken);
+            pending.complete(tokens);
+            return tokens;
+        } catch (RuntimeException | Error e) {
+            pending.completeExceptionally(e);
+            throw e;
+        } finally {
+            refreshes.remove(refreshToken, pending);
+        }
+    }
+
+    private TokenResponse exchangeRefreshToken(String refreshToken) {
         Map<String, String> form = new LinkedHashMap<>();
         form.put("grant_type", "refresh_token");
         form.put("client_id", clientId);
@@ -324,7 +356,7 @@ public final class IdenplaneClient {
         return buildUrl(endSessionEndpoint, params);
     }
 
-    private TokenClaims validate(String jwt) {
+    private TokenClaims validate(String jwt, List<String> audiences) {
         SignedJWT signedJwt;
         try {
             signedJwt = SignedJWT.parse(jwt);
@@ -365,11 +397,12 @@ public final class IdenplaneClient {
         if (!issuer.equals(claims.getIss())) {
             throw new TokenValidationException("Unexpected issuer: " + claims.getIss());
         }
-        // The server only ever issues a single string audience equal to the client ID (never an
-        // array) — see auth.service.ts. getAudAsString() also handles the array case defensively
-        // in case that changes, but a plain equality check is the correct match for today's shape.
-        if (!clientId.equals(claims.getAudAsString())) {
-            throw new TokenValidationException("Unexpected audience: " + claims.getAudAsString());
+        Object audience = claims.getAud();
+        boolean audienceMatches = audience instanceof List<?> values
+                ? values.stream().anyMatch(value -> value instanceof String && audiences.contains(value))
+                : audience instanceof String && audiences.contains(audience);
+        if (!audienceMatches) {
+            throw new TokenValidationException("Unexpected audience: " + audience);
         }
 
         return claims;
@@ -433,6 +466,7 @@ public final class IdenplaneClient {
         private final String issuer;
         private final String clientId;
         private String clientSecret;
+        private List<String> acceptedAudiences = List.of();
         private HttpTransport transport;
         private Clock clock;
         private Duration discoveryTtl;
@@ -450,6 +484,12 @@ public final class IdenplaneClient {
          */
         public Builder clientSecret(String clientSecret) {
             this.clientSecret = clientSecret;
+            return this;
+        }
+
+        /** Sets the allowed access-token audiences. Defaults to the OAuth2 client ID. */
+        public Builder acceptedAudiences(List<String> audiences) {
+            this.acceptedAudiences = List.copyOf(audiences);
             return this;
         }
 

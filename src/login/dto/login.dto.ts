@@ -52,6 +52,10 @@ export class LoginDto {
 
   @IsOptional()
   @IsString()
+  response_mode?: string;
+
+  @IsOptional()
+  @IsString()
   scope?: string;
 
   @IsOptional()
@@ -207,6 +211,10 @@ export class OAuthContextDto {
   @IsOptional()
   @IsString()
   response_type?: string;
+
+  @IsOptional()
+  @IsString()
+  response_mode?: string;
 
   @IsOptional()
   @IsString()

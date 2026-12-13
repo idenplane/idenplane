@@ -462,7 +462,7 @@ export class ScimUsersService {
     // This follows SCIM deprovisioning semantics
     await this.prisma.user.update({
       where: { id: user.id },
-      data: { enabled: false },
+      data: { enabled: false, federationDisabled: null },
     });
     await this.endSessions(realm, user.id);
 
@@ -514,6 +514,7 @@ export class ScimUsersService {
       federationLink?: string | null;
       federationExternalId?: string | null;
       locale?: string | null;
+      federationDisabled?: boolean | null;
     },
     next: ScimUserState,
     verb: 'put' | 'patch',
@@ -530,6 +531,9 @@ export class ScimUsersService {
     if (next.firstName !== current.firstName) data.firstName = next.firstName;
     if (next.lastName !== current.lastName) data.lastName = next.lastName;
     if (next.enabled !== current.enabled) data.enabled = next.enabled;
+    if (next.activeSpecified && existing.federationDisabled) {
+      data.federationDisabled = null;
+    }
     if ((next.externalId ?? null) !== (current.externalId ?? null)) {
       data.scimExternalId = next.externalId ?? null;
     }

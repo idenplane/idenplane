@@ -26,6 +26,9 @@ function store(url, setCookies) {
       if (/^expires$/i.test(k) && new Date(v) < new Date()) expired = true;
       if (/^max-age$/i.test(k) && Number(v) <= 0) expired = true;
     }
+    if (!cookie.hostOnly && !host.endsWith(`.${cookie.domain}`) && host !== cookie.domain) continue;
+    // localhost is the suffix, so a subdomain cannot set a cookie for it.
+    if (!cookie.hostOnly && cookie.domain === 'localhost' && cookie.domain !== host) continue;
     const i = jar.findIndex((c) => c.name === cookie.name && c.domain === cookie.domain && c.path === cookie.path);
     if (i >= 0) jar.splice(i, 1);
     if (!expired && cookie.value) jar.push(cookie);
@@ -89,13 +92,13 @@ const fail = (msg) => {
 // Traefik reports ready before it has read the containers' routing labels;
 // until it has, every host answers 404. Wait for the app's route to exist.
 for (let tries = 0; ; tries++) {
-  const probe = await send('http://app.localhost/');
+  const probe = await send('http://app.demo.localhost/');
   if (probe.status !== 404) break;
-  if (tries >= 60) fail('Traefik never routed app.localhost (still 404 after 30 s)');
+  if (tries >= 60) fail('Traefik never routed app.demo.localhost (still 404 after 30 s)');
   await new Promise((r) => setTimeout(r, 500));
 }
 
-let page = await follow('http://app.localhost/');
+let page = await follow('http://app.demo.localhost/');
 const form = page.text.match(/<form method="POST" action="([^"]+)"/);
 if (page.status !== 200 || !form) fail(`expected the Idenplane login page, got HTTP ${page.status} at ${page.url}`);
 
@@ -113,6 +116,6 @@ page = await follow(new URL(form[1], page.url).toString(), {
   headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
 });
 
-if (page.url !== 'http://app.localhost/') fail(`ended at ${page.url}, not back at the app`);
+if (page.url !== 'http://app.demo.localhost/') fail(`ended at ${page.url}, not back at the app`);
 if (!/X-Forwarded-User: demo/i.test(page.text)) fail(`the app did not receive the identity:\n${page.text}`);
 console.log(`\nOK: whoami received\n${page.text.split('\n').filter((l) => /^X-Forwarded-(User|Email)/i.test(l)).join('\n')}`);

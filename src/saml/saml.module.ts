@@ -1,3 +1,4 @@
+import { ThemeRenderingModule } from '../theme/theme.module.js';
 import { Module } from '@nestjs/common';
 import { LoginCoreModule } from '../login/login-core.module.js';
 import { AuthFlowRuntimeModule } from '../auth-flow/auth-flow-runtime.module.js';
@@ -15,6 +16,7 @@ import { SamlLogoutService } from './saml-logout.service.js';
     AuthFlowRuntimeModule,
     StepUpCoreModule,
     CustomAttributesModule,
+    ThemeRenderingModule,
   ],
   controllers: [SamlIdpController, SamlSpAdminController],
   providers: [SamlIdpService, SamlMetadataService, SamlLogoutService],

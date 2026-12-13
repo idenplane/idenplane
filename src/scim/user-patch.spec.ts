@@ -672,6 +672,7 @@ describe('userStateFromResource (POST / PUT bodies)', () => {
       firstName: 'Ada',
       lastName: 'Lovelace',
       enabled: true,
+      activeSpecified: true,
       externalId: 'obj-1',
       password: 'S3cret-passw0rd',
       profile: {

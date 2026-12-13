@@ -413,6 +413,31 @@ describe('UsersService', () => {
       expect(sessionsService.revokeAllUserSessions).not.toHaveBeenCalled();
     });
 
+    it.each([false, true])(
+      'clears directory enablement ownership on an explicit enabled=%s update',
+      async (enabled) => {
+        prisma.user.findFirst.mockResolvedValue({
+          ...mockUser,
+          enabled: false,
+          federationDisabled: true,
+        });
+        prisma.user.update.mockResolvedValue({
+          ...mockUser,
+          enabled,
+          federationDisabled: null,
+        });
+        await service.update(mockRealm, 'user-1', { enabled });
+        expect(prisma.user.update).toHaveBeenCalledWith(
+          expect.objectContaining({
+            data: expect.objectContaining({
+              enabled,
+              federationDisabled: null,
+            }),
+          }),
+        );
+      },
+    );
+
     it('should update and return the user', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);
       const updatedUser = { ...mockUser, firstName: 'Updated' };
@@ -528,6 +553,26 @@ describe('UsersService', () => {
         NotFoundException,
       );
     });
+  });
+
+  it('revokes an offline token and closes its session grace windows in one transaction', async () => {
+    prisma.user.findFirst.mockResolvedValue(mockUser);
+    prisma.refreshToken.findFirst.mockResolvedValue({
+      id: 'rt-2',
+      sessionId: 'session-1',
+    });
+
+    await service.revokeOfflineSession(mockRealm, mockUser.id, 'rt-2');
+
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { sessionId: 'session-1', rotatedAt: { not: null } },
+      data: { rotatedAt: null },
+    });
+    expect(prisma.refreshToken.update).toHaveBeenCalledWith({
+      where: { id: 'rt-2' },
+      data: { revoked: true, rotatedAt: null },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
   describe('setPassword', () => {

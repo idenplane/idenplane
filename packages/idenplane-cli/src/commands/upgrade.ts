@@ -29,12 +29,6 @@ interface PreUpgradeValidationResult {
   };
 }
 
-interface BackupStatus {
-  exists: boolean;
-  path: string | null;
-  lastBackup: string | null;
-}
-
 interface ConfigCompatibilityIssue {
   type: 'error' | 'warning';
   path: string;
@@ -53,35 +47,22 @@ interface ConfigCompatibilityResult {
   };
 }
 
-interface HealthStatus {
-  healthy: boolean;
-  version: string;
-  uptime: number;
-  checks: {
-    database: 'ok' | 'error';
-    cache: 'ok' | 'degraded' | 'error';
-    storage: 'ok' | 'warning' | 'error';
-  };
-}
-
 interface HealthCheckResult {
   healthy: boolean;
-  timestamp: string;
-  duration: number;
-  checks: {
-    database: { status: 'ok' | 'error'; latency?: number; error?: string };
-    cache: { status: 'ok' | 'degraded' | 'error'; latency?: number; error?: string };
-    storage: { status: 'ok' | 'warning' | 'error'; latency?: number; error?: string };
-  };
+  version: string | null;
+  checks: PreUpgradeCheck[];
+  summary: PreUpgradeValidationResult['summary'];
+}
+
+export async function getUpgradeHealth(client: Pick<HttpClient, 'get'>): Promise<HealthCheckResult> {
+  return client.get<HealthCheckResult>('/admin/upgrade/health');
 }
 
 /**
  * Applies the migrations, then runs the post-upgrade checks.
  *
- * `recover` (restoring the pre-upgrade backup) runs only when `deploy`
- * throws. Once the migrations are applied, restoring the backup would throw
- * away the upgraded database, so a failure in `verify` goes to
- * `verifyFailed` instead and never triggers recovery.
+ * `recover` handles a failed deployment. A failure after migrations have
+ * been applied goes to `verifyFailed`.
  */
 export async function deployThenVerify(steps: {
   deploy: () => void;
@@ -105,13 +86,12 @@ export async function deployThenVerify(steps: {
 
 /**
  * Registers `idenplane upgrade`, which runs pre-flight checks (server
- * connectivity, backup status, pending migrations, pre-upgrade validation,
+ * connectivity, pending migrations, pre-upgrade validation,
  * config compatibility) and then applies pending database migrations via
  * `prisma migrate deploy`, followed by a post-upgrade health check. Supports
  * `--dry-run` (preview only), `--yes` (skip confirmations), `--json`, and
  * `--rollback` (roll back the last applied migration via
- * `prisma migrate resolve --rolled-back`). On a failed migration, attempts
- * an automatic restore from the last known backup.
+ * `prisma migrate resolve --rolled-back`).
  */
 export function registerUpgradeCommand(program: Command): void {
   program
@@ -145,20 +125,6 @@ export function registerUpgradeCommand(program: Command): void {
       }
 
       // ------------------------------------------------------------------ //
-      // Step 1b: Backup status check                                        //
-      // ------------------------------------------------------------------ //
-      process.stdout.write(chalk.dim('  Checking backup status... '));
-      let backupStatus: BackupStatus = { exists: false, path: null, lastBackup: null };
-      try {
-        const client = new HttpClient();
-        backupStatus = await client.get<BackupStatus>('/admin/backup/status');
-        console.log(chalk.green('OK'));
-      } catch {
-        console.log(chalk.yellow('WARNING'));
-        console.error(chalk.yellow('    Could not retrieve backup status from server. Continuing anyway.'));
-      }
-
-      // ------------------------------------------------------------------ //
       // Step 2: Pre-flight – display current version                        //
       // ------------------------------------------------------------------ //
       console.log(`  Server version      : ${chalk.bold(versionInfo.version)}`);
@@ -185,11 +151,8 @@ export function registerUpgradeCommand(program: Command): void {
 
       const { pendingMigrations } = versionInfo;
 
-      // Show backup status warning if no backup exists and migrations pending
-      if (backupStatus.exists && backupStatus.lastBackup) {
-        console.log(chalk.green(`  ✓ Backup exists`) + chalk.dim(` — last backup: ${backupStatus.lastBackup}`));
-      } else if (!isDryRun && pendingMigrations.length > 0) {
-        warn('  ⚠ No recent backup detected. It is recommended to create a backup before upgrading.');
+      if (!isDryRun && pendingMigrations.length > 0) {
+        warn('  Create a database backup before running local migrations.');
       }
 
       console.log(`\n  Pending migrations (${chalk.yellow(String(pendingMigrations.length))}):`);
@@ -349,9 +312,6 @@ export function registerUpgradeCommand(program: Command): void {
       const totalMigrations = pendingMigrations.length;
       console.log(chalk.dim(`  Applying ${totalMigrations} migration(s)...`));
 
-      // Only a failed `prisma migrate deploy` may restore the backup. Once the
-      // migrations are applied, a failure in a later step must never restore
-      // the pre-upgrade backup over the upgraded database.
       await deployThenVerify({
         deploy: () => {
           execSync('npx prisma migrate deploy', {
@@ -368,43 +328,25 @@ export function registerUpgradeCommand(program: Command): void {
           let healthResult: HealthCheckResult;
           try {
             const client = new HttpClient();
-            healthResult = await client.get<HealthCheckResult>('/admin/system/health');
+            healthResult = await getUpgradeHealth(client);
             console.log(chalk.green('OK'));
           } catch (healthError) {
             console.log(chalk.yellow('WARNING'));
             console.error(chalk.yellow('    Could not verify system health after upgrade. Please check the server manually.'));
             if (Boolean(opts.json)) {
               console.log(JSON.stringify({ healthCheckError: String(healthError) }, null, 2));
+              console.log(JSON.stringify({ applied: pendingMigrations }, null, 2));
             }
-            healthResult = {
-              healthy: false,
-              timestamp: new Date().toISOString(),
-              duration: 0,
-              checks: {
-                database: { status: 'error' as const },
-                cache: { status: 'error' as const },
-                storage: { status: 'error' as const },
-              },
-            };
+            return;
           }
 
-          // Display health check results
           console.log(chalk.dim('  ─────────────────────────────────────────────'));
-          const dbStatus = healthResult.checks.database;
-          const cacheStatus = healthResult.checks.cache;
-          const storageStatus = healthResult.checks.storage;
-
-          const dbIcon = dbStatus.status === 'ok' ? chalk.green('✓') : chalk.red('✗');
-          const cacheIcon = cacheStatus.status === 'ok' ? chalk.green('✓') : cacheStatus.status === 'degraded' ? chalk.yellow('!') : chalk.red('✗');
-          const storageIcon = storageStatus.status === 'ok' ? chalk.green('✓') : storageStatus.status === 'warning' ? chalk.yellow('!') : chalk.red('✗');
-
-          console.log(`  ${dbIcon} Database  ${dbStatus.status === 'ok' ? chalk.green('OK') : chalk.red('ERROR')}${dbStatus.latency !== undefined ? chalk.dim(` (${dbStatus.latency}ms)`) : ''}`);
-          console.log(`  ${cacheIcon} Cache     ${cacheStatus.status === 'ok' ? chalk.green('OK') : cacheStatus.status === 'degraded' ? chalk.yellow('DEGRADED') : chalk.red('ERROR')}${cacheStatus.latency !== undefined ? chalk.dim(` (${cacheStatus.latency}ms)`) : ''}`);
-          console.log(`  ${storageIcon} Storage   ${storageStatus.status === 'ok' ? chalk.green('OK') : storageStatus.status === 'warning' ? chalk.yellow('WARNING') : chalk.red('ERROR')}${storageStatus.latency !== undefined ? chalk.dim(` (${storageStatus.latency}ms)`) : ''}`);
+          for (const check of healthResult.checks) {
+            const icon = check.status === 'pass' ? chalk.green('✓') : check.status === 'warn' ? chalk.yellow('!') : chalk.red('✗');
+            console.log(`  ${icon} ${check.name}: ${check.message}`);
+            if (check.details) console.log(chalk.dim(`    ${check.details}`));
+          }
           console.log(chalk.dim('  ─────────────────────────────────────────────'));
-
-          const healthTime = new Date(healthResult.timestamp).toLocaleTimeString();
-          console.log(`  Health check at ${chalk.bold(healthTime)}  ${chalk.dim(`(${healthResult.duration}ms)`)}`);
 
           if (!healthResult.healthy) {
             warn('\n  ⚠ System health check reported issues. The upgrade completed, but please verify the system is functioning correctly.');
@@ -429,78 +371,9 @@ export function registerUpgradeCommand(program: Command): void {
           console.error(chalk.red('\n  Migration failed:\n'));
           console.error(chalk.red(msg));
 
-          // ------------------------------------------------------------------ //
-          // Automatic rollback on failure                                      //
-          // ------------------------------------------------------------------ //
-          console.log(chalk.yellow('\n  ⚠ Upgrade failed — initiating rollback...\n'));
-
-          // Attempt to restore from backup if available
-          if (backupStatus.exists && backupStatus.path) {
-            console.log(chalk.dim(`  Backup found: ${backupStatus.path}`));
-            console.log(chalk.dim('  Restoring from backup...\n'));
-
-            try {
-              // Try server-side backup restore first
-              const client = new HttpClient();
-              const restoreResult = await client.post<{ success: boolean; message: string }>(
-                '/admin/backup/restore',
-                { backupPath: backupStatus.path },
-              );
-
-              if (restoreResult.success) {
-                success('  ✓ Backup restored successfully.');
-                console.log(chalk.dim(`    ${restoreResult.message}`));
-              } else {
-                warn('  ⚠ Backup restore completed with warnings. Please verify data integrity.');
-                console.log(chalk.dim(`    ${restoreResult.message}`));
-              }
-            } catch {
-              // Server-side restore unavailable, attempt CLI restore
-              console.log(chalk.yellow('  Server-side restore unavailable, attempting CLI restore...'));
-
-              if (process.platform === 'win32') {
-                try {
-                  execFileSync('cmd', ['/c', 'sqlcmd', '-b', '-E', '-i', 'restore.sql'], {
-                    stdio: 'inherit',
-                  });
-                  success('  ✓ Database restored from CLI backup.');
-                } catch {
-                  console.error(chalk.red('    CLI restore failed. Manual intervention may be required.'));
-                  console.error(chalk.dim(`    Restore from: ${backupStatus.path}`));
-                }
-              } else {
-                // PostgreSQL restore via CLI (Idenplane supports PostgreSQL only)
-                const dbUrl = process.env.DATABASE_URL;
-                if (dbUrl && /^postgres(ql)?:\/\//.test(dbUrl)) {
-                  console.log(chalk.dim('  Using pg_restore for PostgreSQL backup...'));
-                  try {
-                    execFileSync('pg_restore', ['-d', dbUrl, backupStatus.path], {
-                      stdio: 'inherit',
-                    });
-                    success('  ✓ Database restored successfully.');
-                  } catch {
-                    console.error(chalk.red('    PostgreSQL restore failed. Manual intervention may be required.'));
-                    console.error(chalk.dim(`    Restore from: ${backupStatus.path}`));
-                  }
-                } else {
-                  console.error(chalk.red('    DATABASE_URL is not a PostgreSQL URL. Manual intervention required.'));
-                  console.error(chalk.dim(`    Restore from: ${backupStatus.path}`));
-                }
-              }
-            }
-          } else {
-            // No backup available
-            warn('  ⚠ No backup available for automatic restore.');
-            console.log(chalk.dim('\n  Manual recovery options:'));
-            console.log(chalk.dim('    1. Create a manual backup of current state'));
-            console.log(chalk.dim('    2. Run: idenplane upgrade --rollback'));
-            console.log(chalk.dim('    3. Restore from any existing backups in the backup directory'));
-            console.log(chalk.dim('\n  After recovery, review migration logs and retry the upgrade.'));
-          }
-
-          console.log(chalk.yellow('\n  Upgrade process completed with errors. System state unchanged.'));
+          warn('  Review the migration error and restore your database backup if needed.');
           if (opts.json) {
-            console.log(JSON.stringify({ upgradeFailed: true, rolledBack: backupStatus.exists, backupPath: backupStatus.path }, null, 2));
+            console.log(JSON.stringify({ upgradeFailed: true, rolledBack: false, backupPath: null }, null, 2));
           }
           process.exitCode = 1;
         },

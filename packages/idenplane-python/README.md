@@ -34,11 +34,11 @@ Requires Python 3.10 or newer. The runtime dependencies are `requests` and `PyJW
 from idenplane import Client, Config
 
 # Or: Config.from_env() — reads IDENPLANE_BASE_URL, IDENPLANE_REALM,
-# IDENPLANE_ADMIN_TOKEN.
+# IDENPLANE_ADMIN_API_KEY and IDENPLANE_ADMIN_TOKEN.
 cfg = Config(
     base_url="https://auth.example.com",
     realm="my-realm",
-    admin_token="eyJ...",  # service-account token with realm-management role
+    admin_api_key="iak_...",  # scoped admin API key
 )
 
 with Client(cfg) as client:
@@ -57,6 +57,9 @@ with Client(cfg) as client:
     )
     print(user["id"])
 ```
+
+Use a scoped admin API key for automation. Set `admin_api_key` (or `IDENPLANE_ADMIN_API_KEY`) to send it in `x-admin-api-key`. The server's `ADMIN_API_KEY` also works in that header. For an interactive admin session, set `admin_token` (or `IDENPLANE_ADMIN_TOKEN`) to the admin JWT returned by `POST /admin/auth/login`. The SDK sends it as a Bearer token when no API key is configured. Public OIDC discovery needs neither credential.
+
 
 ---
 

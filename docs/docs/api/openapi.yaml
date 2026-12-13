@@ -122,10 +122,14 @@ paths:
           schema:
             type: string
       responses:
+        '200':
+          description: Signed-out page for a browser navigation
         '204':
           description: Session ended successfully
-        '400':
-          description: invalid_grant — refresh token not found or already revoked
+        '302':
+          description: Redirect after RP-initiated logout
+        '401':
+          description: Invalid refresh token
       summary: End session / logout (POST)
       tags:
         - Tokens

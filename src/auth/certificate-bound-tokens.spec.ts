@@ -486,6 +486,43 @@ describe('certificate-bound access tokens (RFC 8705 §3)', () => {
       );
     });
 
+    it('requires the original certificate before issuing a pair on a grace retry', async () => {
+      const env = jest.replaceProperty(process, 'env', {
+        ...process.env,
+        REFRESH_TOKEN_REUSE_GRACE_SECONDS: '10',
+      });
+      try {
+        useClient(publicBoundClient);
+        const rotated = {
+          ...storedRefresh(publicBoundClient, X5T),
+          revoked: true,
+          rotatedAt: new Date(),
+        };
+        prisma.refreshToken.findUnique.mockResolvedValue(rotated);
+
+        await expectOAuthError(refresh(publicBoundClient), 'invalid_client');
+        await expectOAuthError(
+          refresh(publicBoundClient, OTHER_X5T),
+          'invalid_grant',
+        );
+        expect(prisma.refreshToken.findFirst).not.toHaveBeenCalled();
+        expect(prisma.refreshToken.create).not.toHaveBeenCalled();
+        expect(signJwt).not.toHaveBeenCalled();
+
+        prisma.refreshToken.findFirst.mockResolvedValue({ id: rotated.id });
+        prisma.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+        prisma.$transaction.mockImplementation(async (fn) => fn(prisma));
+        await refresh(publicBoundClient, X5T);
+
+        expect(accessTokenPayload()['cnf']).toEqual(CNF);
+        expect(
+          prisma.refreshToken.create.mock.calls[0][0].data.cnfX5tS256,
+        ).toBe(X5T);
+      } finally {
+        env.restore();
+      }
+    });
+
     it.each([
       ['another certificate', OTHER_X5T],
       ['no certificate', undefined],

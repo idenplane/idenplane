@@ -86,7 +86,7 @@ node --experimental-strip-types --test tests/*.test.mjs
 
 ## Notes
 
-- `app/auth-provider.tsx` explicitly uses `sessionStorage` so PKCE state survives login redirects and authentication survives reloads in the same tab. Browser scripts can read this storage, including tokens; use strong XSS protections. This demo opt-in does not change the SDK's default memory storage. For production, evaluate server-managed sessions with HttpOnly cookies and authorize every protected server endpoint.
+- `app/auth-provider.tsx` uses `sessionStorage` so PKCE state survives login redirects and authentication survives reloads in the same tab. A fresh tab without tokens shows the sign-in UI. Browser scripts can read this storage, including tokens. The SDK defaults to memory storage. For production, evaluate server-managed sessions with HttpOnly cookies and authorize every protected server endpoint.
 
 - The demo realm's admin API key and webhook secrets in `docker-compose.yml` are fixed, low-entropy values for local/throwaway use only — never reuse them for anything reachable outside your machine.
 - `ProtectedRoute` controls dashboard presentation; the profile API independently verifies authentication and ownership on the server. Never use client-side visibility as authorization for a data endpoint.

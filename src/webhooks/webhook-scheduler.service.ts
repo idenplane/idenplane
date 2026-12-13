@@ -170,6 +170,7 @@ export class WebhookSchedulerService {
       where: {
         realmId: event.realmId,
         enabled: true,
+        deliveries: { none: { eventId: event.id, success: true } },
         eventTypes: { hasSome: patternsMatching(event.eventType) },
       },
     });
@@ -274,6 +275,7 @@ export class WebhookSchedulerService {
     const delivery = await this.prisma.webhookDelivery.create({
       data: {
         webhookId: webhook.id,
+        eventId: messageId,
         eventType,
         payload: payload as unknown as Prisma.InputJsonValue,
         attempts: 0,

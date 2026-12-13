@@ -26,6 +26,8 @@ import {
 import { essentialAcrFromClaimsParam } from '../authn-core/flow-assurance.js';
 import { SessionIssuer } from './session-issuer.service.js';
 import { PostAuthService, authorizationError } from './post-auth.service.js';
+import { ThemeRenderService } from '../theme/theme-render.service.js';
+import type { AuthorizationFormPost } from '../oauth/authorization-response.js';
 import { serverText } from '../theme/server-messages.js';
 
 export { MFA_CHALLENGE_COOKIE };
@@ -48,6 +50,7 @@ export class LoginFlowService {
     private readonly mfaService: MfaService,
     private readonly sessionIssuer: SessionIssuer,
     private readonly postAuth: PostAuthService,
+    private readonly themeRender: ThemeRenderService,
   ) {}
 
   /**
@@ -78,7 +81,8 @@ export class LoginFlowService {
     res.cookie(MFA_CHALLENGE_COOKIE, challengeToken, {
       httpOnly: true,
       secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      sameSite: 'strict',
+      // The provider callback can lead here in a cross-site GET redirect.
+      sameSite: 'lax',
       maxAge: 5 * 60 * 1000,
       path: `/realms/${realm.name}`,
     });
@@ -110,8 +114,9 @@ export class LoginFlowService {
     // A password with any second factor reaches MFA at most: a client that
     // requires more (a passkey) cannot be satisfied on this path at all.
     if (client?.requiredAcr && !satisfiesAcr(ACR_MFA, client.requiredAcr)) {
-      return res.redirect(
-        302,
+      return this.sendBrowserResult(
+        realm,
+        res,
         authorizationError(
           oauthParams,
           'access_denied',
@@ -133,8 +138,9 @@ export class LoginFlowService {
       (essential.kind === 'unsupported' ||
         !satisfiesAcr(ACR_MFA, essential.acr))
     ) {
-      return res.redirect(
-        302,
+      return this.sendBrowserResult(
+        realm,
+        res,
         authorizationError(
           oauthParams,
           UNMET_AUTHENTICATION_REQUIREMENTS,
@@ -180,7 +186,8 @@ export class LoginFlowService {
       res.cookie(MFA_ENROLLMENT_COOKIE, enrollmentToken, {
         httpOnly: true,
         secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-        sameSite: 'strict',
+        // A federated sign-in reaches setup on a top-level GET.
+        sameSite: 'lax',
         maxAge: MFA_ENROLLMENT_TTL_SECONDS * 1000,
         path: `/realms/${realm.name}`,
       });
@@ -214,7 +221,7 @@ export class LoginFlowService {
     authContext: AuthContext = {},
     options: { rememberMe?: boolean } = {},
   ): Promise<void> {
-    const redirectUrl = await this.finishLogin(
+    const result = await this.finishLogin(
       realm,
       user,
       oauthParams,
@@ -223,12 +230,20 @@ export class LoginFlowService {
       authContext,
       options,
     );
-    res.redirect(302, redirectUrl);
+    this.sendBrowserResult(realm, res, result);
+  }
+
+  private sendBrowserResult(
+    realm: Realm,
+    res: Response,
+    result: string | AuthorizationFormPost,
+  ): void {
+    if (typeof result === 'string') res.redirect(302, result);
+    else this.themeRender.renderAuthorizationForm(res, realm, result);
   }
 
   /**
-   * What `completeLogin` does, returning the URL to continue at instead of
-   * redirecting: for the passkey sign-in, whose script reads JSON. Every
+   * What `completeLogin` does, returning the redirect or form response: for the passkey sign-in, whose script reads JSON. Every
    * built-in sign-in that ends in a session finishes here, so the cookie,
    * the event and the decisions after it are the same for all of them.
    */
@@ -240,7 +255,7 @@ export class LoginFlowService {
     res: Response,
     authContext: AuthContext = {},
     options: { rememberMe?: boolean } = {},
-  ): Promise<string> {
+  ): Promise<string | AuthorizationFormPost> {
     // Validate OAuth request (including redirect_uri) BEFORE creating session
     let client;
     if (oauthParams['client_id']) {

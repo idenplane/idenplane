@@ -9,6 +9,8 @@ import { ThemeMessageService } from './theme-message.service.js';
 import { I18nService } from './i18n.service.js';
 import type { ThemeType } from './theme.types.js';
 import { createThemeLayout } from './theme-view-engine.js';
+import { escapeHtml } from '../common/utils/html-escape.util.js';
+import type { AuthorizationFormPost } from '../oauth/authorization-response.js';
 import { localizeThemeData } from './server-messages.js';
 
 /**
@@ -280,6 +282,40 @@ export class ThemeRenderService {
       // Last, so nothing above can replace the layout this service resolved.
       layout: createThemeLayout(relativeLayout),
     });
+  }
+
+  /** A form_post response carries credentials and only submits to its callback. */
+  renderAuthorizationForm(
+    res: Response,
+    realm: Realm,
+    { url, fields }: AuthorizationFormPost,
+  ): void {
+    const { locale } = this.i18n.resolveAndRemember(res.req, res, realm);
+    const theme = this.themeService.getRealmThemeName(realm, 'login');
+    const messages = this.messageService.getMessages(theme, 'login', locale);
+    const dir = this.i18n.isRtl(locale) ? 'rtl' : 'ltr';
+    const nonce = randomBytes(16).toString('base64');
+    const inputs = Object.entries(fields).map(
+      ([name, value]) =>
+        `<input type="hidden" name="${escapeHtml(name)}" value="${escapeHtml(value)}">`,
+    );
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader(
+      'Content-Security-Policy',
+      `default-src 'none'; script-src 'nonce-${nonce}'; form-action ${new URL(url).origin}; base-uri 'none'; frame-ancestors 'none'`,
+    );
+    res.status(200).type('html').send(`<!DOCTYPE html>
+<html lang="${escapeHtml(locale)}" dir="${dir}">
+<head><meta charset="utf-8"><title>${escapeHtml(messages.pageTitleFinishSignIn)}</title></head>
+<body>
+  <form id="authorization-response" method="POST" action="${escapeHtml(url)}">
+    ${inputs.join('\n    ')}
+    <noscript><button type="submit">${escapeHtml(messages.deviceContinue)}</button></noscript>
+  </form>
+  <script nonce="${nonce}">document.getElementById('authorization-response').submit();</script>
+</body>
+</html>`);
   }
 
   // ─── Private helpers ──────────────────────────────────────

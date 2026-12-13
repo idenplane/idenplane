@@ -13,7 +13,7 @@ Quick start::
     with Client(Config(
         base_url="https://auth.example.com",
         realm="my-realm",
-        admin_token="...",
+        admin_api_key="iak_...",
     )) as client:
         oidc = client.discovery.get("my-realm")
         user = client.users.create({"username": "alice", "enabled": True})

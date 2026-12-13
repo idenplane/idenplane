@@ -32,6 +32,8 @@ Pass every `DPoP` header value as a `List<String>` and use the absolute request 
 
 Proofs can use `ES256`, `ES384`, `EdDSA`, `Ed25519`, `RS256` or `PS256`. By default, their `iat` must be within 60 seconds of the verifier's clock. For deployments with multiple instances, pass a shared `DpopReplayCache` to `new DpopVerifier(Clock.systemUTC(), 60, cache)`. The cache must atomically claim each thumbprint and proof ID through the supplied expiry across all replicas.
 
+For access tokens issued to a resource, set `.acceptedAudiences(List.of("https://api.example.com/orders"))` on the builder. Validation accepts a string audience or an array containing a configured value. Access-token validation defaults to the client ID, which also identifies the intended recipient of ID tokens.
+
 ### Jakarta Servlet and JAX-RS
 
 Register `new IdenplaneAuthenticationFilter(client)` or `new IdenplaneContainerRequestFilter(client)` with the DPoP-enabled client above. When configuring the servlet filter in `web.xml`, set its `dpop-enabled` init parameter to `true`. Both filters write the DPoP challenge on authentication failure.

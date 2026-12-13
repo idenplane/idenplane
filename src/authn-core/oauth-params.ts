@@ -1,5 +1,6 @@
 export interface AuthorizeParams {
   response_type: string;
+  response_mode?: string;
   client_id: string;
   redirect_uri: string;
   scope?: string;
@@ -39,6 +40,7 @@ export const OAUTH_FORM_PARAM_KEYS = [
   'client_id',
   'redirect_uri',
   'response_type',
+  'response_mode',
   'scope',
   'state',
   'nonce',

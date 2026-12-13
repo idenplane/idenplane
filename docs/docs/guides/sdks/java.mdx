@@ -52,6 +52,8 @@ IdenplaneClient client = IdenplaneClient.builder(
 
 For confidential clients (server-side apps with a client secret), add `.clientSecret("...")`. Public/native clients should omit it and rely on PKCE alone.
 
+For access tokens issued to a resource, set `.acceptedAudiences(List.of("https://api.example.com/orders"))` on the builder. Validation accepts a string audience or an array containing a configured value. Access-token validation defaults to the client ID, which also identifies the intended recipient of ID tokens.
+
 ### Validating tokens
 
 ```java
@@ -142,6 +144,8 @@ idenplane:
   issuer-uri: https://idenplane.example.com/realms/my-realm
   client-id: my-spring-app
 ```
+
+Set `idenplane.accepted-audiences` to a list of access-token audiences when your API uses resource URIs. The setting applies to both the `JwtDecoder` and the `IdenplaneClient` bean.
 
 The auto-configuration activates once `idenplane.issuer-uri` is set, providing a `JwtDecoder` (issuer + audience validated — not just signature), a `JwtAuthenticationConverter` that maps realm/resource roles to `ROLE_...` authorities, and an `IdenplaneClient` bean:
 

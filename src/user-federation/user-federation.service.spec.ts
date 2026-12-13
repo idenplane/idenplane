@@ -36,7 +36,11 @@ describe('UserFederationService', () => {
   const crypto = new CryptoService();
   let service: UserFederationService;
   let prisma: MockPrismaService;
-  let ldapSync: { sync: jest.Mock; importUser: jest.Mock };
+  let ldapSync: {
+    sync: jest.Mock;
+    importUser: jest.Mock;
+    syncAccountStatus: jest.Mock;
+  };
 
   const mockRealm = { id: 'realm-1', name: 'test-realm' };
 
@@ -68,7 +72,11 @@ describe('UserFederationService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    ldapSync = { sync: jest.fn(), importUser: jest.fn() };
+    ldapSync = {
+      sync: jest.fn(),
+      importUser: jest.fn(),
+      syncAccountStatus: jest.fn(),
+    };
     service = new UserFederationService(prisma as any, crypto, ldapSync as any);
     MockLdapClientWrapper.mockClear();
   });
@@ -685,6 +693,29 @@ describe('UserFederationService', () => {
       prisma.user.update.mockResolvedValue({});
     });
 
+    it('checks AD account status before trying the password bind', async () => {
+      const disabled = {
+        ...entry(),
+        attributes: { ...entry().attributes, useraccountcontrol: ['514'] },
+      };
+      const client = ldapClient(disabled);
+      prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
+      prisma.user.findUnique.mockResolvedValue(linkedUser);
+      MockLdapClientWrapper.mockImplementationOnce(() => client as never);
+      ldapSync.syncAccountStatus.mockResolvedValue(false);
+
+      await expect(
+        service.authenticateViaFederation('realm-1', 'alice', 'pw'),
+      ).resolves.toEqual({ authenticated: false });
+      expect(ldapSync.syncAccountStatus).toHaveBeenCalledWith(
+        mockRealm,
+        linkedUser,
+        disabled,
+        'fed-1',
+      );
+      expect(client.verifyPassword).not.toHaveBeenCalled();
+    });
+
     it('signs in the linked user the directory verified', async () => {
       prisma.userFederation.findMany.mockResolvedValue([mockFederation]);
       MockLdapClientWrapper.mockImplementationOnce(
@@ -702,7 +733,7 @@ describe('UserFederationService', () => {
       expect(prisma.userFederation.findMany).toHaveBeenCalledWith({
         where: { realmId: 'realm-1', enabled: true },
         orderBy: { priority: 'asc' },
-        include: { mappers: true },
+        include: { mappers: true, realm: { select: { name: true } } },
       });
       // Nothing to record: same UUID, same username.
       expect(prisma.user.update).not.toHaveBeenCalled();

@@ -14,6 +14,7 @@ export interface KeyAccess {
   permissions: ReadonlySet<string>;
   /** Only tools that read are offered, whatever the key holds. */
   readOnly: boolean;
+  allRealms: boolean;
   /** Where the permissions came from, for the startup log line. */
   source: 'server' | 'legacy-server';
   /** The scoped key's name, when it is one. */
@@ -25,6 +26,7 @@ interface PermissionsResponse {
   scoped: boolean;
   apiKey: { name: string } | null;
   permissions: string[];
+  allRealms: boolean;
 }
 
 /** Every permission a pre-0.24.0 server's full-access key amounts to. */
@@ -60,12 +62,13 @@ export async function loadKeyAccess(
     return {
       permissions: new Set(res.permissions),
       readOnly,
+      allRealms: res.allRealms,
       source: 'server',
       keyName: res.scoped ? res.apiKey?.name : undefined,
     };
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) {
-      return { permissions: new Set(LEGACY_FULL_ACCESS), readOnly, source: 'legacy-server' };
+      return { permissions: new Set(LEGACY_FULL_ACCESS), readOnly, allRealms: true, source: 'legacy-server' };
     }
     throw new Error(
       `Could not read the admin key's permissions from /admin/auth/permissions: ${
@@ -112,5 +115,9 @@ export class ToolGate {
   /** The server to register a tool on that needs these permissions. */
   needs(...permissions: Permission[]): McpServer {
     return this.allows(permissions) ? this.server : this.hidden;
+  }
+
+  needsAllRealms(...permissions: Permission[]): McpServer {
+    return this.access.allRealms ? this.needs(...permissions) : this.hidden;
   }
 }

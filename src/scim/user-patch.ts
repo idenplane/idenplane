@@ -58,6 +58,8 @@ export interface ScimUserState {
   firstName: string | null;
   lastName: string | null;
   enabled: boolean;
+  /** Whether this request explicitly sets account status. */
+  activeSpecified?: true;
   externalId?: string | null;
   profile?: ScimProfile;
   /**
@@ -71,8 +73,8 @@ export interface ScimUserState {
 type Mode = 'patch' | 'resource';
 
 interface Context {
-  state: Required<Omit<ScimUserState, 'password'>> &
-    Pick<ScimUserState, 'password'>;
+  state: Required<Omit<ScimUserState, 'password' | 'activeSpecified'>> &
+    Pick<ScimUserState, 'password' | 'activeSpecified'>;
   mode: Mode;
 }
 
@@ -311,6 +313,7 @@ function applyPath(
         return;
       }
       state.enabled = coerceScimBoolean(value, 'active');
+      state.activeSpecified = true;
     } else {
       if (typeof value !== 'string' || value.trim() === '') {
         throw scimBadRequest(

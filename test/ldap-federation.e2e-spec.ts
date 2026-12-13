@@ -2,7 +2,7 @@ import * as tls from 'node:tls';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types';
-import { Attribute, Change, type Client } from 'ldapts';
+import { Attribute, Change, Client } from 'ldapts';
 import {
   createTestApp,
   TEST_ADMIN_API_KEY,
@@ -22,7 +22,10 @@ import { UserFederationService } from '../src/user-federation/user-federation.se
 import { VerificationService } from '../src/verification/verification.service';
 import { LoginService } from '../src/login/login.service';
 import { CryptoService } from '../src/crypto/crypto.service';
-import { EMPTY_MEMBERSHIP_PLACEHOLDER } from '../src/user-federation/ldap.client';
+import {
+  EMPTY_MEMBERSHIP_PLACEHOLDER,
+  LdapClientWrapper,
+} from '../src/user-federation/ldap.client';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import {
   BrokerService,
@@ -130,6 +133,7 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
 
     ctx = await createTestApp();
     app = ctx.app;
+    useThemeViews(app);
     for (const name of [REALM, IMPORTED]) {
       await ctx.prisma.realm.delete({ where: { name } }).catch(() => {});
     }
@@ -323,6 +327,202 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
     });
   });
 
+  it('keeps AD group memberships across ranged reads and incomplete searches', async () => {
+    const dev = `cn=dev,${GROUPS}`;
+    const originalPaged = Client.prototype.searchPaginated;
+    const originalSearch = Client.prototype.search;
+    let incomplete = false;
+    let sizeLimited = false;
+    const pages = jest
+      .spyOn(Client.prototype, 'searchPaginated')
+      .mockImplementation(async function* (this: Client, base, options) {
+        if (base !== GROUPS) {
+          yield* originalPaged.call(this, base, options);
+          return;
+        }
+        yield {
+          searchEntries: [
+            {
+              dn: dev,
+              cn: 'dev',
+              member: [],
+              'member;range=0-1499': [
+                dn('alice'),
+                ...Array.from({ length: 1499 }, (_, i) => dn(`unlinked-${i}`)),
+              ],
+            },
+          ],
+          searchReferences: [],
+        };
+        if (sizeLimited)
+          throw Object.assign(new Error('size limit exceeded'), { code: 4 });
+      });
+    const ranges = jest
+      .spyOn(Client.prototype, 'search')
+      .mockImplementation(async function (this: Client, base, options) {
+        if (base !== dev) return originalSearch.call(this, base, options);
+        expect(options?.attributes).toEqual(['member;range=1500-*']);
+        return {
+          searchEntries: [
+            { dn: dev, 'member;range=1500-*': incomplete ? [] : [dn('bob')] },
+          ],
+          searchReferences: [],
+        };
+      });
+    const devMembers = async () =>
+      [...(await usersByName()).values()]
+        .filter((u) => u.userGroups.some((m) => m.group.name === 'dev'))
+        .map((u) => u.username)
+        .sort();
+    try {
+      await sync().expect(201);
+      expect(await devMembers()).toEqual(['alice', 'bob']);
+      incomplete = true;
+      await sync().expect(502);
+      expect(await devMembers()).toEqual(['alice', 'bob']);
+      incomplete = false;
+      sizeLimited = true;
+      await sync().expect(502);
+      expect(await devMembers()).toEqual(['alice', 'bob']);
+    } finally {
+      ranges.mockRestore();
+      pages.mockRestore();
+    }
+  });
+
+  it('recognizes an AD disable at sign-in, revokes sessions, and restores only its own disable', async () => {
+    const alice = (await usersByName()).get('alice')!;
+    const login = ctx.app.get(LoginService);
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({
+      where: { id: seeded.realm.id },
+    });
+    await login.createLoginSession(realm, alice);
+    const apiSession = await ctx.prisma.session.create({
+      data: {
+        realmId: seeded.realm.id,
+        userId: alice.id,
+        expiresAt: new Date(Date.now() + 60_000),
+      },
+    });
+    const refresh = await ctx.prisma.refreshToken.create({
+      data: {
+        sessionId: apiSession.id,
+        tokenHash: 'ldap-ad-disabled-refresh',
+        expiresAt: apiSession.expiresAt,
+      },
+    });
+    let accountControl = '528';
+    const originalSearch = Client.prototype.search;
+    const search = jest
+      .spyOn(Client.prototype, 'search')
+      .mockImplementation(async function (this: Client, base, options) {
+        const result = await originalSearch.call(this, base, options);
+        for (const entry of result.searchEntries) {
+          if (entry.dn === dn('alice'))
+            entry['userAccountControl'] = accountControl;
+        }
+        return result;
+      });
+    const originalVerify = LdapClientWrapper.prototype.verifyPassword;
+    const verify = jest
+      .spyOn(LdapClientWrapper.prototype, 'verifyPassword')
+      .mockImplementation(function (
+        this: LdapClientWrapper,
+        entryDn,
+        password,
+      ) {
+        return accountControl === '528'
+          ? Promise.resolve(false)
+          : originalVerify.call(this, entryDn, password);
+      });
+    try {
+      const browser = new Browser(app);
+      const page = await browser.get(`/realms/${REALM}/login`);
+      const post = (csrf: string) =>
+        browser.post(`/realms/${REALM}/login`, {
+          username: 'alice',
+          password: 'alice-pw',
+          _csrf: csrf,
+        });
+      const locked = await post(csrfFrom(page.text));
+      expect(locked.headers['location']).toContain('error=');
+      expect((await usersByName()).get('alice')?.enabled).toBe(true);
+      expect(
+        await ctx.prisma.loginSession.count({ where: { userId: alice.id } }),
+      ).toBe(1);
+      expect(
+        await ctx.prisma.refreshToken.findUnique({ where: { id: refresh.id } }),
+      ).toMatchObject({ revoked: false });
+
+      accountControl = '514';
+      const retry = await browser.get(`/realms/${REALM}/login`);
+      const rejected = await post(csrfFrom(retry.text));
+      expect(rejected.headers['location']).toContain('error=');
+      expect((await usersByName()).get('alice')).toMatchObject({
+        enabled: false,
+        federationDisabled: true,
+      });
+      expect(
+        await ctx.prisma.loginSession.count({ where: { userId: alice.id } }),
+      ).toBe(0);
+      expect(
+        await ctx.prisma.refreshToken.findUnique({ where: { id: refresh.id } }),
+      ).toBeNull();
+
+      accountControl = '512';
+      const again = await browser.get(`/realms/${REALM}/login`);
+      const accepted = await post(csrfFrom(again.text));
+      expect(accepted.headers['location']).toBe(`/realms/${REALM}/account`);
+      expect((await usersByName()).get('alice')).toMatchObject({
+        enabled: true,
+        federationDisabled: null,
+      });
+    } finally {
+      verify.mockRestore();
+      search.mockRestore();
+    }
+  });
+
+  it('keeps an explicit administrator disable when AD enables the linked entry', async () => {
+    const alice = (await usersByName()).get('alice')!;
+    await ctx.prisma.user.update({
+      where: { id: alice.id },
+      data: { enabled: false, federationDisabled: true },
+    });
+    const originalSearch = Client.prototype.search;
+    const search = jest
+      .spyOn(Client.prototype, 'search')
+      .mockImplementation(async function (this: Client, base, options) {
+        const result = await originalSearch.call(this, base, options);
+        for (const entry of result.searchEntries) {
+          if (entry.dn === dn('alice')) entry['userAccountControl'] = '512';
+        }
+        return result;
+      });
+    try {
+      await api()
+        .put(admin(`/users/${alice.id}`))
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ enabled: false })
+        .expect(200);
+      await expect(
+        ctx.app
+          .get(UserFederationService)
+          .authenticateViaFederation(seeded.realm.id, 'alice', 'alice-pw'),
+      ).resolves.toEqual({ authenticated: false });
+      expect((await usersByName()).get('alice')).toMatchObject({
+        enabled: false,
+        federationDisabled: null,
+      });
+    } finally {
+      search.mockRestore();
+      await ctx.prisma.user.update({
+        where: { id: alice.id },
+        data: { enabled: true, federationDisabled: null },
+      });
+    }
+  });
+
   it('a full sync updates changed users, disables removed ones and fixes memberships', async () => {
     await ldap.modify(
       dn('alice'),
@@ -480,15 +680,13 @@ describeLdap('LDAP federation sync (e2e, OpenLDAP)', () => {
     // Nobody was disabled by the failed sync.
     expect((await usersByName()).get('alice')!.enabled).toBe(true);
 
-    const events = await ctx.prisma.adminEvent.findMany({
+    const event = await ctx.prisma.adminEvent.findFirst({
       where: {
         realmId: seeded.realm.id,
         resourcePath: `/admin/realms/${REALM}/user-federation/${fedId}/sync`,
+        representation: { path: ['error'], equals: res.body.message },
       },
     });
-    const event = events.find(
-      (e) => (e.representation as { ok?: boolean } | null)?.ok === false,
-    );
     expect(event?.representation).toMatchObject({
       action: 'sync',
       trigger: 'manual',
