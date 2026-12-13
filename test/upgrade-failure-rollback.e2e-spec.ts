@@ -67,6 +67,7 @@ if (!HAVE_TOOLS) {
 describeMaybe('upgrade failure triggers a real rollback', () => {
   const scratchDb = `idenplane_rb_${process.pid}`;
   const restoreRole = `idenplane_restore_${process.pid}`;
+  const fixturePass = 'dummy-db-pass';
   let scratchUrl: string;
   let scratchAdminUrl: string;
   let validator: PreUpgradeValidatorService;
@@ -94,7 +95,7 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
     base.pathname = `/${scratchDb}`;
     scratchAdminUrl = base.toString();
     base.username = restoreRole;
-    base.password = 'scratch_restore_password';
+    base.password = fixturePass;
     scratchUrl = base.toString();
 
     const admin = new Client({ connectionString: adminUrl });
@@ -102,7 +103,7 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
     await admin.query(`DROP DATABASE IF EXISTS "${scratchDb}"`);
     await admin.query(`DROP ROLE IF EXISTS "${restoreRole}"`);
     await admin.query(
-      `CREATE ROLE "${restoreRole}" LOGIN NOSUPERUSER PASSWORD 'scratch_restore_password'`,
+      `CREATE ROLE "${restoreRole}" LOGIN NOSUPERUSER PASSWORD '${fixturePass}'`,
     );
     await admin.query(`CREATE DATABASE "${scratchDb}"`);
     await admin.end();
@@ -360,7 +361,12 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
       ],
       [
         failsAfter,
-        "SELECT 'intentional rollback fixture failure'::int FROM public.rollback_fixture;",
+        `DO $$
+         BEGIN
+           PERFORM 1 FROM public.rollback_fixture;
+           RAISE EXCEPTION 'intentional rollback fixture failure';
+         END;
+         $$;`,
       ],
     ]) {
       fs.mkdirSync(path.join(migrations, name));
@@ -387,14 +393,16 @@ describeMaybe('upgrade failure triggers a real rollback', () => {
 
     const migration = stageOf(UpgradeStage.DATABASE_MIGRATION);
     expect(migration?.success).toBe(false);
-    expect(migration?.details).toContain(createsTable);
+    // Reaching the exception proves the first migration's table existed. The
+    // DBA-owned table it created is also checked after rollback.
+    expect(migration?.details).toContain(failsAfter);
     expect(migration?.details).toContain(
       'intentional rollback fixture failure',
     );
 
     // …and that failure must have triggered a rollback that completed.
     expect(result.rollbackTriggered).toBe(true);
-    expect(stageOf(UpgradeStage.ROLLBACK)?.success).toBe(true);
+    expect(stageOf(UpgradeStage.ROLLBACK)).toMatchObject({ success: true });
     expect(result.success).toBe(false);
 
     // The audit row carries the archive, written at BACKUP rather than at

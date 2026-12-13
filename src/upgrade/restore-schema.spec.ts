@@ -80,6 +80,8 @@ describe('restoreSchema', () => {
       .mockImplementationOnce(() => {
         setImmediate(() => {
           if (outcome === 'sqlError') {
+            archive.stdout.end('SET lock_timeout = 0;\n');
+            archive.emit('close', 0, null);
             stdin.destroy(
               Object.assign(new Error('broken pipe'), { code: 'EPIPE' }),
             );
@@ -177,6 +179,10 @@ describe('restoreSchema', () => {
     const { running, psql } = wireChildren('sqlError');
     await expect(running).rejects.toThrow(
       'ERROR: must be owner of table restored',
+    );
+    await expect(running).rejects.toHaveProperty(
+      'cause',
+      expect.objectContaining({ code: 'EPIPE' }),
     );
     expect(psql.kill).not.toHaveBeenCalled();
   });

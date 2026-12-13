@@ -182,7 +182,7 @@ async function restoreArchive(
         typeof failure.stderr === 'string' &&
         failure.stderr.trim()
       ) {
-        throw new Error(failure.stderr.trim(), { cause: failure });
+        throw new Error(failure.stderr.trim(), { cause: err });
       }
       throw database.reason;
     }

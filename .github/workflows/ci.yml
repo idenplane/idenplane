@@ -886,8 +886,8 @@ jobs:
 
           checksums() {
             helm template idenplane "$chart" \
-              --set-string secrets.ADMIN_API_KEY=0123456789012345678901234567890123456789 \
-              --set-string secrets.ADMIN_PASSWORD=fixture-admin-password \
+              --set-string secrets.ADMIN_API_KEY=dummy-012345678901234567890123456789012345 \
+              --set-string secrets.ADMIN_PASSWORD=dummy-admin-pass \
               --set-string secrets.WEBHOOK_SECRET_KEY=fixture-only-webhook-key-for-rendering \
               --set-string secrets.WEBHOOK_ENCRYPTION_SALT=fixture-salt \
               "$@" | awk '/checksum\// { print $2 }'

@@ -13,6 +13,16 @@ import {
 } from './postgres-tool-timeouts.js';
 
 const exec = promisify(execFile);
+const backupFilenamePattern =
+  /^idenplane-backup-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z(?:-[A-Za-z0-9_-]*)?\.dump$/;
+const partialSuffix = '.partial';
+
+function isBackupFilename(filename: string, partial = false): boolean {
+  return partial
+    ? filename.endsWith(partialSuffix) &&
+        backupFilenamePattern.test(filename.slice(0, -partialSuffix.length))
+    : backupFilenamePattern.test(filename);
+}
 
 export interface BackupResult {
   success: boolean;
@@ -138,7 +148,7 @@ export class DatabaseBackupService implements OnModuleInit {
     // service has ever produced.
     const backupFilename = `idenplane-backup-${timestampStr}${safeLabel}.dump`;
     const backupPath = path.join(this.backupDirectory, backupFilename);
-    const partialPath = `${backupPath}.partial`;
+    let partialPath: string | undefined;
 
     this.logger.log(`Starting database backup: ${backupFilename}`);
 
@@ -149,10 +159,25 @@ export class DatabaseBackupService implements OnModuleInit {
       // Connection details come from DATABASE_URL (PG* override them).
       const { database: dbName } = this.pgConnParams();
 
+      const root = fs.realpathSync(this.backupDirectory);
+      const destination = this.backupEntry(root, backupFilename);
+      const partial = this.backupEntry(
+        root,
+        backupFilename + partialSuffix,
+        true,
+      );
+      // Claim the temporary name without opening any pre-existing file or symlink.
+      const fd = fs.openSync(partial, 'wx', 0o600);
+      partialPath = partial;
+      fs.closeSync(fd);
+
       // Build pg_dump argument vector and run it WITHOUT a shell. Passing args
       // as an array to execFile means no value is ever interpreted by a
       // shell, eliminating command injection (CodeQL js/command-line-injection).
-      const pgDumpArgs = this.buildPgDumpArgs(dbName, partialPath);
+      const pgDumpArgs = this.buildPgDumpArgs(
+        dbName,
+        this.regularBackupFile(root, partial),
+      );
 
       this.logger.debug(
         `Executing: ${this.pgTool('pg_dump')} ${pgDumpArgs.join(' ')}`,
@@ -165,7 +190,11 @@ export class DatabaseBackupService implements OnModuleInit {
         timeout: postgresToolTimeout('PG_BACKUP_TIMEOUT_MS'),
         killSignal: postgresToolKillSignal,
       });
-      fs.renameSync(partialPath, backupPath);
+      if (fs.lstatSync(destination, { throwIfNoEntry: false })) {
+        throw new Error('Backup archive already exists');
+      }
+      fs.renameSync(this.regularBackupFile(root, partial), destination);
+      partialPath = undefined;
       const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 30);
       this.cleanupOldBackups(
         Number.isFinite(retentionDays) && retentionDays > 0
@@ -191,13 +220,15 @@ export class DatabaseBackupService implements OnModuleInit {
       const duration = Date.now() - startTime;
       const errorMessage = err instanceof Error ? err.message : String(err);
 
-      try {
-        fs.rmSync(partialPath, { force: true });
-      } catch (cleanupError) {
-        this.logger.warn(
-          `Could not remove partial backup: ${partialPath}`,
-          cleanupError,
-        );
+      if (partialPath && fs.existsSync(partialPath)) {
+        try {
+          fs.rmSync(this.resolveBackupFile(partialPath, true), { force: true });
+        } catch (cleanupError) {
+          this.logger.warn(
+            `Could not remove partial backup: ${partialPath}`,
+            cleanupError,
+          );
+        }
       }
 
       this.logger.error(
@@ -225,23 +256,14 @@ export class DatabaseBackupService implements OnModuleInit {
     const startTime = Date.now();
     const timestamp = new Date();
 
-    this.logger.log(`Starting database restore from: ${backupPath}`);
-
-    // Validate backup file exists
-    if (!fs.existsSync(backupPath)) {
-      return {
-        success: false,
-        timestamp,
-        error: `Backup file not found: ${backupPath}`,
-      };
-    }
-
     try {
+      const archive = this.resolveBackupFile(backupPath);
+      this.logger.log(`Starting database restore from: ${archive}`);
       await restoreSchema(
         this.pgTool('pg_restore'),
         this.pgTool('psql'),
         this.psqlConnectionArgs(),
-        backupPath,
+        archive,
         this.pgEnv(),
         signal,
       );
@@ -288,25 +310,24 @@ export class DatabaseBackupService implements OnModuleInit {
         return backups;
       }
 
-      const files = fs.readdirSync(this.backupDirectory);
+      const root = fs.realpathSync(this.backupDirectory);
+      const files = fs.readdirSync(root);
       const now = new Date();
 
       for (const file of files) {
-        // Only custom-format archives this service can actually restore.
-        // Legacy .sql.gz files (which were never gzip despite the name) are
-        // deliberately excluded — listing one would offer the operator a
-        // rollback target that cannot be restored.
-        if (!file.endsWith('.dump')) {
+        if (!isBackupFilename(file)) continue;
+        const candidate = this.backupEntry(root, file);
+        let stats: fs.Stats;
+        try {
+          stats = fs.statSync(this.regularBackupFile(root, candidate));
+        } catch {
           continue;
         }
-
-        const filePath = path.join(this.backupDirectory, file);
-        const stats = fs.statSync(filePath);
         const created =
           stats.birthtime.getTime() > 0 ? stats.birthtime : stats.mtime;
 
         backups.push({
-          path: filePath,
+          path: path.join(this.backupDirectory, file),
           filename: file,
           size: this.formatFileSize(stats.size),
           created,
@@ -329,12 +350,14 @@ export class DatabaseBackupService implements OnModuleInit {
   cleanupPartialBackups(): void {
     try {
       if (!fs.existsSync(this.backupDirectory)) return;
-      for (const name of fs.readdirSync(this.backupDirectory)) {
-        if (
-          name.startsWith('idenplane-backup-') &&
-          name.endsWith('.dump.partial')
-        ) {
-          fs.rmSync(path.join(this.backupDirectory, name), { force: true });
+      const root = fs.realpathSync(this.backupDirectory);
+      for (const name of fs.readdirSync(root)) {
+        if (!isBackupFilename(name, true)) continue;
+        try {
+          const candidate = this.backupEntry(root, name, true);
+          fs.rmSync(this.regularBackupFile(root, candidate), { force: true });
+        } catch (err) {
+          this.logger.warn(`Could not remove partial backup: ${name}`, err);
         }
       }
     } catch (err) {
@@ -350,9 +373,7 @@ export class DatabaseBackupService implements OnModuleInit {
    * @returns Number of backups deleted
    */
   cleanupOldBackups(maxAgeDays = 30, keepMinimum = 3): number {
-    const backups = this.listBackups().filter((backup) =>
-      backup.filename.startsWith('idenplane-backup-'),
-    );
+    const backups = this.listBackups();
     const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
     let deletedCount = 0;
 
@@ -372,7 +393,7 @@ export class DatabaseBackupService implements OnModuleInit {
       // Delete if older than maxAgeDays
       if (backup.created.getTime() < cutoff) {
         try {
-          fs.unlinkSync(backup.path);
+          fs.unlinkSync(this.resolveBackupFile(backup.path));
           this.logger.log(`Deleted old backup: ${backup.filename}`);
           deletedCount++;
         } catch (err) {
@@ -395,11 +416,8 @@ export class DatabaseBackupService implements OnModuleInit {
     signal?: AbortSignal,
   ): Promise<boolean> {
     try {
-      if (!fs.existsSync(backupPath)) {
-        return false;
-      }
-
-      const stats = fs.statSync(backupPath);
+      const archive = this.resolveBackupFile(backupPath);
+      const stats = fs.statSync(archive);
       if (stats.size <= 1024) {
         return false;
       }
@@ -407,7 +425,7 @@ export class DatabaseBackupService implements OnModuleInit {
       // Ask PostgreSQL to read the archive's header and table of contents
       // before a rollback depends on it. Reading all the data happens during
       // the transactional restore.
-      await exec(this.pgTool('pg_restore'), ['--list', backupPath], {
+      await exec(this.pgTool('pg_restore'), ['--list', archive], {
         timeout: postgresToolTimeout('PG_TOOLS_TIMEOUT_MS'),
         killSignal: postgresToolKillSignal,
         maxBuffer: 16 * 1024 * 1024,
@@ -433,7 +451,7 @@ export class DatabaseBackupService implements OnModuleInit {
   checksum(backupPath: string): string | undefined {
     try {
       return createHash('sha256')
-        .update(fs.readFileSync(backupPath))
+        .update(fs.readFileSync(this.resolveBackupFile(backupPath)))
         .digest('hex');
     } catch {
       return undefined;
@@ -666,18 +684,56 @@ export class DatabaseBackupService implements OnModuleInit {
     }
   }
 
+  private backupEntry(root: string, filename: string, partial = false): string {
+    if (!isBackupFilename(filename, partial)) {
+      throw new Error('Invalid backup filename');
+    }
+    const target = path.resolve(root, path.basename(filename));
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+    if (!target.startsWith(prefix)) {
+      throw new Error('Backup file is outside the configured backup directory');
+    }
+    return target;
+  }
+
+  private regularBackupFile(root: string, candidate: string): string {
+    const prefix = root.endsWith(path.sep) ? root : root + path.sep;
+    const resolved = fs.realpathSync(candidate);
+    if (
+      !resolved.startsWith(prefix) ||
+      resolved !== candidate ||
+      !fs.lstatSync(candidate).isFile()
+    ) {
+      throw new Error(
+        'Backup file must be a regular file inside the configured backup directory',
+      );
+    }
+    return resolved;
+  }
+
+  private resolveBackupFile(filePath: string, partial = false): string {
+    const configured = path.resolve(this.backupDirectory);
+    const root = fs.realpathSync(configured);
+    const filename = path.basename(filePath);
+    const candidate = this.backupEntry(root, filename, partial);
+    const supplied = path.resolve(filePath);
+    if (
+      filePath.split(/[\\/]/).includes('..') ||
+      (filePath !== filename &&
+        supplied !== candidate &&
+        supplied !== path.join(configured, filename))
+    ) {
+      throw new Error('Backup file is outside the configured backup directory');
+    }
+    return this.regularBackupFile(root, candidate);
+  }
+
   /**
    * Get file size in human-readable format.
    */
   private getFileSize(filePath: string): string {
     try {
-      // Strip any directory component with path.basename so the stat target can
-      // only ever be a file directly inside the backup directory — a crafted
-      // path cannot traverse out (CodeQL js/path-injection). All callers pass a
-      // path already inside backupDirectory, so basename is behaviour-preserving.
-      const root = path.resolve(this.backupDirectory);
-      const safePath = path.join(root, path.basename(filePath));
-      const stats = fs.statSync(safePath);
+      const stats = fs.statSync(this.resolveBackupFile(filePath));
       return this.formatFileSize(stats.size);
     } catch {
       return 'unknown';

@@ -189,7 +189,7 @@ describeMaybe('upgrade backup/restore round-trip (real pg tools)', () => {
     expect(await service.verifyBackup(good.backupPath!)).toBe(true);
 
     // More than 1 KiB but with no readable archive header.
-    const corrupt = path.join(backupDir, 'corrupt.dump');
+    const corrupt = good.backupPath!.replace(/\.dump$/, '-corrupt.dump');
     fs.writeFileSync(corrupt, Buffer.alloc(2048));
     expect(await service.verifyBackup(corrupt)).toBe(false);
   }, 60_000);

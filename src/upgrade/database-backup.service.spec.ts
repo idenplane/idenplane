@@ -11,6 +11,10 @@ jest.mock('fs', () => ({
   unlinkSync: jest.fn(),
   renameSync: jest.fn(),
   rmSync: jest.fn(),
+  realpathSync: jest.fn(),
+  lstatSync: jest.fn(),
+  openSync: jest.fn(),
+  closeSync: jest.fn(),
 }));
 
 jest.mock('./restore-schema.js', () => ({ restoreSchema: jest.fn() }));
@@ -18,11 +22,17 @@ jest.mock('./restore-schema.js', () => ({ restoreSchema: jest.fn() }));
 import { restoreSchema } from './restore-schema.js';
 import { execFile } from 'child_process';
 import * as fs from 'fs';
+import * as path from 'path';
 import { DatabaseBackupService } from './database-backup.service.js';
 
 const mockExec = execFile as unknown as jest.Mock;
 const mockFs = fs as jest.Mocked<typeof fs>;
 const mockReadDir = fs.readdirSync as unknown as jest.Mock<string[]>;
+const mockRealpath = fs.realpathSync as unknown as jest.Mock<string>;
+const mockLstat = fs.lstatSync as unknown as jest.Mock;
+const archiveName = 'idenplane-backup-2026-12-13T15-20-00-000Z';
+
+const archivePath = path.resolve('/backups', archiveName + '.dump');
 
 /** Flatten an execFile call into "cmd arg arg …" for readable assertions. */
 const callToString = (call: unknown[]) =>
@@ -44,6 +54,11 @@ describe('DatabaseBackupService', () => {
     mockExec.mockImplementation((...args) => args.at(-1)(null, '', ''));
     mockReadDir.mockReturnValue([]);
     mockFs.existsSync.mockReturnValue(true);
+    mockRealpath.mockImplementation((input: string) => path.resolve(input));
+    mockLstat.mockImplementation((_input, options) =>
+      options?.throwIfNoEntry === false ? undefined : { isFile: () => true },
+    );
+    mockFs.openSync.mockReturnValue(123);
     mockFs.statSync.mockReturnValue({ size: 5_000_000 } as fs.Stats);
   });
 
@@ -169,16 +184,15 @@ describe('DatabaseBackupService', () => {
         PGHOST: undefined,
         PGPORT: undefined,
         PGUSER: undefined,
+        BACKUP_DIR: '/backups',
       });
 
-      expect((await service.restoreBackup('/backups/x.dump')).success).toBe(
-        true,
-      );
+      expect((await service.restoreBackup(archivePath)).success).toBe(true);
       expect(restoreSchema).toHaveBeenCalledWith(
         'pg_restore',
         'psql',
         ['-h', 'db', '-p', '5432', '-U', 'u', '-d', 'idenplane'],
-        '/backups/x.dump',
+        archivePath,
         expect.objectContaining({ PGPASSWORD: 'p' }),
         undefined,
       );
@@ -201,7 +215,7 @@ describe('DatabaseBackupService', () => {
       expect(result.success).toBe(true);
       expect(mockFs.renameSync).toHaveBeenCalledWith(
         expect.stringMatching(/\.dump\.partial$/),
-        result.backupPath,
+        path.resolve(result.backupPath!),
       );
       expect(prune).toHaveBeenCalledWith(7);
     });
@@ -209,10 +223,10 @@ describe('DatabaseBackupService', () => {
     it('keeps the newest three managed backups and leaves manual dumps alone', () => {
       const service = buildService({ BACKUP_DIR: '/backups' });
       const files = [
-        'idenplane-backup-today.dump',
-        'idenplane-backup-older.dump',
-        'idenplane-backup-old.dump',
-        'idenplane-backup-oldest.dump',
+        `${archiveName}-today.dump`,
+        `${archiveName}-older.dump`,
+        `${archiveName}-old.dump`,
+        `${archiveName}-oldest.dump`,
         'manual.dump',
       ];
       mockReadDir.mockReturnValue(files);
@@ -228,21 +242,22 @@ describe('DatabaseBackupService', () => {
       expect(service.cleanupOldBackups(7)).toBe(1);
       expect(mockFs.unlinkSync).toHaveBeenCalledTimes(1);
       expect(mockFs.unlinkSync).toHaveBeenCalledWith(
-        expect.stringMatching(/idenplane-backup-oldest\.dump$/),
+        path.join(path.resolve('/backups'), `${archiveName}-oldest.dump`),
       );
     });
 
     it('removes only incomplete upgrade archives after an interrupted process', () => {
       const service = buildService({ BACKUP_DIR: '/backups' });
       mockReadDir.mockReturnValue([
+        `${archiveName}-x.dump.partial`,
+        `${archiveName}-y.dump`,
         'idenplane-backup-x.dump.partial',
-        'idenplane-backup-y.dump',
         'unrelated.partial',
       ]);
       service.cleanupPartialBackups();
       expect(mockFs.rmSync).toHaveBeenCalledTimes(1);
       expect(mockFs.rmSync).toHaveBeenCalledWith(
-        expect.stringMatching(/idenplane-backup-x\.dump\.partial$/),
+        path.join(path.resolve('/backups'), `${archiveName}-x.dump.partial`),
         { force: true },
       );
     });
@@ -250,6 +265,7 @@ describe('DatabaseBackupService', () => {
     it('lists only .dump archives', async () => {
       const service = buildService({ BACKUP_DIR: '/backups' });
       mockReadDir.mockReturnValue([
+        `${archiveName}-new.dump`,
         'idenplane-backup-new.dump',
         'idenplane-backup-legacy.sql.gz', // never actually gzip, unrestorable
         'notes.txt',
@@ -261,7 +277,7 @@ describe('DatabaseBackupService', () => {
 
       const listed = service.listBackups().map((b) => b.filename);
 
-      expect(listed).toEqual(['idenplane-backup-new.dump']);
+      expect(listed).toEqual([`${archiveName}-new.dump`]);
     });
   });
 
@@ -298,9 +314,12 @@ describe('DatabaseBackupService', () => {
 
   describe('verifyBackup', () => {
     it('reads the archive table of contents, not just the file size', async () => {
-      const service = buildService({ PG_TOOLS_TIMEOUT_MS: '12000' });
+      const service = buildService({
+        BACKUP_DIR: '/backups',
+        PG_TOOLS_TIMEOUT_MS: '12000',
+      });
 
-      expect(await service.verifyBackup('/backups/x.dump')).toBe(true);
+      expect(await service.verifyBackup(archivePath)).toBe(true);
 
       const args = callToString(findCall('pg_restore')!);
       expect(args).toContain('--list');
@@ -313,7 +332,7 @@ describe('DatabaseBackupService', () => {
     it('rejects an archive whose table of contents cannot be read', async () => {
       // A file truncated by a full disk still passes a size check but has no
       // readable TOC — and this runs immediately before a rollback trusts it.
-      const service = buildService();
+      const service = buildService({ BACKUP_DIR: '/backups' });
       mockExec.mockImplementation((...args) => {
         args.at(-1)(
           new Error('pg_restore: error: did not find magic string'),
@@ -322,14 +341,14 @@ describe('DatabaseBackupService', () => {
         );
       });
 
-      expect(await service.verifyBackup('/backups/truncated.dump')).toBe(false);
+      expect(await service.verifyBackup(archivePath)).toBe(false);
     });
 
     it('rejects a missing or trivially small file without shelling out', async () => {
-      const service = buildService();
-      mockFs.existsSync.mockReturnValue(false);
+      const service = buildService({ BACKUP_DIR: '/backups' });
+      mockLstat.mockReturnValue({ isFile: () => false });
 
-      expect(await service.verifyBackup('/backups/missing.dump')).toBe(false);
+      expect(await service.verifyBackup(archivePath)).toBe(false);
       expect(mockExec).not.toHaveBeenCalled();
     });
   });

@@ -28,6 +28,8 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
+- **Upgrade backup operations stay inside the configured backup directory.** The service accepts its own archive filenames and rejects symbolic links.
+
 - **Redis startup logs omit connection credentials.** Standalone logs show the endpoint and database number. Sentinel logs show the number of configured endpoints.
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.

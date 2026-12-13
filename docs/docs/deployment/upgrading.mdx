@@ -214,7 +214,7 @@ A failed upgrade looks like this:
 
 ### Restore an upgrade backup manually
 
-If automatic rollback fails, use the archive path reported in the `BACKUP` stage. The following Compose procedure stops the application, runs the same restore code against the mounted backup, and leaves the database container running. Use an image that includes this restore implementation.
+If automatic rollback fails, use the archive path reported in the `BACKUP` stage. Keep the generated filename and use a regular file directly inside `BACKUP_DIR`. The following Compose procedure stops the application, runs the same restore code against the mounted backup, and leaves the database container running. Use an image that includes this restore implementation.
 
 ```bash
 archive=/var/lib/idenplane/backups/idenplane-backup-REPLACE-WITH-ARCHIVE.dump
