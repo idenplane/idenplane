@@ -490,7 +490,7 @@ curl -X POST "http://localhost:3000/realms/my-realm/protocol/openid-connect/toke
 
 ### Token Rotation
 
-Idenplane uses refresh token rotation by default. Each refresh token can only be used once, and a new refresh token is issued with each refresh. This provides enhanced security by detecting token theft through reuse attempts.
+Each refresh issues a new token pair for the same session. For 10 seconds after rotation by default, the same client can retry the old refresh token. A token bound to DPoP or mTLS also requires the same key. Both responses remain valid and a retry leaves the original grace deadline in place. Explicit refresh-token revocation closes all retry windows for the session. Reusing a rotated token after its window closes ends the OAuth session and triggers back-channel logout. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to an integer from 0 to 60 to configure the window. Zero restores immediate reuse detection. See [Environment variables](../configuration/environment-variables.md).
 
 ```typescript
 class TokenManager {
@@ -717,7 +717,7 @@ With "remember me" the session and its cookie last for the realm's `ssoSessionMa
 
 ### Logout
 
-RP-initiated logout is a browser redirect. It ends the SSO session in the `IDENPLANE_SESSION` cookie:
+Send the browser to the RP-initiated logout endpoint with a GET or an `application/x-www-form-urlencoded` POST. The parameters are the same for both methods.
 
 ```text
 https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
@@ -726,7 +726,11 @@ https://auth.example.com/realms/my-realm/protocol/openid-connect/logout
   &state=<optional>
 ```
 
-`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token.
+`post_logout_redirect_uri` must be registered on the client. Send `client_id=<your client ID>` if the ID token hint is unavailable. If you send both and the hint verifies, `client_id` must match the client in the token. The endpoint returns `state` to the registered redirect URI when supplied.
+
+- **With a verified `id_token_hint`**, Idenplane ends the OAuth session named by the hint and invalidates the browser's SSO session when the browser sends its `IDENPLANE_SESSION` cookie. The session's refresh tokens are revoked, and Idenplane endpoints that check the session refuse its access tokens. APIs that verify a JWT locally can still accept it until expiry. An expired ID token works as a hint while its signing key is still published. This includes ID tokens issued with a double slash before `realms` by older installations whose `BASE_URL` ended in a slash. Send the ID token hint when signing out should revoke the application's token session.
+- **With only `client_id`**, Idenplane clears the browser's `IDENPLANE_SESSION` cookie and invalidates the browser session if the cookie was sent. The application's OAuth session and tokens remain valid. This sends no OIDC back-channel logout.
+- **With `refresh_token` in a POST**, Idenplane ends the OAuth session identified by that token and returns 204.
 
 ```typescript
 async function logout(accessToken: string, refreshToken: string) {
@@ -747,19 +751,19 @@ async function logout(accessToken: string, refreshToken: string) {
 
 ### Back-Channel Logout
 
-A client that registers a `backchannelLogoutUri` ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)) is told when a session it holds ends, by a server-to-server `POST` of a signed logout token to that URI. Idenplane sends one whenever an OAuth session ends:
+A client that registers a `backchannelLogoutUri` ([OpenID Connect Back-Channel Logout 1.0](https://openid.net/specs/openid-connect-backchannel-1_0.html)) is told when a session it holds ends, by a server-to-server `POST` of a signed logout token to that URI. Idenplane sends one when an OAuth session ends in these cases:
 
 | How the session ended | Since |
 |---|---|
-| The user signs out (`/protocol/openid-connect/logout`) | earlier |
+| The user signs out of an OAuth session with an ID token hint or a refresh token (`/protocol/openid-connect/logout`) | earlier |
 | An admin ends one session (`DELETE /admin/realms/{realm}/sessions/{id}`) or continuous verification ends a risky one | 0.13.0 |
 | The user is signed out everywhere: admin "sign out all sessions" (`DELETE /admin/realms/{realm}/users/{id}/sessions`), disabling or deleting the user, SCIM deactivation, and every credential change (a password set, reset or changed, second factors removed) | 0.13.0 |
 | The SSO idle timeout (`ssoSessionIdleTimeout`): a session whose refresh token went unused for longer ends at the next hourly clean-up | 0.13.0 |
 | A new sign-in evicts the user's oldest session at `maxSessionsPerUser` | 0.13.0 |
-| A refresh token is reused (a sign of theft, RFC 9700 §4.14), which ends its whole session | 0.13.0 |
+| A refresh token is reused outside the retry window (a sign of theft, RFC 9700 §4.14), which ends its whole session | 0.13.0 |
 | An authorization code is replayed by its client, which ends the session issued from it (RFC 6749 §4.1.2) | 0.13.0 |
 
-Only the clients the session was used with are told, not every client of the realm: the clients its refresh tokens were issued to. A session whose refresh tokens record no client (tokens issued before refresh tokens recorded one) falls back to the client of the authorization code it was created from. When neither records a client (access tokens are not stored, so they cannot say), every client of the realm with a `backchannelLogoutUri` is told, as every logout did before 0.13.0; each token names the session, so a client that never saw it ignores it. A session with no refresh token at all, such as an impersonation session, was never given to a client and is not announced.
+An RP-initiated logout naming a session sends a notification to the client associated with that session when it registers `backchannelLogoutUri`. Other applications' OAuth sessions continue independently. The server identifies the client from the session's refresh tokens. A session whose refresh tokens record no client (tokens issued before refresh tokens recorded one) falls back to the client of the authorization code it was created from. When neither records a client (access tokens are not stored, so they cannot say), every client of the realm with a `backchannelLogoutUri` is told, as every logout did before 0.13.0; each token names the session, so a client that never saw it ignores it. A session with no refresh token at all, such as an impersonation session, was never given to a client and is not announced.
 
 The request is `Content-Type: application/x-www-form-urlencoded` with one parameter, `logout_token`, a JWT signed with the realm's active key (`RS256`, verifiable with the realm's JWKS) and typed `logout+jwt`:
 

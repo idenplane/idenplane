@@ -18,6 +18,7 @@ import {
 } from '../login/post-auth.service.js';
 import { PrimaryAuthGatesService } from '../login/primary-auth-gates.service.js';
 import { SecondFactorVerifier } from '../login/second-factor-verifier.service.js';
+import type { AuthorizationFormPost } from '../oauth/authorization-response.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { StepUpService } from '../step-up/step-up.service.js';
 import { WebAuthnService } from '../webauthn/webauthn.service.js';
@@ -157,6 +158,7 @@ type Reply =
       /** Shown on the login page the redirect leads to (see LOGIN_NOTICES). */
       notice?: LoginNotice;
     }
+  | { kind: 'formPost'; formPost: AuthorizationFormPost }
   | { kind: 'error'; status: number; title: string; message: string };
 
 interface ActiveTxn {
@@ -1443,14 +1445,13 @@ export class FlowRuntimeService {
         : null;
     if (essential?.kind === 'unsupported') {
       await this.end(active.txn.id, realm, res);
-      return {
-        kind: 'redirect',
-        url: authorizationError(
+      return this.authorizationReply(
+        authorizationError(
           state.oauthParams,
           UNMET_AUTHENTICATION_REQUIREMENTS,
           'The requested authentication level is not supported',
         ),
-      };
+      );
     }
     const { target, mandatory } = computeTargetAcr({
       requested: state.requestedAcr,
@@ -1485,16 +1486,15 @@ export class FlowRuntimeService {
         if (client) {
           // The request's own essential acr is what failed: say so.
           const unmet = !meetsEssentialAcr(acr, essential);
-          return {
-            kind: 'redirect',
-            url: authorizationError(
+          return this.authorizationReply(
+            authorizationError(
               state.oauthParams,
               unmet ? UNMET_AUTHENTICATION_REQUIREMENTS : 'access_denied',
               unmet
                 ? 'The requested authentication level could not be met'
                 : description,
             ),
-          };
+          );
         }
         return {
           kind: 'error',
@@ -1537,7 +1537,13 @@ export class FlowRuntimeService {
       authContext,
       req,
     );
-    return { kind: 'redirect', url };
+    return this.authorizationReply(url);
+  }
+
+  private authorizationReply(result: string | AuthorizationFormPost): Reply {
+    return typeof result === 'string'
+      ? { kind: 'redirect', url: result }
+      : { kind: 'formPost', formPost: result };
   }
 
   /**
@@ -2118,6 +2124,7 @@ export class FlowRuntimeService {
         client_id: '',
         redirect_uri: '',
         response_type: '',
+        response_mode: '',
         scope: '',
         state: '',
         nonce: '',
@@ -2328,6 +2335,8 @@ export class FlowRuntimeService {
       res.clearCookie(WEBAUTHN_LOGIN_COOKIE, { path: `/realms/${realm.name}` });
       if (reply.kind === 'redirect') {
         res.status(200).json({ redirectUrl: reply.url });
+      } else if (reply.kind === 'formPost') {
+        res.status(200).json({ formPost: reply.formPost });
       } else {
         res
           .status(reply.status)
@@ -2337,6 +2346,8 @@ export class FlowRuntimeService {
     }
     if (reply.kind === 'redirect') {
       res.redirect(302, reply.url);
+    } else if (reply.kind === 'formPost') {
+      this.themeRender.renderAuthorizationForm(res, realm, reply.formPost);
     } else {
       this.renderError(realm, reply, req, res);
     }

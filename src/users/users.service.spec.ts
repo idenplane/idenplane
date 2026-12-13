@@ -507,6 +507,26 @@ describe('UsersService', () => {
     });
   });
 
+  it('revokes an offline token and closes its session grace windows in one transaction', async () => {
+    prisma.user.findFirst.mockResolvedValue(mockUser);
+    prisma.refreshToken.findFirst.mockResolvedValue({
+      id: 'rt-2',
+      sessionId: 'session-1',
+    });
+
+    await service.revokeOfflineSession(mockRealm, mockUser.id, 'rt-2');
+
+    expect(prisma.refreshToken.updateMany).toHaveBeenCalledWith({
+      where: { sessionId: 'session-1', rotatedAt: { not: null } },
+      data: { rotatedAt: null },
+    });
+    expect(prisma.refreshToken.update).toHaveBeenCalledWith({
+      where: { id: 'rt-2' },
+      data: { revoked: true, rotatedAt: null },
+    });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+  });
+
   describe('setPassword', () => {
     it('should hash and set the password for an existing user', async () => {
       prisma.user.findFirst.mockResolvedValue(mockUser);

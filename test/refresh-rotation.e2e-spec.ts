@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { decodeJwt } from 'jose';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import type { App } from 'supertest/types';
@@ -6,9 +8,8 @@ import { TEST_REDIRECT_URI, userTokens } from './helpers/user-tokens';
 import { IdenplaneClient } from '../packages/idenplane-js/src/client';
 
 /**
- * Refresh-token rotation against a real database: one refresh token is
- * good for one refresh, even when it is presented several times at once,
- * and a refresh can neither widen the scope nor outlive the user.
+ * Refresh-token rotation, concurrent retries and session revocation against
+ * a real database.
  */
 describe('Refresh token rotation (e2e)', () => {
   let app: INestApplication<App>;
@@ -34,6 +35,19 @@ describe('Refresh token rotation (e2e)', () => {
         refresh_token,
         ...extra,
       });
+
+  const graceKey = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+  let previousGrace: string | undefined;
+
+  beforeEach(() => {
+    previousGrace = process.env[graceKey];
+    process.env[graceKey] = '0';
+  });
+
+  afterEach(() => {
+    if (previousGrace === undefined) delete process.env[graceKey];
+    else process.env[graceKey] = previousGrace;
+  });
 
   beforeAll(async () => {
     ctx = await createTestApp();
@@ -66,6 +80,74 @@ describe('Refresh token rotation (e2e)', () => {
       const next = (ok[0].body as { refresh_token: string }).refresh_token;
       await refresh(next).expect(400);
     }
+  });
+
+  it('issues two valid pairs for concurrent refreshes within the grace window', async () => {
+    process.env[graceKey] = '10';
+    const rt = await signIn();
+    const [first, second] = await Promise.all([
+      refresh(rt).expect(200),
+      refresh(rt).expect(200),
+    ]);
+
+    expect(first.body.refresh_token).not.toBe(second.body.refresh_token);
+    const sid = decodeJwt(first.body.access_token)['sid'];
+    expect(sid).toEqual(expect.any(String));
+    expect(decodeJwt(second.body.access_token)['sid']).toBe(sid);
+    await refresh(first.body.refresh_token).expect(200);
+    await refresh(second.body.refresh_token).expect(200);
+  });
+
+  it('does not move the original window on retry and ends the session after it closes', async () => {
+    process.env[graceKey] = '10';
+    const rt = await signIn();
+    const first = await refresh(rt).expect(200);
+    const tokenHash = createHash('sha256').update(rt).digest('hex');
+    const original = await ctx.prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash },
+    });
+    expect(original.rotatedAt).toBeInstanceOf(Date);
+
+    const retry = await refresh(rt).expect(200);
+    const stored = await ctx.prisma.refreshToken.findUniqueOrThrow({
+      where: { tokenHash },
+    });
+    expect(stored.rotatedAt).toEqual(original.rotatedAt);
+
+    await ctx.prisma.refreshToken.update({
+      where: { tokenHash },
+      data: { rotatedAt: new Date(Date.now() - 11_000) },
+    });
+    const reuse = await refresh(rt).expect(400);
+    expect(reuse.body.error).toBe('invalid_grant');
+    await refresh(first.body.refresh_token).expect(400);
+    await refresh(retry.body.refresh_token).expect(400);
+  });
+
+  it('refuses a grace-window retry after the new token is explicitly revoked', async () => {
+    process.env[graceKey] = '60';
+    const original = await signIn();
+    const rotated = await refresh(original).expect(200);
+
+    await request(app.getHttpServer())
+      .post(`/realms/${REALM}/protocol/openid-connect/revoke`)
+      .type('form')
+      .send({
+        ...client,
+        token: rotated.body.refresh_token,
+        token_type_hint: 'refresh_token',
+      })
+      .expect(200);
+    const sid = decodeJwt(rotated.body.access_token)['sid'] as string;
+    expect(
+      await ctx.prisma.session.findUnique({ where: { id: sid } }),
+    ).not.toBeNull();
+
+    const refused = await refresh(original).expect(400);
+    expect(refused.body.error).toBe('invalid_grant');
+    expect(
+      await ctx.prisma.session.findUnique({ where: { id: sid } }),
+    ).toBeNull();
   });
 
   it('lets concurrent SDK refresh callers keep the rotated session', async () => {

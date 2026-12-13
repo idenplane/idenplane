@@ -170,6 +170,19 @@ describe('PushedAuthorizationService', () => {
     expect(await service.redeemGrant(realm, params)).toBe(false);
   });
 
+  it('binds the grant to the pushed response mode', async () => {
+    const bound = { ...params, response_mode: 'form_post' };
+    const { request_uri } = await service.push(realm, 'app', bound);
+    await expect(service.consume(realm, 'app', request_uri)).resolves.toEqual(
+      bound,
+    );
+    await expect(service.redeemGrant(realm, params)).resolves.toBe(false);
+    await expect(
+      service.redeemGrant(realm, { ...bound, response_mode: 'fragment' }),
+    ).resolves.toBe(false);
+    await expect(service.redeemGrant(realm, bound)).resolves.toBe(true);
+  });
+
   it('binds the grant to the pushed dpop_jkt (RFC 9449 §10)', async () => {
     const jkt = 'k'.repeat(43);
     const bound = { ...params, dpop_jkt: jkt };

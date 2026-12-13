@@ -11,6 +11,30 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
+- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
+- **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
+- **PKCE requests without S256 fail before sign-in.** The authorization endpoint tells the client which challenge method to send.
+- **OAuth endpoints return standard errors.** UserInfo sends an authentication challenge, and malformed token, revocation and introspection requests return OAuth error fields. Other endpoints include their usual status code and timestamp.
+- **Client web origins are validated.** A trailing slash is removed, including for existing entries during CORS checks. The admin console explains when an origin contains a path, query or fragment.
+- **Duplicate authorization parameters return a sign-in error page.** Repeated resource indicators remain supported.
+- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing. URL normalization preserves environment overrides for other server settings.
+- **Clients without built-in scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their custom default scopes. Authorization requests from clients with built-in assignments respect those assignments.
+- **JSON token requests ignore fields their grant does not use.** Older JSON clients can keep sending unused extension data.
+
+### Changed
+
+- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
+- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
+- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
+
+### Security
+
+- **Explicit refresh-token revocation closes the session's retry windows.** The previous token can no longer create a replacement pair after an application or administrator revokes its successor.
+- **Logout hints must be ID tokens.** Access tokens used as hints before this release are now refused. Older ID tokens with a double slash in the issuer from a trailing `BASE_URL` slash remain valid for logout.
 - **CLI client secret rotation works on server 1.x.** `idenplane client rotate-secret` calls the secret regeneration endpoint.
 - **CLI commands handle reserved URL characters in client IDs and role names.**
 - **CLI upgrade reports the server's health checks.** The local migration command no longer calls unavailable backup endpoints. Use the server upgrade workflow when automatic backup and recovery are needed.
@@ -47,15 +71,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Email matching treats underscores and percent signs literally.** Similar-looking addresses do not count as matches for first provider sign-in.
 - **First sign-in uses missing profile details from a verified upstream ID token.** This includes the email, username and name when the provider omits them from userinfo.
 - **Cancelling at an identity provider returns users to sign-in.** The translated error page links back to the same authorization request so they can choose another method.
-
-### Changed
-
-- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
-- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
-- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
-
-### Security
-
 - **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.

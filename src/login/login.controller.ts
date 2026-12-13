@@ -1,3 +1,7 @@
+import {
+  authorizationResponse,
+  sendAuthorizationResponse,
+} from '../oauth/authorization-response.js';
 import { emailDomain } from '../common/utils/email-domain.util.js';
 import {
   Controller,
@@ -311,6 +315,7 @@ export class LoginController {
         client_id: query['client_id'] ?? '',
         redirect_uri: query['redirect_uri'] ?? '',
         response_type: query['response_type'] ?? '',
+        response_mode: query['response_mode'] ?? '',
         scope: query['scope'] ?? '',
         state: query['state'] ?? '',
         nonce: query['nonce'] ?? '',
@@ -1430,16 +1435,21 @@ export class LoginController {
     }
 
     if (body['action'] === 'deny') {
-      const redirectUri = new URL(consentReq.oauthParams['redirect_uri']);
-      redirectUri.searchParams.set('error', 'access_denied');
-      redirectUri.searchParams.set(
-        'error_description',
-        'User denied the consent request',
+      const params = consentReq.oauthParams;
+      return sendAuthorizationResponse(
+        res,
+        realm,
+        this.themeRender,
+        authorizationResponse(
+          params['redirect_uri'],
+          params['response_mode'],
+          {
+            error: 'access_denied',
+            error_description: 'User denied the consent request',
+          },
+          params['state'],
+        ),
       );
-      if (consentReq.oauthParams['state']) {
-        redirectUri.searchParams.set('state', consentReq.oauthParams['state']);
-      }
-      return res.redirect(302, redirectUri.toString());
     }
 
     await this.consentService.grantConsent(
@@ -1469,7 +1479,7 @@ export class LoginController {
       },
     );
 
-    res.redirect(302, result.redirectUrl);
+    sendAuthorizationResponse(res, realm, this.themeRender, result);
   }
 
   // ─── REGISTRATION ──────────────────────────────────────
@@ -1530,6 +1540,7 @@ export class LoginController {
         client_id: query['client_id'] ?? '',
         redirect_uri: query['redirect_uri'] ?? '',
         response_type: query['response_type'] ?? '',
+        response_mode: query['response_mode'] ?? '',
         scope: query['scope'] ?? '',
         state: query['state'] ?? '',
         nonce: query['nonce'] ?? '',

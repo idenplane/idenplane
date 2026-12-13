@@ -20,6 +20,7 @@ export class OAuthTokenError extends HttpException {
   retryAfterSeconds?: number;
   /** More response headers, e.g. `X-RateLimit-*` with a 429. */
   headers?: Record<string, string>;
+  wwwAuthenticate?: string;
 
   constructor(
     code: string,

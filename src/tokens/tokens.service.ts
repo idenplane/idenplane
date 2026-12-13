@@ -12,6 +12,7 @@ import {
 import type { ProtocolMapper, Realm } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
+import { revokeRefreshToken } from '../sessions/revoke-refresh-token.js';
 import { JwkService } from '../crypto/jwk.service.js';
 import { ScopesService } from '../scopes/scopes.service.js';
 import { splitScopes } from '../scopes/scope-names.js';
@@ -59,6 +60,7 @@ import {
   DpopProofError,
   boundDpopThumbprint,
 } from '../dpop/dpop-proof.js';
+import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import { DpopTokenError } from '../dpop/dpop-binding.js';
 
 /** How a resource request presented its access token (RFC 9449 §7). */
@@ -430,10 +432,7 @@ export class TokensService {
       });
 
       if (storedToken) {
-        await this.prisma.refreshToken.update({
-          where: { id: storedToken.id },
-          data: { revoked: true },
-        });
+        await revokeRefreshToken(this.prisma, storedToken);
         return;
       }
     }
@@ -485,6 +484,24 @@ export class TokensService {
     );
   }
 
+  private async verifyLogoutHint(realm: Realm, token: string) {
+    const key = await this.lookups.verificationKey(realm.id, token);
+    if (!key) return;
+    const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
+    // cert-binding: exempt: verifies an ID token solely for RP-initiated logout
+    const payload = await this.jwkService.verifyLogoutHint(
+      token,
+      key.publicKey,
+      key.algorithm,
+      [
+        `${baseUrl}/realms/${realm.name}`,
+        // Older installations could add a slash to an already suffixed URL.
+        `${baseUrl}//realms/${realm.name}`,
+      ],
+    );
+    if (payload['typ'] === 'ID') return payload;
+  }
+
   async logoutByIdToken(realm: Realm, ip?: string, idTokenHint?: string) {
     if (!idTokenHint) {
       // No id_token_hint — best-effort logout, nothing to revoke
@@ -492,19 +509,12 @@ export class TokensService {
     }
 
     try {
-      const signingKey = await this.lookups.verificationKey(
-        realm.id,
-        idTokenHint,
-      );
-
-      if (!signingKey) return;
-
-      // cert-binding: exempt: id_token_hint, an ID token is never certificate-bound
-      const payload = await this.jwkService.verifyJwt(
-        idTokenHint,
-        signingKey.publicKey,
-        signingKey.algorithm,
-      );
+      // cert-binding: exempt: the ID token identifies a session to end
+      const payload = await this.verifyLogoutHint(realm, idTokenHint);
+      if (!payload) {
+        this.logger.warn('logoutByIdToken failed: invalid ID token hint');
+        return;
+      }
       const sid = (payload as Record<string, unknown>)['sid'] as
         string | undefined;
       const sub = (payload as Record<string, unknown>)['sub'] as
@@ -527,7 +537,7 @@ export class TokensService {
         );
       }
     } catch (err) {
-      // Invalid or expired id_token — best-effort logout, don't throw
+      // Invalid id_token — best-effort logout, don't throw
       // Log for debugging purposes
       this.logger.warn(
         `logoutByIdToken failed: ${(err as Error)?.message ?? 'Unknown error'}`,
@@ -545,18 +555,8 @@ export class TokensService {
     let payload: Record<string, unknown> | undefined;
     if (idTokenHint) {
       try {
-        const signingKey = await this.lookups.verificationKey(
-          realm.id,
-          idTokenHint,
-        );
-        if (signingKey) {
-          // cert-binding: exempt: id_token_hint, an ID token is never certificate-bound
-          payload = await this.jwkService.verifyJwt(
-            idTokenHint,
-            signingKey.publicKey,
-            signingKey.algorithm,
-          );
-        }
+        // cert-binding: exempt: the ID token identifies the redirect URI registrations
+        payload = await this.verifyLogoutHint(realm, idTokenHint);
       } catch {
         // An unverifiable hint leaves client_id as the source of client context.
       }
@@ -720,13 +720,18 @@ export class TokensService {
     presentedCert: PresentedCertificateInput = null,
     presentation?: ResourceTokenPresentation,
   ) {
+    const invalidToken = (description: string) => {
+      const error = new OAuthTokenError('invalid_token', description, 401);
+      error.wwwAuthenticate = `${presentation?.scheme ?? 'Bearer'} error="invalid_token", error_description="${description}"`;
+      return error;
+    };
     const signingKey = await this.lookups.verificationKey(
       realm.id,
       accessToken,
     );
 
     if (!signingKey) {
-      throw new UnauthorizedException('No signing key');
+      throw invalidToken('Invalid access token');
     }
 
     let payload;
@@ -738,11 +743,11 @@ export class TokensService {
         signingKey.algorithm,
       );
     } catch {
-      throw new UnauthorizedException('Invalid access token');
+      throw invalidToken('Invalid access token');
     }
     // An ID token (or any other JWT the realm signs) is not an access token.
     if (!isAccessTokenPayload(payload)) {
-      throw new UnauthorizedException('Invalid access token');
+      throw invalidToken('Invalid access token');
     }
     const dpopVerified = await this.verifyDpopPresentation(
       realm,
@@ -755,24 +760,24 @@ export class TokensService {
     // Check blacklist
     const jti = payload['jti'];
     if (jti && (await this.blacklist.isBlacklisted(jti))) {
-      throw new UnauthorizedException('Token has been revoked');
+      throw invalidToken('Token has been revoked');
     }
 
     // Check session validity (logout revokes sessions)
     const sid = payload['sid'] as string | undefined;
     if (sid && !(await this.lookups.sessionExists(sid))) {
-      throw new UnauthorizedException('Session has been revoked');
+      throw invalidToken('Session has been revoked');
     }
 
     const user = await this.lookups.userProfile(payload.sub as string);
 
     if (!user) {
-      throw new UnauthorizedException('User not found');
+      throw invalidToken('User not found');
     }
     // A session-less token (a service account's) has no session to delete
     // when its user is disabled, so the user's own state must be checked.
     if (!user.enabled) {
-      throw new UnauthorizedException('User is disabled');
+      throw invalidToken('User is disabled');
     }
 
     const scopeString = payload['scope'] as string | undefined;

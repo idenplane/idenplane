@@ -1,6 +1,8 @@
 // First: OpenTelemetry instruments modules as they load (tracing/tracing.ts).
 import './tracing/preload.js';
 import { NestFactory } from '@nestjs/core';
+import { ConfigModule } from '@nestjs/config';
+import { refreshReuseGraceSeconds } from './auth/refresh-reuse-grace.config.js';
 import { Logger as NestLogger, ValidationPipe } from '@nestjs/common';
 import { SwaggerModule } from '@nestjs/swagger';
 import { swaggerEnabled } from './common/swagger-enabled.js';
@@ -175,6 +177,14 @@ function checkMetricsToken(): void {
 }
 
 async function bootstrap() {
+  await ConfigModule.envVariablesLoaded;
+  if (process.env['NODE_ENV'] === 'production' && !process.env['BASE_URL']) {
+    startupLogger().warn(
+      'BASE_URL is unset in production. Set it to the public server URL so discovery and redirects use the correct host.',
+      'Startup',
+    );
+  }
+  refreshReuseGraceSeconds();
   // How tracing started (tracing/preload.ts); a bad OTEL_* value stops here.
   reportTracingStartup(startupLogger());
   validateAdminApiKey();

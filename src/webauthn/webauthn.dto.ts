@@ -40,6 +40,10 @@ export class VerifyAuthenticationDto {
 
   @IsOptional()
   @IsString()
+  response_mode?: string;
+
+  @IsOptional()
+  @IsString()
   scope?: string;
 
   @IsOptional()
