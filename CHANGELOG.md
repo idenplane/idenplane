@@ -11,7 +11,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
-<<<<<<< HEAD
 - **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
 - **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
 - **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
@@ -33,7 +32,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 - **Explicit refresh-token revocation closes the session's retry windows.** The previous token can no longer create a replacement pair after an application or administrator revokes its successor.
 - **Logout hints must be ID tokens.** Access tokens used as hints before this release are now refused. Older ID tokens with a double slash in the issuer from a trailing `BASE_URL` slash remain valid for logout.
-=======
 - **Client scope settings save correctly.** The scope name is read-only after creation.
 - **Custom registration field settings save correctly.** The field name is read-only after creation.
 - **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
@@ -57,7 +55,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
->>>>>>> origin/dev
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
 ## [1.1.0] - 2026-12-10
