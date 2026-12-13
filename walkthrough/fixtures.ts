@@ -90,7 +90,7 @@ export async function signInAdmin(page: Page, enrolledSecret?: string, previousC
   await page.getByRole('button', { name: 'Sign In', exact: true }).click();
   if (enrolledSecret) {
     await page.getByLabel('Authenticator code', { exact: true }).fill(await freshCode(totp(enrolledSecret), previousCode));
-    await page.getByRole('button', { name: 'Sign In', exact: true }).click();
+    await page.getByRole('button', { name: 'Verify', exact: true }).click();
     await expect(page, 'The administrator reaches the console dashboard').toHaveURL(/\/console\/?$/);
     return { secret: enrolledSecret, code: previousCode ?? '' };
   }
