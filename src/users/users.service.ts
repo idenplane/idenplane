@@ -11,7 +11,10 @@ import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { VerificationService } from '../verification/verification.service.js';
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+  VerificationService,
+} from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
@@ -242,11 +245,13 @@ export class UsersService {
     const configured = await this.emailService.isConfigured(realm.name);
     if (!configured) return;
 
-    const rawToken = await this.verificationService.createToken(
+    const rawToken = await this.verificationService.createEmailToken(
       userId,
+      email,
       'email_verification',
-      86400,
+      EMAIL_VERIFICATION_TTL_SECONDS,
     );
+    if (!rawToken) return;
     const baseUrl = this.config.get<string>(
       'BASE_URL',
       'http://localhost:3000',

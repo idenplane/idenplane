@@ -345,14 +345,19 @@ describe('Offline sessions (e2e)', () => {
       const { sid, refresh_token } = await offlineSignIn();
       const token = await app
         .get(VerificationService)
-        .createToken(seeded.user.id, 'password_reset', 3600);
+        .createEmailToken(
+          seeded.user.id,
+          seeded.user.email!,
+          'password_reset',
+          3600,
+        );
       const browser = new Browser(app);
       const form = await browser.get(
         `/realms/${REALM}/reset-password?token=${token}`,
       );
       expect(form.status).toBe(200);
       const res = await browser.post(`/realms/${REALM}/reset-password`, {
-        token,
+        token: token!,
         password: PASSWORD,
         confirmPassword: PASSWORD,
         _csrf: csrfFrom(form.text),

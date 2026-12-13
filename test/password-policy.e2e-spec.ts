@@ -335,7 +335,7 @@ describe('Password Policy (e2e)', () => {
       userIds.push(user.id);
       const token = await app
         .get(VerificationService)
-        .createToken(user.id, 'password_reset', 3600);
+        .createEmailToken(user.id, user.email!, 'password_reset', 3600);
       const browser = new Browser(app);
       const submit = async (password: string) => {
         const form = await browser.get(
@@ -343,7 +343,7 @@ describe('Password Policy (e2e)', () => {
         );
         expect(form.status).toBe(200);
         return browser.post(`/realms/${REALM_NAME}/reset-password`, {
-          token,
+          token: token!,
           password,
           confirmPassword: password,
           _csrf: csrfFrom(form.text),

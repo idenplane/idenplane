@@ -197,6 +197,30 @@ describe('MfaService', () => {
       createdAt: new Date(),
     };
 
+    it('expires hosted setup and allows an older pending admin setup', async () => {
+      prisma.userCredential.findUnique.mockResolvedValue({
+        ...unverifiedCredential,
+        createdAt: new Date(Date.now() - 16 * 60_000),
+      });
+      prisma.userCredential.updateMany.mockResolvedValue({ count: 1 });
+      await expect(
+        service.verifyAndActivateTotp('user-1', '123456'),
+      ).resolves.toBeNull();
+      expect(prisma.userCredential.updateMany).not.toHaveBeenCalled();
+
+      await expect(
+        service.verifyAndActivateTotp('user-1', '123456', { expires: false }),
+      ).resolves.toHaveLength(10);
+      expect(prisma.userCredential.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'cred-1',
+          verified: false,
+          secretKey: unverifiedCredential.secretKey,
+        },
+        data: { verified: true },
+      });
+    });
+
     it('should return null when credential is not found', async () => {
       prisma.userCredential.findUnique.mockResolvedValue(null);
 

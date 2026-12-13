@@ -254,9 +254,6 @@ export class PasswordlessLoginController {
           Math.round(PasswordlessLoginService.expirySeconds(realm) / 60),
         ),
         loginUrl: this.loginUrl(realm, txn.data.oauthParams),
-        resendUrl: realm.requireEmailVerification
-          ? `/realms/${realm.name}/resend-verification?${new URLSearchParams(txn.data.oauthParams)}`
-          : '',
         csrfToken,
       },
       req,

@@ -14,17 +14,19 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
 - **Email verification waits for confirmation.** Opening an emailed link shows a confirmation button, so mail scanners and link previews leave the link usable.
-- **Consent decisions are single use.** Refreshing the consent page keeps the request, and simultaneous submissions can issue only one authorization code.
+- **Consent decisions are single use and belong to the signed-in user.** Refreshing the prompt keeps the request. Only the account it was issued for can open it or submit a decision, and simultaneous submissions can issue only one authorization code.
+
+- **An email change revokes links for the old address.** The database revokes pending verification and password-reset links when any writer changes the address. Request a fresh link after upgrading if an older one was still pending. Apply the additive verification-token migrations before starting the new server.
 
 ### Fixed
 
-- **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the setup page.
-- **Hosted forms work across tabs.** Forms in the same realm share a CSRF token. If a form expires, the server shows the form again with a translated notice and a fresh token.
-- **Verification emails can be resent from the hosted pages.** The resend form is available when email verification blocks sign-in and when a link is invalid or expired.
-- **Verification results survive a refresh.** A completed confirmation leads to a refreshable success page, and reopening a used link shows that the address is already verified.
-- **An emailed password reset verifies the email address.** Users who complete a reset can sign in to realms that require verification.
+- **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the hosted setup page. Admin console enrolment keeps its existing confirmation window.
+- **Hosted forms work across tabs.** Forms in the same realm share a CSRF token, including after a top-level navigation from an application or an email. If a form expires, the server shows the form again with a translated notice and a fresh token.
+- **Verification emails can be resent from the hosted pages.** The resend form is available when email verification blocks sign-in and when a link is invalid or expired. The passwordless sign-in confirmation keeps its usual email instructions.
+- **Verification results survive a refresh.** A completed confirmation leads to a success page that can be refreshed for five minutes, and reopening a used link shows that the address is already verified.
+- **An emailed password reset verifies the email address.** Users who complete a reset can sign in to realms that require verification and can be assigned to organizations that accept their verified domain.
 - **Registration explains when an administrator must verify the address.** The success notice no longer tells users to check their inbox when the server could not send a verification email.
-- **Application sign-in survives recovery steps.** Password reset, email verification and expired MFA or forced password changes let users return to the application that started sign-in.
+- **Application sign-in survives recovery steps.** Password reset, email verification and expired MFA or forced password changes let users return to the application that started sign-in. A browser keeps the most recent emailed return reference for each realm.
 - **Email address matching ignores letter case.** Hosted and API registration and admin user updates refuse duplicates. Password reset and verification resends find the stored address when users type a different case.
 - **Hosted registration validates email addresses.** Invalid addresses get a translated message on the form.
 - **Hosted registration supports multiple selections.** The form saves every selected value for a multi-select custom attribute.

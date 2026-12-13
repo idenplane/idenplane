@@ -299,6 +299,7 @@ describe('ConsentService', () => {
       const result = await service.getConsentRequest(
         'some-token',
         mockConsentRequest.realmName,
+        mockConsentRequest.userId,
       );
 
       expect(result).toBeUndefined();
@@ -320,6 +321,7 @@ describe('ConsentService', () => {
       const result = await service.getConsentRequest(
         'some-token',
         mockConsentRequest.realmName,
+        mockConsentRequest.userId,
       );
 
       expect(result).toBeUndefined();
@@ -340,6 +342,7 @@ describe('ConsentService', () => {
       const result = await service.getConsentRequest(
         'some-token',
         mockConsentRequest.realmName,
+        mockConsentRequest.userId,
       );
 
       expect(result).toBeUndefined();
@@ -355,10 +358,34 @@ describe('ConsentService', () => {
       });
       for (let i = 0; i < 2; i++) {
         await expect(
-          service.getConsentRequest('token', mockConsentRequest.realmName),
+          service.getConsentRequest(
+            'token',
+            mockConsentRequest.realmName,
+            mockConsentRequest.userId,
+          ),
         ).resolves.toEqual(mockConsentRequest);
       }
       expect(prisma.pendingAction.delete).not.toHaveBeenCalled();
+      expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
+    });
+
+    it('rejects a different user on read or decision without consuming the request', async () => {
+      prisma.pendingAction.findUnique.mockResolvedValue({
+        id: 'action-42',
+        type: 'consent_request',
+        data: mockConsentRequest,
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+      for (const consume of [false, true]) {
+        await expect(
+          service.getConsentRequest(
+            'token',
+            mockConsentRequest.realmName,
+            'different-user',
+            consume,
+          ),
+        ).resolves.toBeUndefined();
+      }
       expect(prisma.pendingAction.deleteMany).not.toHaveBeenCalled();
     });
 
@@ -374,7 +401,12 @@ describe('ConsentService', () => {
         .mockResolvedValueOnce({ count: 0 });
 
       const decide = () =>
-        service.getConsentRequest('token', mockConsentRequest.realmName, true);
+        service.getConsentRequest(
+          'token',
+          mockConsentRequest.realmName,
+          mockConsentRequest.userId,
+          true,
+        );
       await expect(Promise.all([decide(), decide()])).resolves.toEqual([
         mockConsentRequest,
         undefined,

@@ -21,7 +21,10 @@ describe('UsersService', () => {
     generateSecret: jest.Mock;
     sha256: jest.Mock;
   };
-  let verificationService: { createToken: jest.Mock; validateToken: jest.Mock };
+  let verificationService: {
+    createEmailToken: jest.Mock;
+    validateToken: jest.Mock;
+  };
   let emailService: { isConfigured: jest.Mock; sendEmail: jest.Mock };
   let configService: { get: jest.Mock };
 
@@ -59,7 +62,7 @@ describe('UsersService', () => {
       sha256: jest.fn(),
     };
     verificationService = {
-      createToken: jest.fn().mockResolvedValue('raw-token'),
+      createEmailToken: jest.fn().mockResolvedValue('raw-token'),
       validateToken: jest.fn(),
     };
     emailService = {

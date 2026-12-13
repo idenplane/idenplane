@@ -221,6 +221,41 @@ describe('Hosted page text in the page language (e2e)', () => {
     expect(json.body.message).toBe('Invalid or missing CSRF token');
   });
 
+  it('reuses the Lax token on navigation and makes a form retryable if the cookie is absent', async () => {
+    const browser = new Browser(app);
+    const base = `/realms/${REALM}`;
+    const cookieName = `XSRF-TOKEN-${REALM}`;
+    const first = await browser.get(`${base}/login`);
+    const original = csrfFrom(first.text);
+    expect(browser.raw.get(cookieName)).toContain('SameSite=Lax');
+
+    const navigation = () =>
+      request(app.getHttpServer())
+        .get(`${base}/forgot-password`)
+        .set('Sec-Fetch-Site', 'cross-site')
+        .set('Sec-Fetch-Mode', 'navigate');
+    // A top-level cross-site GET normally sends a Lax cookie.
+    const crossSite = await navigation()
+      .set('Cookie', `${cookieName}=${original}`)
+      .expect(200);
+    expect(csrfFrom(crossSite.text)).toBe(original);
+
+    // If the browser omits it anyway, simulate both tabs sharing the new cookie.
+    const omitted = await navigation().expect(200);
+    const replacement = csrfFrom(omitted.text);
+    expect(replacement).not.toBe(original);
+    browser.jar.set(cookieName, replacement);
+    const stale = await browser.post(`${base}/login`, {
+      username: 'testuser',
+      password: PASSWORD,
+      _csrf: original,
+    });
+    expect(stale.status).toBe(303);
+    const retry = await browser.get(stale.headers.location as string);
+    expect(retry.text).toContain('This page has expired. Please try again.');
+    expect(csrfFrom(retry.text)).not.toBe(original);
+  });
+
   it('shows the translated notice after account logout', async () => {
     const browser = await signIn();
     await browser.get(`/realms/${REALM}/account?lang=ar`);
@@ -295,10 +330,15 @@ describe('Hosted page text in the page language (e2e)', () => {
     try {
       const token = await ctx.app
         .get(VerificationService)
-        .createToken(seeded.user.id, 'password_reset', 3600);
+        .createEmailToken(
+          seeded.user.id,
+          seeded.user.email!,
+          'password_reset',
+          3600,
+        );
       const browser = new Browser(app);
       const reset = await browser.get(
-        `/realms/${REALM}/reset-password?token=${encodeURIComponent(token)}`,
+        `/realms/${REALM}/reset-password?token=${encodeURIComponent(token!)}`,
       );
       expect(reset.status).toBe(200);
       expect(reset.text).toContain('name="confirmPassword"');

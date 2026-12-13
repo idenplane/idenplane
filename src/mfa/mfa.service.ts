@@ -371,13 +371,21 @@ export class MfaService {
   async verifyAndActivateTotp(
     userId: string,
     code: string,
+    options: { expires?: boolean } = {},
   ): Promise<string[] | null> {
     const credential = await this.prisma.userCredential.findUnique({
       where: { userId_type: { userId, type: 'totp' } },
     });
 
-    const recent = new Date(Date.now() - TOTP_SETUP_TTL_MS);
-    if (!credential || credential.verified || credential.createdAt <= recent) {
+    const recent =
+      options.expires === false
+        ? null
+        : new Date(Date.now() - TOTP_SETUP_TTL_MS);
+    if (
+      !credential ||
+      credential.verified ||
+      (recent && credential.createdAt <= recent)
+    ) {
       return null;
     }
 
@@ -398,7 +406,7 @@ export class MfaService {
         id: credential.id,
         verified: false,
         secretKey: credential.secretKey,
-        createdAt: { gt: recent },
+        ...(recent ? { createdAt: { gt: recent } } : {}),
       },
       data: { verified: true },
     });

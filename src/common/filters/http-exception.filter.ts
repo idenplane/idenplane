@@ -90,7 +90,7 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         path: exception.cookiePath,
         httpOnly: true,
         secure: true,
-        sameSite: 'strict',
+        sameSite: 'lax',
       });
       response.redirect(HttpStatus.SEE_OTHER, exception.retryUrl);
       return;

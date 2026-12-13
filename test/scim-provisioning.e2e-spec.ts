@@ -3,6 +3,7 @@ import request from 'supertest';
 import type { App } from 'supertest/types';
 import { createTestApp, TEST_ADMIN_API_KEY, type TestContext } from './setup';
 import { userTokens } from './helpers/user-tokens';
+import { VerificationService } from '../src/verification/verification.service.js';
 
 /**
  * A full provisioning cycle as Microsoft Entra ID runs it, over
@@ -104,6 +105,43 @@ describe('SCIM provisioning cycle (e2e)', () => {
       ...entraUser('literal-two'),
       emails: [{ primary: true, value: 'a_@example.com' }],
     }).expect(201);
+  });
+
+  it('revokes verification and reset tokens on a SCIM email change', async () => {
+    const created = await scim(
+      'post',
+      '/Users',
+      entraUser('scim-mail-links'),
+    ).expect(201);
+    const userId = created.body.id as string;
+    const verification = app.get(VerificationService);
+    const email = 'scim-mail-links@example.com';
+    const reset = await verification.createEmailToken(
+      userId,
+      email,
+      'password_reset',
+      3600,
+    );
+    const confirm = await verification.createEmailToken(
+      userId,
+      email,
+      'email_verification',
+      3600,
+    );
+    expect(reset).toBeTruthy();
+    expect(confirm).toBeTruthy();
+    await scim(
+      'patch',
+      `/Users/${userId}`,
+      patchOp({
+        op: 'replace',
+        path: 'emails',
+        value: [{ primary: true, value: 'scim-new-mail@example.com' }],
+      }),
+    ).expect(200);
+    expect(
+      await ctx.prisma.verificationToken.count({ where: { userId } }),
+    ).toBe(0);
   });
 
   const signIn = async (username: string) =>

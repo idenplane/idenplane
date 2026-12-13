@@ -707,7 +707,6 @@ describe('AccountPortalService', () => {
         .mockResolvedValueOnce(ldapUser)
         .mockResolvedValueOnce(null);
       prisma.user.update.mockResolvedValue({});
-      prisma.verificationToken.deleteMany.mockResolvedValue({ count: 0 });
     });
 
     it('writes the confirmed address to LDAP first', async () => {
@@ -759,7 +758,6 @@ describe('AccountPortalService', () => {
         .mockResolvedValueOnce(user) // the user
         .mockResolvedValueOnce(null); // nobody else has the address
       prisma.user.update.mockResolvedValue({});
-      prisma.verificationToken.deleteMany.mockResolvedValue({ count: 0 });
     });
 
     it('changes the address, verified, and tells the old one', async () => {
@@ -781,18 +779,6 @@ describe('AccountPortalService', () => {
       expect(prisma.user.update).toHaveBeenCalledWith({
         where: { id: 'user-1' },
         data: { email: 'new@example.com', emailVerified: true },
-      });
-      expect(prisma.verificationToken.deleteMany).toHaveBeenCalledWith({
-        where: {
-          userId: 'user-1',
-          type: {
-            in: [
-              'email_verification',
-              'email_verification_used',
-              'password_reset',
-            ],
-          },
-        },
       });
       expect(events.recordLoginEvent).toHaveBeenCalledWith(
         expect.objectContaining({

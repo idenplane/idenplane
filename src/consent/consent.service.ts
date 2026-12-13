@@ -94,6 +94,7 @@ export class ConsentService {
   async getConsentRequest(
     token: string,
     realmName: string,
+    userId: string,
     consume = false,
   ): Promise<ConsentRequest | undefined> {
     const action = await this.prisma.pendingAction.findUnique({
@@ -107,7 +108,8 @@ export class ConsentService {
       return undefined;
     }
     const data = action.data as unknown as ConsentRequest;
-    if (data.realmName !== realmName) return undefined;
+    if (data.realmName !== realmName || data.userId !== userId)
+      return undefined;
 
     if (consume) {
       const { count } = await this.prisma.pendingAction.deleteMany({

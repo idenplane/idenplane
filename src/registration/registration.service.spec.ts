@@ -52,8 +52,7 @@ describe('RegistrationService', () => {
   };
   let crypto: { hashPassword: jest.Mock };
   let verification: {
-    createToken: jest.Mock;
-    createTokenUnlessRecent: jest.Mock;
+    createEmailToken: jest.Mock;
     confirmEmail: jest.Mock;
   };
   let email: { isConfigured: jest.Mock; sendEmail: jest.Mock };
@@ -94,8 +93,7 @@ describe('RegistrationService', () => {
 
     crypto = { hashPassword: jest.fn().mockResolvedValue('hashed-pw') };
     verification = {
-      createToken: jest.fn().mockResolvedValue('raw-token'),
-      createTokenUnlessRecent: jest.fn().mockResolvedValue('raw-token-2'),
+      createEmailToken: jest.fn().mockResolvedValue('raw-token'),
       confirmEmail: jest.fn(),
     };
     email = {
@@ -389,10 +387,12 @@ describe('RegistrationService', () => {
       expect(prisma.user.create.mock.calls[0][0].data.emailVerified).toBe(
         false,
       );
-      expect(verification.createToken).toHaveBeenCalledWith(
+      expect(verification.createEmailToken).toHaveBeenCalledWith(
         'user-1',
+        'jdoe@example.com',
         'email_verification',
         86400,
+        0,
       );
       expect(themeEmail.renderEmail).toHaveBeenCalledWith(
         realm,
@@ -487,7 +487,7 @@ describe('RegistrationService', () => {
       await expect(
         service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test'),
       ).resolves.toBe(false);
-      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(verification.createEmailToken).not.toHaveBeenCalled();
       expect(email.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -497,25 +497,26 @@ describe('RegistrationService', () => {
           resend: true,
         }),
       ).resolves.toBe(true);
-      expect(verification.createTokenUnlessRecent).toHaveBeenCalledWith(
+      expect(verification.createEmailToken).toHaveBeenCalledWith(
         'user-1',
+        'a@b.test',
         'email_verification',
         86400,
+        60,
       );
-      expect(verification.createToken).not.toHaveBeenCalled();
       expect(themeEmail.renderEmail).toHaveBeenCalledWith(
         expect.anything(),
         'verify-email',
         {
           verifyUrl:
-            'https://id.example.test/realms/acme/verify-email?token=raw-token-2',
+            'https://id.example.test/realms/acme/verify-email?token=raw-token',
         },
         'en',
       );
     });
 
     it('sends nothing on resend when a link went out recently', async () => {
-      verification.createTokenUnlessRecent.mockResolvedValue(null);
+      verification.createEmailToken.mockResolvedValue(null);
       await expect(
         service.sendVerificationEmail(makeRealm(), 'user-1', 'a@b.test', {
           resend: true,
@@ -607,7 +608,7 @@ describe('RegistrationService', () => {
       await expect(
         service.resendVerificationEmail(makeRealm(), 'a@b.test'),
       ).resolves.toEqual({ sent: false });
-      expect(verification.createTokenUnlessRecent).not.toHaveBeenCalled();
+      expect(verification.createEmailToken).not.toHaveBeenCalled();
       expect(email.sendEmail).not.toHaveBeenCalled();
     });
 
@@ -622,10 +623,12 @@ describe('RegistrationService', () => {
       await expect(
         service.resendVerificationEmail(makeRealm(), 'A@B.test'),
       ).resolves.toEqual({ sent: true });
-      expect(verification.createTokenUnlessRecent).toHaveBeenCalledWith(
+      expect(verification.createEmailToken).toHaveBeenCalledWith(
         'user-1',
+        'a@b.test',
         'email_verification',
         86400,
+        60,
       );
       expect(email.sendEmail).toHaveBeenCalledWith(
         'acme',
@@ -641,7 +644,7 @@ describe('RegistrationService', () => {
         email: 'a@b.test',
         emailVerified: false,
       });
-      verification.createTokenUnlessRecent.mockResolvedValue(null);
+      verification.createEmailToken.mockResolvedValue(null);
       await expect(
         service.resendVerificationEmail(makeRealm(), 'a@b.test'),
       ).resolves.toEqual({ sent: false });
@@ -743,10 +746,12 @@ describe('RegistrationService', () => {
         where: { id: 'user-1' },
         data: { enabled: true },
       });
-      expect(verification.createToken).toHaveBeenCalledWith(
+      expect(verification.createEmailToken).toHaveBeenCalledWith(
         'user-1',
+        'jdoe@example.com',
         'email_verification',
         86400,
+        0,
       );
       expect(email.sendEmail).toHaveBeenCalledWith(
         'acme',
@@ -772,7 +777,7 @@ describe('RegistrationService', () => {
     it('sends a welcome email when verification is not required', async () => {
       prisma.user.findFirst.mockResolvedValue(pending);
       await service.approveRegistration(makeRealm(), 'user-1', {});
-      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(verification.createEmailToken).not.toHaveBeenCalled();
       expect(email.sendEmail).toHaveBeenCalledWith(
         'acme',
         'jdoe@example.com',
@@ -791,7 +796,7 @@ describe('RegistrationService', () => {
         'user-1',
         {},
       );
-      expect(verification.createToken).not.toHaveBeenCalled();
+      expect(verification.createEmailToken).not.toHaveBeenCalled();
       expect(themeEmail.renderEmail).toHaveBeenCalledWith(
         expect.anything(),
         'welcome',

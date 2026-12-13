@@ -142,6 +142,7 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
       magicLinkRateLimitWindowSeconds: 900,
       mfaRequired: false,
       bruteForceEnabled: false,
+      requireEmailVerification: false,
     });
   });
 
@@ -484,6 +485,7 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
   });
 
   it('no enumeration: an unknown address gets the same answer, cookie and page', async () => {
+    await setRealm({ requireEmailVerification: true });
     const user = await newUser();
     const known = new Browser(app);
     const unknown = new Browser(app);
@@ -507,6 +509,7 @@ describe('Passwordless sign-in on the login page (e2e)', () => {
         .replace(/name="_csrf" value="[^"]+"/g, '')
         .replace(/nonce="[^"]+"/g, '');
     expect(normalize(pageB.text)).toBe(normalize(pageA.text));
+    expect(pageA.text).not.toContain('/resend-verification');
     await settle();
     expect(mail.map((m) => m.to)).toEqual([user.email]);
 

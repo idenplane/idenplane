@@ -114,7 +114,7 @@ describe('Admin console MFA (e2e)', () => {
   };
 
   /** Enrols TOTP with `token`; the authenticator, codes and new token. */
-  const enrolTotp = async (token: string) => {
+  const enrolTotp = async (token: string, olderSetupFor?: string) => {
     const setup = await http()
       .post('/admin/auth/mfa/totp')
       .set(...bearer(token))
@@ -127,6 +127,12 @@ describe('Admin console MFA (e2e)', () => {
       digits: 6,
       period: 30,
     });
+    if (olderSetupFor) {
+      await ctx.prisma.userCredential.update({
+        where: { userId_type: { userId: olderSetupFor, type: 'totp' } },
+        data: { createdAt: new Date(Date.now() - 16 * 60_000) },
+      });
+    }
     const activated = await http()
       .post('/admin/auth/mfa/totp/activate')
       .set(...bearer(token))
@@ -238,9 +244,9 @@ describe('Admin console MFA (e2e)', () => {
       });
     });
 
-    it('enrols TOTP, shows the recovery codes once and upgrades the session', async () => {
+    it('enrols a pending TOTP secret after 15 minutes, shows recovery codes and upgrades the session', async () => {
       const before = await passwordToken('alice');
-      const enrolled = await enrolTotp(before);
+      const enrolled = await enrolTotp(before, ids.alice);
       alice.totp = enrolled.totp;
       alice.codes = enrolled.recoveryCodes;
 

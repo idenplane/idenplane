@@ -502,7 +502,9 @@ export class AdminMfaService {
     const answer = typeof code === 'string' ? code.trim() : '';
     if (!/^\d{6,8}$/.test(answer)) return null;
     const first = !AdminMfaService.hasFactor(await this.factors(userId));
-    const issued = await this.mfa.verifyAndActivateTotp(userId, answer);
+    const issued = await this.mfa.verifyAndActivateTotp(userId, answer, {
+      expires: false,
+    });
     if (issued === null) return null;
     await this.mfa.claimTotpCode(userId, answer);
     await this.audit(

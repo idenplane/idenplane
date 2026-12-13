@@ -31,14 +31,15 @@ describe('VerificationService', () => {
       prisma.verificationToken.findUnique.mockResolvedValue({
         type: 'email_verification',
         expiresAt: new Date(Date.now() + 60_000),
-        user: { emailVerified: false },
+        emailHash: 'hashed-token-abc',
+        user: { email: 'same@example.test', emailVerified: false },
       });
       await expect(
         service.emailVerificationStatus('link', 'realm'),
       ).resolves.toBe('pending');
       expect(prisma.verificationToken.findUnique).toHaveBeenCalledWith({
         where: { tokenHash: 'hashed-token-abc', user: { realmId: 'realm' } },
-        include: { user: { select: { emailVerified: true } } },
+        include: { user: { select: { email: true, emailVerified: true } } },
       });
       expect(prisma.verificationToken.delete).not.toHaveBeenCalled();
       expect(prisma.verificationToken.updateMany).not.toHaveBeenCalled();
@@ -47,17 +48,40 @@ describe('VerificationService', () => {
     it('shows an already verified address when revisiting a used link', async () => {
       prisma.verificationToken.findUnique.mockResolvedValue({
         type: 'email_verification_used',
-        user: { emailVerified: true },
+        emailHash: 'hashed-token-abc',
+        user: { email: 'same@example.test', emailVerified: true },
       });
       await expect(
         service.emailVerificationStatus('link', 'realm'),
       ).resolves.toBe('verified');
     });
 
+    it('rejects verification links with a different address or without a proof from before upgrade', async () => {
+      for (const emailHash of [null, 'hash-of-old-address']) {
+        const stale = {
+          type: 'email_verification',
+          emailHash,
+          user: { email: 'new@example.test', emailVerified: false },
+          expiresAt: new Date(Date.now() + 60_000),
+        };
+        prisma.verificationToken.findUnique.mockResolvedValue(stale);
+        prisma.verificationToken.findFirst.mockResolvedValue(stale);
+        prisma.$transaction.mockImplementation((run) => run(prisma));
+        await expect(
+          service.emailVerificationStatus('link', 'realm'),
+        ).resolves.toBe('invalid');
+        await expect(service.confirmEmail('link', 'realm')).resolves.toBeNull();
+      }
+      expect(prisma.user.update).not.toHaveBeenCalled();
+    });
+
     it('marks one token and changes only the verification flag, in a transaction', async () => {
       prisma.$transaction.mockImplementation((run) => run(prisma));
+      prisma.$queryRaw.mockResolvedValue([{ id: 'user-1' }]);
       prisma.verificationToken.findFirst.mockResolvedValue({
         userId: 'user-1',
+        emailHash: 'hashed-token-abc',
+        user: { email: 'same@example.test' },
       });
       prisma.verificationToken.updateMany
         .mockResolvedValueOnce({ count: 1 })
@@ -79,13 +103,31 @@ describe('VerificationService', () => {
     });
   });
 
-  // ─── createTokenUnlessRecent ───────────────────────────────
+  // ─── createEmailToken ───────────────────────────────
 
-  describe('createTokenUnlessRecent', () => {
+  describe('createEmailToken', () => {
     beforeEach(() => {
-      (prisma.verificationToken as any).findFirst = jest.fn();
-      prisma.verificationToken.deleteMany.mockResolvedValue({ count: 0 });
-      prisma.verificationToken.create.mockResolvedValue({});
+      prisma.$transaction.mockImplementation((run) => run(prisma));
+      prisma.$queryRaw.mockResolvedValue([{ id: 'user-1' }]);
+    });
+
+    it('does not issue a link to the address when it no longer belongs to the user', async () => {
+      prisma.$queryRaw.mockResolvedValue([]);
+      await expect(
+        service.createEmailToken(
+          'user-1',
+          'old@example.test',
+          'password_reset',
+          3600,
+          60,
+        ),
+      ).resolves.toBeNull();
+      expect(prisma.$queryRaw.mock.calls[0].slice(1)).toEqual([
+        'user-1',
+        'old@example.test',
+      ]);
+      expect(prisma.verificationToken.deleteMany).not.toHaveBeenCalled();
+      expect(prisma.verificationToken.create).not.toHaveBeenCalled();
     });
 
     it('issues nothing if a token of the type went out within the cooldown', async () => {
@@ -94,7 +136,13 @@ describe('VerificationService', () => {
       });
 
       expect(
-        await service.createTokenUnlessRecent('user-1', 'password_reset', 3600),
+        await service.createEmailToken(
+          'user-1',
+          'same@example.test',
+          'password_reset',
+          3600,
+          60,
+        ),
       ).toBeNull();
       expect(prisma.verificationToken.create).not.toHaveBeenCalled();
       const where = (prisma.verificationToken as any).findFirst.mock.calls[0][0]
@@ -109,7 +157,13 @@ describe('VerificationService', () => {
       (prisma.verificationToken as any).findFirst.mockResolvedValue(null);
 
       expect(
-        await service.createTokenUnlessRecent('user-1', 'password_reset', 3600),
+        await service.createEmailToken(
+          'user-1',
+          'same@example.test',
+          'password_reset',
+          3600,
+          60,
+        ),
       ).toBe('raw-token-abc');
       expect(prisma.verificationToken.create).toHaveBeenCalled();
     });
@@ -239,6 +293,8 @@ describe('VerificationService', () => {
         id: 't1',
         userId: 'user-1',
         type: 'password_reset',
+        emailHash: 'hashed-token-abc',
+        user: { email: 'same@example.test' },
         expiresAt: new Date(Date.now() + 60_000),
       });
 
@@ -247,6 +303,7 @@ describe('VerificationService', () => {
       ).resolves.toEqual({ userId: 'user-1' });
       expect(prisma.verificationToken.findUnique).toHaveBeenCalledWith({
         where: { tokenHash: 'hashed-token-abc', user: { realmId: 'realm-1' } },
+        include: { user: { select: { email: true } } },
       });
       expect(prisma.verificationToken.delete).not.toHaveBeenCalled();
     });
@@ -285,6 +342,7 @@ describe('VerificationService', () => {
       ).resolves.toBeNull();
       expect(prisma.verificationToken.findUnique).toHaveBeenCalledWith({
         where: { tokenHash: 'hashed-token-abc', user: { realmId: 'realm' } },
+        include: { user: { select: { email: true } } },
       });
       expect(prisma.verificationToken.deleteMany).not.toHaveBeenCalled();
     });
@@ -297,18 +355,39 @@ describe('VerificationService', () => {
       expect(prisma.verificationToken.deleteMany).not.toHaveBeenCalled();
     });
 
+    it('refuses a reset link for an old or unknown address without claiming it', async () => {
+      for (const emailHash of [null, 'hash-of-old-address']) {
+        prisma.verificationToken.findUnique.mockResolvedValue({
+          type: 'password_reset',
+          expiresAt: new Date(Date.now() + 60_000),
+          emailHash,
+          user: { email: 'new@example.test' },
+        });
+        await expect(
+          service.peekToken('token', 'password_reset'),
+        ).resolves.toBeNull();
+        await expect(
+          service.validateToken('token', 'password_reset'),
+        ).resolves.toBeNull();
+      }
+      expect(prisma.verificationToken.deleteMany).not.toHaveBeenCalled();
+    });
+
     it('allows only the request that deletes the live reset token to proceed', async () => {
       prisma.verificationToken.findUnique.mockResolvedValue({
         id: 'reset',
         type: 'password_reset',
+        emailHash: 'hashed-token-abc',
+        expiresAt: new Date(Date.now() + 60_000),
         userId: 'user-1',
+        user: { email: 'same@example.test' },
       });
       prisma.verificationToken.deleteMany
         .mockResolvedValueOnce({ count: 1 })
         .mockResolvedValueOnce({ count: 0 });
       await expect(
         service.validateToken('token', 'password_reset'),
-      ).resolves.toEqual({ userId: 'user-1' });
+      ).resolves.toEqual({ userId: 'user-1', email: 'same@example.test' });
       await expect(
         service.validateToken('token', 'password_reset'),
       ).resolves.toBeNull();

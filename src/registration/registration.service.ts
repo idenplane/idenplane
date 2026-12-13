@@ -13,7 +13,10 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
-import { VerificationService } from '../verification/verification.service.js';
+import {
+  EMAIL_VERIFICATION_TTL_SECONDS,
+  VerificationService,
+} from '../verification/verification.service.js';
 import { EmailService } from '../email/email.service.js';
 import { ThemeEmailService } from '../theme/theme-email.service.js';
 import { PasswordPolicyService } from '../password-policy/password-policy.service.js';
@@ -312,18 +315,14 @@ export class RegistrationService {
       return false;
     }
 
-    const rawToken = opts.resend
-      ? await this.verificationService.createTokenUnlessRecent(
-          userId,
-          'email_verification',
-          86400,
-        )
-      : await this.verificationService.createToken(
-          userId,
-          'email_verification',
-          86400,
-        );
-    if (rawToken === null) return false;
+    const rawToken = await this.verificationService.createEmailToken(
+      userId,
+      email,
+      'email_verification',
+      EMAIL_VERIFICATION_TTL_SECONDS,
+      opts.resend ? 60 : 0,
+    );
+    if (!rawToken) return false;
     const baseUrl = this.config.get<string>(
       'BASE_URL',
       'http://localhost:3000',

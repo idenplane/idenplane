@@ -18,6 +18,16 @@ describe('hosted form CSRF', () => {
     expect(() => csrf.assertValid(realm, { _csrf: token }, req)).not.toThrow();
   });
 
+  it('issues a new token when a navigation omits the existing cookie', () => {
+    const firstTab = csrf.formToken(realm, {} as Request, response());
+    const navigation = {
+      headers: { 'sec-fetch-site': 'cross-site' },
+    } as unknown as Request;
+    const secondTab = csrf.formToken(realm, navigation, response());
+    expect(secondTab).not.toBe(firstTab);
+    expect(csrf.validate(firstTab, navigation.cookies[cookie])).toBe(false);
+  });
+
   it('replaces a malformed cookie and rejects repeated token fields', () => {
     const req = { cookies: { [cookie]: 'invalid' } } as unknown as Request;
     const res = response();
@@ -28,7 +38,7 @@ describe('hosted form CSRF', () => {
       expect.objectContaining({
         httpOnly: true,
         secure: true,
-        sameSite: 'strict',
+        sameSite: 'lax',
         path: '/realms/acme',
       }),
     );

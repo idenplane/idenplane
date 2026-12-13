@@ -322,6 +322,11 @@ describe('AdminMfaService', () => {
       await expect(
         service.activateTotp('admin-1', '123456', actor),
       ).resolves.toEqual({ recoveryCodes: ['c1', 'c2'] });
+      expect(mfa.verifyAndActivateTotp).toHaveBeenCalledWith(
+        'admin-1',
+        '123456',
+        { expires: false },
+      );
       expect(mfa.claimTotpCode).toHaveBeenCalledWith('admin-1', '123456');
       expect(events.recordAdminEvent).toHaveBeenCalledWith(
         expect.objectContaining({

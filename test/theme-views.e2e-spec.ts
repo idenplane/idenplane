@@ -1,6 +1,11 @@
 import { join } from 'node:path';
 import request from 'supertest';
-import { createTestApp, type TestContext, type SeededRealm } from './setup';
+import {
+  createTestApp,
+  TEST_ADMIN_API_KEY,
+  type TestContext,
+  type SeededRealm,
+} from './setup';
 import {
   createThemeViewEngine,
   type ThemeViewEngine,
@@ -139,6 +144,15 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       where: { id: owner.user.id },
       data: { emailVerified: false },
     });
+    const organization = await ctx.prisma.organization.create({
+      data: {
+        realmId: owner.realm.id,
+        slug: 'reset-proof',
+        name: 'Reset proof',
+        verifiedDomains: [owner.user.email!.split('@')[1]],
+        autoAssignMembers: true,
+      },
+    });
     const changed = await browser.post(
       `${link.pathname}?resume=${link.searchParams.get('resume')}`,
       {
@@ -149,6 +163,8 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       },
     );
     expect(changed.status).toBe(302);
+    expect(browser.jar.has('IDENPLANE_MAIL_RESUME')).toBe(false);
+    expect(browser.raw.get('IDENPLANE_MAIL_RESUME')).toContain('Max-Age=3600');
     const next = new URL(changed.headers.location as string, 'http://x');
     expect(next.pathname).toBe(`${base}/login`);
     expect(next.searchParams.get('state')).toBe('reset-round-trip');
@@ -156,6 +172,17 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       where: { id: owner.user.id },
     });
     expect(user.emailVerified).toBe(true);
+    expect(
+      await ctx.prisma.organizationMember.findUnique({
+        where: {
+          organizationId_userId: {
+            organizationId: organization.id,
+            userId: user.id,
+          },
+        },
+      }),
+    ).toMatchObject({ role: 'member' });
+
     expect(await crypto.verifyPassword(user.passwordHash!, password)).toBe(
       true,
     );
@@ -189,9 +216,158 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     expect(appReturn.searchParams.get('state')).toBe('reset-round-trip');
     expect(appReturn.searchParams.get('code')).toBeTruthy();
   });
+  it('keeps only the newest email return reference in a browser', async () => {
+    const browser = new Browser(ctx.app);
+    const base = `/realms/${owner.name}`;
+    const page = await browser.get(`${base}/forgot-password`);
+    const newUser = await ctx.prisma.user.create({
+      data: {
+        realmId: owner.realm.id,
+        username: 'resume-lookup',
+        email: 'resume-lookup@example.test',
+      },
+    });
+    await browser.post(
+      `${base}/forgot-password?client_id=test-client&state=first-email`,
+      {
+        _csrf: csrf(page.text),
+        email: newUser.email!,
+      },
+    );
+    const link = mailLink('reset-password');
+    const first = browser.jar.get('IDENPLANE_MAIL_RESUME');
+    expect(first).toBeTruthy();
+    for (let i = 0; i < 6; i++) {
+      await browser.post(
+        `${base}/forgot-password?client_id=test-client&state=new-${i}`,
+        {
+          _csrf: csrf(page.text),
+          email: 'unknown@example.test',
+        },
+      );
+    }
+    expect(
+      [...browser.jar.keys()].filter((name) =>
+        name.startsWith('IDENPLANE_MAIL_RESUME'),
+      ),
+    ).toEqual(['IDENPLANE_MAIL_RESUME']);
+    expect(browser.jar.get('IDENPLANE_MAIL_RESUME')).not.toBe(first);
+    const older = await browser.get(link.pathname + link.search);
+    expect(older.text).toContain('name="confirmPassword"');
+    expect(older.text).not.toContain('first-email');
+    expect(older.text).not.toContain('state&#x3D;new-5');
+  });
+
+  it('uses the literal underscore in case-insensitive sign-in and password reset', async () => {
+    const base = `/realms/${owner.name}`;
+    const password = 'WildcardEmailTest123!';
+    const passwordHash = await crypto.hashPassword(password);
+    const makeUser = (username: string, email: string) =>
+      ctx.prisma.user.create({
+        data: {
+          realmId: owner.realm.id,
+          username,
+          email,
+          emailVerified: true,
+          passwordHash,
+        },
+      });
+    const other = await makeUser('wildcard-x', 'aXb@example.test');
+    const literal = await makeUser('wildcard-underscore', 'a_b@example.test');
+    const signIn = async (address: string) => {
+      const browser = new Browser(ctx.app);
+      const page = await browser.get(`${base}/login`);
+      const response = await browser.post(`${base}/login`, {
+        _csrf: csrf(page.text),
+        username: address,
+        password,
+      });
+      expect(response.headers.location).toBe(`${base}/account`);
+      const session = browser.jar.get('IDENPLANE_SESSION');
+      expect(session).toBeTruthy();
+      return ctx.prisma.loginSession.findUniqueOrThrow({
+        where: { tokenHash: crypto.sha256(session!) },
+      });
+    };
+    expect((await signIn('A_B@example.test')).userId).toBe(literal.id);
+    expect((await signIn('AXB@example.test')).userId).toBe(other.id);
+
+    const browser = new Browser(ctx.app);
+    const page = await browser.get(`${base}/forgot-password`);
+    const from = send.mock.calls.length;
+    for (const address of ['A_B@example.test', 'AXB@example.test']) {
+      await browser.post(`${base}/forgot-password`, {
+        _csrf: csrf(page.text),
+        email: address,
+      });
+    }
+    expect(
+      send.mock.calls.slice(from).map(([, recipient]) => recipient),
+    ).toEqual([literal.email, other.email]);
+  });
+
+  it('revokes both kinds of mailed links when an administrator updates the address', async () => {
+    const base = `/realms/${owner.name}`;
+    const user = await ctx.prisma.user.create({
+      data: {
+        realmId: owner.realm.id,
+        username: 'admin-email-edit',
+        email: 'old-admin-edit@example.test',
+      },
+    });
+    const reset = await verification.createEmailToken(
+      user.id,
+      user.email!,
+      'password_reset',
+      3600,
+    );
+    const confirm = await verification.createEmailToken(
+      user.id,
+      user.email!,
+      'email_verification',
+      3600,
+    );
+    expect(reset).toBeTruthy();
+    expect(confirm).toBeTruthy();
+    const change = (data: Record<string, string>) =>
+      request(ctx.app.getHttpServer())
+        .put(`/admin/realms/${owner.name}/users/${user.id}`)
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send(data)
+        .expect(200);
+    await change({ email: user.email!, firstName: 'Edited' });
+    expect(
+      await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),
+    ).toBe(2);
+    await change({ email: 'new-admin-edit@example.test' });
+    expect(
+      await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),
+    ).toBe(0);
+    const browser = new Browser(ctx.app);
+    const page = await browser.get(`${base}/verify-email?token=${confirm}`);
+    expect(page.text).toContain(
+      'This verification link is invalid or has expired.',
+    );
+    const submitted = await browser.post(`${base}/reset-password`, {
+      _csrf: csrf(page.text),
+      token: reset!,
+      password: 'StaleLinkPassword123!',
+      confirmPassword: 'StaleLinkPassword123!',
+    });
+    expect(submitted.headers.location).toContain('/reset-password?error=');
+    expect(
+      await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).toMatchObject({
+      email: 'new-admin-edit@example.test',
+      emailVerified: false,
+      passwordHash: null,
+    });
+  });
+
   it('does not display or consume a reset token through another realm', async () => {
-    const token = await verification.createToken(
+    const token = await verification.createEmailToken(
       owner.user.id,
+      owner.user.email!,
       'password_reset',
       3600,
     );
@@ -228,16 +404,21 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       ).passwordHash,
     ).toBe(before.passwordHash);
     expect(
-      await verification.validateToken(token, 'password_reset', owner.realm.id),
-    ).toEqual({ userId: owner.user.id });
+      await verification.validateToken(
+        token!,
+        'password_reset',
+        owner.realm.id,
+      ),
+    ).toEqual({ userId: owner.user.id, email: owner.user.email });
   });
   it('keeps email verification links bound to the owner realm', async () => {
     await ctx.prisma.user.update({
       where: { id: owner.user.id },
       data: { emailVerified: false },
     });
-    const token = await verification.createToken(
+    const token = await verification.createEmailToken(
       owner.user.id,
+      owner.user.email!,
       'email_verification',
       3600,
     );
@@ -269,7 +450,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     ).toBe(false);
 
     const confirmed = await browser.post(path, {
-      token,
+      token: token!,
       _csrf: csrf(valid.text),
     });
     expect(confirmed.status).toBe(303);
@@ -313,13 +494,18 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     });
     expect(unknown.status).toBe(303);
     expect(known.headers.location).toBe(unknown.headers.location);
-    const throttled = await browser.post(action, {
+    const otherBrowser = new Browser(ctx.app);
+    const otherForm = await otherBrowser.get(
+      `${base}/verify-email?token=invalid`,
+    );
+    const throttled = await otherBrowser.post(action, {
       email: user.email!,
-      _csrf: csrf(invalid.text),
+      _csrf: csrf(otherForm.text),
     });
     expect(throttled.headers.location).toBe(known.headers.location);
     expect(send.mock.calls.length).toBe(from + 1);
     expect(send.mock.calls.at(-1)![1]).toBe(user.email);
+    expect(browser.raw.get('IDENPLANE_MAIL_RESUME')).toContain('Max-Age=86400');
     const link = mailLink('verify-email');
     expect(link.searchParams.has('state')).toBe(false);
     const page = await browser.get(link.pathname + link.search);
@@ -331,6 +517,10 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
         token: link.searchParams.get('token')!,
         _csrf: csrf(page.text),
       },
+    );
+    expect(browser.jar.has('IDENPLANE_MAIL_RESUME')).toBe(false);
+    expect(browser.raw.get('IDENPLANE_EMAIL_CONFIRMED')).toContain(
+      'Max-Age=300',
     );
     const success = await browser.get(confirmed.headers.location as string);
     expect(success.text).toContain('state&#x3D;verify-return');
@@ -454,11 +644,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     expect(result.status).toBe(302);
     expect(result.headers['location']).toContain('expired');
     expect(
-      await verification.validateToken(
-        token,
-        'change_password',
-        owner.realm.id,
-      ),
+      await verification.peekToken(token, 'change_password', owner.realm.id),
     ).toEqual({ userId: owner.user.id });
   });
 });

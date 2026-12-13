@@ -29,11 +29,21 @@ describe('LoginController CAPTCHA', () => {
   let captcha: { verifyToken: jest.Mock };
   let prisma: {
     identityProvider: { findMany: jest.Mock };
-    user: { findUnique: jest.Mock; findMany: jest.Mock; findFirst: jest.Mock };
+    user: {
+      findUnique: jest.Mock;
+      findMany: jest.Mock;
+      findFirst: jest.Mock;
+      create: jest.Mock;
+      updateManyAndReturn: jest.Mock;
+    };
   };
   let emailService: { isConfigured: jest.Mock };
   let verification: { validateToken: jest.Mock };
-  let registration: { sendVerificationEmail: jest.Mock };
+  let registration: {
+    sendVerificationEmail: jest.Mock;
+    verifyEmail: jest.Mock;
+  };
+  let autoAssign: jest.Mock;
   let passwordPolicy: { validate: jest.Mock; recordHistory: jest.Mock };
   let sessions: { revokeAllUserSessions: jest.Mock };
   let events: { recordLoginEvent: jest.Mock };
@@ -98,13 +108,14 @@ describe('LoginController CAPTCHA', () => {
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'new-user' }),
-        update: jest.fn(),
+        updateManyAndReturn: jest.fn(),
       },
     };
     emailService = { isConfigured: jest.fn().mockResolvedValue(false) };
     verification = { validateToken: jest.fn() };
     registration = {
       sendVerificationEmail: jest.fn().mockResolvedValue(false),
+      verifyEmail: jest.fn().mockResolvedValue({ success: true }),
     };
     passwordPolicy = {
       validate: jest.fn().mockResolvedValue({ valid: true }),
@@ -130,6 +141,7 @@ describe('LoginController CAPTCHA', () => {
       showTotpPage: jest.fn().mockResolvedValue(false),
       dispatch: jest.fn().mockResolvedValue(false),
     };
+    autoAssign = jest.fn();
     const any = {} as any;
     controller = new LoginController(
       loginService as any, // loginService
@@ -138,7 +150,10 @@ describe('LoginController CAPTCHA', () => {
       verification as any,
       emailService as any,
       prisma as any,
-      { hashPassword: jest.fn().mockResolvedValue('hashed-new') } as any,
+      {
+        hashPassword: jest.fn().mockResolvedValue('hashed-new'),
+        generateSecret: jest.fn().mockReturnValue('a'.repeat(32)),
+      } as any,
       config as any,
       passwordPolicy as any,
       any, // mfaService
@@ -167,6 +182,7 @@ describe('LoginController CAPTCHA', () => {
         isActive: jest.fn().mockResolvedValue(false),
         identityProviderFor: jest.fn().mockResolvedValue(null),
         identityProviderByHint: jest.fn().mockResolvedValue(null),
+        autoAssignUserByEmailDomain: autoAssign,
       } as any,
       registration as any,
     );
@@ -313,7 +329,17 @@ describe('LoginController CAPTCHA', () => {
 
   describe('hosted retry pages', () => {
     it('marks the address verified when an emailed password reset succeeds', async () => {
-      verification.validateToken.mockResolvedValue({ userId: 'user-1' });
+      const user = {
+        id: 'user-1',
+        email: 'same@example.test',
+        emailVerified: true,
+      };
+      verification.validateToken.mockResolvedValue({
+        userId: user.id,
+        email: user.email,
+      });
+      prisma.user.findUnique.mockResolvedValue({ id: user.id });
+      prisma.user.updateManyAndReturn.mockResolvedValue([user]);
       await controller.handleResetPassword(
         realm(),
         {
@@ -324,17 +350,91 @@ describe('LoginController CAPTCHA', () => {
         req(),
         res(),
       );
-      expect(prisma.user.update).toHaveBeenCalledWith({
-        where: { id: 'user-1' },
+      expect(prisma.user.updateManyAndReturn).toHaveBeenCalledWith({
+        where: { id: user.id, email: user.email },
         data: {
           passwordHash: 'hashed-new',
           passwordChangedAt: expect.any(Date),
           emailVerified: true,
         },
       });
+      expect(autoAssign).toHaveBeenCalledWith('realm-1', user);
       expect(sessions.revokeAllUserSessions).toHaveBeenCalledWith(
         realm(),
         'user-1',
+      );
+    });
+
+    it('refuses to reset and verify when the email changes after the token is claimed', async () => {
+      verification.validateToken.mockResolvedValue({
+        userId: 'user-1',
+        email: 'old@example.test',
+      });
+      prisma.user.findUnique.mockResolvedValue({ id: 'user-1' });
+      prisma.user.updateManyAndReturn.mockResolvedValue([]);
+      const response = res();
+      await controller.handleResetPassword(
+        realm(),
+        {
+          token: 'emailed-token',
+          password: 'NewPassword123!',
+          confirmPassword: 'NewPassword123!',
+        },
+        req(),
+        response,
+      );
+      expect(prisma.user.updateManyAndReturn).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'user-1', email: 'old@example.test' },
+        }),
+      );
+      expect(response.redirect).toHaveBeenCalledWith(
+        expect.stringContaining('/reset-password?error='),
+      );
+      expect(autoAssign).not.toHaveBeenCalled();
+    });
+
+    it('stores a single bounded resume cookie for password reset mail', async () => {
+      const request = Object.assign(req(), {
+        query: { client_id: 'app', state: 'resume' },
+      });
+      const response = res();
+      await controller.handleForgotPassword(
+        realm(),
+        { email: 'unknown@example.test' },
+        request,
+        response,
+      );
+      expect(response.cookie).toHaveBeenCalledWith(
+        'IDENPLANE_MAIL_RESUME',
+        `${'a'.repeat(32)}.${encodeOAuthCookie(request.query)}`,
+        expect.objectContaining({ sameSite: 'lax', maxAge: 3_600_000 }),
+      );
+    });
+
+    it('clears the matching resume cookie and limits the confirmation notice to five minutes', async () => {
+      const resume = 'a'.repeat(32);
+      const request = Object.assign(req(), { query: { resume } });
+      request.cookies.IDENPLANE_MAIL_RESUME = `${resume}.${encodeOAuthCookie({ client_id: 'app' })}`;
+      const response = res();
+      await controller.confirmVerifyEmail(
+        realm(),
+        { token: 'mail-token' },
+        request,
+        response,
+      );
+      expect(response.clearCookie).toHaveBeenCalledWith(
+        'IDENPLANE_MAIL_RESUME',
+        expect.objectContaining({ path: '/realms/acme' }),
+      );
+      expect(response.cookie).toHaveBeenCalledWith(
+        'IDENPLANE_EMAIL_CONFIRMED',
+        '1',
+        expect.objectContaining({ maxAge: 300_000 }),
+      );
+      expect(response.redirect).toHaveBeenCalledWith(
+        303,
+        '/realms/acme/verify-email?success=1&client_id=app',
       );
     });
 

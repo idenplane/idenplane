@@ -43,7 +43,8 @@ export class CsrfService {
     res.cookie(name, token, {
       httpOnly: true,
       secure: true,
-      sameSite: 'strict',
+      // A top-level GET from an application or email must keep the same token.
+      sameSite: 'lax',
       path: `/realms/${realmName}`,
     });
     return token;

@@ -400,6 +400,27 @@ describe('Login parity (e2e)', () => {
     );
     expect(refreshed.status).toBe(200);
     expect(refreshed.text).toContain(`name="auth_req_id" value="${reqId}"`);
+    const anonymous = new Browser(app);
+    const otherUser = new Browser(app);
+    await signIn(otherUser, { query: null });
+    expect(otherUser.jar.has('IDENPLANE_SESSION')).toBe(true);
+    for (const outsider of [anonymous, otherUser]) {
+      const outsiderLogin = await outsider.get(`/realms/${REALM}/login`);
+      const rejectedGet = await outsider.get(
+        afterMfa.headers.location as string,
+      );
+      expect(rejectedGet.status).toBe(400);
+      expect(rejectedGet.text).toContain('auth-error-page');
+      for (const action of ['grant', 'deny']) {
+        const rejectedPost = await outsider.post(`/realms/${REALM}/consent`, {
+          auth_req_id: reqId!,
+          action,
+          _csrf: csrfFrom(outsiderLogin.text),
+        });
+        expect(rejectedPost.status).toBe(400);
+        expect(rejectedPost.text).toContain('auth-error-page');
+      }
+    }
     // Linger on the consent page past a second boundary.
     await new Promise((resolve) => setTimeout(resolve, 1100));
     const decide = () =>

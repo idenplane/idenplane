@@ -712,19 +712,6 @@ export class AccountPortalService {
       if ((err as { code?: string }).code === 'P2002') return taken;
       throw err;
     }
-    // Links mailed to the old address no longer apply.
-    await this.prisma.verificationToken.deleteMany({
-      where: {
-        userId: user.id,
-        type: {
-          in: [
-            'email_verification',
-            'email_verification_used',
-            'password_reset',
-          ],
-        },
-      },
-    });
     await this.deletePendingEmailChanges(user.id);
 
     void this.events.recordLoginEvent({

@@ -8,9 +8,11 @@ description: Complete guide to OAuth 2.0 and OpenID Connect authentication flows
 
 Idenplane implements OAuth 2.0 and OpenID Connect (OIDC) for secure authentication and authorization. This guide covers all supported flows, security considerations, and implementation patterns.
 
-On hosted pages, users can open forms for the same realm in several tabs. If a form's CSRF token expires, the browser returns to the form with a new token and a message. A consent prompt can be refreshed or opened in another language until it expires. Only the first submitted decision is accepted.
+Hosted forms in the same realm share a CSRF cookie, including when the user arrives through a top-level link from an application or an email. If the browser omits the cookie, the server issues a new token. A tab holding the older token returns to its form with a message and a fresh token on submission.
 
-Users who open **Forgot password?** during application sign-in can return to the application from the reset flow. The same return is available after email verification when users open the link in the browser that started sign-in.
+A consent prompt can be refreshed or opened in another language until it expires. The account that started the request must still be signed in to view the prompt or submit a decision. Only the first decision is accepted.
+
+Users who open **Forgot password?** during application sign-in can return to the application from the reset flow. The same return is available after email verification. The browser keeps the most recent request for an email link per realm, for up to the lifetime of that link. Older links and links opened in another browser still take the user to realm sign-in.
 
 ## Supported Flows
 
