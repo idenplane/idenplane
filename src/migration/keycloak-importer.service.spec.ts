@@ -99,8 +99,12 @@ describe('KeycloakImporterService', () => {
         findUnique: jest.fn().mockResolvedValue(null),
         create: jest.fn(),
       },
-      user: { findFirst: jest.fn(), create: jest.fn() },
-      userRole: { create: jest.fn() },
+      user: {
+        findFirst: jest.fn(),
+        findMany: jest.fn().mockResolvedValue([]),
+        createManyAndReturn: jest.fn(),
+      },
+      userRole: { createMany: jest.fn() },
       identityProvider: { findFirst: jest.fn(), create: jest.fn() },
       // $transaction executes the callback synchronously with `prisma` itself
       // as the transaction client so that all mocks remain reachable.
@@ -151,7 +155,7 @@ describe('KeycloakImporterService', () => {
       expect(report.summary.scopes.created).toBe(1);
       expect(report.summary.identityProviders.created).toBe(1);
       expect(prisma.realm.create).not.toHaveBeenCalled();
-      expect(prisma.user.create).not.toHaveBeenCalled();
+      expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
     });
   });
 
@@ -168,8 +172,8 @@ describe('KeycloakImporterService', () => {
       prisma.client.findFirst.mockResolvedValue(null);
       prisma.client.create.mockResolvedValue({ id: 'client-1' });
       prisma.user.findFirst.mockResolvedValue(null);
-      prisma.user.create.mockResolvedValue({ id: 'user-1' });
-      prisma.userRole.create.mockResolvedValue({});
+      prisma.user.createManyAndReturn.mockResolvedValue([{ id: 'user-1' }]);
+      prisma.userRole.createMany.mockResolvedValue({});
       prisma.identityProvider.findFirst.mockResolvedValue(null);
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
     });
@@ -711,7 +715,7 @@ describe('KeycloakImporterService', () => {
 
     it('should import users with PBKDF2 password hash', async () => {
       await service.importRealm(mockKeycloakExport, { dryRun: false });
-      expect(prisma.user.create).toHaveBeenCalledWith(
+      expect(prisma.user.createManyAndReturn).toHaveBeenCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             username: 'john',
@@ -731,14 +735,19 @@ describe('KeycloakImporterService', () => {
           defaultLocale: 'en',
           users: [
             { ...base, username: 'fr-user', attributes: { locale: ['fr-CA'] } },
-            { ...base, username: 'de-user', attributes: { locale: ['de'] } },
+            {
+              ...base,
+              username: 'de-user',
+              email: 'de@example.test',
+              attributes: { locale: ['de'] },
+            },
           ],
         },
         { dryRun: false },
       );
       const localeOf = (username: string) =>
         (
-          prisma.user.create.mock.calls.find(
+          prisma.user.createManyAndReturn.mock.calls.find(
             (c: any[]) => c[0].data.username === username,
           )![0].data as { locale: string | null }
         ).locale;
@@ -754,14 +763,64 @@ describe('KeycloakImporterService', () => {
       expect(prisma.group.create).toHaveBeenCalledTimes(3);
     });
 
-    it('should handle errors gracefully per entity', async () => {
-      prisma.user.create.mockRejectedValueOnce(new Error('DB constraint'));
+    it('rolls back and reports an unexpected user write failure', async () => {
+      prisma.user.createManyAndReturn.mockRejectedValueOnce(
+        new Error('DB constraint'),
+      );
       const report = await service.importRealm(mockKeycloakExport, {
         dryRun: false,
       });
       expect(report.summary.users.failed).toBe(1);
-      expect(report.summary.users.created).toBe(1);
+      expect(report.summary.users.created).toBe(0);
+      expect(prisma.user.createManyAndReturn).toHaveBeenCalledTimes(1);
       expect(report.errors).toHaveLength(1);
+    });
+
+    it('previews the same accounts skipped by a larger import', async () => {
+      prisma.realm.findUnique.mockResolvedValue({ id: 'existing-realm' });
+      prisma.user.findFirst.mockImplementation(async ({ where }: any) =>
+        where.username === 'already-there' ? { id: 'existing-user' } : null,
+      );
+      prisma.user.findMany.mockResolvedValue([
+        { username: 'already-there', email: 'Taken@example.test' },
+      ]);
+      const data = {
+        realm: 'exists',
+        users: [
+          ...Array.from({ length: 20 }, (_, i) => ({
+            username: `user-${i}`,
+            email: `user-${i}@example.test`,
+          })),
+          { username: 'dup-email', email: 'USER-7@example.test' },
+          { username: 'user-3', email: 'other@example.test' },
+          { username: 'already-there' },
+          { username: 'exists-email', email: 'TAKEN@example.test' },
+        ],
+      };
+      const dry = await service.importRealm(data, { dryRun: true });
+      expect(prisma.user.createManyAndReturn).not.toHaveBeenCalled();
+      const real = await service.importRealm(data, { dryRun: false });
+      expect(real.summary).toEqual(dry.summary);
+      expect(real.warnings).toEqual(dry.warnings);
+      expect(real.summary.users).toEqual({
+        created: 20,
+        skipped: 4,
+        failed: 0,
+      });
+      expect(real.errors).toEqual([]);
+      expect(real.warnings.map(({ message }) => message)).toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/dup-email.*duplicate email/),
+          expect.stringMatching(/user-3.*duplicate username/),
+          expect.stringMatching(/already-there.*username already exists/),
+          expect.stringMatching(/exists-email.*email already belongs/),
+        ]),
+      );
+      expect(prisma.user.createManyAndReturn).toHaveBeenCalledTimes(20);
+      expect(prisma.$transaction).toHaveBeenCalledWith(expect.any(Function), {
+        timeout: 600_000,
+        maxWait: 120_000,
+      });
     });
 
     it('should skip duplicate entities', async () => {
@@ -809,6 +868,11 @@ describe('KeycloakImporterService', () => {
           const row = { id: id(prefix), ...data };
           rows.push(row);
           return row;
+        }),
+        createManyAndReturn: jest.fn(async ({ data }: any) => {
+          const row = { id: id(prefix), ...data };
+          rows.push(row);
+          return [row];
         }),
         createMany: jest.fn(async ({ data }: any) => {
           rows.push(...data);
@@ -1027,7 +1091,7 @@ describe('KeycloakImporterService', () => {
       prisma.client.findFirst.mockResolvedValue(null);
       prisma.client.create.mockResolvedValue({ id: 'client-1' });
       prisma.user.findFirst.mockResolvedValue(null);
-      prisma.user.create.mockResolvedValue({ id: 'user-1' });
+      prisma.user.createManyAndReturn.mockResolvedValue([{ id: 'user-1' }]);
       prisma.identityProvider.findFirst.mockResolvedValue(null);
       prisma.identityProvider.create.mockResolvedValue({ id: 'idp-1' });
 

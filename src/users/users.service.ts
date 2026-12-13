@@ -172,6 +172,7 @@ export class UsersService {
           firstName: dto.firstName,
           lastName: dto.lastName,
           enabled: dto.enabled,
+          ...(dto.enabled === undefined ? {} : { federationDisabled: null }),
           emailVerified: dto.emailVerified,
           locale: dto.locale || undefined,
           passwordHash,

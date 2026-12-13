@@ -458,6 +458,8 @@ Test deliveries and real events take genuinely different code paths, with differ
 | Attempts | Up to 4 (`1s → 10s → 60s` backoff) | Up to 5 (`1s → 10s → 60s → 600s` backoff) |
 | Backoff override | `WEBHOOK_RETRY_DELAYS_MS` (JSON array of milliseconds) | Fixed in code; does not read that variable |
 
+Each retry skips subscribers for which the outbox has recorded a successful `2xx` delivery of the same event. Delivery remains at least once when the result is unknown, for example if the server loses its connection just after the recipient processes the request.
+
 The real-event scheduler's backoff array is `[1s, 10s, 60s, 600s]`, giving 5 total delivery attempts (the initial send plus 4 retries): 1s after the first failure, 10s after the second, 60s after the third, and 10 minutes after the fourth, before it's marked permanently failed.
 
 A delivery blocked by SSRF protection (destination resolves to a private/loopback/link-local address) stops retrying immediately rather than burning the full backoff — it's a policy rejection, not a transient failure, and retrying would just re-run the same check against the same result. Every attempt (and every redirect hop) re-resolves DNS at send time, so a URL that was public when you configured it can still be rejected later if it now resolves internally. See [Troubleshooting → Test deliveries and real events use two different retry paths](/troubleshooting#test-deliveries-and-real-events-use-two-different-retry-paths) and [→ Delivery silently fails with "target address is not publicly routable"](/troubleshooting#delivery-silently-fails-with-target-address-is-not-publicly-routable) for the full detail, including the `WEBHOOK_ALLOW_PRIVATE_TARGETS` escape hatch for self-hosted receivers.

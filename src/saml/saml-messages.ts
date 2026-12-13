@@ -99,10 +99,13 @@ export function signEnveloped(
   id: string,
   privateKeyPem: string,
   algorithm: SigningAlgorithm = 'rsa-sha256',
+  certificatePem?: string,
 ): string {
   const alg = SIGNING_ALGORITHMS[algorithm];
   const sig = new SignedXml({
     privateKey: privateKeyPem,
+    publicCert: certificatePem,
+    getKeyInfoContent: certificatePem ? SignedXml.getKeyInfoContent : undefined,
     signatureAlgorithm: alg.uri,
     canonicalizationAlgorithm: EXC_C14N,
   });

@@ -211,6 +211,45 @@ describe('Migrated Keycloak users sign in (e2e)', () => {
     await ctx.cleanup();
   });
 
+  it.each(['auth0', 'zitadel'] as const)(
+    'skips case-insensitive user collisions in a %s import and preview',
+    async (source) => {
+      const user = (name: string, email: string) =>
+        source === 'auth0'
+          ? { user_id: name, username: name, email }
+          : { userId: name, username: name, human: { email: { email } } };
+      const first = `${source}-first`;
+      const users = [
+        user(first, `${source}-import@example.test`),
+        user(
+          `${source}-duplicate`,
+          `${source.toUpperCase()}-IMPORT@example.test`,
+        ),
+        user(`${source}-existing-email`, 'KC-SHA256-PAGE@EXAMPLE.COM'),
+        user(first, `${source}-other@example.test`),
+      ];
+      const run = (dryRun: boolean) =>
+        request(app.getHttpServer())
+          .post(`/admin/migration/${source}`)
+          .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+          .send({ targetRealm: REALM, dryRun, data: { users } })
+          .expect(200);
+      const preview = await run(true);
+      const imported = await run(false);
+      expect(imported.body.errors).toEqual([]);
+      expect(imported.body.summary).toEqual(preview.body.summary);
+      expect(imported.body.warnings).toEqual(preview.body.warnings);
+      expect(imported.body.summary.users).toEqual({
+        created: 1,
+        skipped: 3,
+        failed: 0,
+      });
+      expect((await userRow(first)).email).toBe(
+        `${source}-import@example.test`,
+      );
+    },
+  );
+
   it('the importer records the real algorithm and a self-describing hash', async () => {
     const sha256 = await userRow('kc-sha256-page');
     expect(sha256.passwordAlgorithm).toBe('pbkdf2-sha256');

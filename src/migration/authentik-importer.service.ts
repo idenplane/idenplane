@@ -9,6 +9,7 @@ import type {
   AuthentikOAuthSource,
   AuthentikUser,
 } from './authentik-types.js';
+import { ImportUserCollisions } from './import-user-collisions.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { authentikPassword } from './password-import.js';
 import { idpSecrets } from '../identity-providers/idp-secrets.js';
@@ -331,8 +332,7 @@ export class AuthentikImporterService {
       where: { realmId },
     });
     const attributeByName = new Map(customAttributes.map((a) => [a.name, a]));
-    /** E-mail addresses given to users earlier in this import, to the username. */
-    const emailsInImport = new Map<string, string>();
+    const collisions = new ImportUserCollisions(this.prisma, realmId, report);
     /** Attributes left out, by name and reason, to the number of users. */
     const droppedAttributes = new Map<string, number>();
     /** Existing users whose missing memberships were withheld (option off). */
@@ -355,12 +355,12 @@ export class AuthentikImporterService {
       let isNew: boolean;
       try {
         if (!user.username) throw new Error('User has no username');
-        const existing = await this.prisma.user.findFirst({
-          where: { realmId, username: user.username },
-        });
-        if (existing) {
-          report.summary.users.skipped++;
-          userId = existing.id;
+        const email = normalizeEmail(user.email);
+        const conflict = await collisions.check(user.username, email);
+        if (conflict) {
+          collisions.skip(user.username, conflict.reason);
+          if (!conflict.existingId) continue;
+          userId = conflict.existingId;
           isNew = false;
         } else {
           userId = await this.createUser(
@@ -368,10 +368,11 @@ export class AuthentikImporterService {
             realmId,
             report,
             dryRun,
-            emailsInImport,
+            email,
             attributeByName,
             droppedAttributes,
           );
+          collisions.accept(user.username, email);
           report.summary.users.created++;
           isNew = true;
         }
@@ -427,7 +428,7 @@ export class AuthentikImporterService {
     realmId: string,
     report: MigrationReport,
     dryRun: boolean,
-    emailsInImport: Map<string, string>,
+    email: string | null,
     attributeByName: Map<string, CustomAttribute>,
     droppedAttributes: Map<string, number>,
   ): Promise<string> {
@@ -438,8 +439,6 @@ export class AuthentikImporterService {
         message: `User '${user.username}': ${warning}`,
       });
     }
-
-    const email = await this.uniqueEmail(user, realmId, report, emailsInImport);
 
     const [firstName, ...rest] = (user.name ?? '').split(' ').filter(Boolean);
     const lastName = rest.join(' ') || undefined;
@@ -468,38 +467,7 @@ export class AuthentikImporterService {
       });
       userId = created.id;
     }
-    if (email) emailsInImport.set(email, user.username);
     return userId;
-  }
-
-  /**
-   * The e-mail address to store for a new user: null for none (Authentik's
-   * `""`), and null with a warning when another user (in the realm, or
-   * earlier in this import) already has it, since an address belongs to
-   * one user per realm. Checked the same way in a dry run.
-   */
-  private async uniqueEmail(
-    user: AuthentikUser,
-    realmId: string,
-    report: MigrationReport,
-    emailsInImport: Map<string, string>,
-  ): Promise<string | null> {
-    const email = normalizeEmail(user.email);
-    if (!email) return null;
-    let holder = emailsInImport.get(email);
-    if (!holder) {
-      const other = await this.prisma.user.findFirst({
-        where: { realmId, email },
-        select: { username: true },
-      });
-      holder = other?.username;
-    }
-    if (!holder) return email;
-    report.warnings.push({
-      entity: 'user',
-      message: `User '${user.username}': e-mail address ${email} already belongs to user '${holder}'; imported without an e-mail address. Resolve the duplicate and set it.`,
-    });
-    return null;
   }
 
   /**

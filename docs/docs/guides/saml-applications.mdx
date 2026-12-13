@@ -14,12 +14,17 @@ This page is about Idenplane **being** the IdP. To sign users in to Idenplane **
 
 | Endpoint | What it is |
 |---|---|
-| `GET /realms/{realm}/protocol/saml/descriptor` | The IdP metadata to give the application: entity ID, signing keys, SSO and logout endpoints. |
+| `GET /realms/{realm}/protocol/saml/descriptor` | The IdP metadata to give the application: entity ID, signing certificates, SSO and logout endpoints. |
+| `GET /realms/{realm}/protocol/saml/certificate` | Download the active SAML signing certificate as a PEM file. |
 | `GET`/`POST /realms/{realm}/protocol/saml` | Single sign-on (AuthnRequest, HTTP-Redirect and HTTP-POST bindings) and Single Logout (LogoutRequest and LogoutResponse, both bindings). |
 | `GET /realms/{realm}/protocol/saml/clients/{name}` | IdP-initiated SSO, for a service provider that has it on. |
 | `GET /realms/{realm}/protocol/saml/logout` | Logs the browser out of Idenplane and of every SAML application it signed in to. `POST` takes logout messages too. |
 
 The IdP entity ID is `{BASE_URL}/realms/{realm}`, as in Keycloak, so an application that trusted a Keycloak realm of the same name and URL keeps the same entity ID.
+
+Under **SAML Providers**, copy the **IdP metadata URL** or download the active signing certificate and use the SHA-256 or SHA-1 fingerprint your application asks for. Idenplane signs SAML responses and assertions with RSA. Each realm signing key has a deterministic self-signed X.509 certificate valid for ten years from the key's creation time. The certificates also appear in the signatures of signed responses and assertions.
+
+Metadata lists the active certificate first, alongside certificates for retained and pre-published keys, following the realm's JWKS publication policy. When an application pins one certificate or fingerprint, update its trust before activating a new key. Rotate the key before its signing certificate expires.
 
 ## Register an application
 
@@ -83,6 +88,14 @@ The document must be well-formed and is refused if it has a DTD or an entity (no
 | `attributeStatements` | the five default attributes | See [roles and groups to SAML applications](/guides/identity-provider-mappers#roles-and-groups-to-saml-applications). |
 
 The signature of what Idenplane signs is placed right after the element's `Issuer`, where the SAML schema puts it.
+
+## AuthnRequest policy
+
+- `ForceAuthn="true"` starts a fresh sign-in even when the browser has an Idenplane session.
+- `IsPassive="true"` reuses a usable session. Without one, Idenplane posts `Responder` / `NoPassive` to the registered ACS. A request with both flags also receives `NoPassive`.
+- An explicit `NameIDPolicy Format` must match the service provider's configured format and be available for the user. Otherwise the ACS receives `Responder` / `InvalidNameIDPolicy`. An absent or `unspecified` format uses the service provider's configured format as usual.
+
+Idenplane does not honour `RequestedAuthnContext`. The realm's sign-in policy still applies.
 
 ## IdP-initiated SSO
 

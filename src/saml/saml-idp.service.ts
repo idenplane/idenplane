@@ -1,3 +1,4 @@
+import { samlIdpCertificate } from './saml-idp-certificate.js';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import {
   Injectable,
@@ -29,7 +30,11 @@ import {
   type NameFormat,
   type SamlAttributeStatements,
 } from './saml-attribute-statements.js';
-import { signEnveloped, type SigningAlgorithm } from './saml-messages.js';
+import {
+  signEnveloped,
+  STATUS_RESPONDER,
+  type SigningAlgorithm,
+} from './saml-messages.js';
 import {
   MAX_SP_METADATA_SIZE,
   SpMetadataError,
@@ -452,6 +457,10 @@ export class SamlIdpService {
     const sessionIndex = options.sessionIndex ?? `_${randomUUID()}`;
     const algorithm = signingAlgorithmName(sp.signatureAlgorithm);
 
+    const certificatePem =
+      sp.signAssertions || sp.signResponses
+        ? (await samlIdpCertificate(realm.name, signingKey)).toString()
+        : undefined;
     const attributeStatement = await this.buildAttributeStatement(sp, user);
 
     const assertion = `<saml:Assertion xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${now.toISOString()}" Version="2.0">
@@ -483,6 +492,7 @@ export class SamlIdpService {
         assertionId,
         signingKey.privateKey,
         algorithm,
+        certificatePem,
       );
     }
 
@@ -502,6 +512,7 @@ export class SamlIdpService {
         responseId,
         signingKey.privateKey,
         algorithm,
+        certificatePem,
       );
     }
 
@@ -511,6 +522,37 @@ export class SamlIdpService {
       nameIdFormat: sp.nameIdFormat,
       sessionIndex,
     };
+  }
+
+  async issueSamlError(
+    realm: Realm,
+    sp: SamlServiceProvider,
+    requestId: string,
+    acsUrl: string,
+    status: 'NoPassive' | 'InvalidNameIDPolicy',
+  ): Promise<string> {
+    const id = `_${randomUUID()}`;
+    let xml = `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" Destination="${this.escapeXml(acsUrl)}" ID="${id}" InResponseTo="${this.escapeXml(requestId)}" IssueInstant="${new Date().toISOString()}" Version="2.0">
+  <saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${this.escapeXml(this.issuer(realm))}</saml:Issuer>
+  <samlp:Status>
+    <samlp:StatusCode Value="${STATUS_RESPONDER}">
+      <samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:${status}" />
+    </samlp:StatusCode>
+  </samlp:Status>
+</samlp:Response>`;
+    if (sp.signResponses) {
+      const key = await this.lookups.activeSigningKey(realm.id);
+      if (!key)
+        throw new BadRequestException('Realm has no active signing key');
+      xml = signEnveloped(
+        xml,
+        id,
+        key.privateKey,
+        signingAlgorithmName(sp.signatureAlgorithm),
+        (await samlIdpCertificate(realm.name, key)).toString(),
+      );
+    }
+    return Buffer.from(xml).toString('base64');
   }
 
   // ─── FIND SP ───────────────────────────────────────────

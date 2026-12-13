@@ -88,6 +88,7 @@ describe('AuthentikImporterService', () => {
         create: jest.fn().mockResolvedValue({ id: 'c-1' }),
       },
       user: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'u-1' }),
       },
@@ -348,13 +349,11 @@ describe('AuthentikImporterService', () => {
     });
 
     it.each([false, true])(
-      'imports a user whose e-mail is taken without it, with a warning (dryRun=%s)',
+      'skips users whose email is taken, with a warning (dryRun=%s)',
       async (dryRun) => {
-        prisma.user.findFirst.mockImplementation(({ where }: any) =>
-          Promise.resolve(
-            where.email === 'taken@example.com' ? { username: 'old' } : null,
-          ),
-        );
+        prisma.user.findMany.mockResolvedValue([
+          { username: 'old', email: 'TAKEN@example.com' },
+        ]);
         const report = await run(
           {
             users: [
@@ -366,24 +365,24 @@ describe('AuthentikImporterService', () => {
           dryRun,
         );
         expect(report.summary.users).toEqual({
-          created: 3,
-          skipped: 0,
+          created: 1,
+          skipped: 2,
           failed: 0,
         });
         expect(warnings(report)).toEqual(
           expect.arrayContaining([
             expect.stringContaining(
-              "User 'second': e-mail address dup@example.com already belongs to user 'first'",
+              "User 'second' was not imported: duplicate email in the export (already assigned to 'first')",
             ),
             expect.stringContaining(
-              "User 'third': e-mail address taken@example.com already belongs to user 'old'",
+              "User 'third' was not imported: email already belongs to 'old'",
             ),
           ]),
         );
         if (!dryRun) {
           expect(createdUser('first').email).toBe('dup@example.com');
-          expect(createdUser('second').email).toBeNull();
-          expect(createdUser('third').email).toBeNull();
+          expect(createdUser('second')).toBeUndefined();
+          expect(createdUser('third')).toBeUndefined();
         }
       },
     );

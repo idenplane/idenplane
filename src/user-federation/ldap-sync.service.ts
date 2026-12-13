@@ -16,6 +16,7 @@ import {
   LdapClientWrapper,
   LdapOperationError,
   normalizeDn,
+  adAccountDisabled,
   type LdapUserEntry,
 } from './ldap.client.js';
 import {
@@ -100,6 +101,8 @@ interface LocalUser {
   email: string | null;
   firstName: string | null;
   lastName: string | null;
+  enabled: boolean;
+  federationDisabled: boolean | null;
 }
 
 export function createLdapClient(
@@ -382,7 +385,7 @@ export class LdapSyncService {
 
     if (mode === 'full' && federation.removeMissing === 'disable') {
       const disabled = await this.disableMissing(federation, seen, ldapUsers);
-      result.disabled = disabled.length;
+      result.disabled += disabled.length;
       await emit(
         disabled.map((u) => ({
           eventType: AdminWebhookEventType.USER_UPDATED,
@@ -540,6 +543,8 @@ export class LdapSyncService {
         email: true,
         firstName: true,
         lastName: true,
+        enabled: true,
+        federationDisabled: true,
       },
     });
     const byUsername = new Map(locals.map((u) => [u.username, u]));
@@ -610,21 +615,31 @@ export class LdapSyncService {
             identity.username = entry.uid;
           }
         }
-        if (
-          await this.updateUser(
-            local,
-            mapped,
-            customIds,
-            customValues.filter((v) => v.userId === local.id),
-            identity,
-          )
-        ) {
-          result.updated++;
+        const enabled = await this.syncAccountStatus(
+          { id: federation.realmId, name: federation.realm.name },
+          local,
+          entry,
+          federation.id,
+        );
+        const statusChanged = enabled !== local.enabled;
+        const profileChanged = await this.updateUser(
+          local,
+          mapped,
+          customIds,
+          customValues.filter((v) => v.userId === local.id),
+          identity,
+        );
+        if (statusChanged || profileChanged) {
+          if (statusChanged && !enabled) result.disabled++;
+          else result.updated++;
           events.push({
             eventType: AdminWebhookEventType.USER_UPDATED,
             ids: { userId: local.id },
             operationType: 'UPDATE',
-            representation: { username: identity.username ?? local.username },
+            representation: {
+              username: identity.username ?? local.username,
+              ...(statusChanged ? { enabled } : {}),
+            },
           });
         }
       } catch (err) {
@@ -643,6 +658,7 @@ export class LdapSyncService {
     customIds: Map<string, string>,
   ): Promise<{ id: string }> {
     const email = mapped.fields.email ?? null;
+    const disabled = adAccountDisabled(entry) === true;
     const attributes = Object.entries(mapped.custom)
       .filter(([name, value]) => value !== null && customIds.has(name))
       .map(([name, value]) => ({
@@ -656,7 +672,8 @@ export class LdapSyncService {
         email,
         firstName: mapped.fields.firstName ?? null,
         lastName: mapped.fields.lastName ?? null,
-        enabled: true,
+        enabled: !disabled,
+        ...(disabled ? { federationDisabled: true } : {}),
         emailVerified: !!email,
         federationLink: federation.id,
         federationExternalId: entry.uuid || null,
@@ -664,6 +681,41 @@ export class LdapSyncService {
       },
       select: { id: true },
     });
+  }
+
+  /** Apply AD account status, sharing the admin API's session revocation. */
+  async syncAccountStatus(
+    realm: { id: string; name: string },
+    local: Pick<LocalUser, 'id' | 'enabled' | 'federationDisabled'>,
+    entry: LdapUserEntry,
+    federationId: string,
+  ): Promise<boolean> {
+    const disabled = adAccountDisabled(entry);
+    if (disabled === undefined) return local.enabled;
+    if (disabled && local.enabled) {
+      const { count } = await this.prisma.user.updateMany({
+        where: { id: local.id, federationLink: federationId, enabled: true },
+        data: { enabled: false, federationDisabled: true },
+      });
+      if (count) await this.sessions.revokeAllUserSessions(realm, local.id);
+      return false;
+    }
+    if (!disabled && !local.enabled && local.federationDisabled) {
+      // Complete any interrupted revocation before a local account can use
+      // sessions it held before the directory disabled it.
+      await this.sessions.revokeAllUserSessions(realm, local.id);
+      const { count } = await this.prisma.user.updateMany({
+        where: {
+          id: local.id,
+          federationLink: federationId,
+          enabled: false,
+          federationDisabled: true,
+        },
+        data: { enabled: true, federationDisabled: null },
+      });
+      return count === 1;
+    }
+    return local.enabled;
   }
 
   /** Writes what changed; true if anything did. */
@@ -785,6 +837,9 @@ export class LdapSyncService {
         groupObjectClass: config.groupObjectClass,
         groupsFilter: config.groupsFilter,
         attributes,
+        ...(config.retrieveStrategy === 'member'
+          ? { rangedAttribute: memberAttr }
+          : {}),
       },
       (entries) => {
         for (const e of entries) {

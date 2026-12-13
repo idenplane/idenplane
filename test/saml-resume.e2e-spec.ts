@@ -1,6 +1,7 @@
 import type { INestApplication } from '@nestjs/common';
 import type { App } from 'supertest/types';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, X509Certificate } from 'node:crypto';
+import request from 'supertest';
 import { createTestApp, type SeededRealm, type TestContext } from './setup';
 import { Browser, csrfFrom, useThemeViews } from './helpers/browser';
 import {
@@ -33,8 +34,13 @@ describe('SAML resume after sign-in (e2e)', () => {
   const SAML_COOKIE = 'IDENPLANE_SAML_REQUEST';
 
   /** An AuthnRequest as the SP sends it (HTTP-Redirect binding). */
-  const authnRequestUrl = (id: string, relayState = 'rs-1') => {
-    const xml = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" AssertionConsumerServiceURL="${ACS}"><saml:Issuer>${SP_ENTITY}</saml:Issuer></samlp:AuthnRequest>`;
+  const authnRequestUrl = (
+    id: string,
+    relayState = 'rs-1',
+    attrs = '',
+    policy = '',
+  ) => {
+    const xml = `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion" ID="${id}" Version="2.0" IssueInstant="${new Date().toISOString()}" AssertionConsumerServiceURL="${ACS}" ${attrs}><saml:Issuer>${SP_ENTITY}</saml:Issuer>${policy}</samlp:AuthnRequest>`;
     const qs = new URLSearchParams({
       SAMLRequest: Buffer.from(xml).toString('base64'),
       RelayState: relayState,
@@ -204,6 +210,138 @@ describe('SAML resume after sign-in (e2e)', () => {
     const sso = await browser.get(authnRequestUrl(id));
     expect(sso.status).toBe(200);
     expect(samlResponseOf(sso.text)).toContain(`InResponseTo="${id}"`);
+  });
+
+  it('posts NoPassive to the ACS without prompting a signed-out browser', async () => {
+    const browser = new Browser(app);
+    const id = `_${randomUUID()}`;
+    const result = await browser.get(
+      authnRequestUrl(id, 'passive-relay', 'IsPassive="true"'),
+    );
+    expect(result.status).toBe(200);
+    const xml = samlResponseOf(result.text);
+    expect(xml).toContain(`InResponseTo="${id}"`);
+    expect(xml).toContain('status:Responder');
+    expect(xml).toContain('status:NoPassive');
+    expect(xml).not.toContain('<saml:Assertion');
+    expect(result.text).toContain('value="passive-relay"');
+    expect(result.headers['content-security-policy']).toContain(
+      'form-action https://sp.example.test',
+    );
+  });
+
+  it('checks a passive POST for an SSO cookie on a top-level GET', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    await signInWithPassword(browser, user.username);
+    const url = new URL(
+      authnRequestUrl(`_${randomUUID()}`, 'passive-post', 'IsPassive="true"'),
+      'https://test.example',
+    );
+    const posted = await request(app.getHttpServer())
+      .post(url.pathname)
+      .type('form')
+      .send(Object.fromEntries(url.searchParams));
+    expect(posted.status).toBe(303);
+    const pending = (posted.headers['set-cookie'] as unknown as string[]).find(
+      (c) => c.startsWith(`${SAML_COOKIE}=`),
+    )!;
+    const [cookie] = pending.split(';');
+    browser.jar.set(SAML_COOKIE, cookie.slice(SAML_COOKIE.length + 1));
+    const response = await browser.get(posted.headers['location']);
+    expect(samlResponseOf(response.text)).toContain('status:Success');
+  });
+
+  it('requires a new sign-in when ForceAuthn is set despite an existing session', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    await signInWithPassword(browser, user.username);
+
+    const id = `_${randomUUID()}`;
+    const first = await browser.get(
+      authnRequestUrl(id, 'rs-1', 'ForceAuthn="true"'),
+    );
+    expect(first.headers['location']).toBe(`/realms/${REALM}/login?saml=1`);
+    expect(
+      (await browser.get(`/realms/${REALM}/protocol/saml/resume`)).status,
+    ).toBe(302);
+    const signedIn = await signInWithPassword(browser, user.username);
+    const resumed = await browser.get(signedIn.headers['location']);
+    expect(samlResponseOf(resumed.text)).toContain(`InResponseTo="${id}"`);
+  });
+
+  it('uses the configured NameID format and returns InvalidNameIDPolicy for another format', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    const format = 'urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress';
+    const policy = (value: string) => `<samlp:NameIDPolicy Format="${value}"/>`;
+    await browser.get(
+      authnRequestUrl(`_${randomUUID()}`, 'rs-1', '', policy(format)),
+    );
+    const signedIn = await signInWithPassword(browser, user.username);
+    const accepted = await browser.get(signedIn.headers['location']);
+    expect(samlResponseOf(accepted.text)).toContain(
+      `Format="${format}">${user.email}</saml:NameID>`,
+    );
+    const refused = await browser.get(
+      authnRequestUrl(
+        `_${randomUUID()}`,
+        'rs-1',
+        '',
+        policy('urn:oasis:names:tc:SAML:2.0:nameid-format:transient'),
+      ),
+    );
+    expect(samlResponseOf(refused.text)).toContain(
+      'status:InvalidNameIDPolicy',
+    );
+  });
+
+  it('publishes the certificate used by both signatures and its fingerprints', async () => {
+    const user = await newUser();
+    const browser = new Browser(app);
+    const path = `/realms/${REALM}/protocol/saml`;
+    const metadata = await browser.get(`${path}/descriptor`);
+    const body = /<ds:X509Certificate>([^<]+)/.exec(metadata.text)?.[1];
+    const certificate = new X509Certificate(Buffer.from(body!, 'base64'));
+    const fingerprints = await browser.get(`${path}/certificate/fingerprints`);
+    expect(fingerprints.body).toMatchObject({
+      sha256: certificate.fingerprint256,
+      sha1: certificate.fingerprint,
+    });
+    const download = await request(app.getHttpServer())
+      .get(`${path}/certificate`)
+      .buffer(true)
+      .parse((res, done) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk: Buffer) => chunks.push(chunk));
+        res.on('end', () => done(null, Buffer.concat(chunks)));
+      });
+    expect(download.headers['content-disposition']).toMatch(/attachment/);
+    expect(new X509Certificate(download.body).raw).toEqual(certificate.raw);
+
+    const where = {
+      realmId_entityId: { realmId: seeded.realm.id, entityId: SP_ENTITY },
+    };
+    await ctx.prisma.samlServiceProvider.update({
+      where,
+      data: { signAssertions: true, signResponses: true },
+    });
+    try {
+      await signInWithPassword(browser, user.username);
+      const result = await browser.get(authnRequestUrl(`_${randomUUID()}`));
+      const matches = [
+        ...samlResponseOf(result.text).matchAll(
+          /<X509Certificate>([^<]+)<\/X509Certificate>/g,
+        ),
+      ];
+      expect(matches.map(([, value]) => value)).toEqual([body, body]);
+    } finally {
+      // Leave the provider's default signing settings for the other cases.
+      await ctx.prisma.samlServiceProvider.update({
+        where,
+        data: { signAssertions: false, signResponses: false },
+      });
+    }
   });
 
   it('does not let a session weaker than the realm flow answer it', async () => {

@@ -457,6 +457,8 @@ model User {
   /// keeps the same user. Null for users linked before 0.25.0 until the
   /// next sync or sign-in stores it.
   federationExternalId String? @map("federation_external_id")
+  /// Set when the directory disabled an enabled local account.
+  federationDisabled Boolean? @map("federation_disabled")
 
   /// type "sms" only: the verified number, encrypted at rest.
   phoneNumber String? @map("phone_number")
@@ -1823,6 +1825,7 @@ model WebhookDelivery {
   id          String    @id @default(uuid())
   webhookId   String    @map("webhook_id")
   webhook     Webhook   @relation(fields: [webhookId], references: [id], onDelete: Cascade)
+  eventId     String?   @map("event_id")
   eventType   String    @map("event_type")
   payload     Json
   statusCode  Int?      @map("status_code")
@@ -1834,6 +1837,7 @@ model WebhookDelivery {
   createdAt DateTime @default(now()) @map("created_at")
 
   @@index([webhookId, createdAt])
+  @@index([eventId, webhookId])
   @@map("webhook_deliveries")
 }
 

@@ -16,6 +16,19 @@ export default function SamlSpListPage() {
     enabled: !!name,
   });
 
+  const samlPath = `/realms/${encodeURIComponent(name ?? '')}/protocol/saml`;
+  const { data: certificate } = useQuery<{ metadataUrl: string; sha256: string; sha1: string }>({
+    queryKey: ['saml-idp-certificate', name],
+    enabled: !!name,
+    queryFn: async () => {
+      const response = await fetch(`${samlPath}/certificate/fingerprints`);
+      if (!response.ok) throw new Error(String(response.status));
+      return response.json();
+    },
+  });
+
+  const metadataUrl = certificate?.metadataUrl ?? `${window.location.origin}${samlPath}/descriptor`;
+
   return (
     <div className="space-y-6">
       <div className="flex items-center justify-between">
@@ -29,6 +42,28 @@ export default function SamlSpListPage() {
           </Link>
         </CanWrite>
       </div>
+
+      {name && (
+        <div className="space-y-2 rounded-md border border-line bg-surface p-4 text-sm">
+          <div>
+            <p className="font-medium">{t('list.idpMetadata')}</p>
+            <a className="break-all text-accent hover:underline" href={metadataUrl}>
+              <Ltr>{metadataUrl}</Ltr>
+            </a>
+          </div>
+          <a className="inline-block text-accent hover:underline" href={`${samlPath}/certificate`} download>
+            {t('list.downloadCertificate')}
+          </a>
+          {certificate && (
+            <dl className="space-y-1">
+              <dt>{t('list.fingerprintSha256')}</dt>
+              <dd className="break-all"><Ltr>{certificate.sha256}</Ltr></dd>
+              <dt>{t('list.fingerprintSha1')}</dt>
+              <dd className="break-all"><Ltr>{certificate.sha1}</Ltr></dd>
+            </dl>
+          )}
+        </div>
+      )}
 
       {error && (
         <div role="alert" className="rounded-md bg-danger-soft p-4 text-sm text-danger-fg">

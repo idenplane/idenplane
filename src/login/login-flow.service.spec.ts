@@ -97,7 +97,13 @@ describe('LoginFlowService', () => {
       expect(res.cookie).toHaveBeenCalledWith(
         MFA_CHALLENGE_COOKIE,
         'challenge',
-        expect.objectContaining({ httpOnly: true, path: '/realms/test-realm' }),
+        expect.objectContaining({
+          httpOnly: true,
+          secure: true,
+          sameSite: 'lax',
+          maxAge: 300_000,
+          path: '/realms/test-realm',
+        }),
       );
       expect(res.redirect).toHaveBeenCalledWith('/realms/test-realm/totp');
       expect(loginService.createLoginSession).not.toHaveBeenCalled();

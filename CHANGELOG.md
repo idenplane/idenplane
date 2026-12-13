@@ -9,9 +9,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **SAML metadata and signed messages carry X.509 certificates.** The SAML Providers page offers the active signing certificate as a PEM download and shows both SHA-256 and SHA-1 fingerprints. Metadata also publishes certificates for signing keys still published during rotation.
+- **SAML sign-in honours fresh and passive requests and checks NameID policy.** Applications receive a SAML error at their registered endpoint when the request cannot be satisfied.
+- **Migration previews report the same user collisions as imports.** Keycloak, Auth0, Authentik and Zitadel name and skip users with a duplicate username or email address.
+- **Large Keycloak imports have time to finish.** The import has a ten-minute transaction timeout and rolls back on an unexpected failure.
+- **Large Active Directory groups keep their memberships and roles after sync.** The sync reads every membership range and preserves memberships when the directory returns an incomplete result.
+- **Federated sign-in shows the enrolled MFA methods.** The challenge cookie is eligible for the return redirect from an external identity provider.
+- **Webhook retries skip subscribers whose delivery already succeeded.**
+
 ### Security
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+- **Active Directory account disablement and lockout end local sessions.** When sync or sign-in reads the account status, Idenplane disables the account and revokes its sessions and refresh tokens. It restores accounts it disabled after Active Directory enables or unlocks them.
 
 ## [1.1.0] - 2026-12-10
 

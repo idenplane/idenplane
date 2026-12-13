@@ -158,7 +158,7 @@ curl -X POST "http://localhost:3000/admin/migration/auth0" \
   }'
 ```
 
-A dry run returns the same report as a real migration but doesn't modify any data.
+A dry run reports the users that would be imported or skipped without writing any data. The preview and import skip duplicate usernames and emails, including collisions with users in the target realm. Email matching is case-insensitive. Each warning names the skipped user and explains the collision.
 
 The endpoint needs a global (super-admin) credential. It accepts a JSON body of up to 10 MB, so a very large export must be imported in batches; see [Handling Large Exports](#handling-large-exports).
 

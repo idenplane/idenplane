@@ -13,7 +13,9 @@ import type {
   KeycloakClient,
   KeycloakGroup,
   KeycloakRole,
+  KeycloakUser,
 } from './keycloak-types.js';
+import { ImportUserCollisions } from './import-user-collisions.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { GROUP_MEMBERSHIP_MAPPER_TYPE } from '../scopes/group-membership-claim.js';
 import { keycloakPassword } from './password-import.js';
@@ -57,6 +59,8 @@ import {
 import { federationSecrets } from '../user-federation/federation-secrets.js';
 
 type PrismaTx = Prisma.TransactionClient;
+
+const IMPORT_TRANSACTION_OPTIONS = { timeout: 600_000, maxWait: 120_000 };
 
 /** A role named in a Keycloak export: a realm role, or a client's. */
 interface KeycloakRoleRef {
@@ -230,7 +234,7 @@ export class KeycloakImporterService {
       await this.importClientScopes(data, realmId, report, true);
       await this.importClients(data, realmId, report, true);
       await this.importClientRoles(data, realmId, report, true);
-      const users = new Map<string, string | null>();
+      const users = new Map<KeycloakUser, string | null>();
       const federations = await this.importUserFederations(
         data,
         realmId,
@@ -297,7 +301,7 @@ export class KeycloakImporterService {
             report,
             tx,
           );
-          const users = new Map<string, string | null>();
+          const users = new Map<KeycloakUser, string | null>();
           const federations = await this.importUserFederations(
             data,
             realmId,
@@ -326,8 +330,9 @@ export class KeycloakImporterService {
             false,
             tx,
           );
-        });
+        }, IMPORT_TRANSACTION_OPTIONS);
       } catch (error: unknown) {
+        for (const stats of Object.values(report.summary)) stats.created = 0;
         const err = error as Error;
         // If the error was injected by us to trigger a rollback it is already
         // recorded in report.errors.  For any other unexpected error, add it.
@@ -462,6 +467,7 @@ export class KeycloakImporterService {
         name: realmName,
         error: (error as Error).message,
       });
+      if (!dryRun) throw error;
       return null;
     }
   }
@@ -510,6 +516,7 @@ export class KeycloakImporterService {
           name: role.name,
           error: (error as Error).message,
         });
+        if (!dryRun) throw error;
       }
     }
   }
@@ -580,6 +587,7 @@ export class KeycloakImporterService {
           name: group.name,
           error: (error as Error).message,
         });
+        if (!dryRun) throw error;
       }
     }
   }
@@ -654,6 +662,7 @@ export class KeycloakImporterService {
             name: `${clientId}/${role.name}`,
             error: (error as Error).message,
           });
+          if (!dryRun) throw error;
         }
       }
     }
@@ -882,6 +891,7 @@ export class KeycloakImporterService {
           name: scope.name,
           error: (error as Error).message,
         });
+        if (!dryRun) throw error;
       }
     }
   }
@@ -1033,6 +1043,7 @@ export class KeycloakImporterService {
           name: client.clientId,
           error: (error as Error).message,
         });
+        if (!dryRun) throw error;
       }
     }
   }
@@ -1080,6 +1091,7 @@ export class KeycloakImporterService {
         name: client.clientId,
         error: (error as Error).message,
       });
+      if (!dryRun) throw error;
     }
   }
 
@@ -1112,11 +1124,9 @@ export class KeycloakImporterService {
       for (const message of provider.warnings) {
         report.warnings.push({ entity: 'userFederation', message });
       }
-      const existing = dryRun
-        ? null
-        : await db.userFederation.findUnique({
-            where: { realmId_name: { realmId, name: provider.name } },
-          });
+      const existing = await db.userFederation.findUnique({
+        where: { realmId_name: { realmId, name: provider.name } },
+      });
       if (existing) {
         report.summary.userFederations.skipped++;
         if (provider.componentId) ids.set(provider.componentId, existing.id);
@@ -1144,6 +1154,8 @@ export class KeycloakImporterService {
           },
         });
         if (provider.componentId) ids.set(provider.componentId, created.id);
+      } else if (provider.componentId) {
+        ids.set(provider.componentId, `dry-run-provider:${provider.name}`);
       }
       report.summary.userFederations.created++;
     }
@@ -1159,8 +1171,8 @@ export class KeycloakImporterService {
     mappings: {
       groupIds?: Map<string, string>;
       findRole?: (ref: KeycloakRoleRef) => Promise<string | null>;
-      /** Filled in: username → id of each user created (null in a dry run). */
-      users: Map<string, string | null>;
+      /** Export records accepted for import, with their IDs on a real run. */
+      users: Map<KeycloakUser, string | null>;
       /** Keycloak LDAP component id → id of the provider imported. */
       federations?: Map<string, string>;
     },
@@ -1179,13 +1191,35 @@ export class KeycloakImporterService {
         ? locale
         : null;
     };
+    const collisions = new ImportUserCollisions(db, realmId, report);
+    const ldapAccounts = new Set<string>();
     for (const user of data.users ?? []) {
       try {
-        const existing = await db.user.findFirst({
-          where: { realmId, username: user.username },
-        });
-        if (existing) {
-          report.summary.users.skipped++;
+        const conflict = await collisions.check(user.username, user.email);
+        if (conflict) {
+          collisions.skip(user.username, conflict.reason);
+          continue;
+        }
+        const federationLink = user.federationLink
+          ? mappings.federations?.get(user.federationLink)
+          : undefined;
+        const federationExternalId = user.attributes?.['LDAP_ID']?.[0] || null;
+        const ldapAccount =
+          federationLink && federationExternalId
+            ? JSON.stringify([federationLink, federationExternalId])
+            : null;
+        if (
+          ldapAccount &&
+          (ldapAccounts.has(ldapAccount) ||
+            (await db.user.findFirst({
+              where: { federationLink, federationExternalId },
+              select: { id: true },
+            })))
+        ) {
+          collisions.skip(
+            user.username,
+            'LDAP account is already linked to another user',
+          );
           continue;
         }
 
@@ -1211,7 +1245,9 @@ export class KeycloakImporterService {
         let createdId: string | null = null;
 
         if (!dryRun) {
-          const created = await db.user.create({
+          const [created] = await db.user.createManyAndReturn({
+            skipDuplicates: true,
+            select: { id: true },
             data: {
               realmId,
               username: user.username,
@@ -1224,21 +1260,21 @@ export class KeycloakImporterService {
               passwordAlgorithm: algorithm,
               // A user from an LDAP provider stays linked to it, by the
               // entry's UUID (Keycloak's LDAP_ID attribute).
-              ...(user.federationLink &&
-              mappings.federations?.get(user.federationLink)
-                ? {
-                    federationLink: mappings.federations.get(
-                      user.federationLink,
-                    ),
-                    federationExternalId:
-                      user.attributes?.['LDAP_ID']?.[0] || null,
-                  }
+              ...(federationLink
+                ? { federationLink, federationExternalId }
                 : {}),
               // Keycloak keeps the user's language in the `locale` attribute.
               locale: userLocale(user.attributes?.['locale']?.[0]),
             },
           });
 
+          if (!created) {
+            collisions.skip(
+              user.username,
+              'username, email, or LDAP account was taken during import',
+            );
+            continue;
+          }
           createdId = created.id;
 
           // The authenticator app the user had in Keycloak keeps working.
@@ -1256,53 +1292,50 @@ export class KeycloakImporterService {
             });
           }
 
-          // Assign realm roles
-          if (user.realmRoles?.length) {
-            for (const roleName of user.realmRoles) {
-              const role = await db.role.findFirst({
-                where: { realmId, name: roleName, clientId: null },
-              });
-              if (role) {
-                await db.userRole
-                  .create({
-                    data: { userId: created.id, roleId: role.id },
-                  })
-                  .catch(() => {}); // Ignore duplicate
-              }
-            }
+          const roleIds = new Set<string>();
+          for (const ref of keycloakRoleRefs(
+            user.realmRoles,
+            user.clientRoles,
+          )) {
+            const roleId = await mappings.findRole?.(ref);
+            if (roleId) roleIds.add(roleId);
           }
-
-          // Client roles and group memberships (groups by Keycloak path).
-          if (mappings.groupIds && mappings.findRole) {
-            const clientRoles = keycloakRoleRefs([], user.clientRoles);
-            for (const ref of clientRoles) {
-              const roleId = await mappings.findRole(ref);
-              if (roleId) {
-                await db.userRole.create({
-                  data: { userId: created.id, roleId },
-                });
-              }
-            }
-            for (const path of user.groups ?? []) {
-              const groupId = mappings.groupIds.get(
-                path.startsWith('/') ? path : `/${path}`,
-              );
-              if (groupId) {
-                await db.userGroup.create({
-                  data: { userId: created.id, groupId },
-                });
-              } else {
-                report.warnings.push({
-                  entity: 'user',
-                  message: `User '${user.username}': group '${path}' was not imported, membership left out`,
-                });
-              }
-            }
+          if (roleIds.size) {
+            await db.userRole.createMany({
+              data: [...roleIds].map((roleId) => ({
+                userId: created.id,
+                roleId,
+              })),
+              skipDuplicates: true,
+            });
           }
         }
+        const groupIds = new Set<string>();
+        for (const path of user.groups ?? []) {
+          const groupId = mappings.groupIds?.get(
+            path.startsWith('/') ? path : `/${path}`,
+          );
+          if (groupId) groupIds.add(groupId);
+          else if (mappings.groupIds)
+            report.warnings.push({
+              entity: 'user',
+              message: `User '${user.username}': group '${path}' was not imported, membership left out`,
+            });
+        }
+        if (createdId && groupIds.size) {
+          await db.userGroup.createMany({
+            data: [...groupIds].map((groupId) => ({
+              userId: createdId,
+              groupId,
+            })),
+            skipDuplicates: true,
+          });
+        }
+        collisions.accept(user.username, user.email);
+        if (ldapAccount) ldapAccounts.add(ldapAccount);
         report.summary.users.created++;
         if (otp.totp) report.summary.otpCredentials.created++;
-        mappings.users.set(user.username, createdId);
+        mappings.users.set(user, createdId);
       } catch (error: unknown) {
         report.summary.users.failed++;
         const errRecord = error as { message?: string };
@@ -1311,6 +1344,7 @@ export class KeycloakImporterService {
           name: user.username,
           error: errRecord.message ?? String(error),
         });
+        if (!dryRun) throw error;
       }
     }
   }
@@ -1439,6 +1473,7 @@ export class KeycloakImporterService {
           name: idp.alias,
           error: (error as Error).message,
         });
+        if (!dryRun) throw error;
       }
     }
     return aliases;
@@ -1456,7 +1491,7 @@ export class KeycloakImporterService {
     data: KeycloakRealmExport,
     realmId: string,
     imported: {
-      users: Map<string, string | null>;
+      users: Map<KeycloakUser, string | null>;
       aliases: Map<string, string | null>;
     },
     report: MigrationReport,
@@ -1467,8 +1502,8 @@ export class KeycloakImporterService {
     // alias + external id, so no two users take the same external account.
     const taken = new Set<string>();
     for (const user of data.users ?? []) {
-      if (!imported.users.has(user.username)) continue;
-      const userId = imported.users.get(user.username) ?? null;
+      if (!imported.users.has(user)) continue;
+      const userId = imported.users.get(user) ?? null;
       const linked = new Set<string>();
       for (const link of user.federatedIdentities ?? []) {
         const alias = link?.identityProvider;
@@ -1514,7 +1549,8 @@ export class KeycloakImporterService {
             continue;
           }
           if (!dryRun && userId && idpId) {
-            await db.federatedIdentity.create({
+            const { count } = await db.federatedIdentity.createMany({
+              skipDuplicates: true,
               data: {
                 userId,
                 identityProviderId: idpId,
@@ -1525,6 +1561,10 @@ export class KeycloakImporterService {
                     : null,
               },
             });
+            if (!count) {
+              skip('that external account was linked during import');
+              continue;
+            }
           }
           taken.add(key);
           linked.add(alias);
@@ -1536,6 +1576,7 @@ export class KeycloakImporterService {
             name: `${user.username}/${alias}`,
             error: (error as Error).message,
           });
+          if (!dryRun) throw error;
         }
       }
     }

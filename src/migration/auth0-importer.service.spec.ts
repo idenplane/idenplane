@@ -78,6 +78,7 @@ describe('Auth0ImporterService', () => {
         create: jest.fn().mockResolvedValue({ id: 'c-1' }),
       },
       user: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'u-1' }),
       },
@@ -111,6 +112,30 @@ describe('Auth0ImporterService', () => {
     }).compile();
 
     service = module.get(Auth0ImporterService);
+  });
+
+  it('reports duplicate users consistently in a preview and an import', async () => {
+    prisma.user.findMany.mockResolvedValue([
+      { username: 'existing', email: 'Taken@example.test' },
+    ]);
+    const users = [
+      { user_id: 'a', username: 'first', email: 'first@example.test' },
+      { user_id: 'b', username: 'second', email: 'FIRST@example.test' },
+      { user_id: 'c', username: 'first' },
+      { user_id: 'd', username: 'third', email: 'TAKEN@example.test' },
+    ];
+    const run = (dryRun: boolean) =>
+      service.importData({ users }, { targetRealm: 'demo', dryRun });
+    const preview = await run(true);
+    const imported = await run(false);
+    expect(preview.summary).toEqual(imported.summary);
+    expect(preview.warnings).toEqual(imported.warnings);
+    expect(imported.summary.users).toEqual({
+      created: 1,
+      skipped: 3,
+      failed: 0,
+    });
+    expect(prisma.user.create).toHaveBeenCalledTimes(1);
   });
 
   it('should fail if realm does not exist', async () => {

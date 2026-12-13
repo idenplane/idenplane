@@ -123,6 +123,40 @@ describe('Keycloak OTP and federated identity migration (e2e)', () => {
     await ctx.cleanup();
   });
 
+  it('skips duplicate users without rolling back the import and previews the same counts', async () => {
+    const users = [
+      ...Array.from({ length: 18 }, (_, i) => ({
+        username: `batch-${i}`,
+        email: `batch-${i}@example.test`,
+      })),
+      { username: 'batch-duplicate-email', email: 'BATCH-2@example.test' },
+      { username: 'batch-4', email: 'different@example.test' },
+      { username: 'batch-existing', email: 'OTP-USER@EXAMPLE.COM' },
+    ];
+    const run = (dryRun: boolean) =>
+      request(app.getHttpServer())
+        .post('/admin/migration/keycloak')
+        .set('x-admin-api-key', TEST_ADMIN_API_KEY)
+        .send({ targetRealm: REALM, dryRun, data: { realm: REALM, users } })
+        .expect(200);
+
+    const dry = await run(true);
+    const real = await run(false);
+    expect(real.body.errors).toEqual([]);
+    expect(real.body.summary).toEqual(dry.body.summary);
+    expect(real.body.warnings).toEqual(dry.body.warnings);
+    expect(real.body.summary.users).toEqual({
+      created: 18,
+      skipped: 3,
+      failed: 0,
+    });
+    expect(
+      await ctx.prisma.user.count({
+        where: { realmId: seeded.realm.id, username: { startsWith: 'batch-' } },
+      }),
+    ).toBe(18);
+  });
+
   it('reports the authenticators and the link it imported', () => {
     expect(report.errors).toEqual([]);
     expect(report.summary['otpCredentials'].created).toBe(2);

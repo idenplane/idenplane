@@ -178,12 +178,12 @@ describe('Authentik migration (e2e)', () => {
     const res = await importAuthentik(exportData, true);
     expect(res.status).toBe(200);
     expect(res.body.summary.users).toEqual({
-      created: 4,
-      skipped: 1,
+      created: 3,
+      skipped: 2,
       failed: 0,
     });
     expect(JSON.stringify(res.body.warnings)).toContain(
-      "User 'ak-duplicate': e-mail address ak-pbkdf2@example.com already belongs to user 'ak-pbkdf2'",
+      "User 'ak-duplicate' was not imported: duplicate email in the export (already assigned to 'ak-pbkdf2')",
     );
     expect(await userRow('ak-pbkdf2')).toBeNull();
   });
@@ -193,7 +193,7 @@ describe('Authentik migration (e2e)', () => {
     expect(res.status).toBe(200);
     expect(res.body.errors).toEqual([]);
     expect(res.body.summary).toMatchObject({
-      users: { created: 4, skipped: 1, failed: 0 },
+      users: { created: 3, skipped: 2, failed: 0 },
       groups: { created: 2, skipped: 0, failed: 0 },
       clients: { created: 2, skipped: 0, failed: 0 },
       identityProviders: { created: 1, skipped: 0, failed: 0 },
@@ -202,7 +202,7 @@ describe('Authentik migration (e2e)', () => {
     // Empty e-mails are null, so two users without one both import.
     expect((await userRow('ak-bcrypt'))?.email).toBeNull();
     expect((await userRow('ak-no-email'))?.email).toBeNull();
-    expect((await userRow('ak-duplicate'))?.email).toBeNull();
+    expect(await userRow('ak-duplicate')).toBeNull();
     expect(await userRow('ak-outpost-e2e')).toBeNull();
 
     // Group pks resolve; the sub-group keeps its parent.
