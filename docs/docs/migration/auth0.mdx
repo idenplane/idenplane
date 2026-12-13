@@ -516,7 +516,7 @@ Update applications to use Idenplane endpoints:
 
 ### 5. Social Accounts
 
-Social identity links are not imported, and there is no self-service "link account" page. A user is linked to a provider when they sign in through it: Idenplane matches an existing account by e-mail only when the provider has `trustEmail` on. The importer turns it off, so a migrated user's first social sign-in would create a second account. Turn `trustEmail` on for providers whose verified e-mail you trust before users sign in through them.
+Social identity links are not imported. On first sign-in, Idenplane can link an existing account when the provider has `trustEmail` on, confirms it verified the email address, and exactly one local account has that address, ignoring case. The local email must already be verified or the account must have no sign-in credentials, in which case linking verifies the address. The importer turns `trustEmail` off. If sign-in is refused because the email address is in use, users can sign in to their existing account and link the provider from the [account console](../guides/account-console.mdx).
 
 ### 6. Check Organizations
 
