@@ -260,7 +260,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
 
   it('uses the literal underscore in case-insensitive sign-in and password reset', async () => {
     const base = `/realms/${owner.name}`;
-    const password = 'WildcardEmailTest123!';
+    const password = 'dummy-WildcardEmail123!';
     const passwordHash = await crypto.hashPassword(password);
     const makeUser = (username: string, email: string) =>
       ctx.prisma.user.create({
@@ -327,6 +327,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       'email_verification',
       3600,
     );
+    await verification.createToken(user.id, 'email_verification', 3600);
     expect(reset).toBeTruthy();
     expect(confirm).toBeTruthy();
     const change = (data: Record<string, string>) =>
@@ -338,7 +339,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     await change({ email: user.email!, firstName: 'Edited' });
     expect(
       await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),
-    ).toBe(2);
+    ).toBe(3);
     await change({ email: 'new-admin-edit@example.test' });
     expect(
       await ctx.prisma.verificationToken.count({ where: { userId: user.id } }),
@@ -351,8 +352,8 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     const submitted = await browser.post(`${base}/reset-password`, {
       _csrf: csrf(page.text),
       token: reset!,
-      password: 'StaleLinkPassword123!',
-      confirmPassword: 'StaleLinkPassword123!',
+      password: 'dummy-StaleLink123!',
+      confirmPassword: 'dummy-StaleLink123!',
     });
     expect(submitted.headers.location).toContain('/reset-password?error=');
     expect(
@@ -470,6 +471,33 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
     expect(used.text).toContain(`href="/realms/${owner.name}/login"`);
   });
 
+  it('confirms a verification link issued before the upgrade', async () => {
+    const user = await ctx.prisma.user.create({
+      data: {
+        realmId: owner.realm.id,
+        username: 'pre-upgrade-verification',
+        email: 'pre-upgrade@example.test',
+      },
+    });
+    const link = await verification.createToken(
+      user.id,
+      'email_verification',
+      86_400,
+    );
+    const browser = new Browser(ctx.app);
+    const path = `/realms/${owner.name}/verify-email`;
+    const page = await browser.get(`${path}?token=${link}`);
+    expect(page.text).toContain('Confirm my email');
+    const confirmed = await browser.post(path, {
+      token: link,
+      _csrf: csrf(page.text),
+    });
+    expect(confirmed.status).toBe(303);
+    expect(
+      await ctx.prisma.user.findUniqueOrThrow({ where: { id: user.id } }),
+    ).toMatchObject({ emailVerified: true });
+  });
+
   it('resends verification with the same answer for a known or unknown address', async () => {
     const browser = new Browser(ctx.app);
     const base = `/realms/${owner.name}`;
@@ -557,7 +585,7 @@ describe('Safe theme pages and realm-bound action links (e2e)', () => {
       email: 'Multi-Select@example.com',
       firstName: 'Test',
       lastName: 'Person',
-      password: 'RegistrationPassword123!',
+      password: 'dummy-Registration123!',
       confirmPassword: 'incorrect',
       terms_accepted: '1',
       _csrf: csrf(initial.text),

@@ -1,5 +1,6 @@
 import { encodeOAuthCookie } from './hosted-oauth.js';
 import { CsrfService } from '../common/csrf/csrf.service.js';
+import { CryptoService } from '../crypto/crypto.service.js';
 import {
   BadRequestException,
   ServiceUnavailableException,
@@ -9,7 +10,7 @@ import type { Realm, User } from '@prisma/client';
 import type { Request, Response } from 'express';
 import { LoginController } from './login.controller.js';
 import { LoginCaptchaUnavailableException } from '../captcha/login-captcha.service.js';
-import type { ForgotPasswordDto, LoginDto } from './dto/login.dto.js';
+import { ForgotPasswordDto, type LoginDto } from './dto/login.dto.js';
 
 /**
  * The CAPTCHA parts of the hosted sign-in and forgot-password pages:
@@ -19,6 +20,7 @@ import type { ForgotPasswordDto, LoginDto } from './dto/login.dto.js';
  */
 describe('LoginController CAPTCHA', () => {
   const IP = '203.0.113.9';
+  const crypto = new CryptoService();
   let loginService: { validateCredentials: jest.Mock };
   let themeRender: { render: jest.Mock };
   let loginCaptcha: {
@@ -152,7 +154,8 @@ describe('LoginController CAPTCHA', () => {
       prisma as any,
       {
         hashPassword: jest.fn().mockResolvedValue('hashed-new'),
-        generateSecret: jest.fn().mockReturnValue('a'.repeat(32)),
+        encrypt: crypto.encrypt.bind(crypto),
+        open: crypto.open.bind(crypto),
       } as any,
       config as any,
       passwordPolicy as any,
@@ -394,28 +397,40 @@ describe('LoginController CAPTCHA', () => {
       expect(autoAssign).not.toHaveBeenCalled();
     });
 
-    it('stores a single bounded resume cookie for password reset mail', async () => {
+    it('keeps query OAuth parameters when DTO fields are unset and seals the resume cookie', async () => {
       const request = Object.assign(req(), {
         query: { client_id: 'app', state: 'resume' },
       });
       const response = res();
       await controller.handleForgotPassword(
         realm(),
-        { email: 'unknown@example.test' },
+        Object.assign(new ForgotPasswordDto(), {
+          email: 'unknown@example.test',
+        }),
         request,
         response,
       );
       expect(response.cookie).toHaveBeenCalledWith(
         'IDENPLANE_MAIL_RESUME',
-        `${'a'.repeat(32)}.${encodeOAuthCookie(request.query)}`,
+        expect.stringMatching(/^ek1\./),
         expect.objectContaining({ sameSite: 'lax', maxAge: 3_600_000 }),
+      );
+      const [, value] = jest.mocked(response.cookie).mock.calls[0];
+      expect(value).not.toContain('client_id');
+      expect(crypto.open(value)?.plaintext).toMatch(
+        /^mail-resume:realm-1:[\da-f-]{36}:client_id=app&state=resume$/,
+      );
+      expect(response.redirect).toHaveBeenCalledWith(
+        expect.stringContaining('client_id=app&state=resume'),
       );
     });
 
     it('clears the matching resume cookie and limits the confirmation notice to five minutes', async () => {
-      const resume = 'a'.repeat(32);
+      const resume = '36e0d236-125c-4fee-97ee-586bf594d7bf';
       const request = Object.assign(req(), { query: { resume } });
-      request.cookies.IDENPLANE_MAIL_RESUME = `${resume}.${encodeOAuthCookie({ client_id: 'app' })}`;
+      request.cookies.IDENPLANE_MAIL_RESUME = crypto.encrypt(
+        `mail-resume:realm-1:${resume}:client_id=app`,
+      );
       const response = res();
       await controller.confirmVerifyEmail(
         realm(),
@@ -437,6 +452,29 @@ describe('LoginController CAPTCHA', () => {
         '/realms/acme/verify-email?success=1&client_id=app',
       );
     });
+
+    it.each(['wrong realm', 'wrong reference', 'unsealed cookie'])(
+      'ignores the resume cookie with %s',
+      async (kind) => {
+        const resume = '36e0d236-125c-4fee-97ee-586bf594d7bf';
+        const request = Object.assign(req(), { query: { resume } });
+        const value = `mail-resume:${kind === 'wrong realm' ? 'realm-2' : 'realm-1'}:${kind === 'wrong reference' ? 'old' : resume}:client_id=app`;
+        request.cookies.IDENPLANE_MAIL_RESUME =
+          kind === 'unsealed cookie' ? value : crypto.encrypt(value);
+        const response = res();
+        await controller.confirmVerifyEmail(
+          realm(),
+          { token: 'mail-token' },
+          request,
+          response,
+        );
+        expect(response.clearCookie).not.toHaveBeenCalled();
+        expect(response.redirect).toHaveBeenCalledWith(
+          303,
+          '/realms/acme/verify-email?success=1',
+        );
+      },
+    );
 
     it('puts the original authorization request on the forgot-password link', async () => {
       await controller.showLoginForm(

@@ -15,7 +15,8 @@ import {
   HttpException,
   Optional,
 } from '@nestjs/common';
-import { isEmail } from 'class-validator';
+import { randomUUID } from 'node:crypto';
+import { isEmail, isUUID } from 'class-validator';
 import { ConfigService } from '@nestjs/config';
 import { ApiExcludeController } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -136,15 +137,12 @@ import {
 } from '../user-federation/ldap.client.js';
 import { RegistrationService } from '../registration/registration.service.js';
 import { findUserByEmail } from './login-identifier.js';
-import {
-  decodeOAuthCookie,
-  encodeOAuthCookie,
-  mfaRestartParams,
-} from './hosted-oauth.js';
+import { mfaRestartParams } from './hosted-oauth.js';
 import { SCOPE_DESCRIPTIONS } from '../consent/scope-descriptions.js';
 
 /** The second-factor page's forms, in the order one is picked by default. */
 const MAIL_RESUME_COOKIE = 'IDENPLANE_MAIL_RESUME';
+const MAIL_RESUME_MAX_LENGTH = 3800;
 
 const SECOND_FACTOR_FORMS = ['totp', 'webauthn', 'sms', 'email'] as const;
 
@@ -228,10 +226,15 @@ export class LoginController {
     res: Response,
     ttlSeconds: number,
   ): string {
-    const value = encodeOAuthCookie(fields);
-    if (!value) return '';
-    const resume = this.crypto.generateSecret(16);
-    res.cookie(MAIL_RESUME_COOKIE, `${resume}.${value}`, {
+    const oauth = this.oauthParams(fields);
+    if (!oauth.client_id) return '';
+    const resume = randomUUID();
+    const query = new URLSearchParams(oauth);
+    const value = this.crypto.encrypt(
+      `mail-resume:${realm.id}:${resume}:${query.toString()}`,
+    );
+    if (encodeURIComponent(value).length > MAIL_RESUME_MAX_LENGTH) return '';
+    res.cookie(MAIL_RESUME_COOKIE, value, {
       httpOnly: true,
       secure: true,
       sameSite: 'lax',
@@ -243,14 +246,12 @@ export class LoginController {
 
   private emailResume(req: Request): Record<string, string> {
     const resume = req.query?.['resume'];
-    return typeof resume === 'string' && /^[a-f0-9]{32}$/.test(resume)
-      ? { resume }
-      : {};
+    return typeof resume === 'string' && isUUID(resume, '4') ? { resume } : {};
   }
 
   private emailOAuth(
+    realm: Realm,
     req: Request,
-    realm?: Realm,
     res?: Response,
   ): Record<string, string> {
     const { resume } = this.emailResume(req);
@@ -258,11 +259,14 @@ export class LoginController {
     if (
       !resume ||
       typeof cookie !== 'string' ||
-      !cookie.startsWith(`${resume}.`)
+      cookie.length > MAIL_RESUME_MAX_LENGTH
     ) {
       return {};
     }
-    if (realm && res) {
+    const prefix = `mail-resume:${realm.id}:${resume}:`;
+    const opened = this.crypto.open(cookie);
+    if (!opened?.plaintext.startsWith(prefix)) return {};
+    if (res) {
       res.clearCookie(MAIL_RESUME_COOKIE, {
         httpOnly: true,
         secure: true,
@@ -270,7 +274,8 @@ export class LoginController {
         path: `/realms/${realm.name}`,
       });
     }
-    return decodeOAuthCookie(cookie.slice(resume.length + 1));
+    const query = new URLSearchParams(opened.plaintext.slice(prefix.length));
+    return this.oauthParams(Object.fromEntries(query));
   }
 
   // ─── LOGIN ──────────────────────────────────────────────
@@ -1578,7 +1583,7 @@ export class LoginController {
   }
 
   private consentUser(realm: Realm, req: Request) {
-    const token = req.cookies?.[SESSION_COOKIE];
+    const token: unknown = req.cookies?.[SESSION_COOKIE];
     return typeof token === 'string' && token
       ? this.loginService.validateLoginSession(realm, token)
       : null;
@@ -1696,7 +1701,9 @@ export class LoginController {
           const selected = Array.isArray(raw)
             ? raw
             : value.split(',').map((item) => item.trim());
-          const options = Array.isArray(a.options) ? a.options : [];
+          const options = Array.isArray(a.options)
+            ? a.options.filter((option) => typeof option === 'string')
+            : [];
           return {
             name: a.name,
             displayName: a.displayName,
@@ -1707,7 +1714,7 @@ export class LoginController {
               a.type === 'multi-select'
                 ? options.map((option) => ({
                     value: option,
-                    selected: selected.includes(String(option)),
+                    selected: selected.includes(option),
                   }))
                 : [],
             value,
@@ -2021,7 +2028,7 @@ export class LoginController {
       ? await this.verificationService.emailVerificationStatus(token, realm.id)
       : 'invalid';
     const verificationRequired = query['required'] === '1';
-    const oauth = token ? this.emailOAuth(req) : this.oauthParams(query);
+    const oauth = token ? this.emailOAuth(realm, req) : this.oauthParams(query);
     const success =
       query['success'] === '1' &&
       req.cookies?.['IDENPLANE_EMAIL_CONFIRMED'] === '1';
@@ -2100,7 +2107,7 @@ export class LoginController {
       303,
       this.hostedUrl(realm, 'verify-email', {
         success: '1',
-        ...this.emailOAuth(req, realm, res),
+        ...this.emailOAuth(realm, req, res),
       }),
     );
   }
@@ -2178,15 +2185,18 @@ export class LoginController {
     @Req() req: Request,
     @Res() res: Response,
   ) {
+    const oauth = {
+      ...this.oauthParams(req.query),
+      ...this.oauthParams(body as unknown as Record<string, unknown>),
+    };
     this.csrfService.assertValid(
       realm.name,
       body,
       req,
       '/forgot-password',
-      this.oauthParams(req.query),
+      oauth,
     );
     const email = body.email;
-    const oauth = this.oauthParams({ ...req.query, ...body });
     const sent = this.hostedUrl(realm, 'forgot-password', {
       ...oauth,
       info: serverText('msgPasswordResetSent'),
@@ -2289,7 +2299,7 @@ export class LoginController {
   ) {
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
-    const oauth = this.emailOAuth(req);
+    const oauth = this.emailOAuth(realm, req);
     const links = {
       loginUrl: this.hostedUrl(realm, 'login', oauth),
       forgotPasswordUrl: this.hostedUrl(realm, 'forgot-password', oauth),
@@ -2365,7 +2375,7 @@ export class LoginController {
       token: body.token,
     });
     const token = body.token;
-    const oauth = this.emailOAuth(req);
+    const oauth = this.emailOAuth(realm, req);
     const retry = (error: string) =>
       res.redirect(
         this.hostedUrl(realm, 'reset-password', {
@@ -2377,7 +2387,7 @@ export class LoginController {
     const finish = () =>
       res.redirect(
         this.hostedUrl(realm, 'login', {
-          ...this.emailOAuth(req, realm, res),
+          ...this.emailOAuth(realm, req, res),
           info: serverText('msgPasswordResetDone'),
         }),
       );

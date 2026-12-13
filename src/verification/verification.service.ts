@@ -118,9 +118,12 @@ export class VerificationService {
     emailHash: string | null;
     user: { email: string | null };
   }): boolean {
+    // Older links have no address hash. The email-change trigger revokes
+    // those links too if the address changes after the migration.
     return (
       !!record.user.email &&
-      record.emailHash === this.crypto.sha256(record.user.email)
+      (record.emailHash === null ||
+        record.emailHash === this.crypto.sha256(record.user.email))
     );
   }
 
@@ -164,7 +167,11 @@ export class VerificationService {
     });
     if (!record || !this.matchesEmail(record)) return 'invalid';
     if (record.type === 'email_verification_used') {
-      return record.user.emailVerified ? 'verified' : 'invalid';
+      const expiredLegacyLink =
+        record.emailHash === null && record.expiresAt <= new Date();
+      return record.user.emailVerified && !expiredLegacyLink
+        ? 'verified'
+        : 'invalid';
     }
     if (
       record.type !== 'email_verification' ||

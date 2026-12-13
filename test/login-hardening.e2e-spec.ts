@@ -127,12 +127,20 @@ describe('Login hardening (e2e)', () => {
       riskScore: 70,
     } as never);
 
-    const res = await signIn(new Browser(app));
+    const browser = new Browser(app);
+    const res = await signIn(browser);
 
     expect(res.status).toBe(302);
-    expect(res.headers['location']).toContain(`/realms/${REALM}/login?`);
     const location = new URL(res.headers['location'] as string, 'http://x');
-    expect(location.searchParams.get('error')).toMatch(/verify your email/i);
+    expect(location.pathname).toBe(`/realms/${REALM}/verify-email`);
+    expect(location.searchParams.get('required')).toBe('1');
+    expect(location.searchParams.get('client_id')).toBe('test-client');
+    expect(location.searchParams.get('state')).toBe('xyz');
+    expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+    expect(browser.jar.has('IDENPLANE_MFA_CHALLENGE')).toBe(false);
+    const page = await browser.get(location.pathname + location.search);
+    expect(page.status).toBe(200);
+    expect(page.text).toContain('Send the email again');
     await ctx.prisma.user.update({
       where: { id: seeded.user.id },
       data: { emailVerified: true },

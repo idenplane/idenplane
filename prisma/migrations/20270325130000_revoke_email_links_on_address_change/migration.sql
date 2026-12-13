@@ -2,6 +2,10 @@
 -- Cover every writer, including broker profile sync and LDAP sync.
 ALTER TABLE "verification_tokens" ADD COLUMN "email_hash" TEXT;
 
+-- Keep address changes and mail-token issuance from scanning the token table.
+CREATE INDEX "verification_tokens_user_id_type_idx"
+ON "verification_tokens" ("user_id", "type");
+
 CREATE FUNCTION revoke_user_email_links() RETURNS trigger AS $$
 BEGIN
   DELETE FROM "verification_tokens"

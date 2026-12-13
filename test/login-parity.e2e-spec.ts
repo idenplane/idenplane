@@ -312,9 +312,12 @@ describe('Login parity (e2e)', () => {
     expect(wrong.status).toBe(302);
     // With brute-force protection off (the default) there is no attempt
     // limit to warn about: a wrong code just says so.
-    expect(wrong.headers['location']).toBe(
-      `/realms/${REALM}/totp?error=${encodeURIComponent('Invalid code. Please try again.')}`,
+    const retry = new URL(wrong.headers['location'] as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/totp`);
+    expect(retry.searchParams.get('error')).toBe(
+      'Invalid code. Please try again.',
     );
+    expect(retry.searchParams.get('method')).toBeFalsy();
     expect(browser.jar.has('IDENPLANE_MFA_CHALLENGE')).toBe(true);
 
     const res = await answerSecondFactor(browser, {
@@ -346,9 +349,12 @@ describe('Login parity (e2e)', () => {
       { smsCode: wrongCode },
       `/realms/${REALM}/totp?method=sms`,
     );
-    expect(wrong.headers['location']).toBe(
-      `/realms/${REALM}/totp?error=${encodeURIComponent('Invalid code. Please try again.')}&method=sms`,
+    const retry = new URL(wrong.headers['location'] as string, 'http://x');
+    expect(retry.pathname).toBe(`/realms/${REALM}/totp`);
+    expect(retry.searchParams.get('error')).toBe(
+      'Invalid code. Please try again.',
     );
+    expect(retry.searchParams.get('method')).toBe('sms');
 
     const res = await answerSecondFactor(
       browser,

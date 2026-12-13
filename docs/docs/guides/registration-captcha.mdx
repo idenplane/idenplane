@@ -21,7 +21,7 @@ With **Require email verification** on, users open the verification link and sel
 
 Users can select **Send the email again** from an expired link or after sign-in is blocked for an unverified address. The form gives the same reply for known and unknown addresses, and resends are subject to the realm's IP rate limit and the one-minute per-account cooldown.
 
-If email delivery is unavailable, the realm can still accept registration. The confirmation tells the user to ask an administrator to verify the address before sign-in. Completing a password reset using an emailed link also verifies the address. The verification and reset links stop working if any writer changes that address, including an administrator, SCIM, or a directory sync. Pending verification and reset links issued before the upgrade need to be requested again because they do not record the address they prove.
+If email delivery is unavailable, the realm can still accept registration. The confirmation tells the user to ask an administrator to verify the address before sign-in. Completing a password reset using an emailed link also verifies the address. The verification and reset links stop working if any writer changes that address, including an administrator, SCIM, or a directory sync. Pending links issued before the upgrade still work until their original expiry unless the address changes after the upgrade.
 
 When an application started sign-in, open the most recently requested link in the same browser to return to that application.
 
