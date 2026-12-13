@@ -65,7 +65,7 @@ What you see and can change depends on your admin role — see [Admin Roles](/ge
 | **Roles**              | Realm roles. A client's own roles are on the client's page (**Client roles**): create, rename, describe, delete and make them composite; assign them on a user's or group's page |
 | **Service Accounts**   | Machine identities for client-credentials flows                                                                                                                                  |
 | **Non-Human Identity** | Workload identities, with their own analytics view                                                                                                                               |
-| **Organizations**      | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations)                    |
+| **Organizations**      | Multi-tenant grouping of users within a realm: members, invitations (emailed, accepted by the user), MFA policy. See [Organizations](../guides/organizations.mdx)                    |
 
 ### Applications
 
