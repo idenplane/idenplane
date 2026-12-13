@@ -438,11 +438,8 @@ export default function LoginPage() {
               <div className="text-subtle">
                 ✓ idenplane-db&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;<span className="text-success">healthy</span>
               </div>
-              <div className="text-subtle">
-                ✓ idenplane-redis&nbsp;&nbsp;&nbsp;<span className="text-success">healthy</span>
-              </div>
               <div className="mt-1.5 text-subtle">
-                → Console: <span className="text-accent">http://localhost:8080/console</span>
+                → Console: <span className="text-accent">http://localhost:3000/console</span>
               </div>
             </div>
           </div>
