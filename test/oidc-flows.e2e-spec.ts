@@ -17,7 +17,6 @@ describe('OIDC Flows (e2e)', () => {
   const REALM_NAME = 'e2e-oidc-realm';
   const DISCOVERY_URL = `/realms/${REALM_NAME}/.well-known/openid-configuration`;
   const JWKS_URL = `/realms/${REALM_NAME}/protocol/openid-connect/certs`;
-  const TOKEN_URL = `/realms/${REALM_NAME}/protocol/openid-connect/token`;
   const USERINFO_URL = `/realms/${REALM_NAME}/protocol/openid-connect/userinfo`;
 
   beforeAll(async () => {
