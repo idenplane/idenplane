@@ -54,7 +54,10 @@ describe('UsersService', () => {
 
   beforeEach(() => {
     prisma = createMockPrismaService();
-    prisma.$transaction.mockImplementation(async (write) => write(prisma));
+    // Both forms are in use: a callback, and an array of queued operations.
+    prisma.$transaction.mockImplementation(async (write) =>
+      typeof write === 'function' ? write(prisma) : Promise.all(write),
+    );
     cryptoService = {
       hashPassword: jest.fn(),
       verifyPassword: jest.fn(),
