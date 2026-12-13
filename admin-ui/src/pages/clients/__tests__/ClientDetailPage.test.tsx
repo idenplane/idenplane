@@ -53,6 +53,16 @@ describe('ClientDetailPage: resource identifier', () => {
     await waitFor(() => expect(field).toHaveValue('https://api.example.com'));
   });
 
+  it('sends null when the back-channel logout URI is removed', async () => {
+    const client = makeClient({ backchannelLogoutUri: 'https://app.example.com/logout' });
+    server.use(http.get('/admin/realms/:name/clients/:id', () => HttpResponse.json(client)));
+    const user = userEvent.setup();
+    renderPage();
+    await user.clear(await screen.findByLabelText('Backchannel Logout URI', { exact: true }));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({ backchannelLogoutUri: null }));
+  });
+
   it('saves the home URL, and null when it is emptied', async () => {
     server.use(
       http.get('/admin/realms/:name/clients/:id', () =>

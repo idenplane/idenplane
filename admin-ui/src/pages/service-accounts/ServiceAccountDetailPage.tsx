@@ -112,7 +112,7 @@ export default function ServiceAccountDetailPage() {
     mutationFn: () =>
       updateServiceAccount(name!, id!, {
         name: form.name,
-        description: form.description || undefined,
+        description: form.description || null,
         enabled: form.enabled,
       }),
     onSuccess: () => {

@@ -3,9 +3,14 @@ import {
   IsOptional,
   IsBoolean,
   MaxLength,
+  Matches,
   MinLength,
 } from 'class-validator';
 import { ApiPropertyOptional } from '@nestjs/swagger';
+import {
+  PRIMARY_COLOR_MESSAGE,
+  PRIMARY_COLOR_PATTERN,
+} from './create-organization.dto.js';
 
 export class UpdateOrganizationDto {
   @ApiPropertyOptional({ example: 'Acme Corporation' })
@@ -15,31 +20,35 @@ export class UpdateOrganizationDto {
   @MaxLength(128)
   name?: string;
 
-  @ApiPropertyOptional({ example: 'Acme Corp' })
+  @ApiPropertyOptional({ type: String, nullable: true, example: 'Acme Corp' })
   @IsOptional()
   @IsString()
   @MaxLength(128)
-  displayName?: string;
+  displayName?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  description?: string;
+  description?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
   @IsBoolean()
   enabled?: boolean;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  logoUrl?: string;
+  logoUrl?: string | null;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    pattern: PRIMARY_COLOR_PATTERN.source,
+  })
   @IsOptional()
-  @IsString()
-  primaryColor?: string;
+  @Matches(PRIMARY_COLOR_PATTERN, { message: PRIMARY_COLOR_MESSAGE })
+  primaryColor?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()

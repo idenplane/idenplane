@@ -57,6 +57,23 @@ describe('NhiDetailPage credentials', () => {
     );
   });
 
+  it('clears optional identity settings when their inputs are empty', async () => {
+    const identity = makeNhiIdentity({ id: 'nhi-1', description: 'Old description', agentPurpose: 'Old purpose' });
+    let saved: unknown;
+    server.use(
+      http.get(BASE, () => HttpResponse.json(identity)),
+      http.put(BASE, async ({ request }) => {
+        saved = await request.json();
+        return HttpResponse.json(identity);
+      }),
+    );
+    renderDetail();
+    fireEvent.change(await screen.findByDisplayValue('Old description'), { target: { value: '' } });
+    fireEvent.change(screen.getByDisplayValue('Old purpose'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({ description: null, agentPurpose: null }));
+  });
+
   it('creates a JWT credential with its public key and claim rules', async () => {
     const sent = onCreate({ credentialType: 'JWT' });
     await openCreateDialog();

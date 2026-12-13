@@ -1,5 +1,6 @@
+import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi } from 'vitest';
-import { screen, fireEvent } from '@testing-library/react';
+import { screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { server } from '../../../test/mocks/server';
 import { renderWithProviders } from '../../../test/utils';
@@ -7,7 +8,7 @@ import OrganizationDetailPage from '../OrganizationDetailPage';
 
 const ORG = '/admin/realms/test-realm/organizations/acme';
 
-function mockOrganization() {
+function mockOrganization(overrides: Record<string, unknown> = {}) {
   server.use(
     http.get(ORG, () =>
       HttpResponse.json({
@@ -23,12 +24,118 @@ function mockOrganization() {
         requireMfa: false,
         createdAt: '2026-11-01T00:00:00.000Z',
         updatedAt: '2026-11-01T00:00:00.000Z',
+        ...overrides,
       }),
     ),
     http.get(`${ORG}/members`, () => HttpResponse.json([])),
     http.get(`${ORG}/invitations`, () => HttpResponse.json([])),
+    http.get(`${ORG}/sso-connections`, () => HttpResponse.json([])),
+    http.get('/admin/realms/test-realm/identity-providers', () => HttpResponse.json([])),
   );
 }
+
+describe('OrganizationDetailPage settings and members', () => {
+  const route = {
+    initialUrl: '/console/realms/test-realm/organizations/acme',
+    routePattern: '/console/realms/:name/organizations/:slug',
+  };
+
+  it('clears optional branding fields and omits an unset colour', async () => {
+    mockOrganization({
+      displayName: 'Old display',
+      description: 'Old description',
+      logoUrl: 'https://example.com/logo.png',
+    });
+    let saved: unknown;
+    server.use(http.put(ORG, async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json(saved);
+    }));
+
+    const user = userEvent.setup();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    await user.clear(await screen.findByLabelText('Display Name'));
+    await user.clear(screen.getByLabelText('Description', { exact: true }));
+    await user.clear(screen.getByLabelText('Logo URL'));
+    expect(screen.getByLabelText('Primary Color')).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toEqual({
+      name: 'Acme',
+      enabled: true,
+      requireMfa: false,
+      displayName: null,
+      description: null,
+      logoUrl: null,
+    }));
+  });
+
+  it('validates short and full hex colours while allowing the input to be empty', async () => {
+    mockOrganization();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    const color = await screen.findByLabelText<HTMLInputElement>('Primary Color');
+
+    for (const value of ['red', '#12345678', '#12']) {
+      fireEvent.change(color, { target: { value } });
+      expect(color.validity.patternMismatch).toBe(true);
+    }
+    for (const value of ['#Ab3', '#123456', '']) {
+      fireEvent.change(color, { target: { value } });
+      expect(color.validity.valid).toBe(true);
+    }
+  });
+
+  it('sends null when a chosen colour is removed', async () => {
+    mockOrganization({ primaryColor: '#008877' });
+    let saved: unknown;
+    server.use(http.put(ORG, async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json(saved);
+    }));
+
+    const user = userEvent.setup();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    await user.clear(await screen.findByLabelText('Primary Color'));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() => expect(saved).toMatchObject({ primaryColor: null }));
+  });
+
+  it('shows member profiles and searches for realm users to add', async () => {
+    mockOrganization();
+    let added: unknown;
+    let search: string | null = null;
+    server.use(
+      http.get(`${ORG}/members`, () => HttpResponse.json([{
+        id: 'membership-1',
+        organizationId: 'org-1',
+        userId: 'alice-id',
+        role: 'member',
+        joinedAt: '2026-01-12T12:00:00.000Z',
+        user: { id: 'alice-id', username: 'alice', email: 'alice@example.com', firstName: null, lastName: null },
+      }])),
+      http.get('/admin/realms/test-realm/users', ({ request }) => {
+        search = new URL(request.url).searchParams.get('search');
+        return HttpResponse.json({ users: [{ id: 'bob-id', username: 'bob', email: 'bob@example.com' }], total: 1 });
+      }),
+      http.post(`${ORG}/members`, async ({ request }) => {
+        added = await request.json();
+        return HttpResponse.json({}, { status: 201 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    const row = await screen.findByRole('row', { name: /alice@example.com/ });
+    expect(within(row).getByText('alice', { exact: true })).toBeVisible();
+    expect(within(row).getByText(new Date('2026-01-12T12:00:00.000Z').toLocaleDateString('en'))).toBeVisible();
+    await user.type(screen.getByRole('textbox', { name: 'Search' }), 'bob');
+    await user.click(screen.getByRole('button', { name: 'Search', exact: true }));
+    const option = await screen.findByRole('option', { name: 'bob (bob@example.com)' });
+    expect(search).toBe('bob');
+    await user.selectOptions(screen.getByLabelText('Username'), option);
+    await user.click(screen.getByRole('button', { name: 'Add', exact: true }));
+    await waitFor(() => expect(added).toEqual({ userId: 'bob-id', role: 'member' }));
+  });
+});
 
 describe('OrganizationDetailPage invitations', () => {
   it('shows the accept link once, and whether it was emailed', async () => {

@@ -93,11 +93,18 @@ export default function RegistrationFieldsPage() {
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!editingField) return;
-      const payload = {
-        ...form,
+      await updateRegistrationField(name!, editingField.id, {
+        displayName: form.displayName,
+        type: form.type,
+        required: form.required,
+        placeholder: form.placeholder,
+        helpText: form.helpText,
         options: form.options ? form.options.split(',').map(s => s.trim()) : [],
-      };
-      await updateRegistrationField(name!, editingField.id, payload);
+        validationPattern: form.validationPattern,
+        defaultValue: form.defaultValue,
+        sortOrder: form.sortOrder,
+        enabled: form.enabled,
+      });
     },
     onSuccess: () => {
       setEditingField(null);
@@ -179,15 +186,16 @@ export default function RegistrationFieldsPage() {
                 value={form.name}
                 onChange={(e) => setForm({ ...form, name: e.target.value })}
                 dir="ltr"
-                disabled={!!editingField}
-                className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent disabled:bg-sunken"
+                readOnly={!!editingField}
+                className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent read-only:bg-sunken"
                 placeholder={t('fields.form.namePlaceholder')}
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-muted">{t('fields.form.displayName')}</label>
+              <label htmlFor="registration-field-display-name" className="block text-sm font-medium text-muted">{t('fields.form.displayName')}</label>
               <input
                 type="text"
+                id="registration-field-display-name"
                 value={form.displayName}
                 onChange={(e) => setForm({ ...form, displayName: e.target.value })}
                 className="mt-1 block w-full px-3 py-2 border border-line-strong rounded-md shadow-sm focus:outline-none focus:ring-accent focus:border-accent"

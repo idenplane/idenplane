@@ -91,7 +91,7 @@ export interface Realm {
   emailMfaEnabled?: boolean;
   smsMfaEnabled?: boolean;
   smsProvider?: SmsProviderType;
-  smsFrom?: string;
+  smsFrom?: string | null;
   smsProviderConfig?: SmsProviderConfig;
   otpLength?: number;
   otpExpirySeconds?: number;

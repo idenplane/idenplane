@@ -185,7 +185,7 @@ export class UsersService {
               firstName: dto.firstName,
               lastName: dto.lastName,
               enabled: dto.enabled,
-              emailVerified: dto.emailVerified,
+              emailVerified: dto.email === null ? false : dto.emailVerified,
               locale: dto.locale || undefined,
               passwordHash,
               passwordChangedAt: passwordHash ? new Date() : undefined,
@@ -487,7 +487,7 @@ export class UsersService {
             firstName: dto.firstName,
             lastName: dto.lastName,
             enabled: dto.enabled,
-            emailVerified: dto.emailVerified,
+            emailVerified: dto.email === null ? false : dto.emailVerified,
             // '' clears the saved language.
             locale: dto.locale === '' ? null : dto.locale,
           },

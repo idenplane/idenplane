@@ -13,7 +13,7 @@ export interface SessionInfo {
 
 export async function getRealmSessions(realmName: string): Promise<SessionInfo[]> {
   const { data } = await apiClient.get<SessionInfo[]>(
-    `/realms/${realmName}/sessions`,
+    `/realms/${encodeURIComponent(realmName)}/sessions`,
   );
   return data;
 }
@@ -23,7 +23,7 @@ export async function getUserSessions(
   userId: string,
 ): Promise<SessionInfo[]> {
   const { data } = await apiClient.get<SessionInfo[]>(
-    `/realms/${realmName}/users/${userId}/sessions`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/sessions`,
   );
   return data;
 }
@@ -34,7 +34,7 @@ export async function revokeSession(
   type: 'oauth' | 'sso',
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/sessions/${sessionId}?type=${type}`,
+    `/realms/${encodeURIComponent(realmName)}/sessions/${sessionId}?type=${encodeURIComponent(type)}`,
   );
 }
 
@@ -43,6 +43,6 @@ export async function revokeAllUserSessions(
   userId: string,
 ): Promise<void> {
   await apiClient.delete(
-    `/realms/${realmName}/users/${userId}/sessions`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/sessions`,
   );
 }

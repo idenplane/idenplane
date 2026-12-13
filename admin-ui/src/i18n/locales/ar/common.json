@@ -1,4 +1,6 @@
 {
+  "pagination.label": "ترقيم الصفحات",
+  "pagination.page": "الصفحة {{page}}",
   "actions.add": "إضافة",
   "actions.back": "رجوع",
   "actions.cancel": "إلغاء",

@@ -10,7 +10,7 @@ export interface RealmStats {
 }
 
 export async function getRealmStats(realmName: string): Promise<RealmStats> {
-  const { data } = await apiClient.get<RealmStats>(`/realms/${realmName}/stats`);
+  const { data } = await apiClient.get<RealmStats>(`/realms/${encodeURIComponent(realmName)}/stats`);
   return data;
 }
 
@@ -23,7 +23,7 @@ export interface FailedLoginHeatmap {
 
 export async function getFailedLoginHeatmap(realmName: string): Promise<FailedLoginHeatmap> {
   const { data } = await apiClient.get<FailedLoginHeatmap>(
-    `/realms/${realmName}/stats/failed-login-heatmap`,
+    `/realms/${encodeURIComponent(realmName)}/stats/failed-login-heatmap`,
   );
   return data;
 }

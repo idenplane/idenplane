@@ -115,8 +115,14 @@ export class AdminMfaController {
       userId,
       bearerTokenOf(req),
       proofFor(method),
+      req.adminUser?.sessionStartedAt,
     );
-    setAdminSessionCookie(res, token.access_token, this.config);
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
     return token;
   }
 

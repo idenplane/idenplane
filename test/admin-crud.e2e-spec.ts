@@ -364,6 +364,278 @@ describe('Admin CRUD API (e2e)', () => {
     });
   });
 
+  describe('Console settings requests', () => {
+    const base = `/admin/realms/${REALM_NAME}`;
+    const create = (path: string, body: Record<string, unknown>) =>
+      withKey(adminRequest().post(base + path).send(body)).expect(201);
+    const save = (path: string, body: Record<string, unknown>) =>
+      withKey(adminRequest().put(base + path).send(body)).expect(200);
+    const read = (path: string) =>
+      withKey(adminRequest().get(base + path)).expect(200);
+
+    it('updates a custom client scope without resending its name', async () => {
+      const { body: scope } = await create('/client-scopes', {
+        name: 'console-scope',
+        description: 'Old description',
+        protocol: 'openid-connect',
+      });
+      const path = `/client-scopes/${scope.id}`;
+      await save(path, { description: 'New description' });
+      expect((await read(path)).body).toMatchObject({
+        name: scope.name,
+        description: 'New description',
+      });
+    });
+
+    it('saves a profile without email and clears a stored email and names', async () => {
+      const profile = {
+        email: null,
+        emailVerified: false,
+        firstName: null,
+        lastName: null,
+        enabled: true,
+        locale: '',
+      };
+      const { body: noEmail } = await create('/users', { username: 'console-no-email' });
+      await save(`/users/${noEmail.id}`, { ...profile, firstName: 'New name' });
+      expect((await read(`/users/${noEmail.id}`)).body).toMatchObject({
+        email: null,
+        firstName: 'New name',
+      });
+
+      const { body: withEmail } = await create('/users', {
+        username: 'console-with-email',
+        email: 'clear-me@example.com',
+        emailVerified: true,
+        firstName: 'First',
+        lastName: 'Last',
+      });
+      const path = `/users/${withEmail.id}`;
+      await save(path, profile);
+      expect((await read(path)).body).toMatchObject({
+        email: null,
+        emailVerified: false,
+        firstName: null,
+        lastName: null,
+      });
+
+      await save(path, { email: 'clear-again@example.com', emailVerified: true });
+      await save(path, { email: '' });
+      expect((await read(path)).body).toMatchObject({ email: null, emailVerified: false });
+
+      const { body: blank } = await create('/users', {
+        username: 'console-blank-email',
+        email: '',
+        firstName: '',
+        lastName: '',
+      });
+      expect(blank).toMatchObject({ email: null, firstName: null, lastName: null });
+    });
+
+    it('moves a subgroup to the top level and clears its description', async () => {
+      const { body: parent } = await create('/groups', { name: 'console-parent' });
+      const { body: child } = await create('/groups', {
+        name: 'console-child',
+        description: 'Old description',
+        parentId: parent.id,
+      });
+      const path = `/groups/${child.id}`;
+      await save(path, { name: child.name, description: null, parentId: null });
+      expect((await read(path)).body).toMatchObject({ parentId: null, description: null });
+    });
+
+    it('clears the back-channel logout URI from client settings', async () => {
+      const { body: client } = await create('/clients', {
+        clientId: 'console-backchannel',
+        name: 'Console client',
+        clientType: 'CONFIDENTIAL',
+        redirectUris: ['https://client.example/callback'],
+        grantTypes: ['authorization_code'],
+        backchannelLogoutUri: 'https://client.example/logout',
+      });
+      const path = `/clients/${client.id}`;
+      await save(path, {
+        name: client.name,
+        description: '',
+        redirectUris: ['https://client.example/callback'],
+        webOrigins: [],
+        grantTypes: ['authorization_code'],
+        requireConsent: false,
+        requirePushedAuthorizationRequests: false,
+        requireDpopBoundTokens: false,
+        enabled: true,
+        backchannelLogoutUri: null,
+        backchannelLogoutSessionRequired: true,
+        resourceIdentifier: null,
+        baseUrl: null,
+        policyEnforcementMode: client.policyEnforcementMode,
+      });
+      expect((await read(path)).body.backchannelLogoutUri).toBeNull();
+    });
+
+    it('clears the LDAP search filter from federation settings', async () => {
+      const form = {
+        name: 'console-ldap',
+        enabled: true,
+        priority: 0,
+        connectionUrl: 'ldaps://ldap.example.com:636',
+        bindDn: 'cn=bind,dc=example,dc=com',
+        bindCredential: 'dummy-ldap-password',
+        startTls: false,
+        connectionTimeout: 5000,
+        usersDn: 'ou=users,dc=example,dc=com',
+        userObjectClass: 'inetOrgPerson',
+        usernameLdapAttr: 'uid',
+        rdnLdapAttr: 'uid',
+        uuidLdapAttr: 'entryUUID',
+        syncMode: 'on_demand',
+        syncPeriod: 3600,
+        importEnabled: true,
+        removeMissing: 'ignore',
+        pageSize: 500,
+        editMode: 'READ_ONLY',
+        syncRegistrations: false,
+      };
+      const { body: federation } = await create('/user-federation', {
+        ...form,
+        searchFilter: '(mail=*)',
+      });
+      const path = `/user-federation/${federation.id}`;
+      await save(path, { ...form, bindCredential: '••••••', searchFilter: null });
+      expect((await read(path)).body.searchFilter).toBeNull();
+    });
+
+    it('clears the optional settings of an OIDC identity provider', async () => {
+      const form = {
+        providerType: 'oidc',
+        clientId: 'console-idp',
+        clientSecret: 'dummy-idp-secret',
+        authorizationUrl: 'https://idp.example.com/authorize',
+        tokenUrl: 'https://idp.example.com/token',
+        enabled: true,
+        trustEmail: false,
+        linkOnly: false,
+        syncUserProfile: true,
+      };
+      await create('/identity-providers', {
+        alias: 'console-idp',
+        ...form,
+        displayName: 'Console provider',
+        userinfoUrl: 'https://idp.example.com/userinfo',
+        jwksUrl: 'https://idp.example.com/jwks',
+        issuer: 'https://idp.example.com',
+        defaultScopes: 'openid profile',
+      });
+      const clear = {
+        displayName: null,
+        userinfoUrl: null,
+        jwksUrl: null,
+        issuer: null,
+        defaultScopes: '',
+      };
+      const path = '/identity-providers/console-idp';
+      await save(path, { ...form, clientSecret: '••••••', ...clear });
+      expect((await read(path)).body).toMatchObject({
+        ...clear,
+        defaultScopes: 'openid email profile',
+      });
+
+      await save(path, { defaultScopes: 'openid profile' });
+      await save(path, { defaultScopes: null });
+      expect((await read(path)).body.defaultScopes).toBe('openid email profile');
+    });
+
+    it.each(['/service-accounts', '/nhi'])('clears the description of %s', async (collection) => {
+      const nhi = collection === '/nhi';
+      const { body: identity } = await create(collection, {
+        name: 'console-identity',
+        description: 'Old description',
+        ...(nhi && { agentPurpose: 'Old purpose' }),
+      });
+      const path = `${collection}/${identity.id}`;
+      const clear = { description: null, ...(nhi && { agentPurpose: null }) };
+      await save(path, { name: identity.name, enabled: true, ...clear });
+      expect((await read(path)).body).toMatchObject(clear);
+    });
+
+    it('clears organization settings and sets a brand colour only when chosen', async () => {
+      const form = { name: 'Console organization', enabled: true, requireMfa: false };
+      await create('/organizations', {
+        ...form,
+        slug: 'console-org',
+        displayName: 'Old display name',
+        description: 'Old description',
+        logoUrl: 'https://example.com/logo.png',
+      });
+      const path = '/organizations/console-org';
+      const clear = { displayName: null, description: null, logoUrl: null };
+      await save(path, { ...form, ...clear });
+      expect((await read(path)).body).toMatchObject({ ...clear, primaryColor: null });
+
+      await withKey(adminRequest().put(base + path).send({
+        ...form,
+        ...clear,
+        primaryColor: 'red',
+      })).expect(400);
+      expect((await read(path)).body.primaryColor).toBeNull();
+
+      await save(path, { ...form, ...clear, primaryColor: '#087' });
+      expect((await read(path)).body.primaryColor).toBe('#087');
+      await save(path, { ...form, ...clear, primaryColor: null });
+      expect((await read(path)).body.primaryColor).toBeNull();
+    });
+
+    it('rejects invalid branding colours when creating an organization', async () => {
+      const form = { name: 'Console brand validation', slug: 'console-brand' };
+      await withKey(adminRequest().post(base + '/organizations').send({
+        ...form,
+        primaryColor: '#abcdef12',
+      })).expect(400);
+      const { body } = await create('/organizations', { ...form, primaryColor: null });
+      expect(body.primaryColor).toBeNull();
+    });
+
+    it('adds an organization member and returns their profile with joinedAt', async () => {
+      await create('/organizations', { name: 'Members', slug: 'console-members' });
+      const profile = {
+        username: 'console-org-user',
+        email: 'console-org-user@example.com',
+        firstName: 'Console',
+        lastName: 'User',
+      };
+      const { body: user } = await create('/users', profile);
+      const path = '/organizations/console-members/members';
+      const { body: member } = await create(path, { userId: user.id, role: 'member' });
+      expect((await read(path + '?first=0&max=1')).body).toEqual([
+        { ...member, user: { id: user.id, ...profile } },
+      ]);
+      expect(member.joinedAt).toEqual(expect.any(String));
+    });
+
+    it.each(['ops#old', 'ops?old', 'ops/old'])('deletes the exact role %s', async (name) => {
+      await create('/roles', { name });
+      const path = `/roles/${encodeURIComponent(name)}`;
+      expect((await read(path)).body.name).toBe(name);
+      await withKey(adminRequest().delete(base + path)).expect(204);
+      await withKey(adminRequest().get(base + path)).expect(404);
+    });
+
+    it('clears the realm SMS sender without filling an empty provider config', async () => {
+      await save('', { smsFrom: 'Example' });
+      await save('', {
+        smsMfaEnabled: false,
+        smsProvider: 'none',
+        smsFrom: null,
+        smsProviderConfig: { webhookHeaders: '{}', webhookTimeout: 30000 },
+        otpLength: 6,
+        otpExpirySeconds: 300,
+        smsMaxRequestsPerUser: 3,
+        smsRateLimitWindow: 900,
+      });
+      expect((await read('')).body.smsFrom).toBeNull();
+    });
+  });
+
   // ─── CLEANUP: DELETE REALM ─────────────────────────────────
 
   describe('Realm deletion (cleanup)', () => {

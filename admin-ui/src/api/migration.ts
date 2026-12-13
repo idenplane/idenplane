@@ -35,7 +35,7 @@ export async function runMigration(
   targetRealm: string,
   dryRun: boolean,
 ): Promise<MigrationReport> {
-  const { data: report } = await apiClient.post<MigrationReport>(`/migration/${source}`, {
+  const { data: report } = await apiClient.post<MigrationReport>(`/migration/${encodeURIComponent(source)}`, {
     data,
     targetRealm,
     dryRun,

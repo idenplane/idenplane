@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getRealmByName, updateRealm } from '../../api/realms';
-import { CanWrite } from '../../components/PermissionGate';
+import { usePermissions } from '../../hooks/usePermissions';
 import { useT } from '../../i18n';
 import { getErrorMessage } from '../../utils/getErrorMessage';
 
@@ -16,6 +16,7 @@ export default function OrganizationPortalSetting({
   realmName: string;
 }) {
   const { t, rich } = useT('organizations');
+  const { canManageServer } = usePermissions();
   const queryClient = useQueryClient();
   const { data: realm } = useQuery({
     queryKey: ['realm', realmName],
@@ -69,22 +70,24 @@ export default function OrganizationPortalSetting({
               {t('portal.updateFailed', { message: getErrorMessage(mutation.error) })}
             </p>
           )}
+          {!canManageServer && (
+            <p className="mt-2 text-xs text-subtle">{t('portal.readOnly')}</p>
+          )}
           <ReauthMinutes
+            canManageServer={canManageServer}
             key={realm.orgAdminReauthMinutes ?? 0}
             realmName={realmName}
             minutes={realm.orgAdminReauthMinutes ?? 0}
           />
         </div>
-        <CanWrite realm={realmName}>
-          <button
-            type="button"
-            onClick={() => mutation.mutate(!enabled)}
-            disabled={mutation.isPending}
-            className="whitespace-nowrap rounded-md border border-line px-3 py-1.5 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
-          >
-            {enabled ? t('portal.turnOff') : t('portal.turnOn')}
-          </button>
-        </CanWrite>
+        <button
+          type="button"
+          onClick={() => mutation.mutate(!enabled)}
+          disabled={!canManageServer || mutation.isPending}
+          className="whitespace-nowrap rounded-md border border-line px-3 py-1.5 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
+        >
+          {enabled ? t('portal.turnOff') : t('portal.turnOn')}
+        </button>
       </div>
     </div>
   );
@@ -95,9 +98,11 @@ export default function OrganizationPortalSetting({
  * organization's SSO connection or MFA requirement (0 turns the check off).
  */
 function ReauthMinutes({
+  canManageServer,
   realmName,
   minutes,
 }: {
+  canManageServer: boolean;
   realmName: string;
   minutes: number;
 }) {
@@ -135,20 +140,19 @@ function ReauthMinutes({
           type="number"
           min={0}
           max={1440}
+          disabled={!canManageServer}
           value={value}
           onChange={(e) => setValue(e.target.value)}
           className="w-28 rounded-md border border-line bg-surface px-2 py-1 text-sm text-fg"
         />
-        <CanWrite realm={realmName}>
-          <button
-            type="button"
-            onClick={() => mutation.mutate(parsed)}
-            disabled={!valid || parsed === minutes || mutation.isPending}
-            className="rounded-md border border-line px-3 py-1 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
-          >
-            {t('common:actions.save')}
-          </button>
-        </CanWrite>
+        <button
+          type="button"
+          onClick={() => mutation.mutate(parsed)}
+          disabled={!canManageServer || !valid || parsed === minutes || mutation.isPending}
+          className="rounded-md border border-line px-3 py-1 text-sm font-medium text-fg hover:bg-hover disabled:opacity-50"
+        >
+          {t('common:actions.save')}
+        </button>
       </div>
       {!valid && (
         <p role="alert" className="mt-1 text-xs text-danger-fg">

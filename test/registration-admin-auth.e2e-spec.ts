@@ -140,6 +140,23 @@ describe('Registration admin routes require admin auth (e2e)', () => {
       ).toBeNull();
     });
 
+    it('lists the next 20 pending registrations and keeps the same total', async () => {
+      await ctx.prisma.user.createMany({
+        data: Array.from({ length: 21 }, (_, i) => ({
+          realmId,
+          username: `console-pending-${i}`,
+          enabled: false,
+          createdAt: new Date(Date.now() + i * 1000),
+        })),
+      });
+      const first = (await http().get(`${base}/pending?first=0&max=20`).set(apiKey).expect(200)).body;
+      const next = (await http().get(`${base}/pending?first=20&max=20`).set(apiKey).expect(200)).body;
+      expect(first.users).toHaveLength(20);
+      expect(next.total).toBe(first.total);
+      expect(next.users.map((user: { username: string }) => user.username)).toContain('console-pending-0');
+      expect(first.users.map((user: { id: string }) => user.id)).not.toContain(next.users[0].id);
+    });
+
     it('manages registration fields', async () => {
       const created = await http()
         .post(`${base}/admin/fields`)
@@ -157,8 +174,23 @@ describe('Registration admin routes require admin auth (e2e)', () => {
       await http()
         .put(`${base}/admin/fields/${id}`)
         .set(apiKey)
-        .send({ displayName: 'Company name' })
+        .send({
+          displayName: 'Company name',
+          type: 'text',
+          required: false,
+          placeholder: '',
+          helpText: '',
+          options: [],
+          validationPattern: '',
+          defaultValue: '',
+          sortOrder: 0,
+          enabled: true,
+        })
         .expect(200);
+      const reloaded = await http().get(`${base}/admin/fields`).set(apiKey).expect(200);
+      expect(reloaded.body).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id, name: 'company_name', displayName: 'Company name' }),
+      ]));
       await http()
         .delete(`${base}/admin/fields/${id}`)
         .set(apiKey)

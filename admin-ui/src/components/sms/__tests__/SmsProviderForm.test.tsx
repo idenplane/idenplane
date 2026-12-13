@@ -52,6 +52,20 @@ describe('SmsProviderForm', () => {
     expect(body).toMatchObject({ smsMfaEnabled: true, smsProvider: 'twilio' });
   });
 
+  it('sends null when the SMS sender is cleared', async () => {
+    let saved: unknown;
+    server.use(http.put('/admin/realms/:name', async ({ request }) => {
+      saved = await request.json();
+      return HttpResponse.json(makeRealm());
+    }));
+    const user = userEvent.setup();
+    render(<SmsProviderForm realm={makeRealm({ smsProvider: 'twilio', smsFrom: '+15550001111' })} />);
+    await user.clear(screen.getByDisplayValue('+15550001111'));
+    await user.click(screen.getByRole('button', { name: 'Save Changes' }));
+    expect(await screen.findByText('SMS settings saved successfully.')).toBeInTheDocument();
+    expect(saved).toMatchObject({ smsFrom: null });
+  });
+
   it('saves the provider settings, sending stored secrets back as the placeholder', async () => {
     let body: Record<string, unknown> | null = null;
     server.use(

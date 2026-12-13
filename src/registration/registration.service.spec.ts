@@ -677,7 +677,7 @@ describe('RegistrationService', () => {
       expect(prisma.user.findMany).toHaveBeenCalledWith(
         expect.objectContaining({
           where: { realmId: 'realm-1', enabled: false },
-          orderBy: { createdAt: 'desc' },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           skip: 10,
           take: 5,
         }),

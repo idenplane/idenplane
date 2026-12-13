@@ -28,10 +28,10 @@ export interface CreateNhiIdentityDto {
 
 export interface UpdateNhiIdentityDto {
   name?: string;
-  description?: string;
+  description?: string | null;
   enabled?: boolean;
   permissionScopes?: string[];
-  agentPurpose?: string;
+  agentPurpose?: string | null;
   metadata?: Record<string, unknown>;
   tags?: string[];
 }
@@ -200,7 +200,7 @@ export interface AuditLogQuery {
 
 export async function getNhiIdentities(realmName: string): Promise<NhiIdentity[]> {
   const { data } = await apiClient.get<NhiIdentity[]>(
-    `/realms/${realmName}/nhi`,
+    `/realms/${encodeURIComponent(realmName)}/nhi`,
   );
   return data;
 }
@@ -210,7 +210,7 @@ export async function getNhiIdentityById(
   id: string,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.get<NhiIdentity>(
-    `/realms/${realmName}/nhi/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${id}`,
   );
   return data;
 }
@@ -220,7 +220,7 @@ export async function createNhiIdentity(
   dto: CreateNhiIdentityDto,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.post<NhiIdentity>(
-    `/realms/${realmName}/nhi`,
+    `/realms/${encodeURIComponent(realmName)}/nhi`,
     dto,
   );
   return data;
@@ -232,7 +232,7 @@ export async function updateNhiIdentity(
   dto: UpdateNhiIdentityDto,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.put<NhiIdentity>(
-    `/realms/${realmName}/nhi/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${id}`,
     dto,
   );
   return data;
@@ -242,7 +242,7 @@ export async function deleteNhiIdentity(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/nhi/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/${id}`);
 }
 
 // ── Lifecycle API functions ───────────────────────────────────────────────────
@@ -252,7 +252,7 @@ export async function suspendNhiIdentity(
   id: string,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.post<NhiIdentity>(
-    `/realms/${realmName}/nhi/${id}/suspend`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${id}/suspend`,
   );
   return data;
 }
@@ -262,7 +262,7 @@ export async function reactivateNhiIdentity(
   id: string,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.post<NhiIdentity>(
-    `/realms/${realmName}/nhi/${id}/reactivate`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${id}/reactivate`,
   );
   return data;
 }
@@ -272,7 +272,7 @@ export async function decommissionNhiIdentity(
   id: string,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.post<NhiIdentity>(
-    `/realms/${realmName}/nhi/${id}/decommission`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${id}/decommission`,
   );
   return data;
 }
@@ -285,7 +285,7 @@ export async function createNhiCredential(
   dto: CreateNhiCredentialDto,
 ): Promise<NhiCredential> {
   const { data } = await apiClient.post<NhiCredential>(
-    `/realms/${realmName}/nhi/${identityId}/credentials`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials`,
     dto,
   );
   return data;
@@ -296,7 +296,7 @@ export async function getNhiCredentials(
   identityId: string,
 ): Promise<NhiCredential[]> {
   const { data } = await apiClient.get<NhiCredential[]>(
-    `/realms/${realmName}/nhi/${identityId}/credentials`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials`,
   );
   return data;
 }
@@ -306,7 +306,7 @@ export async function revokeNhiCredential(
   identityId: string,
   credentialId: string,
 ): Promise<void> {
-  await apiClient.post(`/realms/${realmName}/nhi/${identityId}/credentials/${credentialId}/revoke`);
+  await apiClient.post(`/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials/${credentialId}/revoke`);
 }
 
 export async function rotateNhiCredential(
@@ -316,7 +316,7 @@ export async function rotateNhiCredential(
   dto: RotateNhiCredentialDto = {},
 ): Promise<{ newCredential: NhiCredential; oldCredential?: NhiCredential }> {
   const { data } = await apiClient.post<{ newCredential: NhiCredential; oldCredential?: NhiCredential }>(
-    `/realms/${realmName}/nhi/${identityId}/credentials/${credentialId}/rotate`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/credentials/${credentialId}/rotate`,
     dto,
   );
   return data;
@@ -331,7 +331,7 @@ export async function getNhiOAuthClient(
 ): Promise<NhiOAuthClient | null> {
   try {
     const { data } = await apiClient.get<NhiOAuthClient>(
-      `/realms/${realmName}/nhi/${identityId}/oauth-client`,
+      `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/oauth-client`,
     );
     return data;
   } catch (err) {
@@ -348,7 +348,7 @@ export async function createNhiOAuthClient(
   dto: { tokenEndpointAuthMethod?: NhiClientAuthMethod } = {},
 ): Promise<NhiOAuthClient> {
   const { data } = await apiClient.post<NhiOAuthClient>(
-    `/realms/${realmName}/nhi/${identityId}/oauth-client`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/oauth-client`,
     dto,
   );
   return data;
@@ -358,7 +358,7 @@ export async function deleteNhiOAuthClient(
   realmName: string,
   identityId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/nhi/${identityId}/oauth-client`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/oauth-client`);
 }
 
 // ── Certificate API functions ──────────────────────────────────────────────────
@@ -369,7 +369,7 @@ export async function setNhiCertificate(
   dto: SetCertificateDto,
 ): Promise<NhiIdentity> {
   const { data } = await apiClient.post<NhiIdentity>(
-    `/realms/${realmName}/nhi/${identityId}/certificate`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/certificate`,
     dto,
   );
   return data;
@@ -391,7 +391,7 @@ export async function generateDeviceCertificate(
   };
 }> {
   const { data } = await apiClient.post(
-    `/realms/${realmName}/nhi/device-certificates`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/device-certificates`,
     dto,
   );
   return data;
@@ -404,7 +404,7 @@ export async function getNhiUsageStats(
   identityId: string,
 ): Promise<NhiUsageStats> {
   const { data } = await apiClient.get<NhiUsageStats>(
-    `/realms/${realmName}/nhi/${identityId}/stats`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/${identityId}/stats`,
   );
   return data;
 }
@@ -416,7 +416,7 @@ export async function bulkRegisterDevices(
   dto: BulkRegistrationDto,
 ): Promise<BulkRegistrationResponseDto> {
   const { data } = await apiClient.post<BulkRegistrationResponseDto>(
-    `/realms/${realmName}/nhi/devices/bulk-register`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/devices/bulk-register`,
     dto,
   );
   return data;
@@ -429,7 +429,7 @@ export async function createNhiCredentialPolicy(
   dto: CreateNhiCredentialPolicyDto,
 ): Promise<NhiCredentialPolicy> {
   const { data } = await apiClient.post<NhiCredentialPolicy>(
-    `/realms/${realmName}/nhi/credential-policies`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies`,
     dto,
   );
   return data;
@@ -439,7 +439,7 @@ export async function getNhiCredentialPolicies(
   realmName: string,
 ): Promise<NhiCredentialPolicy[]> {
   const { data } = await apiClient.get<NhiCredentialPolicy[]>(
-    `/realms/${realmName}/nhi/credential-policies`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies`,
   );
   return data;
 }
@@ -449,7 +449,7 @@ export async function getNhiCredentialPolicyById(
   policyId: string,
 ): Promise<NhiCredentialPolicy> {
   const { data } = await apiClient.get<NhiCredentialPolicy>(
-    `/realms/${realmName}/nhi/credential-policies/${policyId}`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}`,
   );
   return data;
 }
@@ -460,7 +460,7 @@ export async function updateNhiCredentialPolicy(
   dto: UpdateNhiCredentialPolicyDto,
 ): Promise<NhiCredentialPolicy> {
   const { data } = await apiClient.put<NhiCredentialPolicy>(
-    `/realms/${realmName}/nhi/credential-policies/${policyId}`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}`,
     dto,
   );
   return data;
@@ -470,7 +470,7 @@ export async function deleteNhiCredentialPolicy(
   realmName: string,
   policyId: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/nhi/credential-policies/${policyId}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}`);
 }
 
 // ── Rotation Status API functions ─────────────────────────────────────────────
@@ -480,7 +480,7 @@ export async function getPolicyRotationStatus(
   policyId: string,
 ): Promise<Array<{ identityId: string; name: string; credentialId: string; status: string }>> {
   const { data } = await apiClient.get(
-    `/realms/${realmName}/nhi/credential-policies/${policyId}/rotation-status`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/credential-policies/${policyId}/rotation-status`,
   );
   return data;
 }
@@ -494,7 +494,7 @@ export async function getRotationStatusSummary(
   credentialsAtRisk: number;
 }> {
   const { data } = await apiClient.get(
-    `/realms/${realmName}/nhi/rotation-status`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/rotation-status`,
   );
   return data;
 }
@@ -515,7 +515,7 @@ export async function queryNhiAuditLogs(
   if (query?.max !== undefined) params.append('max', String(query.max));
 
   const { data } = await apiClient.get<NhiAuditLog[]>(
-    `/realms/${realmName}/nhi/audit-logs?${params.toString()}`,
+    `/realms/${encodeURIComponent(realmName)}/nhi/audit-logs?${params.toString()}`,
   );
   return data;
 }
@@ -525,5 +525,5 @@ export async function clearNhiAuditLogs(
   nhiIdentityId?: string,
 ): Promise<void> {
   const params = nhiIdentityId ? `?nhiIdentityId=${nhiIdentityId}` : '';
-  await apiClient.delete(`/realms/${realmName}/nhi/audit-logs${params}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/nhi/audit-logs${params}`);
 }
