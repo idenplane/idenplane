@@ -11,6 +11,16 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Fixed
 
+- **SAML metadata and signed messages carry X.509 certificates.** The SAML Providers page offers the active signing certificate as a PEM download and shows both SHA-256 and SHA-1 fingerprints. Metadata also publishes certificates for signing keys still published during rotation.
+- **SAML sign-in honours fresh and passive requests and negotiates NameID formats.** Applications can request an email, persistent or transient ID regardless of their configured default. Applications receive a SAML error at their registered endpoint when the request cannot be satisfied.
+- **SAML signing certificates survive a realm rename.** The subject uses the realm ID and the certificate has no critical extensions.
+- **SAML responses work with standalone login themes.** The ACS form uses bundled translations when the custom theme omits its labels.
+- **Migration previews report the same user collisions as imports.** Keycloak checks email addresses case-insensitively. Authentik keeps accounts and memberships when a duplicate email must be left out. Auth0 and Zitadel keep email addresses that differ only in case. Re-import reports count existing usernames and show up to five examples.
+- **Large Keycloak imports have time to finish.** The import has a ten-minute transaction timeout and rolls back on an unexpected failure. The preview stops at the first failure it detects and reports that the import would roll back.
+- **Large Active Directory groups keep their memberships and roles after sync.** The sync reads every membership range and preserves memberships when the directory returns an incomplete result.
+- **Federated sign-in reaches MFA challenges and required enrolment.** The browser can carry the matching cookie on the return redirect from an external identity provider.
+- **Webhook retries skip subscribers whose delivery already succeeded.**
+- **Replicas starting together no longer deadlock while applying the webhook delivery index migration.**
 - **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
 - **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields. A POST with only state leaves the session active, and repeated form fields return an error. An invalid ID token hint produces a warning without logging the token.
 - **Authorization supports query, fragment and form POST responses.** Hosted password, passwordless and passkey sign-in preserve the requested mode. Discovery lists all three modes and a client asking for an unsupported mode receives an error.
@@ -75,6 +85,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
+- **Active Directory account disablement ends local sessions.** Sync or sign-in revokes sessions and refresh tokens when it reads a directory disablement. A directory password lockout blocks password sign-in while existing sessions continue. An administrator’s explicit local disablement survives later directory enablement.
 
 ### Before you upgrade
 

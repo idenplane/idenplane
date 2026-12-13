@@ -80,7 +80,8 @@ export class LoginFlowService {
     res.cookie(MFA_CHALLENGE_COOKIE, challengeToken, {
       httpOnly: true,
       secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-      sameSite: 'strict',
+      // The provider callback can lead here in a cross-site GET redirect.
+      sameSite: 'lax',
       maxAge: 5 * 60 * 1000,
       path: `/realms/${realm.name}`,
     });
@@ -183,7 +184,8 @@ export class LoginFlowService {
       res.cookie(MFA_ENROLLMENT_COOKIE, enrollmentToken, {
         httpOnly: true,
         secure: true, // session/auth cookies must never traverse plain HTTP (localhost is a secure context)
-        sameSite: 'strict',
+        // A federated sign-in reaches setup on a top-level GET.
+        sameSite: 'lax',
         maxAge: MFA_ENROLLMENT_TTL_SECONDS * 1000,
         path: `/realms/${realm.name}`,
       });

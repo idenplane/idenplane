@@ -194,6 +194,94 @@ describe('SAML identity-provider broker (e2e)', () => {
     expect(res.text).toContain('AuthnRequestsSigned="true"');
   });
 
+  it('keeps the MFA challenge on the provider return and offers the enrolled passkey', async () => {
+    const user = await createUser(
+      ctx.prisma,
+      seeded.realm.id,
+      `passkey-broker-${++userSeq}`,
+    );
+    const where = { id: seeded.realm.id };
+    const old = await ctx.prisma.realm.findUniqueOrThrow({
+      where,
+      select: { webAuthnEnabled: true, webAuthnMfaEnabled: true },
+    });
+    await ctx.prisma.realm.update({
+      where,
+      data: { webAuthnEnabled: true, webAuthnMfaEnabled: true },
+    });
+    await ctx.prisma.webAuthnCredential.create({
+      data: {
+        userId: user.id,
+        realmId: seeded.realm.id,
+        credentialId: 'saml-broker-mfa-passkey',
+        publicKey: Buffer.from('test-passkey'),
+        transports: ['internal'],
+        deviceType: 'singleDevice',
+      },
+    });
+    try {
+      const browser = new Browser(app);
+      const { requestId, relayState } = await toIdp(browser);
+      const acs = await postToAcs(
+        idpResponse(requestId, {
+          nameId: 'passkey-broker-subject',
+          attributes: { email: [user.email!] },
+        }),
+        relayState,
+      );
+      expect(acs.status).toBe(303);
+      const callback = await browser.get(acs.headers['location']);
+      expect(callback.headers['location']).toBe(`/realms/${REALM}/totp`);
+      expect(browser.raw.get('IDENPLANE_MFA_CHALLENGE')).toMatch(
+        /SameSite=Lax/i,
+      );
+      const page = await browser.get(callback.headers['location']);
+      expect(page.status).toBe(200);
+      expect(page.text).toContain('totp/webauthn/options');
+    } finally {
+      await ctx.prisma.realm.update({ where, data: old });
+    }
+  });
+
+  it('keeps the enrolment cookie on the provider return when the realm requires MFA', async () => {
+    const user = await createUser(
+      ctx.prisma,
+      seeded.realm.id,
+      `enrol-broker-${++userSeq}`,
+    );
+    const where = { id: seeded.realm.id };
+    const old = await ctx.prisma.realm.findUniqueOrThrow({
+      where,
+      select: { mfaRequired: true },
+    });
+    await ctx.prisma.realm.update({ where, data: { mfaRequired: true } });
+    try {
+      const browser = new Browser(app);
+      const { requestId, relayState } = await toIdp(browser);
+      const acs = await postToAcs(
+        idpResponse(requestId, {
+          nameId: 'enrol-broker-subject',
+          attributes: { email: [user.email!] },
+        }),
+        relayState,
+      );
+      expect(acs.status).toBe(303);
+      const callback = await browser.get(acs.headers['location']);
+      expect(callback.headers['location']).toContain(
+        `/realms/${REALM}/account/totp-setup`,
+      );
+      expect(browser.raw.get('IDENPLANE_MFA_ENROLLMENT')).toMatch(
+        /SameSite=Lax/i,
+      );
+      expect(browser.jar.has('IDENPLANE_SESSION')).toBe(false);
+      const setup = await browser.get(callback.headers['location']);
+      expect(setup.status).toBe(200);
+      expect(setup.text).toContain('/account/totp-setup');
+    } finally {
+      await ctx.prisma.realm.update({ where, data: old });
+    }
+  });
+
   it('signs a new user in through the IdP and links the account', async () => {
     const browser = new Browser(app);
     const { requestId, relayState } = await toIdp(browser);

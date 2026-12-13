@@ -15,6 +15,7 @@ import {
   LdapOperationError,
   escapeDnValue,
   normalizeDn,
+  rangedAttributeName,
   parentDn,
   type LdapAttributeChange,
   type LdapClientWrapper,
@@ -558,7 +559,7 @@ export function membershipChanges(
   byUid: boolean,
 ): LdapValueChange[] {
   const key = attribute.toLowerCase();
-  if (Object.keys(group).some((k) => k.startsWith(`${key};range=`))) {
+  if (rangedAttributeName(group, key)) {
     return [
       {
         operation: operation === 'add' ? 'add' : 'delete',

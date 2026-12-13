@@ -1,5 +1,13 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Realm } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { CryptoService } from '../crypto/crypto.service.js';
+import { signingKeySecrets } from '../crypto/signing-key-secrets.js';
+import {
+  PUBLISHED_KEYS,
+  PUBLISHED_KEY_ORDER,
+} from '../realms/signing-key-schedule.js';
+import { samlIdpCertificate } from './saml-idp-certificate.js';
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 
 /**
@@ -12,29 +20,39 @@ export function samlSsoEndpoint(baseUrl: string, realmName: string): string {
 
 @Injectable()
 export class SamlMetadataService {
-  constructor(private readonly lookups: CachedLookupsService) {}
+  constructor(
+    private readonly lookups: CachedLookupsService,
+    private readonly prisma: PrismaService,
+    private readonly crypto: CryptoService,
+  ) {}
+
+  async currentCertificate(realm: Realm) {
+    const key = await this.lookups.activeSigningKey(realm.id);
+    if (!key)
+      throw new NotFoundException('Realm has no SAML signing certificate');
+    return samlIdpCertificate(realm.id, key);
+  }
 
   async generateMetadata(realm: Realm, baseUrl: string): Promise<string> {
-    // Every published key, the current signing key first. After a key
-    // rotation a service provider that reads this metadata trusts the new key
-    // as well as the old one, until the old one is retired. RSA keys only:
-    // SAML signs with the realm's RS256 key, never its ES256 or EdDSA keys.
-    const keys = (await this.lookups.verificationKeys(realm.id)).filter(
-      (k) => k.algorithm === 'RS256',
+    // Use the JWKS publication policy, including retained and pre-published
+    // keys. Self-signing those certificates requires the private halves here.
+    const keys = await this.prisma.realmSigningKey.findMany({
+      where: { realmId: realm.id, algorithm: 'RS256', ...PUBLISHED_KEYS },
+      orderBy: PUBLISHED_KEY_ORDER,
+    });
+    const certificates = await Promise.all(
+      keys.map((key) =>
+        samlIdpCertificate(realm.id, {
+          ...key,
+          privateKey: signingKeySecrets.privateKeyPem(this.crypto, key),
+        }),
+      ),
     );
-
     const entityId = `${baseUrl}/realms/${realm.name}`;
     const ssoUrl = samlSsoEndpoint(baseUrl, realm.name);
-
-    // Extract PEM body (strip header/footer and whitespace) for the certificate
-    const certBodies = keys.length
-      ? keys.map((k) =>
-          k.publicKey
-            .replace(/-----BEGIN [A-Z ]+-----/g, '')
-            .replace(/-----END [A-Z ]+-----/g, '')
-            .replace(/\s+/g, ''),
-        )
-      : [''];
+    const certBodies = certificates
+      .filter((cert, i) => i === 0 || cert.validToDate.getTime() > Date.now())
+      .map((cert) => cert.raw.toString('base64'));
     const keyDescriptors = certBodies
       .map(
         (certBody) => `    <KeyDescriptor use="signing">

@@ -1,4 +1,8 @@
 {
+  "list.idpMetadata": "عنوان URL للبيانات الوصفية لموفّر الهوية",
+  "list.downloadCertificate": "تنزيل شهادة التوقيع (PEM)",
+  "list.fingerprintSha256": "بصمة SHA-256",
+  "list.fingerprintSha1": "بصمة SHA-1",
   "list.title": "مزوّدو خدمة SAML",
   "list.add": "إضافة مزوّد خدمة",
   "list.loadFailed": "تعذّر تحميل البيانات: {{message}}",

@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import type { Auth0Export } from './auth0-types.js';
+import { ImportUserCollisions } from './import-user-collisions.js';
 import { createEmptyReport, type MigrationReport } from './migration-report.js';
 import { auth0Password } from './password-import.js';
 import { partitionClientGrantTypes } from '../clients/grant-types.js';
@@ -194,6 +195,12 @@ export class Auth0ImporterService {
     // for organization members. A user that already exists (an earlier
     // batch of the same export) counts, so members are added on every run.
     const ids = new Map<string, string>();
+    const collisions = new ImportUserCollisions(
+      this.prisma,
+      realmId,
+      report,
+      'exact',
+    );
     for (const user of data.users ?? []) {
       const username = user.username ?? user.email ?? user.user_id;
       if (!username) {
@@ -206,12 +213,15 @@ export class Auth0ImporterService {
         continue;
       }
       try {
-        const existing = await this.prisma.user.findFirst({
-          where: { realmId, username },
-        });
-        if (existing) {
-          report.summary.users.skipped++;
-          if (user.user_id) ids.set(user.user_id, existing.id);
+        const conflict = await collisions.check(username, user.email);
+        if (conflict) {
+          collisions.skip(
+            username,
+            conflict.reason,
+            conflict.kind === 'existingUsername',
+          );
+          if (user.user_id && conflict.existingId)
+            ids.set(user.user_id, conflict.existingId);
           continue;
         }
         const { hash, algorithm, warning } = auth0Password(user);
@@ -239,6 +249,7 @@ export class Auth0ImporterService {
           id = created.id;
         }
         if (user.user_id) ids.set(user.user_id, id);
+        collisions.accept(username, user.email, id);
         report.summary.users.created++;
       } catch (error: unknown) {
         report.summary.users.failed++;

@@ -101,6 +101,7 @@ describe('ZitadelImporterService', () => {
         create: jest.fn().mockResolvedValue({ id: 'c-1' }),
       },
       user: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'u-1' }),
       },
@@ -119,6 +120,58 @@ describe('ZitadelImporterService', () => {
     }).compile();
 
     service = module.get(ZitadelImporterService);
+  });
+
+  it('skips exact collisions and keeps case-variant emails in both modes', async () => {
+    prisma.user.findMany.mockResolvedValue([
+      { username: 'existing', email: 'Taken@example.test' },
+    ]);
+    const users = [
+      {
+        userId: 'a',
+        username: 'first',
+        human: { email: { email: 'first@example.test' } },
+      },
+      {
+        userId: 'b',
+        username: 'second',
+        human: { email: { email: 'FIRST@example.test' } },
+      },
+      { userId: 'c', username: 'first' },
+      {
+        userId: 'd',
+        username: 'third',
+        human: { email: { email: 'TAKEN@example.test' } },
+      },
+      {
+        userId: 'e',
+        username: 'exact-export',
+        human: { email: { email: 'first@example.test' } },
+      },
+      {
+        userId: 'f',
+        username: 'exact-existing',
+        human: { email: { email: 'Taken@example.test' } },
+      },
+    ];
+    const run = (dryRun: boolean) =>
+      service.importData({ users }, { targetRealm: 'demo', dryRun });
+    const preview = await run(true);
+    const imported = await run(false);
+    expect(preview.summary).toEqual(imported.summary);
+    expect(preview.warnings).toEqual(imported.warnings);
+    expect(imported.summary.users).toEqual({
+      created: 3,
+      skipped: 3,
+      failed: 0,
+    });
+    expect(
+      prisma.user.create.mock.calls.map(([{ data }]: any[]) => data.email),
+    ).toEqual([
+      'first@example.test',
+      'FIRST@example.test',
+      'TAKEN@example.test',
+    ]);
   });
 
   it('should fail if realm does not exist', async () => {

@@ -1,6 +1,6 @@
 import { lookupsBackedBy } from '../cache/cached-lookups.mock.js';
 import { BadRequestException, ConflictException } from '@nestjs/common';
-import { generateKeyPairSync } from 'crypto';
+import { generateKeyPairSync, X509Certificate } from 'node:crypto';
 import { deflateRawSync, deflateSync } from 'zlib';
 import type { Realm, SamlServiceProvider, User } from '@prisma/client';
 import { SamlIdpService } from './saml-idp.service.js';
@@ -451,6 +451,24 @@ describe('SamlIdpService', () => {
       );
     });
 
+    it('uses the username fallback when a negotiated email format has no email', async () => {
+      withKey();
+      const issued = await service.issueSamlResponse(
+        mockRealm,
+        {
+          ...mockSp,
+          nameIdFormat: 'urn:oasis:names:tc:SAML:2.0:nameid-format:persistent',
+        },
+        { ...mockUser, email: null },
+        { nameIdFormat: mockSp.nameIdFormat },
+      );
+      expect(issued.nameId).toBe(mockUser.username);
+      expect(issued.nameIdFormat).toBe(mockSp.nameIdFormat);
+      expect(decode(issued.samlResponse)).toContain(
+        `<saml:NameID Format="${mockSp.nameIdFormat}">${mockUser.username}</saml:NameID>`,
+      );
+    });
+
     it('is unsolicited without a request: no InResponseTo anywhere', async () => {
       withKey();
       const issued = await service.issueSamlResponse(
@@ -482,6 +500,16 @@ describe('SamlIdpService', () => {
       expect(xml).toContain(
         'Algorithm="http://www.w3.org/2001/04/xmlenc#sha512"',
       );
+      const certificates = [
+        ...xml.matchAll(/<X509Certificate>([^<]+)<\/X509Certificate>/g),
+      ];
+      expect(certificates).toHaveLength(2);
+      for (const [, body] of certificates) {
+        const certificate = new X509Certificate(Buffer.from(body, 'base64'));
+        expect(
+          certificate.publicKey.export({ type: 'spki', format: 'pem' }),
+        ).toBe(publicKey);
+      }
       // The schema puts ds:Signature right after saml:Issuer.
       expect(xml).toMatch(/<\/saml:Issuer><Signature /);
       expect(xml).not.toMatch(/<\/Signature><\/saml:Assertion>/);

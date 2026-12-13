@@ -88,6 +88,7 @@ describe('AuthentikImporterService', () => {
         create: jest.fn().mockResolvedValue({ id: 'c-1' }),
       },
       user: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(null),
         create: jest.fn().mockResolvedValue({ id: 'u-1' }),
       },
@@ -348,18 +349,16 @@ describe('AuthentikImporterService', () => {
     });
 
     it.each([false, true])(
-      'imports a user whose e-mail is taken without it, with a warning (dryRun=%s)',
+      'imports users whose email is taken without that address, with a warning (dryRun=%s)',
       async (dryRun) => {
-        prisma.user.findFirst.mockImplementation(({ where }: any) =>
-          Promise.resolve(
-            where.email === 'taken@example.com' ? { username: 'old' } : null,
-          ),
-        );
+        prisma.user.findMany.mockResolvedValue([
+          { username: 'old', email: 'TAKEN@example.com' },
+        ]);
         const report = await run(
           {
             users: [
               { pk: 1, username: 'first', email: 'dup@example.com' },
-              { pk: 2, username: 'second', email: 'dup@example.com' },
+              { pk: 2, username: 'second', email: 'DUP@example.com' },
               { pk: 3, username: 'third', email: 'taken@example.com' },
             ],
           },
@@ -373,10 +372,10 @@ describe('AuthentikImporterService', () => {
         expect(warnings(report)).toEqual(
           expect.arrayContaining([
             expect.stringContaining(
-              "User 'second': e-mail address dup@example.com already belongs to user 'first'",
+              "User 'second' was imported without an e-mail address (duplicate email in the export (already assigned to 'first')).",
             ),
             expect.stringContaining(
-              "User 'third': e-mail address taken@example.com already belongs to user 'old'",
+              "User 'third' was imported without an e-mail address (email already belongs to 'old' in the target realm).",
             ),
           ]),
         );

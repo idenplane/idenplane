@@ -1,4 +1,8 @@
 {
+  "list.idpMetadata": "IdP metadata URL",
+  "list.downloadCertificate": "Download signing certificate (PEM)",
+  "list.fingerprintSha256": "SHA-256 fingerprint",
+  "list.fingerprintSha1": "SHA-1 fingerprint",
   "list.title": "SAML Service Providers",
   "list.add": "Add Service Provider",
   "list.loadFailed": "Failed to load data: {{message}}",

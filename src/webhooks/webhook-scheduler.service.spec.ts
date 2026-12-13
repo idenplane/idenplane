@@ -109,6 +109,56 @@ describe('WebhookSchedulerService', () => {
   });
 
   describe('processQueue', () => {
+    it('retries the failed target after another target returned 2xx', async () => {
+      const second = {
+        ...mockWebhook,
+        id: 'webhook-2',
+        url: 'https://example.com/retry',
+      };
+      const deliveries = new Map<
+        string,
+        { webhookId: string; eventId: string; success?: boolean }
+      >();
+      prisma.webhook.findMany.mockImplementation(async ({ where }) =>
+        [mockWebhook, second].filter(
+          (hook) =>
+            ![...deliveries.values()].some(
+              (delivery) =>
+                delivery.webhookId === hook.id &&
+                delivery.eventId === where.deliveries?.none.eventId &&
+                delivery.success,
+            ),
+        ),
+      );
+      prisma.webhookDelivery.create.mockImplementation(async ({ data }) => {
+        const id = String(deliveries.size);
+        deliveries.set(id, data);
+        return { id };
+      });
+      prisma.webhookDelivery.update.mockImplementation(
+        async ({ where, data }) =>
+          Object.assign(deliveries.get(where.id)!, data),
+      );
+      prisma.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
+      prisma.webhookEvent.findMany
+        .mockResolvedValueOnce([pendingEvent])
+        .mockResolvedValueOnce([
+          { ...pendingEvent, status: 'FAILED', attempts: 1 },
+        ]);
+      mockSafePost
+        .mockResolvedValueOnce({ statusCode: 204, body: '' })
+        .mockResolvedValueOnce({ statusCode: 503, body: '' })
+        .mockResolvedValueOnce({ statusCode: 204, body: '' });
+
+      await service.processQueue();
+      await service.processQueue();
+      expect(mockSafePost.mock.calls.map(([url]) => url)).toEqual([
+        mockWebhook.url,
+        second.url,
+        second.url,
+      ]);
+    });
+
     it('should do nothing when the queue is empty', async () => {
       prisma.webhookEvent.findMany.mockResolvedValue([]);
 
