@@ -101,6 +101,8 @@ if (success) {
 
 `sessionStorage` persists tokens across page loads in the same tab, and `localStorage` persists them across tabs and restarts. Both expose stored tokens to scripts running on the app's origin. Prefer `memory` with silent refresh when it works for your app; use `sessionStorage` for multi-page flows like the quickstart, and `localStorage` only when sessions must survive across tabs.
 
+Tabs using `localStorage` coordinate refresh through Web Locks or an expiring IndexedDB lease. If the browser denies access to coordination or a tab waits 15 seconds for the lock, it can refresh without the lock. A refresh that takes more than 15 seconds releases its hold so other tabs can proceed.
+
 ### Refresh strategies
 
 - **`rotation`** — exchanges the refresh token for a new access token. The standard choice.
@@ -249,6 +251,8 @@ client.on('tokenRefresh', (tokens) => { /* TokenResponse */ });
 client.on('error', (error) => { /* Error */ });
 client.on('ready', (isAuthenticated) => { /* boolean */ });
 ```
+
+Both `client.on('logout', handler)` and the `onLogout(reason)` option receive `undefined` after an explicit `client.logout()` and `'session-expired'` when a rejected refresh clears the session. Expiry can be detected during `init()`, before the app finishes loading. Use the reason to limit redirects or back-end sign-out calls to explicit logout. The SDK clears local auth state on expiry without calling the IdP end-session endpoint.
 
 `off()` removes a listener with the same arguments:
 

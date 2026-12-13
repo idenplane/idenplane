@@ -249,13 +249,34 @@ describe('syncSessionCookie', () => {
     vi.unstubAllGlobals();
   });
 
-  it('clears an old cookie when startup finds no browser session', async () => {
+  it('preserves the first tab’s cookie when a second tab has no browser session', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const signedIn = fakeClient(true);
+      const fresh = fakeClient(false);
+      syncSessionCookie(signedIn as never);
+      syncSessionCookie(fresh as never);
+      fresh.emit('ready', false);
+      await flush();
+      expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(['POST']);
+
+      fresh.emit('logout');
+      await flush();
+      expect(fetchMock.mock.calls.map(([, init]) => init.method)).toEqual(['POST']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('clears the cookie when a stored browser session expires during startup', async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
     vi.stubGlobal('fetch', fetchMock);
     try {
       const client = fakeClient(false);
       const onSynced = vi.fn();
       syncSessionCookie(client as never, { onSynced });
+      client.emit('logout', 'session-expired');
       client.emit('ready', false);
       await flush();
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/session', expect.objectContaining({ method: 'DELETE' }));

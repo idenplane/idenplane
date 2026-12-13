@@ -60,7 +60,7 @@ export const AuthProvider = defineComponent({
     scopes: { type: Array as PropType<string[]>, default: undefined },
     storage: {
       type: String as PropType<'sessionStorage' | 'localStorage' | 'memory'>,
-      default: 'memory',
+      default: 'sessionStorage',
     },
     autoRefresh: { type: Boolean, default: true },
     /** Language(s) of the hosted login page, sent as `ui_locales` (idenplane-sdk 2.1+). */

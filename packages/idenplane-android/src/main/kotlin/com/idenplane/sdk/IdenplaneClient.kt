@@ -6,6 +6,7 @@ import android.net.Uri
 import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
@@ -14,10 +15,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -320,9 +324,11 @@ class IdenplaneClient internal constructor(
      *
      * @throws [IdenplaneException.NoRefreshToken] if no refresh token is available.
      * @throws [IdenplaneException.ServerError] if the server rejects the refresh.
+     * @throws [IdenplaneException.ClientDestroyed] if the client has been destroyed.
      */
     suspend fun refreshToken() {
         val operation = synchronized(refreshMonitor) {
+            if (!scope.isActive) throw IdenplaneException.ClientDestroyed()
             refreshInFlight ?: scope.async(start = CoroutineStart.LAZY) { performRefresh() }.also { pending ->
                 refreshInFlight = pending
                 pending.invokeOnCompletion {
@@ -331,7 +337,14 @@ class IdenplaneClient internal constructor(
                 pending.start()
             }
         }
-        operation.await()
+        try {
+            operation.await()
+        } catch (e: CancellationException) {
+            // Cancelling a waiter leaves the client-owned refresh running.
+            currentCoroutineContext().ensureActive()
+            if (!scope.isActive) throw IdenplaneException.ClientDestroyed()
+            throw e
+        }
     }
 
     private suspend fun performRefresh() {

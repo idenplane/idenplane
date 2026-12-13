@@ -39,6 +39,7 @@ export interface TokenRefresherDeps {
 export class TokenRefresher {
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private refreshPromise: Promise<TokenResponse> | null = null;
+  private sessionGeneration = 0;
   private readonly silentRefreshIframeBox: { current: HTMLIFrameElement | null } = { current: null };
 
   constructor(private readonly deps: TokenRefresherDeps) {}
@@ -54,7 +55,9 @@ export class TokenRefresher {
     refreshToken = this.deps.storage.get('refresh_token'),
   ): Promise<TokenResponse> {
     if (this.refreshPromise) return this.refreshPromise;
+    const generation = this.sessionGeneration;
     const refresh = async () => {
+      this.checkGeneration(generation);
       if (this.deps.sharedStorage) {
         const currentAccessToken = this.deps.storage.get('access_token');
         const currentRefreshToken = this.deps.storage.get('refresh_token');
@@ -77,7 +80,7 @@ export class TokenRefresher {
           throw new Error('Session expired');
         }
       }
-      return silent ? this.silentRefresh() : this.rotationRefresh();
+      return silent ? this.silentRefresh(generation) : this.rotationRefresh(generation);
     };
     this.refreshPromise = Promise.resolve().then(() => (
       this.deps.sharedStorage ? withRefreshLock(refresh) : refresh()
@@ -86,13 +89,14 @@ export class TokenRefresher {
   }
 
   /** Refresh tokens using the rotation (refresh_token grant) strategy. */
-  private async rotationRefresh(): Promise<TokenResponse> {
+  private async rotationRefresh(generation: number): Promise<TokenResponse> {
     const refreshToken = this.deps.storage.get('refresh_token');
     if (!refreshToken) {
       throw new Error('No refresh token available');
     }
 
     const config = await this.deps.getOidcConfig();
+    this.checkGeneration(generation);
     const body = new URLSearchParams({
       grant_type: 'refresh_token',
       refresh_token: refreshToken,
@@ -112,7 +116,7 @@ export class TokenRefresher {
       // (server errors, network hiccups) the tokens may still be valid; clearing
       // them would silently log the user out due to a transient server problem.
       if (response.status >= 400 && response.status < 500) {
-        if (this.deps.storage.get('refresh_token') === refreshToken) {
+        if (this.sessionGeneration === generation && this.deps.storage.get('refresh_token') === refreshToken) {
           this.deps.clearTokens();
           this.deps.events.emit('logout', 'session-expired');
         }
@@ -121,6 +125,7 @@ export class TokenRefresher {
     }
 
     const tokens: TokenResponse = await response.json();
+    this.checkGeneration(generation);
     if (this.deps.storage.get('refresh_token') !== refreshToken) {
       throw new Error('Session changed during refresh');
     }
@@ -145,12 +150,13 @@ export class TokenRefresher {
   }
 
   /** Perform a silent token refresh via hidden iframe (falls back to rotation off-browser). */
-  private async silentRefresh(): Promise<TokenResponse> {
+  private async silentRefresh(generation: number): Promise<TokenResponse> {
     if (typeof window === 'undefined') {
-      return this.rotationRefresh();
+      return this.rotationRefresh(generation);
     }
 
     const tokens = await performSilentRefresh(this.deps, this.silentRefreshIframeBox);
+    this.checkGeneration(generation);
     this.finishRefresh(tokens);
     return tokens;
   }
@@ -200,7 +206,17 @@ export class TokenRefresher {
     }
   }
 
-  cancelRefreshTimer(): void {
+  /** Ignore work from before this client started ending its session. */
+  invalidateRefresh(): void {
+    this.sessionGeneration++;
+    this.cancelRefreshTimer();
+  }
+
+  private checkGeneration(generation: number): void {
+    if (generation !== this.sessionGeneration) throw new Error('Session changed during refresh');
+  }
+
+  private cancelRefreshTimer(): void {
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
       this.refreshTimer = null;

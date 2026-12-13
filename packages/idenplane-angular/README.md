@@ -41,27 +41,23 @@ Use `appConfig` in `bootstrapApplication(AppComponent, appConfig)`. Register the
 ### 2. Inject `AuthService`
 
 ```typescript
-import { AsyncPipe, NgIf } from '@angular/common';
+import { AsyncPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { AuthService } from 'idenplane-angular';
 
 @Component({
   selector: 'app-nav',
   standalone: true,
-  imports: [AsyncPipe, NgIf],
+  imports: [AsyncPipe],
   template: `
-    <ng-container *ngIf="auth.isLoading$ | async; else content">
+    @if (auth.isLoading$ | async) {
       <span>Loading...</span>
-    </ng-container>
-    <ng-template #content>
-      <button *ngIf="!(auth.isAuthenticated$ | async)" (click)="auth.login()">
-        Sign In
-      </button>
-      <div *ngIf="auth.isAuthenticated$ | async">
-        <span>{{ (auth.user$ | async)?.name }}</span>
-        <button (click)="auth.logout()">Sign Out</button>
-      </div>
-    </ng-template>
+    } @else if (auth.isAuthenticated$ | async) {
+      <span>{{ (auth.user$ | async)?.name }}</span>
+      <button (click)="auth.logout()">Sign Out</button>
+    } @else {
+      <button (click)="auth.login()">Sign In</button>
+    }
   `,
 })
 export class NavComponent {
@@ -113,7 +109,9 @@ The `authInterceptor` registered above attaches the access token to the Idenplan
 
 ### `provideIdenplane(config)`
 
-Registers the configuration and the `AuthService` factory. In an NgModule application, use the module's `providers` array. Move existing `IdenplaneModule.forRoot(config)` calls from `imports` to `providers` and use `provideIdenplane(config)`. The old `forRoot` name remains a deprecated alias.
+Registers the configuration and the `AuthService` factory. In an NgModule application, use the module's `providers` array. Replace `imports: [IdenplaneModule.forRoot(config)]` or `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in application providers. Applications that provide `IDENPLANE_CONFIG` directly can still inject `AuthService` from the root injector.
+
+The deprecated `IdenplaneModule.forRoot(config)` can also go directly in `providers`. It includes the class-based interceptor provider for `provideHttpClient(withInterceptorsFromDi())`.
 
 ### `AuthService`
 
@@ -135,9 +133,9 @@ Registers the configuration and the `AuthService` factory. In an NgModule applic
 
 Functional `CanActivateFn` guard. Reads `route.data.roles` and `route.data.loginPath`. `AuthGuard` remains an alias.
 
-### `AuthInterceptor`
+### `AUTH_INTERCEPTOR_PROVIDER`
 
-Legacy class-based interceptor for applications that construct it through their own factory.
+Registers the legacy `AuthInterceptor` class through a factory. Use it with `provideHttpClient(withInterceptorsFromDi())` when you configure the SDK separately from `IdenplaneModule.forRoot()`.
 
 ### `authInterceptor`
 

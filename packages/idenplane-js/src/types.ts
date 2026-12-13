@@ -79,9 +79,9 @@ export interface IdenplaneConfig {
    */
   onLogin?: (tokens: TokenResponse) => void;
   /**
-   * Called when the user logs out.
+   * Called on explicit logout, or with `session-expired` if refresh is rejected.
    */
-  onLogout?: () => void;
+  onLogout?: (reason?: LogoutReason) => void;
   /**
    * Called when an error occurs.
    */
@@ -226,12 +226,15 @@ export interface OpenIDConfiguration {
   require_pushed_authorization_requests?: boolean;
 }
 
+/** Session expiry is reported separately from explicit logout (`undefined`). */
+export type LogoutReason = 'session-expired' | undefined;
+
 /** Events emitted by IdenplaneClient. */
 export type IdenplaneEventMap = {
   /** Fired after successful login or callback */
   login: TokenResponse;
   /** Fired after logout or when a rejected refresh ends the session. */
-  logout: void | 'session-expired';
+  logout: LogoutReason;
   /** Fired after a token refresh */
   tokenRefresh: TokenResponse;
   /** Fired on any authentication error */

@@ -7,6 +7,7 @@ import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
@@ -222,6 +223,33 @@ class IdenplaneClientTest {
         server.tokenBodyDelayMs = 200
 
         List(2) { async(start = CoroutineStart.UNDISPATCHED) { client.refreshToken() } }.awaitAll()
+
+        assertEquals(1, server.tokenRequestBodies.size)
+        assertEquals("rt-new", storage.refreshToken)
+    }
+
+    @Test
+    fun `refresh after destroy fails with a client destroyed error`() = runTest {
+        client.destroy()
+
+        try {
+            client.refreshToken()
+            fail("Expected ClientDestroyed")
+        } catch (e: IdenplaneException.ClientDestroyed) {
+            assertTrue(server.tokenRequestBodies.isEmpty())
+        }
+    }
+
+    @Test
+    fun `cancelling the first waiter leaves the refresh running for the second`() = runTest {
+        storage.refreshToken = "old-refresh-token"
+        server.tokenBody = """{"access_token":"at-new","token_type":"Bearer","expires_in":300,"refresh_token":"rt-new"}"""
+        server.tokenBodyDelayMs = 200
+
+        val first = async(start = CoroutineStart.UNDISPATCHED) { client.refreshToken() }
+        val second = async(start = CoroutineStart.UNDISPATCHED) { client.refreshToken() }
+        first.cancelAndJoin()
+        second.await()
 
         assertEquals(1, server.tokenRequestBodies.size)
         assertEquals("rt-new", storage.refreshToken)

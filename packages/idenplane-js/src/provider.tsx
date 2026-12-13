@@ -33,8 +33,8 @@ export interface AuthProviderProps {
   onReady?: (authenticated: boolean) => void;
   /** Called on successful login */
   onLogin?: (tokens: TokenResponse) => void;
-  /** Called on logout */
-  onLogout?: () => void;
+  /** Called on logout or with `session-expired` after a rejected refresh. */
+  onLogout?: IdenplaneConfig['onLogout'];
   /** Called on authentication error */
   onError?: (error: Error) => void;
   /** Called after token refresh */
@@ -132,7 +132,7 @@ export function AuthProvider({
 
     if (clientProp) {
       if (onLogin) unsubOnLogin = client.on('login', onLogin);
-      if (onLogout) unsubOnLogout = client.on('logout', onLogout as () => void);
+      if (onLogout) unsubOnLogout = client.on('logout', onLogout);
       if (onError) unsubOnError = client.on('error', onError);
       if (onTokenRefresh) unsubOnTokenRefresh = client.on('tokenRefresh', onTokenRefresh);
     }

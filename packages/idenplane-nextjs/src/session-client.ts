@@ -14,14 +14,14 @@ export interface SyncSessionCookieOptions {
   onSynced?: (authenticated: boolean) => void;
 }
 
-type SyncableClient = Pick<IdenplaneClient, 'on' | 'getAccessToken' | 'isAuthenticated'>;
+type SyncableClient = Pick<IdenplaneClient, 'on' | 'getAccessToken' | 'isAuthenticated'> &
+  Partial<Pick<IdenplaneClient, 'getTokenClaims'>>;
 
 /**
  * Store the current access token in the session cookie after sign-in, after
- * a session is restored and after every token refresh, and clear it on
- * sign-out or when initialization finds no session. Requests are sent one at a time, in order, so a slow earlier
- * request cannot overwrite a newer token. Returns a function that stops
- * syncing.
+ * a session is restored and after every token refresh. Clear it when this
+ * tab's session ends. Requests are sent in order. Returns a function that
+ * stops syncing.
  *
  * @example
  * ```tsx
@@ -38,6 +38,7 @@ export function syncSessionCookie(
   const endpoint = options.endpoint ?? '/api/auth/session';
   let queue: Promise<unknown> = Promise.resolve();
   let stopped = false;
+  let heldSession = client.getTokenClaims?.() != null;
 
   const send = (method: 'POST' | 'DELETE', token?: string | null) => {
     queue = queue
@@ -61,7 +62,10 @@ export function syncSessionCookie(
 
   const store = () => {
     const token = client.getAccessToken();
-    if (token) send('POST', token);
+    if (token) {
+      heldSession = true;
+      send('POST', token);
+    }
   };
 
   const unsubscribers = [
@@ -69,9 +73,15 @@ export function syncSessionCookie(
     client.on('tokenRefresh', store),
     client.on('ready', (authenticated) => {
       if (authenticated) store();
-      else send('DELETE');
     }),
-    client.on('logout', () => send('DELETE')),
+    client.on('logout', (reason) => {
+      // An expired session can be discovered during init, before this tab has
+      // a usable access token. The reason still proves it held credentials.
+      if (heldSession || reason === 'session-expired') {
+        heldSession = false;
+        send('DELETE');
+      }
+    }),
   ];
 
   if (client.isAuthenticated()) store();

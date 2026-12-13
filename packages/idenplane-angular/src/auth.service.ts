@@ -19,11 +19,11 @@
  * ```
  */
 
-import type { OnDestroy } from '@angular/core';
+import { inject, ɵɵdefineInjectable, type OnDestroy } from '@angular/core';
 import { BehaviorSubject, Observable } from 'rxjs';
 import { IdenplaneClient } from 'idenplane-sdk';
 import type { UserInfo, TokenResponse } from 'idenplane-sdk';
-import type { IdenplaneConfig } from './auth.config.js';
+import { IDENPLANE_CONFIG, type IdenplaneConfig } from './auth.config.js';
 import { resolveBearerTokenOrigins } from './bearer-origins.js';
 
 /**
@@ -34,6 +34,12 @@ import { resolveBearerTokenOrigins } from './bearer-origins.js';
 export type LoginOptions = NonNullable<Parameters<IdenplaneClient['login']>[0]>;
 
 export class AuthService implements OnDestroy {
+  static readonly ɵprov = ɵɵdefineInjectable({
+    token: AuthService,
+    providedIn: 'root',
+    factory: () => new AuthService(inject(IDENPLANE_CONFIG)),
+  });
+
   /** The underlying IdenplaneClient instance. */
   readonly client: IdenplaneClient;
 

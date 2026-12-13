@@ -67,4 +67,6 @@ export const authGuard: CanActivateFn = async (route, state) => {
 };
 
 /** @deprecated Use authGuard. */
-export const AuthGuard = authGuard;
+export type AuthGuard = CanActivateFn;
+/** @deprecated Use authGuard. */
+export const AuthGuard: AuthGuard = authGuard;

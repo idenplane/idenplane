@@ -160,6 +160,29 @@ describe('useAuth', () => {
       view.unmount();
     }
   });
+
+  it.each(['code only', 'exchange returns false', 'exchange rejects', 'initialization rejects'])('settles loading when %s', async (scenario) => {
+    const query = scenario === 'code only' ? 'code=unrelated' : 'code=c&state=s';
+    vi.stubGlobal('window', { location: { href: `http://localhost/callback?${query}` } });
+    const client = buildClient();
+    const rejectsInit = scenario === 'initialization rejects';
+    if (rejectsInit) {
+      client.init.mockRejectedValue(new Error('discovery failed'));
+    } else {
+      client.init.mockImplementation(async () => {
+        client.isAuthenticated.mockReturnValue(true);
+        return true;
+      });
+    }
+    if (scenario === 'exchange rejects') client.handleCallback.mockRejectedValue(new Error('exchange failed'));
+
+    const auth = withProvider(client, () => useAuth()) as ReturnType<typeof useAuth>;
+    await flushPromises();
+    expect(client.handleCallback).toHaveBeenCalledTimes(scenario === 'code only' ? 0 : 1);
+    expect(client.init).toHaveBeenCalledOnce();
+    expect(auth.isAuthenticated.value).toBe(!rejectsInit);
+    expect(auth.isLoading.value).toBe(false);
+  });
 });
 
 // ── useUser ───────────────────────────────────────────────────────

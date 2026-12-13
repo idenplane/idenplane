@@ -256,7 +256,9 @@ const client = new IdenplaneClient({
   clientId: 'my-app',
   redirectUri: '/callback',
   onLogin: (tokens) => saveSession(tokens),
-  onLogout: () => clearSession(),
+  onLogout: (reason) => {
+    if (reason === undefined) clearSession();
+  },
   onError: (err) => reportError(err),
   onTokenRefresh: (tokens) => updateSession(tokens),
 });
@@ -473,7 +475,7 @@ new IdenplaneClient(config: IdenplaneConfig)
 | `pushedAuthorizationRequests` | `boolean`                              | —                                | Push the authorization request (RFC 9126): `true` whenever offered, `false` never; unset, only when the realm requires it |
 | `dpop`                  | `boolean`                                        | `false`                          | Bind tokens to a non-extractable browser key with DPoP (RFC 9449); see [DPoP](#dpop-sender-constrained-tokens) |
 | `onLogin`               | `(tokens: TokenResponse) => void`                | —                                | Called on successful login                                                                      |
-| `onLogout`              | `() => void`                                     | —                                | Called on logout                                                                                |
+| `onLogout`              | `(reason?: 'session-expired') => void`            | —                                | Called on explicit logout or when refresh is rejected                                             |
 | `onError`               | `(error: Error) => void`                         | —                                | Called on error                                                                                 |
 | `onTokenRefresh`        | `(tokens: TokenResponse) => void`                | —                                | Called on token refresh                                                                         |
 
@@ -531,7 +533,7 @@ Import from `idenplane-sdk/react`.
 | `autoHandleCallback` | `boolean`                          | Auto-handle `/callback` redirect (default: `true`)             |
 | `onReady`            | `(authenticated: boolean) => void` | Called when initialization is complete                         |
 | `onLogin`            | `(tokens: TokenResponse) => void`  | Called on login                                                |
-| `onLogout`           | `() => void`                       | Called on logout                                               |
+| `onLogout`           | `(reason?: 'session-expired') => void` | Called on explicit logout or when refresh is rejected         |
 | `onError`            | `(error: Error) => void`           | Called on error                                                |
 | `onTokenRefresh`     | `(tokens: TokenResponse) => void`  | Called on token refresh                                        |
 

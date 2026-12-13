@@ -49,7 +49,7 @@ app.use(router);
 app.mount('#app');
 ```
 
-Register `http://localhost:5173/callback` as a redirect URI for the Idenplane client. The quickstart uses `sessionStorage` to keep tokens across reloads in the same tab. By default, the plugin and `AuthProvider` use `memory`, which discards tokens when the page reloads. Web Storage tokens are accessible to scripts on the app's origin.
+Register `http://localhost:5173/callback` as a redirect URI for the Idenplane client. The quickstart uses `sessionStorage` to keep tokens across reloads in the same tab. The plugin defaults to `memory`, and the `AuthProvider` component defaults to `sessionStorage` when it creates its own client. Web Storage tokens are accessible to scripts on the app's origin.
 
 ### 2. Use Composables in Components
 
@@ -95,7 +95,7 @@ watchEffect(() => {
 </template>
 ```
 
-Keep `/callback` and `/login` public. The plugin exchanges the code on the callback URL, and `useAuth()` stays loading until it finishes. Use the sign-in component from the previous step on `/login`.
+Keep `/callback` and `/login` public. The plugin attempts the exchange when the URL carries both `code` and `state`. If the exchange fails, it tries to restore the existing session. `useAuth()` stays loading while this work is in progress. Use the sign-in component from the previous step on `/login`.
 
 
 ```typescript
@@ -144,11 +144,11 @@ The `IdenplanePlugin` is a Vue 3 plugin that provides one `IdenplaneClient` to e
 | `clientId` | `string` | Yes | OAuth2 client ID |
 | `redirectUri` | `string` | Yes | Redirect URI after login |
 | `scopes` | `string[]` | No | OAuth2 scopes (default: `['openid', 'profile', 'email']`) |
-| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Token storage type (default: `memory`) |
+| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Plugin default: `memory`. The `AuthProvider` component defaults to `sessionStorage` when it creates its own client. |
 | `autoRefresh` | `boolean` | No | Enable automatic token refresh (default: `true`) |
 | `refreshBuffer` | `number` | No | Seconds before expiry to trigger refresh (default: `30`) |
 | `onLogin` | `(tokens: TokenResponse) => void` | No | Called on successful login |
-| `onLogout` | `() => void` | No | Called on logout |
+| `onLogout` | `(reason?: 'session-expired') => void` | No | Called on explicit logout or when refresh is rejected |
 | `onError` | `(error: Error) => void` | No | Called on authentication error |
 
 ### With Inline Config
@@ -563,7 +563,7 @@ import { AuthProvider } from 'idenplane-vue';
 | `client-id` | `string` | Yes* | OAuth2 client ID |
 | `redirect-uri` | `string` | Yes* | Redirect URI after login |
 | `scopes` | `string[]` | No | OAuth2 scopes |
-| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Token storage (default: `memory`) |
+| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Component default: `sessionStorage`. When given a client, the component uses that client's storage. |
 | `auto-refresh` | `boolean` | No | Automatic token refresh (default: `true`) |
 
 *Either a `client` prop or all of `url`, `realm`, `clientId`, and `redirectUri` are required.
@@ -627,7 +627,7 @@ interface IdenplaneConfig {
   autoRefresh?: boolean;
   refreshBuffer?: number;
   onLogin?: (tokens: TokenResponse) => void;
-  onLogout?: () => void;
+  onLogout?: (reason?: 'session-expired') => void;
   onError?: (error: Error) => void;
 }
 

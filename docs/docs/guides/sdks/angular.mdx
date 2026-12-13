@@ -49,27 +49,24 @@ Use `appConfig` in `bootstrapApplication(AppComponent, appConfig)`. Register the
 ### 2. Inject `AuthService`
 
 ```typescript
-import { AsyncPipe, NgIf } from '@angular/common';
+// nav.component.ts
+import { AsyncPipe } from '@angular/common';
 import { Component, inject } from '@angular/core';
 import { AuthService } from 'idenplane-angular';
 
 @Component({
   selector: 'app-nav',
   standalone: true,
-  imports: [AsyncPipe, NgIf],
+  imports: [AsyncPipe],
   template: `
-    <ng-container *ngIf="auth.isLoading$ | async; else content">
+    @if (auth.isLoading$ | async) {
       <span>Loading...</span>
-    </ng-container>
-    <ng-template #content>
-      <button *ngIf="!(auth.isAuthenticated$ | async)" (click)="auth.login()">
-        Sign In
-      </button>
-      <div *ngIf="auth.isAuthenticated$ | async">
-        <span>{{ (auth.user$ | async)?.name }}</span>
-        <button (click)="auth.logout()">Sign Out</button>
-      </div>
-    </ng-template>
+    } @else if (auth.isAuthenticated$ | async) {
+      <span>{{ (auth.user$ | async)?.name }}</span>
+      <button (click)="auth.logout()">Sign Out</button>
+    } @else {
+      <button (click)="auth.login()">Sign In</button>
+    }
   `,
 })
 export class NavComponent {
@@ -104,7 +101,27 @@ export const routes: Routes = [
 
 ## Provider configuration
 
-`provideIdenplane(config)` registers the configuration and the `AuthService` factory. In an NgModule application, put it in the module's `providers` array. Move existing `IdenplaneModule.forRoot(config)` calls from `imports` to `providers` and use `provideIdenplane(config)`. The old `forRoot` name is a deprecated alias for the provider function.
+`provideIdenplane(config)` registers the configuration and the `AuthService` factory. An application that registers `IDENPLANE_CONFIG` directly can continue to inject `AuthService` from the root injector.
+
+### Migrate from `IdenplaneModule`
+
+Earlier SDK releases could build with AOT and then fail at startup because the SDK's decorated classes required the JIT compiler. Move the configuration into your application's provider list.
+
+```typescript
+// Before (NgModule imports)
+@NgModule({ imports: [HttpClientModule, IdenplaneModule.forRoot(config)] })
+export class AppModule {}
+
+// After (NgModule providers)
+@NgModule({
+  providers: [provideIdenplane(config), provideHttpClient(withInterceptors([authInterceptor]))],
+})
+export class AppModule {}
+```
+
+In a standalone app, replace `importProvidersFrom(IdenplaneModule.forRoot(config))` with `provideIdenplane(config)` in `ApplicationConfig.providers`. Use `withInterceptors([authInterceptor])` to attach bearer tokens. Existing route arrays using `canActivate: [AuthGuard]` continue to work through the functional alias.
+
+For applications that keep the DI-based interceptor, put `IdenplaneModule.forRoot(config)` directly in `providers` together with `provideHttpClient(withInterceptorsFromDi())`. The deprecated alias includes the interceptor provider. If you register the config separately, use `AUTH_INTERCEPTOR_PROVIDER` from `idenplane-angular` in place of your previous `useClass` provider.
 
 ### Configuration
 
@@ -377,7 +394,20 @@ Before 2.0.0 the interceptor sent the access token to **every** URL the app requ
 
 ### Register the interceptor
 
-Include `withInterceptors([authInterceptor])` in the application's `provideHttpClient()` call. The legacy `AuthInterceptor` class remains available for applications that construct it through their own factory.
+Include `withInterceptors([authInterceptor])` in the application's `provideHttpClient()` call. For DI-based registration, use `AUTH_INTERCEPTOR_PROVIDER` and `provideHttpClient(withInterceptorsFromDi())`.
+
+```typescript
+import { provideHttpClient, withInterceptorsFromDi } from '@angular/common/http';
+import { AUTH_INTERCEPTOR_PROVIDER, provideIdenplane } from 'idenplane-angular';
+
+export const appConfig = {
+  providers: [
+    provideIdenplane(config),
+    AUTH_INTERCEPTOR_PROVIDER,
+    provideHttpClient(withInterceptorsFromDi()),
+  ],
+};
+```
 
 ### Custom clients
 

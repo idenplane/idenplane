@@ -33,10 +33,10 @@ import type {
   HttpEvent,
   HttpInterceptorFn,
 } from '@angular/common/http';
-import { HttpErrorResponse } from '@angular/common/http';
+import { HTTP_INTERCEPTORS, HttpErrorResponse } from '@angular/common/http';
 import { Observable, defer, of, throwError } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
-import { inject } from '@angular/core';
+import { inject, type FactoryProvider } from '@angular/core';
 import { AuthService } from './auth.service.js';
 import { shouldAttachToken } from './bearer-origins.js';
 
@@ -87,7 +87,7 @@ function intercept(
 }
 
 /**
- * Class-based HTTP interceptor for callers that construct it with a factory.
+ * Class-based HTTP interceptor registered by AUTH_INTERCEPTOR_PROVIDER.
  * Attaches the current access token as `Authorization: Bearer ...` to
  * requests for the Idenplane server and `bearerTokenOrigins` only.
  */
@@ -98,6 +98,14 @@ export class AuthInterceptor implements HttpInterceptor {
     return intercept(req, (r) => next.handle(r), this.auth);
   }
 }
+
+/** Register the class-based interceptor with provideHttpClient(withInterceptorsFromDi()). */
+export const AUTH_INTERCEPTOR_PROVIDER: FactoryProvider = {
+  provide: HTTP_INTERCEPTORS,
+  useFactory: (auth: AuthService) => new AuthInterceptor(auth),
+  deps: [AuthService],
+  multi: true,
+};
 
 /**
  * Functional HTTP interceptor for use with `provideHttpClient(withInterceptors([...]))`.

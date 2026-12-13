@@ -223,8 +223,9 @@ describe('IdenplaneClient', () => {
       expect(result).toBe(true);
     });
 
-    it('returns false and clears tokens when refresh fails', async () => {
-      const client = new IdenplaneClient(BASE_CONFIG);
+    it('reports session expiry during startup without calling the logout endpoint', async () => {
+      const onLogout = vi.fn();
+      const client = new IdenplaneClient({ ...BASE_CONFIG, onLogout });
 
       (client as any).storage.set('access_token', makeExpiredAccessToken());
       (client as any).storage.set('refresh_token', 'expired-refresh-token');
@@ -247,6 +248,8 @@ describe('IdenplaneClient', () => {
       expect(result).toBe(false);
       expect(client.getAccessToken()).toBeNull();
       expect(client['storage'].get('refresh_token')).toBeNull();
+      expect(onLogout).toHaveBeenCalledExactlyOnceWith('session-expired');
+      expect(fetchMock.mock.calls.some(([url]) => url === oidcDiscovery.end_session_endpoint)).toBe(false);
     });
 
     it('emits ready event with correct value', async () => {
@@ -660,7 +663,7 @@ describe('IdenplaneClient', () => {
         setItem: (key: string, value: string) => values.set(key, value),
       });
       let lock = Promise.resolve<unknown>(undefined);
-      const request = vi.fn((_name: string, callback: () => Promise<unknown>) => {
+      const request = vi.fn((_name: string, _options: LockOptions, callback: () => Promise<unknown>) => {
         const pending = lock.then(callback);
         lock = pending.catch(() => {});
         return pending;
@@ -682,6 +685,37 @@ describe('IdenplaneClient', () => {
       expect(results[1]).toMatchObject({ access_token: tokens.access_token, refresh_token: tokens.refresh_token });
       expect(refreshed).toHaveBeenCalledOnce();
       expect(b.getUserInfo()?.sub).toBe('user-123');
+    });
+
+    it('does not emit session expiry after explicit logout while waiting for a lock', async () => {
+      const values = new Map([
+        ['idenplane_access_token', makeValidAccessToken()],
+        ['idenplane_refresh_token', 'original'],
+      ]);
+      vi.stubGlobal('window', { location: { href: BASE_CONFIG.redirectUri } });
+      vi.stubGlobal('localStorage', {
+        get length() { return values.size; },
+        key: (index: number) => [...values.keys()][index] ?? null,
+        getItem: (key: string) => values.get(key) ?? null,
+        removeItem: (key: string) => values.delete(key),
+      });
+      let grantLock!: () => void;
+      const held = new Promise<void>((resolve) => { grantLock = resolve; });
+      const request = vi.fn(async (_name: string, _options: LockOptions, callback: () => Promise<unknown>) => {
+        await held;
+        return callback();
+      });
+      vi.stubGlobal('navigator', { locks: { request } });
+      const onLogout = vi.fn();
+      const client = new IdenplaneClient({ ...BASE_CONFIG, storage: 'localStorage', onLogout });
+      const pending = client.refreshTokens();
+      await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+
+      await client.logout();
+      grantLock();
+      await expect(pending).rejects.toThrow('Session changed during refresh');
+      expect(onLogout).toHaveBeenCalledExactlyOnceWith(undefined);
+      expect(fetchMock.mock.calls.some(([url]) => url === oidcDiscovery.token_endpoint)).toBe(false);
     });
 
     it('emits backward-compatible tokenRefreshed event', async () => {

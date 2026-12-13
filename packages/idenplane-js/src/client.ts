@@ -125,7 +125,7 @@ export class IdenplaneClient {
     useBrowserLocale: boolean;
     pushedAuthorizationRequests?: boolean;
     onLogin?: (tokens: TokenResponse) => void;
-    onLogout?: () => void;
+    onLogout?: IdenplaneConfig['onLogout'];
     onError?: (error: Error) => void;
     onTokenRefresh?: (tokens: TokenResponse) => void;
   };
@@ -207,7 +207,7 @@ export class IdenplaneClient {
       this.events.on('login', config.onLogin);
     }
     if (config.onLogout) {
-      this.events.on('logout', config.onLogout as () => void);
+      this.events.on('logout', config.onLogout);
     }
     if (config.onError) {
       this.events.on('error', config.onError);
@@ -499,6 +499,7 @@ export class IdenplaneClient {
    * Log the user out. Clears local tokens and calls the server logout endpoint.
    */
   async logout(): Promise<void> {
+    this.tokenRefresher.invalidateRefresh();
     const refreshToken = this.storage.get('refresh_token');
     const idToken = this.storage.get('id_token');
     let browserLogoutUrl: string | undefined;
@@ -794,7 +795,7 @@ export class IdenplaneClient {
   }
 
   private clearTokens(): void {
-    this.tokenRefresher.cancelRefreshTimer();
+    this.tokenRefresher.invalidateRefresh();
     this.storage.clear();
     this.cachedUserInfo = null;
   }

@@ -2,6 +2,7 @@ import { makeEnvironmentProviders, type EnvironmentProviders } from '@angular/co
 import { IDENPLANE_CONFIG } from './auth.config.js';
 import type { IdenplaneConfig } from './auth.config.js';
 import { AuthService } from './auth.service.js';
+import { AUTH_INTERCEPTOR_PROVIDER } from './auth.interceptor.js';
 
 /** Register Idenplane in the application's environment providers. */
 export function provideIdenplane(config: IdenplaneConfig): EnvironmentProviders {
@@ -16,4 +17,10 @@ export function provideIdenplane(config: IdenplaneConfig): EnvironmentProviders 
 }
 
 /** @deprecated Use provideIdenplane in the application providers. */
-export const IdenplaneModule = { forRoot: provideIdenplane };
+export type IdenplaneModule = typeof IdenplaneModule;
+/** @deprecated Use provideIdenplane in the application providers. */
+export const IdenplaneModule = {
+  forRoot(config: IdenplaneConfig): EnvironmentProviders {
+    return makeEnvironmentProviders([provideIdenplane(config), AUTH_INTERCEPTOR_PROVIDER]);
+  },
+};

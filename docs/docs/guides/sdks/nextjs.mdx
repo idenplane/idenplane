@@ -37,6 +37,8 @@ If the browser should never hold tokens at all, use the server-session (BFF) mod
 
 Register `http://localhost:3001/callback` as a redirect URI for the public Idenplane client. As in the shipped quickstart, use `sessionStorage` to restore browser auth after a reload in the same tab. Scripts on the application origin can access these tokens.
 
+The HttpOnly cookie is shared across tabs. A fresh tab without browser tokens shows the signed-out client UI and leaves the existing cookie in place, so server-rendered pages can still recognize it. Signing in in that tab establishes its browser session. Explicit sign-out from a tab with a session clears the shared cookie, as does a rejected refresh of credentials held by that tab.
+
 ### 1. Create the client, sync the cookie, and wrap your app
 
 ```tsx
@@ -151,7 +153,7 @@ export default function CallbackPage() {
 }
 ```
 
-`AuthProvider` exchanges the code on `/callback`. The cookie sync redirects to the dashboard after the server stores the cookie. If the SDK restores no browser session, it clears the cookie and refreshes the server-rendered page.
+`AuthProvider` exchanges the code on `/callback`. The cookie sync redirects to the dashboard after the server stores the cookie. A browser startup that finds no session leaves the cookie in place.
 
 ### 5. Redirect signed-out users with middleware
 
@@ -218,7 +220,7 @@ The `AuthProvider` wraps your Next.js application and provides authentication st
 | `autoHandleCallback` | `boolean` | No | Auto-handle callback when URL has `?code=` (default: `true`) |
 | `onReady` | `(authenticated: boolean) => void` | No | Called when initialization completes |
 | `onLogin` | `(tokens: TokenResponse) => void` | No | Called on successful login |
-| `onLogout` | `() => void` | No | Called on logout |
+| `onLogout` | `(reason?: 'session-expired') => void` | No | Called on explicit logout or when refresh is rejected |
 | `onError` | `(error: Error) => void` | No | Called on authentication error |
 | `onTokenRefresh` | `(tokens: TokenResponse) => void` | No | Called after token refresh |
 
@@ -430,7 +432,7 @@ export function TokenDisplay() {
 | `allowedOrigins` | `string[]` | No | Public origins to accept from browsers that do not send `Sec-Fetch-Site`, when a reverse proxy changes the origin Next.js sees |
 | `allowInsecureHttp` | `boolean` | No | Allow an `http://` `serverUrl` on a non-loopback host |
 
-`syncSessionCookie(client, { endpoint?, onError?, onSynced? })` from `idenplane-nextjs` subscribes to the client: it POSTs the access token after sign-in, after a session is restored and after every refresh, and DELETEs the cookie on sign-out or when initialization finds no session, one request at a time and in order. `endpoint` defaults to `/api/auth/session`. `onSynced` receives the new signed-in status after a successful cookie update. The helper returns a function that stops syncing.
+`syncSessionCookie(client, { endpoint?, onError?, onSynced? })` from `idenplane-nextjs` posts the access token after sign-in, session restore, and refresh. It deletes the cookie when this tab's session ends, including on a rejected refresh. Requests run in order. `endpoint` defaults to `/api/auth/session`. `onSynced` receives the new signed-in status after a successful cookie update. The helper returns a function that stops syncing.
 
 Browsers cap a cookie at about 4 KB. Keep access tokens below that (very long role lists can exceed it).
 
