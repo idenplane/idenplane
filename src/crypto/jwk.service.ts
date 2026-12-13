@@ -6,6 +6,7 @@ import {
   importSPKI,
   SignJWT,
   jwtVerify,
+  errors,
   type JWK,
   type JWTPayload,
 } from 'jose';
@@ -176,6 +177,29 @@ export class JwkService {
     // cert-binding: exempt: the verification helper itself; every caller of verifyJwt is classified
     const { payload } = await jwtVerify(token, key, { algorithms: [alg] });
     return payload;
+  }
+
+  /** An RP may keep an ID token as a logout hint after it expires. */
+  async verifyLogoutHint(
+    token: string,
+    publicKeyPem: string,
+    algorithm: string | undefined,
+    issuer: string,
+  ): Promise<JWTPayload> {
+    const { key, alg } = await this.publicKeys.get(publicKeyPem, algorithm);
+    // cert-binding: exempt: an ID token is never certificate-bound
+    try {
+      const { payload } = await jwtVerify(token, key, {
+        algorithms: [alg],
+        issuer,
+      });
+      return payload;
+    } catch (err) {
+      // jose has already verified the signature, issuer and nbf at this point.
+      if (err instanceof errors.JWTExpired && err.claim === 'exp')
+        return err.payload;
+      throw err;
+    }
   }
 
   /**

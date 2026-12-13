@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
+import { normalizeBaseUrl } from './common/http/base-url.config.js';
 import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { throttlerOptions } from './common/throttler/throttler-options.js';
 import { ServeStaticModule } from '@nestjs/serve-static';
@@ -98,7 +99,7 @@ import { MetricsInterceptor } from './metrics/metrics.interceptor.js';
     OAuthModule,
     LoginModule,
     WebAuthnModule,
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: normalizeBaseUrl }),
     LoggerModule.forRoot(loggerParams()),
     // Counted in Redis when REDIS_URL is set, else in memory; see the function.
     ThrottlerModule.forRootAsync({

@@ -23,6 +23,7 @@ The authorization endpoint initiates the OAuth 2.0 authorization code flow. It r
 | `client_id` | Yes | The client identifier |
 | `redirect_uri` | Yes | The URI to redirect after authorization |
 | `response_type` | Yes | Must be "code" for authorization code flow |
+| `response_mode` | No | `query` (default), `fragment`, or `form_post` |
 | `scope` | No | Space-separated list of scopes (default: "openid") |
 | `state` | Recommended | CSRF protection token |
 | `nonce` | Conditional | Required for implicit/hybrid flows, recommended for code |
@@ -65,7 +66,9 @@ https://localhost:3000/realms/master/protocol/openid-connect/auth \
 
 ### Response
 
-Upon successful authorization, the user is redirected to the `redirect_uri` with an authorization code:
+The authorization code or error and any `state` are returned to the registered `redirect_uri`. In `query` mode the response parameters are in the URL query. In `fragment` mode they are in the URL fragment. In `form_post` mode an auto-submitting form sends the parameters in a POST body to an HTTP or HTTPS callback. An unknown mode returns `invalid_request` in the query of a verified callback.
+
+A successful query response looks like this.
 
 ```
 https://myapp.com/callback?code=SplxlOBeZQQYbYS6WxSbIA&state=xyz789
@@ -100,7 +103,7 @@ Send the browser to the authorization endpoint with `client_id` and that `reques
 GET /realms/:realmName/protocol/openid-connect/userinfo
 ```
 
-Returns claims about the authenticated user. Requires a valid access token with the `openid` scope.
+Returns claims about the authenticated user. Requires a valid access token with the `openid` scope. A missing token returns 401 with a bare `WWW-Authenticate: Bearer` challenge. An invalid or expired token returns 401 with an `invalid_token` challenge and a JSON body containing `error` and `error_description`. A request that uses the DPoP authorization scheme receives a DPoP challenge.
 
 ### Request
 
@@ -143,16 +146,17 @@ curl -X GET "http://localhost:3000/realms/master/protocol/openid-connect/userinf
 ### Logout Endpoint
 
 ```
-GET /realms/:realmName/protocol/openid-connect/logout
+GET  /realms/:realmName/protocol/openid-connect/logout
+POST /realms/:realmName/protocol/openid-connect/logout
 ```
 
-Initiates single logout (SLO) to terminate the user's session.
+Ends the browser SSO session when presented and the OAuth session identified by a verified ID token hint. The browser can send the following parameters in a query or a form POST. A POST with `refresh_token` ends the session identified by the refresh token and returns 204. See [Logout](../guides/authentication.mdx#logout).
 
-### Query Parameters
+### Logout Parameters
 
 | Parameter | Required | Description |
 |-----------|----------|-------------|
-| `id_token_hint` | No | ID token for session identification |
+| `id_token_hint` | No | ID token identifying the OAuth session. It can be expired if its signature still verifies. |
 | `client_id` | No | Client used to validate the redirect when the ID token hint is absent or unverifiable. Must match the client in a verified hint. |
 | `post_logout_redirect_uri` | No | URI registered for the resolved client in this realm. Requires a verifiable `id_token_hint` or a `client_id`. |
 | `state` | No | CSRF protection token |
@@ -166,7 +170,7 @@ GET /realms/master/protocol/openid-connect/logout \
   &state=xyz789
 ```
 
-Front-channel logout is not supported; logout is propagated to clients over the back channel (see below).
+A client with a registered back-channel logout URI is notified when its OAuth session ends. A request with only `client_id` clears browser SSO and leaves OAuth sessions active.
 
 ## OpenID Connect Discovery
 
@@ -189,6 +193,7 @@ Returns the OpenID Connect discovery document with endpoint locations and capabi
   "revocation_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/revoke",
   "end_session_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/logout",
   "response_types_supported": ["code"],
+  "response_modes_supported": ["query", "fragment", "form_post"],
   "device_authorization_endpoint": "http://localhost:3000/realms/master/protocol/openid-connect/auth/device",
   "grant_types_supported": ["authorization_code", "client_credentials", "password", "refresh_token", "urn:ietf:params:oauth:grant-type:device_code", "urn:ietf:params:oauth:grant-type:token-exchange", "urn:idenplane:params:oauth:grant-type:api-key"],
   "subject_types_supported": ["public"],
@@ -268,7 +273,7 @@ Returns HTTP 200 with empty body on success. Returns HTTP 400 for invalid logout
 
 ### Logout tokens sent to clients
 
-In the other direction, Idenplane `POST`s a logout token to a client's registered `backchannelLogoutUri` when a session the client holds ends: the user signing out and, since 0.13.0, an admin ending one session or all of a user's, disabling or deleting the user, SCIM deactivation, a credential change, the SSO idle timeout, eviction at `maxSessionsPerUser`, a reused refresh token and a replayed authorization code. The token carries `iss`, `aud`, `iat`, `exp`, `jti`, `events`, `sub` and the ended session's `sid` (`sub` only when the user was signed out everywhere and the client does not set `backchannelLogoutSessionRequired`); never `nonce`. Its `typ` header is `logout+jwt`. See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) for which sessions are announced and how delivery works.
+In the other direction, Idenplane `POST`s a logout token to a client's registered `backchannelLogoutUri` when a session the client holds ends: the user signing out and, since 0.13.0, an admin ending one session or all of a user's, disabling or deleting the user, SCIM deactivation, a credential change, the SSO idle timeout, eviction at `maxSessionsPerUser`, a refresh token reused outside its retry window and a replayed authorization code. The token carries `iss`, `aud`, `iat`, `exp`, `jti`, `events`, `sub` and the ended session's `sid` (`sub` only when the user was signed out everywhere and the client does not set `backchannelLogoutSessionRequired`); never `nonce`. Its `typ` header is `logout+jwt`. See [Back-Channel Logout](../guides/authentication.mdx#back-channel-logout) for which sessions are announced and how delivery works.
 
 ## Endpoints Summary
 

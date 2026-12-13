@@ -261,11 +261,19 @@ describe('Offline sessions (e2e)', () => {
   });
 
   it('still rotates offline tokens and revokes the family on reuse', async () => {
-    const first = await offlineSignIn();
-    const second = await refreshed(first.refresh_token);
-    await refused(first.refresh_token);
-    // The reuse revoked the whole family, the newest token included.
-    await refused(second.refresh_token);
+    const key = 'REFRESH_TOKEN_REUSE_GRACE_SECONDS';
+    const previous = process.env[key];
+    process.env[key] = '0';
+    try {
+      const first = await offlineSignIn();
+      const second = await refreshed(first.refresh_token);
+      await refused(first.refresh_token);
+      // The reuse revoked the whole family, the newest token included.
+      await refused(second.refresh_token);
+    } finally {
+      if (previous === undefined) delete process.env[key];
+      else process.env[key] = previous;
+    }
   });
 
   describe('the per-user session cap (maxSessionsPerUser)', () => {

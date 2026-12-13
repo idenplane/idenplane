@@ -9,6 +9,7 @@ import {
   UseGuards,
   HttpCode,
   HttpStatus,
+  Logger,
   UnauthorizedException,
   BadRequestException,
   Optional,
@@ -35,6 +36,7 @@ import { SESSION_COOKIE } from '../authn-core/cookies.js';
 import { RateLimitGuard, RateLimitBy } from '../rate-limit/rate-limit.guard.js';
 import { nhiIdentityIdOfSubject } from '../nhi/nhi-token-grants.js';
 import { serviceAccountIdOfSubject } from '../service-accounts/api-key-access.js';
+import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import { DPOP_HEADER } from '../dpop/dpop-proof.js';
 import { ThemeRenderService } from '../theme/theme-render.service.js';
 import { serverText } from '../theme/server-messages.js';
@@ -77,10 +79,13 @@ function accessTokenOf(
   }
   const token = fromHeader || formToken;
   if (!token) {
-    throw new UnauthorizedException({
-      error: 'invalid_token',
-      error_description: 'Missing Bearer token',
-    });
+    const error = new OAuthTokenError(
+      'invalid_token',
+      'Missing Bearer token',
+      HttpStatus.UNAUTHORIZED,
+    );
+    error.wwwAuthenticate = 'Bearer';
+    throw error;
   }
   return { token, scheme: fromHeader ? scheme : 'Bearer' };
 }
@@ -171,6 +176,8 @@ export function mayIntrospect(
 @RateLimitBy('ip', 'client')
 @Public()
 export class TokensController {
+  private readonly logger = new Logger(TokensController.name);
+
   constructor(
     private readonly tokensService: TokensService,
     private readonly clientAuthenticator: ClientAuthenticator,
@@ -209,11 +216,24 @@ export class TokensController {
         clientCert: this.clientCertificates.fromRequest(req),
       })
       .catch(withTokensEndpointWording);
+    if (typeof body.token !== 'string' || body.token.trim() === '') {
+      throw new OAuthTokenError('invalid_request', 'token is required');
+    }
     const result = await this.tokensService.introspect(realm, body.token);
 
     if (result.active && !mayIntrospect(result, caller)) {
       // Neither issued to this client nor meant for it: inactive, so that
       // one client cannot probe tokens issued to another.
+      const audience = audienceList(result.aud);
+      const matchesAudience = audience.some(
+        (name) =>
+          name === caller.clientId || name === caller.client.resourceIdentifier,
+      );
+      if (!matchesAudience) {
+        this.logger.debug(
+          `Introspection audience mismatch for client ${JSON.stringify(caller.clientId)} in realm ${realm.name}: token audience ${JSON.stringify(audience)}`,
+        );
+      }
       return { active: false };
     }
 
@@ -246,12 +266,8 @@ export class TokensController {
     },
     @Req() req: Request,
   ) {
-    if (
-      !body.token ||
-      typeof body.token !== 'string' ||
-      body.token.trim() === ''
-    ) {
-      throw new BadRequestException('token is required');
+    if (typeof body.token !== 'string' || body.token.trim() === '') {
+      throw new OAuthTokenError('invalid_request', 'token is required');
     }
     // RFC 7662 §2.1 / RFC 7009 §2.1: the same client authentication as the
     // token endpoint; a public client sends only its client_id.
@@ -275,21 +291,55 @@ export class TokensController {
   @Post('logout')
   @HttpCode(HttpStatus.NO_CONTENT)
   @ApiOperation({ summary: 'End session / logout (POST)' })
+  @ApiResponse({
+    status: 200,
+    description: 'Signed-out page for a browser navigation',
+  })
   @ApiResponse({ status: 204, description: 'Session ended successfully' })
   @ApiResponse({
-    status: 400,
-    description: 'invalid_grant — refresh token not found or already revoked',
+    status: 302,
+    description: 'Redirect after RP-initiated logout',
   })
-  logout(
+  @ApiResponse({
+    status: 401,
+    description: 'Invalid refresh token',
+  })
+  async logout(
     @CurrentRealm() realm: Realm,
-    @Body() body: { refresh_token?: string } = {},
+    @Body()
+    body: {
+      refresh_token?: string;
+      id_token_hint?: string;
+      post_logout_redirect_uri?: string;
+      state?: string;
+      client_id?: string;
+    } = {},
     @Req() req: Request,
+    @Res() res: Response,
   ) {
-    return this.tokensService.logout(
+    if (
+      !body?.refresh_token &&
+      (body?.id_token_hint !== undefined ||
+        body?.post_logout_redirect_uri !== undefined ||
+        body?.state !== undefined ||
+        body?.client_id !== undefined)
+    ) {
+      return this.logoutGet(
+        realm,
+        body.id_token_hint,
+        body.post_logout_redirect_uri,
+        body.state,
+        req,
+        res,
+        body.client_id,
+      );
+    }
+    await this.tokensService.logout(
       realm,
       resolveClientIp(req),
       body?.refresh_token,
     );
+    res.status(HttpStatus.NO_CONTENT).send();
   }
 
   @Get('logout')
@@ -388,6 +438,7 @@ export class TokensController {
     res.vary('Accept, Sec-Fetch-Mode');
     const isNavigation = req.headers['sec-fetch-mode'] === 'navigate';
     if (isNavigation && req.accepts('html')) {
+      res.status(HttpStatus.OK);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       this.themeRender.render(
         res,

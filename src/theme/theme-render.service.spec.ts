@@ -72,6 +72,44 @@ describe('ThemeRenderService', () => {
     mockReq = { query: {}, headers: {} };
   });
 
+  it('renders an RTL form_post with escaped fields and a nonce-bound script', () => {
+    const send = jest.fn();
+    const res = {
+      ...mockRes,
+      req: mockReq,
+      status: jest.fn().mockReturnThis(),
+      type: jest.fn().mockReturnThis(),
+      send,
+    };
+    messageService.getMessages.mockReturnValue({
+      pageTitleFinishSignIn: 'إكمال تسجيل الدخول',
+      deviceContinue: 'متابعة',
+    });
+
+    service.renderAuthorizationForm(
+      res as never,
+      { ...mockRealm, defaultLocale: 'ar' },
+      {
+        url: 'https://rp.example/finish?tenant=one',
+        fields: { code: 'auth-code', state: '"><script>' },
+      },
+    );
+
+    const html = send.mock.calls[0][0] as string;
+    expect(html).toContain('<html lang="ar" dir="rtl">');
+    expect(html).toContain('إكمال تسجيل الدخول');
+    expect(html).toContain('value="&quot;&gt;&lt;script&gt;"');
+    const nonce = /<script nonce="([^"]+)"/.exec(html)?.[1];
+    expect(nonce).toBeTruthy();
+    expect(res.setHeader).toHaveBeenCalledWith(
+      'Content-Security-Policy',
+      expect.stringContaining(
+        `script-src 'nonce-${nonce}'; form-action https://rp.example`,
+      ),
+    );
+    expect(res.setHeader).toHaveBeenCalledWith('Cache-Control', 'no-store');
+  });
+
   describe('render', () => {
     it('should call res.render with correct template and data', () => {
       service.render(

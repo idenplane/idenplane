@@ -1,5 +1,11 @@
 import { createHash } from 'crypto';
-import { createLocalJWKSet, decodeProtectedHeader, jwtVerify } from 'jose';
+import {
+  createLocalJWKSet,
+  decodeProtectedHeader,
+  importPKCS8,
+  jwtVerify,
+  SignJWT,
+} from 'jose';
 import { JwkService } from './jwk.service.js';
 
 describe('JwkService', () => {
@@ -104,6 +110,45 @@ describe('JwkService', () => {
       const claims = await service.verifyJwt(logout, keyPair.publicKeyPem);
       expect(typeof claims.iat).toBe('number');
       expect(typeof claims.jti).toBe('string');
+    });
+  });
+
+  it('accepts an expired logout hint only after verifying its issuer, signature and nbf', async () => {
+    const issuer = 'https://auth.example/realms/acme';
+    const keys = await service.generateRsaKeyPair();
+    const privateKey = await importPKCS8(keys.privateKeyPem, 'RS256');
+    const now = Math.floor(Date.now() / 1000);
+    const sign = (iss: string, nbf: number) =>
+      new SignJWT({ typ: 'ID', sid: 'session-1' })
+        .setProtectedHeader({ alg: 'RS256', kid: keys.kid })
+        .setIssuer(iss)
+        .setNotBefore(nbf)
+        .setExpirationTime(now - 1)
+        .sign(privateKey);
+    const verifyHint = (token: string) =>
+      service.verifyLogoutHint(token, keys.publicKeyPem, 'RS256', issuer);
+
+    const expired = await sign(issuer, now - 60);
+    await expect(verifyHint(expired)).resolves.toMatchObject({
+      sid: 'session-1',
+    });
+    await expect(
+      service.verifyJwt(expired, keys.publicKeyPem),
+    ).rejects.toMatchObject({
+      code: 'ERR_JWT_EXPIRED',
+    });
+    await expect(
+      verifyHint(await sign('https://other.example', now - 60)),
+    ).rejects.toMatchObject({ claim: 'iss' });
+    await expect(
+      verifyHint(await sign(issuer, now + 60)),
+    ).rejects.toMatchObject({ claim: 'nbf' });
+    const [header, payload, signature] = expired.split('.');
+    const changed = (signature[0] === 'A' ? 'B' : 'A') + signature.slice(1);
+    await expect(
+      verifyHint(`${header}.${payload}.${changed}`),
+    ).rejects.toMatchObject({
+      code: 'ERR_JWS_SIGNATURE_VERIFICATION_FAILED',
     });
   });
 

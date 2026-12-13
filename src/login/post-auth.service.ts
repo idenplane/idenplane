@@ -7,6 +7,10 @@ import {
   SAML_REQUEST_COOKIE,
 } from '../authn-core/cookies.js';
 import type { Client, Realm, User } from '@prisma/client';
+import {
+  authorizationResponse,
+  type AuthorizationFormPost,
+} from '../oauth/authorization-response.js';
 import { OAuthService } from '../oauth/oauth.service.js';
 import { ConsentService } from '../consent/consent.service.js';
 import { ACR_PASSWORD, satisfiesAcr } from '../authn-core/acr.js';
@@ -21,17 +25,19 @@ import {
   meetsEssentialAcr,
 } from '../authn-core/flow-assurance.js';
 
-/** The redirect_uri with an OAuth error, as an authorization response. */
+/** An authorization error sent to the client using its requested response mode. */
 export function authorizationError(
   oauthParams: Record<string, string>,
   error: string,
   description: string,
-): string {
-  const url = new URL(oauthParams['redirect_uri']);
-  url.searchParams.set('error', error);
-  url.searchParams.set('error_description', description);
-  if (oauthParams['state']) url.searchParams.set('state', oauthParams['state']);
-  return url.toString();
+): string | AuthorizationFormPost {
+  const result = authorizationResponse(
+    oauthParams['redirect_uri'],
+    oauthParams['response_mode'],
+    { error, error_description: description },
+    oauthParams['state'],
+  );
+  return result.formPost ?? result.redirectUrl;
 }
 
 /**
@@ -51,7 +57,7 @@ export class PostAuthService {
    *
    * @param client the client of the OAuth request, already validated against
    *   `oauthParams`, or null when the sign-in was not for a client.
-   * @returns the URL to redirect to (302).
+   * @returns a redirect URL or the fields to POST to the client.
    */
   async continueAuthorization(
     realm: Realm,
@@ -60,7 +66,7 @@ export class PostAuthService {
     oauthParams: Record<string, string>,
     authContext: AuthContext,
     req?: Request,
-  ): Promise<string> {
+  ): Promise<string | AuthorizationFormPost> {
     if (!client) {
       const cookies = req?.cookies as
         Record<string, string | undefined> | undefined;
@@ -147,6 +153,6 @@ export class PostAuthService {
       oauthParams as unknown as AuthorizeParams,
       context,
     );
-    return result.redirectUrl;
+    return result.formPost ?? result.redirectUrl;
   }
 }

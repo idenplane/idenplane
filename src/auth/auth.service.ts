@@ -1,6 +1,7 @@
 import { CachedLookupsService } from '../cache/cached-lookups.service.js';
 import { Injectable, Logger, Optional, HttpStatus } from '@nestjs/common';
 import { OAuthTokenError } from './oauth-token-error.js';
+import { refreshReuseGraceSeconds } from './refresh-reuse-grace.config.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import {
@@ -430,6 +431,23 @@ export class AuthService {
     userAgent?: string,
     ctx: TokenRequestContext = {},
   ): Promise<TokenResponse> {
+    for (const [name, value] of Object.entries(
+      body as Record<string, unknown>,
+    )) {
+      if (
+        typeof value !== 'string' &&
+        !(
+          name === 'resource' &&
+          Array.isArray(value) &&
+          value.every((v) => typeof v === 'string')
+        )
+      ) {
+        throw new OAuthTokenError(
+          'invalid_request',
+          `${name} must be sent once as a string`,
+        );
+      }
+    }
     body = this.withPresentedClientId(body, ctx);
 
     const grantType = body['grant_type'];
@@ -912,13 +930,23 @@ export class AuthService {
     // The session's own expiry is checked here too, not left to the hourly
     // clean-up: a session ends when it expires, not up to an hour later.
     const now = new Date();
+    const graceMs = refreshReuseGraceSeconds() * 1000;
+    const rotatedAt = storedToken?.rotatedAt?.getTime();
+    const withinGrace =
+      graceMs > 0 &&
+      rotatedAt !== undefined &&
+      now.getTime() - rotatedAt < graceMs;
     if (
       !storedToken ||
-      storedToken.revoked ||
-      storedToken.expiresAt < now ||
+      storedToken.session.user.realmId !== realm.id ||
+      (storedToken.revoked && !withinGrace) ||
+      (!storedToken.revoked && storedToken.expiresAt < now) ||
       storedToken.session.expiresAt < now
     ) {
-      if (storedToken?.revoked && storedToken.session) {
+      if (
+        storedToken?.revoked &&
+        storedToken.session.user.realmId === realm.id
+      ) {
         await this.endSessionOnRefreshTokenReuse(realm, storedToken.sessionId);
       }
       void this.eventsService.recordLoginEvent({
@@ -1027,15 +1055,31 @@ export class AuthService {
       body,
     );
 
-    // Rotate: the revocation is the claim. Only one request can revoke a
-    // live token; a concurrent one using the same token loses, and is
-    // treated as the reuse it is (RFC 9700 §4.14): the whole session's
-    // refresh tokens are revoked, as for any reuse of a revoked token.
-    const { count } = await this.prisma.refreshToken.updateMany({
-      where: { id: storedToken.id, revoked: false },
-      data: { revoked: true },
-    });
-    if (count === 0) {
+    // Claim the rotation once. A retry can use the old token only within the
+    // window measured from this write, and never updates the timestamp.
+    const rotationTime = new Date();
+    const { count } = storedToken.revoked
+      ? { count: 0 }
+      : await this.prisma.refreshToken.updateMany({
+          where: { id: storedToken.id, revoked: false },
+          data: {
+            revoked: true,
+            ...(graceMs > 0 ? { rotatedAt: rotationTime } : {}),
+          },
+        });
+    const recentRotation =
+      count === 0 && graceMs > 0
+        ? await this.prisma.refreshToken.findFirst({
+            where: {
+              id: storedToken.id,
+              revoked: true,
+              rotatedAt: { gt: new Date(Date.now() - graceMs) },
+              session: { expiresAt: { gte: new Date() } },
+            },
+            select: { id: true },
+          })
+        : null;
+    if (count === 0 && !recentRotation) {
       await this.endSessionOnRefreshTokenReuse(realm, storedToken.sessionId);
       void this.eventsService.recordLoginEvent({
         realmId: realm.id,

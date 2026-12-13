@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { CacheService } from '../cache/cache.service.js';
+import { normalizeWebOrigin } from '../clients/web-origin.js';
 import { CacheBusService } from '../cache/cache-bus.service.js';
 
 /**
@@ -161,7 +162,8 @@ export class CorsOriginService {
             );
             continue;
           }
-          origins.add(o);
+          const origin = normalizeWebOrigin(o);
+          if (origin) origins.add(origin);
         }
       }
 

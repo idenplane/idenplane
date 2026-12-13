@@ -103,6 +103,7 @@ export class BrokerController {
           claims: queryString(req, 'claims'),
         }
       : {};
+    const responseMode = queryString(req, 'response_mode');
     const redirectUrl = await this.brokerService.initiateLogin(realm, alias, {
       client_id: clientId,
       redirect_uri: redirectUri,
@@ -111,6 +112,7 @@ export class BrokerController {
       nonce,
       code_challenge: codeChallenge,
       code_challenge_method: codeChallengeMethod,
+      ...(responseMode ? { response_mode: responseMode } : {}),
       dpop_jkt: queryString(req, 'dpop_jkt'),
       login_hint: queryString(req, 'login_hint'),
       ...acrRequest,

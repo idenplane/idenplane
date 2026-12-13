@@ -1,7 +1,11 @@
 import { lookupsBackedBy } from '../cache/cached-lookups.mock.js';
 jest.mock('../crypto/jwk.service.js', () => ({ JwkService: jest.fn() }));
 
-import { UnauthorizedException, BadRequestException } from '@nestjs/common';
+import {
+  UnauthorizedException,
+  BadRequestException,
+  Logger,
+} from '@nestjs/common';
 import { TokensController } from './tokens.controller.js';
 import { ClientAuthenticator } from '../client-auth/client-authenticator.js';
 import { ClientCertificateResolverRegistry } from '../client-auth/client-certificate-resolver.js';
@@ -99,6 +103,25 @@ describe('TokensController', () => {
     }) as any;
 
   describe('introspect', () => {
+    it.each(['introspect', 'revoke'] as const)(
+      'answers invalid_request when %s omits token',
+      async (method) => {
+        await expect(
+          controller[method](
+            realm,
+            { token: '', client_id: 'public-app' },
+            mockReq(),
+          ),
+        ).rejects.toMatchObject({
+          response: {
+            error: 'invalid_request',
+            error_description: 'token is required',
+          },
+          status: 400,
+        });
+      },
+    );
+
     it('should authenticate client and call tokensService.introspect', async () => {
       const body = { token: 'some-token', client_id: 'public-app' };
       mockTokensService.introspect.mockResolvedValue({
@@ -298,11 +321,12 @@ describe('TokensController', () => {
   });
 
   describe('logout', () => {
-    it('should call tokensService.logout with realm, ip, and refresh_token', () => {
+    it('should call tokensService.logout with realm, ip, and refresh_token', async () => {
       const body = { refresh_token: 'rt-123' };
       const req = mockReq();
 
-      controller.logout(realm, body, req);
+      const res = { status: jest.fn().mockReturnThis(), send: jest.fn() };
+      await controller.logout(realm, body, req, res as never);
 
       expect(mockTokensService.logout).toHaveBeenCalledWith(
         realm,
@@ -322,6 +346,46 @@ describe('TokensController', () => {
         setHeader: jest.fn(),
         vary: jest.fn(),
       }) as any;
+
+    it('uses the RP logout parameters from a POST body', async () => {
+      const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
+      const res = mockRes();
+      await controller.logout(
+        realm,
+        {
+          id_token_hint: 'id-token',
+          client_id: 'public-app',
+          post_logout_redirect_uri: 'https://app.example/signed-out',
+          state: 'kept',
+        },
+        req,
+        res,
+      );
+      expect(
+        mockTokensService.validatePostLogoutRedirectUri,
+      ).toHaveBeenCalledWith(
+        realm,
+        'https://app.example/signed-out',
+        'id-token',
+        'public-app',
+      );
+      expect(mockTokensService.logoutByIdToken).toHaveBeenCalledWith(
+        realm,
+        '127.0.0.1',
+        'id-token',
+      );
+      expect(mockTokensService.invalidateLoginSession).toHaveBeenCalledWith(
+        'sso-token-abc',
+      );
+      expect(res.clearCookie).toHaveBeenCalledWith(
+        'IDENPLANE_SESSION',
+        expect.any(Object),
+      );
+      expect(res.redirect).toHaveBeenCalledWith(
+        'https://app.example/signed-out?state=kept',
+      );
+      expect(mockTokensService.logout).not.toHaveBeenCalled();
+    });
 
     it('invalidates the SSO session and clears IDENPLANE_SESSION with the matching path', async () => {
       const req = mockReq({ cookies: { IDENPLANE_SESSION: 'sso-token-abc' } });
@@ -513,20 +577,20 @@ describe('TokensController', () => {
       );
     });
 
-    it('should throw UnauthorizedException when Authorization header is missing', () => {
+    it('challenges a missing token with bare Bearer', () => {
       const req = mockReq();
 
       expect(() => controller.userinfo(realm, req)).toThrow(
-        UnauthorizedException,
+        expect.objectContaining({ wwwAuthenticate: 'Bearer', status: 401 }),
       );
       expect(mockTokensService.userinfo).not.toHaveBeenCalled();
     });
 
-    it('should throw UnauthorizedException when Authorization header does not start with Bearer', () => {
+    it('challenges an unsupported scheme with bare Bearer', () => {
       const req = mockReq({ headers: { authorization: 'Basic dXNlcjpwYXNz' } });
 
       expect(() => controller.userinfo(realm, req)).toThrow(
-        UnauthorizedException,
+        expect.objectContaining({ wwwAuthenticate: 'Bearer', status: 401 }),
       );
       expect(mockTokensService.userinfo).not.toHaveBeenCalled();
     });
@@ -589,13 +653,24 @@ describe('TokensController', () => {
         aud: API,
       });
 
-      await expect(
-        introspectAs({
-          ...apiClient,
-          clientId: 'third-party',
-          resourceIdentifier: 'https://other.example.com',
-        }),
-      ).resolves.toEqual({ active: false });
+      const debug = jest
+        .spyOn(Logger.prototype, 'debug')
+        .mockImplementation(() => undefined);
+      try {
+        await expect(
+          introspectAs({
+            ...apiClient,
+            clientId: 'third-party',
+            resourceIdentifier: 'https://other.example.com',
+          }),
+        ).resolves.toEqual({ active: false });
+        expect(debug).toHaveBeenCalledWith(
+          expect.stringContaining('third-party'),
+        );
+        expect(debug).toHaveBeenCalledWith(expect.stringContaining('audience'));
+      } finally {
+        debug.mockRestore();
+      }
     });
 
     it('does not let a public client in aud introspect without a credential', async () => {

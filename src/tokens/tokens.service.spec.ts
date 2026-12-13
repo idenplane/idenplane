@@ -13,6 +13,7 @@ jest.mock('../scopes/scopes.service.js', () => ({
   ScopesService: jest.fn(),
 }));
 
+import { OAuthTokenError } from '../auth/oauth-token-error.js';
 import { TokensService } from './tokens.service.js';
 import {
   createMockPrismaService,
@@ -44,7 +45,11 @@ describe('TokensService', () => {
     verifyPassword: jest.Mock;
     generateSecret: jest.Mock;
   };
-  let jwkService: { verifyJwt: jest.Mock; signJwt: jest.Mock };
+  let jwkService: {
+    verifyJwt: jest.Mock;
+    verifyLogoutHint: jest.Mock;
+    signJwt: jest.Mock;
+  };
   let scopesService: {
     parseAndValidate: jest.Mock;
     getClaimsForScopes: jest.Mock;
@@ -89,6 +94,7 @@ describe('TokensService', () => {
     };
     jwkService = {
       verifyJwt: jest.fn(),
+      verifyLogoutHint: jest.fn(),
       signJwt: jest.fn(),
     };
     scopesService = {
@@ -777,7 +783,11 @@ describe('TokensService', () => {
 
     beforeEach(() => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
-      jwkService.verifyJwt.mockResolvedValue({ azp: 'my-app' });
+      jwkService.verifyLogoutHint.mockResolvedValue({
+        typ: 'ID',
+        azp: 'my-app',
+        exp: 1,
+      });
       prisma.client.findUnique.mockResolvedValue({
         enabled: true,
         redirectUris: ['https://app.example.com/callback'],
@@ -874,7 +884,7 @@ describe('TokensService', () => {
     });
 
     it('uses client_id when the hint cannot be verified', async () => {
-      jwkService.verifyJwt.mockRejectedValue(new Error('Invalid token'));
+      jwkService.verifyLogoutHint.mockRejectedValue(new Error('Invalid token'));
 
       await expect(
         service.validatePostLogoutRedirectUri(
@@ -952,7 +962,7 @@ describe('TokensService', () => {
       });
       expect(prisma.refreshToken.update).toHaveBeenCalledWith({
         where: { id: 'rt-1' },
-        data: { revoked: true },
+        data: { revoked: true, rotatedAt: null },
       });
     });
 
@@ -978,7 +988,7 @@ describe('TokensService', () => {
 
       expect(prisma.refreshToken.update).toHaveBeenCalledWith({
         where: { id: 'rt-2' },
-        data: { revoked: true },
+        data: { revoked: true, rotatedAt: null },
       });
     });
 
@@ -1176,30 +1186,43 @@ describe('TokensService', () => {
       expect(scopesService.getClaimsForScopes).toHaveBeenCalledWith(['openid']);
     });
 
-    it('should throw UnauthorizedException when no signing key exists', async () => {
+    it('should throw OAuthTokenError when no signing key exists', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(null);
 
       await expect(service.userinfo(mockRealm, 'some-token')).rejects.toThrow(
-        UnauthorizedException,
+        OAuthTokenError,
       );
     });
 
-    it('should throw UnauthorizedException for an invalid access token', async () => {
-      prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
-      jwkService.verifyJwt.mockRejectedValue(new Error('Invalid token'));
+    it.each(['Bearer', 'DPoP'] as const)(
+      'challenges an expired %s token with invalid_token',
+      async (scheme) => {
+        prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
+        jwkService.verifyJwt.mockRejectedValue(new Error('Token expired'));
 
-      await expect(service.userinfo(mockRealm, 'bad-token')).rejects.toThrow(
-        UnauthorizedException,
-      );
-    });
+        await expect(
+          service.userinfo(mockRealm, 'expired-token', null, {
+            scheme,
+            method: 'GET',
+          }),
+        ).rejects.toMatchObject({
+          wwwAuthenticate: `${scheme} error="invalid_token", error_description="Invalid access token"`,
+          response: {
+            error: 'invalid_token',
+            error_description: 'Invalid access token',
+          },
+          status: 401,
+        });
+      },
+    );
 
-    it('should throw UnauthorizedException when user is not found', async () => {
+    it('should throw OAuthTokenError when user is not found', async () => {
       prisma.realmSigningKey.findFirst.mockResolvedValue(mockSigningKey);
       jwkService.verifyJwt.mockResolvedValue({ sub: 'deleted-user' });
       prisma.user.findUnique.mockResolvedValue(null);
 
       await expect(service.userinfo(mockRealm, 'valid-token')).rejects.toThrow(
-        UnauthorizedException,
+        OAuthTokenError,
       );
     });
 
@@ -1315,7 +1338,7 @@ describe('TokensService', () => {
       prisma.user.findUnique.mockResolvedValue({ ...mockUser, enabled: false });
 
       await expect(service.userinfo(mockRealm, 'valid-token')).rejects.toThrow(
-        UnauthorizedException,
+        OAuthTokenError,
       );
     });
   });
@@ -1338,7 +1361,10 @@ describe('TokensService', () => {
     });
 
     it("RP-initiated logout ends the user's sessions but not their offline sessions", async () => {
-      jwkService.verifyJwt.mockResolvedValue({ sub: 'user-1' });
+      jwkService.verifyLogoutHint.mockResolvedValue({
+        typ: 'ID',
+        sub: 'user-1',
+      });
 
       await service.logoutByIdToken(mockRealm, '127.0.0.1', 'id-token');
 

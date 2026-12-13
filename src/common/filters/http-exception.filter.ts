@@ -163,6 +163,16 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         ? exception.getResponse()
         : 'Internal server error';
 
+    if (
+      message &&
+      typeof message === 'object' &&
+      'error' in message &&
+      'error_description' in message
+    ) {
+      response.status(status).json(message);
+      return;
+    }
+
     response.status(status).json({
       statusCode: status,
       ...(typeof message === 'string' ? { message } : message),

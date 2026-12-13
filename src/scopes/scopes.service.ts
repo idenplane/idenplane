@@ -209,7 +209,7 @@ export class ScopesService {
     // granted when that scope is assigned, as a default or an optional one.
     const effective = new Set(defaultNames);
     for (const s of requestedScopes) {
-      if (optionalNames.includes(s)) {
+      if (isBuiltInScope(s) || optionalNames.includes(s)) {
         effective.add(s);
       } else if (
         isOrganizationScope(s) &&

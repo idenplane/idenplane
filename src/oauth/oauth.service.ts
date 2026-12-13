@@ -24,6 +24,11 @@ import {
   PushedAuthorizationService,
   requiresPushedAuthorizationRequests,
 } from './par.service.js';
+import {
+  authorizationResponse,
+  RESPONSE_MODES,
+  type AuthorizationResponse,
+} from './authorization-response.js';
 import { serverText } from '../theme/server-messages.js';
 
 export type { AuthorizeParams };
@@ -48,6 +53,7 @@ export class AuthorizationRequestError extends BadRequestException {
   constructor(
     readonly oauthError: string,
     message: string,
+    readonly useCallback?: 'query' | 'requested',
   ) {
     super(message);
   }
@@ -93,12 +99,34 @@ export class OAuthService {
     }
 
     if (
-      params.code_challenge_method &&
+      params.response_mode !== undefined &&
+      !RESPONSE_MODES.some((mode) => mode === params.response_mode)
+    ) {
+      throw new AuthorizationRequestError(
+        'invalid_request',
+        'Unsupported response_mode',
+        'query',
+      );
+    }
+    if (params.response_mode === 'form_post') {
+      const url = URL.parse(params.redirect_uri);
+      if (!url || !/^https?:\/\/[A-Za-z0-9.:[\]%-]+$/.test(url.origin)) {
+        throw new AuthorizationRequestError(
+          'invalid_request',
+          'response_mode=form_post requires an HTTP or HTTPS redirect_uri',
+          'query',
+        );
+      }
+    }
+
+    if (
+      (params.code_challenge || params.code_challenge_method) &&
       params.code_challenge_method !== 'S256'
     ) {
       throw new AuthorizationRequestError(
         'invalid_request',
-        'Only S256 code_challenge_method is supported',
+        'code_challenge_method=S256 is required',
+        'requested',
       );
     }
 
@@ -212,7 +240,7 @@ export class OAuthService {
     user: User,
     params: AuthorizeParams,
     authContext: SatisfiedAuthContext = {},
-  ): Promise<{ redirectUrl: string }> {
+  ): Promise<AuthorizationResponse> {
     const client = await this.validateAuthRequest(realm, params);
     // Checked by the authorization endpoint already; checked again here, as
     // the parameters came back through the browser.
@@ -248,14 +276,16 @@ export class OAuthService {
       'authorize',
     );
     if (access && !access.allowed) {
-      const denied = new URL(params.redirect_uri);
-      denied.searchParams.set('error', 'access_denied');
-      denied.searchParams.set(
-        'error_description',
-        'The authorization policy does not allow this user to use this application',
+      return authorizationResponse(
+        params.redirect_uri,
+        params.response_mode,
+        {
+          error: 'access_denied',
+          error_description:
+            'The authorization policy does not allow this user to use this application',
+        },
+        params.state,
       );
-      if (params.state) denied.searchParams.set('state', params.state);
-      return { redirectUrl: denied.toString() };
     }
 
     // Resolve effective scopes: merge client default scopes with requested
@@ -297,13 +327,12 @@ export class OAuthService {
       },
     });
 
-    const redirectUrl = new URL(params.redirect_uri);
-    redirectUrl.searchParams.set('code', code);
-    if (params.state) {
-      redirectUrl.searchParams.set('state', params.state);
-    }
-
-    return { redirectUrl: redirectUrl.toString() };
+    return authorizationResponse(
+      params.redirect_uri,
+      params.response_mode,
+      { code },
+      params.state,
+    );
   }
 
   @Interval(300_000) // every 5 minutes

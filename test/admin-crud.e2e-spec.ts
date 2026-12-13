@@ -200,6 +200,53 @@ describe('Admin CRUD API (e2e)', () => {
       expect(res.body.clientSecret).toBeTruthy();
     });
 
+    it('normalizes a trailing slash on create and update and refuses origins with paths', async () => {
+      const clients = `/admin/realms/${REALM_NAME}/clients`;
+      const dto = { clientId: 'e2e-web-origins', clientType: 'PUBLIC' };
+      const invalid = await withKey(
+        adminRequest()
+          .post(clients)
+          .send({
+            ...dto,
+            webOrigins: ['https://app.example.test/path'],
+          }),
+      ).expect(400);
+      expect(invalid.body.message).toEqual(
+        expect.arrayContaining([
+          expect.stringContaining('with no path, query or fragment'),
+        ]),
+      );
+
+      const created = await withKey(
+        adminRequest()
+          .post(clients)
+          .send({
+            ...dto,
+            webOrigins: ['https://app.example.test/', '+'],
+          }),
+      ).expect(201);
+      expect(created.body.webOrigins).toEqual([
+        'https://app.example.test',
+        '+',
+      ]);
+
+      await withKey(
+        adminRequest()
+          .put(`${clients}/${dto.clientId}`)
+          .send({
+            webOrigins: ['https://other.example.test/?query=true'],
+          }),
+      ).expect(400);
+      const updated = await withKey(
+        adminRequest()
+          .put(`${clients}/${dto.clientId}`)
+          .send({
+            webOrigins: ['https://other.example.test/'],
+          }),
+      ).expect(200);
+      expect(updated.body.webOrigins).toEqual(['https://other.example.test']);
+    });
+
     it('GET /admin/realms/:name/clients — should return all clients', async () => {
       const res = await withKey(
         adminRequest().get(`/admin/realms/${REALM_NAME}/clients`),

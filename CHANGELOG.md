@@ -9,6 +9,24 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **Logout accepts expired ID token hints.** Applications can end a session and return the user to a registered URL after their sign-in token expires, including when the token was signed with a key that is still published after rotation.
+- **Logout accepts form POSTs.** Applications can submit an ID token hint, client ID, return URL and state as form fields.
+- **Authorization supports query, fragment and form POST responses.** Discovery lists all three modes and a client asking for an unsupported mode receives an error.
+- **PKCE requests without S256 fail before sign-in.** The authorization endpoint tells the client which challenge method to send.
+- **OAuth endpoints return standard errors.** UserInfo sends an authentication challenge, and malformed token, revocation and introspection requests return OAuth error fields.
+- **Client web origins are validated.** A trailing slash is removed, including for existing entries during CORS checks. The admin console explains when an origin contains a path, query or fragment.
+- **Duplicate authorization parameters return a sign-in error page.** Repeated resource indicators remain supported.
+- **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing.
+- **Clients with only custom scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their default scopes.
+
+### Changed
+
+- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
+- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
+- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+
 ### Security
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
