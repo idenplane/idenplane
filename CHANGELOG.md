@@ -56,8 +56,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
-### Security
-
 - **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
