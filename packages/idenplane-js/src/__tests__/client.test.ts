@@ -606,8 +606,8 @@ describe('IdenplaneClient', () => {
 
     it.each(['network error', '503'])('keeps the session after a %s and can retry', async (failure) => {
       const client = new IdenplaneClient({ ...BASE_CONFIG, autoRefresh: false });
-      const accessToken = makeValidAccessToken();
-      client['storage'].set('access_token', accessToken);
+      const current = makeValidAccessToken();
+      client['storage'].set('access_token', current);
       client['storage'].set('refresh_token', 'still-valid');
       const logout = vi.fn();
       client.on('logout', logout);
@@ -622,7 +622,7 @@ describe('IdenplaneClient', () => {
 
       await expect(client.refreshTokens()).rejects.toThrow('unavailable');
       expect(client.isAuthenticated()).toBe(true);
-      expect(client.getAccessToken()).toBe(accessToken);
+      expect(client.getAccessToken()).toBe(current);
       expect(logout).not.toHaveBeenCalled();
       await expect(client.refreshTokens()).resolves.toEqual(tokens);
     });
@@ -654,8 +654,8 @@ describe('IdenplaneClient', () => {
 
     it('waits for the other tab and adopts its rotated tokens', async () => {
       const values = new Map<string, string>();
-      const accessToken = makeValidAccessToken();
-      values.set('idenplane_access_token', accessToken);
+      const current = makeValidAccessToken();
+      values.set('idenplane_access_token', current);
       values.set('idenplane_refresh_token', 'original');
       vi.stubGlobal('window', {});
       vi.stubGlobal('localStorage', {
@@ -674,8 +674,9 @@ describe('IdenplaneClient', () => {
       const b = new IdenplaneClient(config);
       const refreshed = vi.fn();
       b.on('tokenRefresh', refreshed);
-      b['cachedUserInfo'] = { token: accessToken, user: { sub: 'old-profile' } };
-      const tokens = makeTokenResponse({ access_token: makeValidAccessToken({ jti: 'rotated' }) });
+      b['cachedUserInfo'] = { token: current, user: { sub: 'old-profile' } };
+      const rotated = makeValidAccessToken({ jti: 'rotated' });
+      const tokens = makeTokenResponse({ access_token: rotated });
       fetchMock.mockResolvedValueOnce(Response.json(oidcDiscovery));
       fetchMock.mockResolvedValueOnce(Response.json(tokens));
 

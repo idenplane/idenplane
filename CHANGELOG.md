@@ -18,7 +18,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **MCP tools use the server's response fields and audit page limit.**
 - **Concurrent SDK refreshes preserve the session.** The browser, Android, iOS and Java clients share in-flight refreshes. Browser tabs using `localStorage` reuse tokens rotated by another tab.
 - **Expired browser sessions clear framework auth state.** React, Angular and Vue show the user as signed out when the server rejects the refresh token. The `logout` event and `onLogout` callback receive `session-expired`, including during startup. Network errors and server failures preserve the stored session.
-- **Browser refresh can continue when cross-tab locking is unavailable.** Waiting and holding have time limits, and the storage fallback uses a short lease.
+- **Browser refresh can continue when cross-tab locking is unavailable.** Waiting and holding have time limits. The storage fallback retries when a lease expires, even near the wait deadline.
 - **Angular HTTP callers receive the original 401** when refreshing the session fails.
 - **The Vue quickstart completes sign-in at `/callback`.** The bindings stay loading during the code exchange, and the quickstart restores sessions from `sessionStorage`.
 - **Next.js clears the shared session cookie when the current tab's session ends.** Starting a fresh tab without browser tokens preserves the cookie. The quickstart includes login and callback routes and restores browser auth after a reload in the same tab.

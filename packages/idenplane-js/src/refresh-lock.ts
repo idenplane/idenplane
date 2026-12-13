@@ -125,9 +125,15 @@ async function withStorageLease(start: () => Promise<unknown>): Promise<void> {
   try {
     const owner = generateState();
     while (Date.now() < deadline) {
+      let retryAt = deadline;
       const acquired = await updateLease(db, (lease) => {
         const now = Date.now();
-        if (now >= deadline || (lease && lease.expiresAt > now)) return;
+        if (now >= deadline) return;
+        if (lease && lease.expiresAt > now) {
+          // A full polling interval could skip an expiry just before the deadline.
+          retryAt = Math.min(deadline, lease.expiresAt, now + LEASE_POLL_MS);
+          return;
+        }
         return { owner, expiresAt: now + LOCK_HOLD_MS };
       }, deadline - Date.now());
       if (acquired) {
@@ -137,7 +143,7 @@ async function withStorageLease(start: () => Promise<unknown>): Promise<void> {
           .catch(() => {});
         return;
       }
-      const delay = Math.min(LEASE_POLL_MS, deadline - Date.now());
+      const delay = retryAt - Date.now();
       if (delay > 0) await new Promise<void>((resolve) => setTimeout(resolve, delay));
     }
   } finally {

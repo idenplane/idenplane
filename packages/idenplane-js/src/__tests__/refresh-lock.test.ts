@@ -17,8 +17,8 @@ interface Lease {
   expiresAt: number;
 }
 
-function mockLeaseStorage() {
-  let lease: Lease | undefined;
+function mockLeaseStorage(initialLease?: Lease) {
+  let lease = initialLease;
   const transaction = vi.fn(() => {
     const tx = {
       oncomplete: () => {},
@@ -148,29 +148,23 @@ describe('refresh coordination', () => {
   it('lets a waiting tab take over when the IndexedDB lease expires', async () => {
     vi.useFakeTimers();
     vi.stubGlobal('navigator', {});
-    const { getLease } = mockLeaseStorage();
-    const first = deferredRefresh();
-    const second = deferredRefresh();
-
-    const pendingFirst = withRefreshLock(first.refresh);
-    await vi.advanceTimersByTimeAsync(1);
-    const originalOwner = getLease()?.owner;
-    const pendingSecond = withRefreshLock(second.refresh);
+    const previous = { owner: 'closed-tab', expiresAt: Date.now() + 14_999 };
+    const { getLease } = mockLeaseStorage(previous);
+    const { refresh, finish } = deferredRefresh();
+    const pending = withRefreshLock(refresh);
 
     await vi.advanceTimersByTimeAsync(14_998);
-    expect(second.refresh).not.toHaveBeenCalled();
-    expect(getLease()?.owner).toBe(originalOwner);
+    expect(refresh).not.toHaveBeenCalled();
+    expect(getLease()).toEqual(previous);
 
-    await vi.advanceTimersByTimeAsync(251);
-    expect(second.refresh).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(refresh).toHaveBeenCalledOnce();
     const nextOwner = getLease()?.owner;
     expect(nextOwner).toBeTruthy();
-    expect(nextOwner).not.toBe(originalOwner);
+    expect(nextOwner).not.toBe(previous.owner);
 
-    first.finish('first');
-    expect(getLease()?.owner).toBe(nextOwner);
-    second.finish('second');
-    await expect(Promise.all([pendingFirst, pendingSecond])).resolves.toEqual(['first', 'second']);
+    finish('rotated');
+    await expect(pending).resolves.toBe('rotated');
   });
 
   it('does not retry a failed token request', async () => {
