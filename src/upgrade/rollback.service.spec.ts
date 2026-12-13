@@ -1,3 +1,6 @@
+jest.mock('./upgrade-lock.js', () => ({ acquireUpgradeLock: jest.fn() }));
+
+import { acquireUpgradeLock } from './upgrade-lock.js';
 // Mock Prisma client
 const mockPrisma = {
   $disconnect: jest.fn(),
@@ -21,6 +24,10 @@ describe('RollbackService', () => {
   let mockDatabaseBackupService: jest.Mocked<DatabaseBackupService>;
 
   beforeEach(() => {
+    jest.mocked(acquireUpgradeLock).mockResolvedValue({
+      signal: new AbortController().signal,
+      release: jest.fn().mockResolvedValue(undefined),
+    });
     jest.clearAllMocks();
 
     mockDatabaseBackupService = {
@@ -126,7 +133,7 @@ describe('RollbackService', () => {
       expect(mockDatabaseBackupService.restoreBackup).not.toHaveBeenCalled();
     });
 
-    it('returns the manual pg_restore command so the refusal is actionable', async () => {
+    it('points to the archive and a clean schema when refusing a live restore', async () => {
       delete process.env.UPGRADE_ALLOW_LIVE_RESTORE;
       mockPrisma.upgradeAuditLog.findFirst.mockResolvedValue({
         id: 'upg-1',
@@ -136,9 +143,8 @@ describe('RollbackService', () => {
 
       const result = await rollbackService.executeRollback();
 
-      expect(result.error).toContain('pg_restore');
+      expect(result.error).toContain('manual restore procedure');
       expect(result.error).toContain('/backups/idenplane-backup-x.dump');
-      expect(result.error).toContain('--single-transaction');
     });
 
     it.each(['false', '1', 'yes', 'TRUE'])(
@@ -200,10 +206,10 @@ describe('RollbackService', () => {
       ]);
 
       // Mock backup verification
-      mockDatabaseBackupService.verifyBackup.mockReturnValue(true);
+      mockDatabaseBackupService.verifyBackup.mockResolvedValue(true);
 
       // Mock backup restore
-      mockDatabaseBackupService.restoreBackup.mockReturnValue({
+      mockDatabaseBackupService.restoreBackup.mockResolvedValue({
         success: true,
         backupPath: '/backups/idenplane-backup-456.sql.gz',
         duration: 5000,
@@ -336,7 +342,7 @@ describe('RollbackService', () => {
         },
       ]);
 
-      mockDatabaseBackupService.verifyBackup.mockReturnValue(false);
+      mockDatabaseBackupService.verifyBackup.mockResolvedValue(false);
 
       const result = await rollbackService.executeRollback('upg-123');
 
@@ -375,8 +381,8 @@ describe('RollbackService', () => {
         },
       ]);
 
-      mockDatabaseBackupService.verifyBackup.mockReturnValue(true);
-      mockDatabaseBackupService.restoreBackup.mockReturnValue({
+      mockDatabaseBackupService.verifyBackup.mockResolvedValue(true);
+      mockDatabaseBackupService.restoreBackup.mockResolvedValue({
         success: false,
         error: 'pg_restore failed',
         timestamp: new Date(),
@@ -441,8 +447,8 @@ describe('RollbackService', () => {
         },
       ]);
 
-      mockDatabaseBackupService.verifyBackup.mockReturnValue(true);
-      mockDatabaseBackupService.restoreBackup.mockReturnValue({
+      mockDatabaseBackupService.verifyBackup.mockResolvedValue(true);
+      mockDatabaseBackupService.restoreBackup.mockResolvedValue({
         success: true,
         backupPath: '/backups/idenplane-backup-456.sql.gz',
         duration: 5000,

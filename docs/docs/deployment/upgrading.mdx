@@ -1,12 +1,12 @@
 ---
 id: upgrading
 title: Upgrading
-description: Apply a version upgrade to a running Idenplane instance, with a pre-upgrade backup and automatic rollback on failure
+description: Replace an Idenplane image safely or apply pending database migrations through the upgrade API
 ---
 
 # Upgrading
 
-Idenplane can upgrade a running instance for you: it validates first, takes a full database backup, applies pending migrations, health-checks the result, and restores the backup automatically if anything fails.
+The upgrade API applies pending database migrations shipped with the running Idenplane process. It validates the environment, takes a database backup, runs those migrations and checks the result. It attempts to restore the backup if migration or the post-upgrade health check fails. Replacing an image follows [a separate workflow](#upgrading-by-replacing-the-image).
 
 The endpoints that do this are **disabled by default**. Everything below is opt-in, because the data at risk is your user accounts and their credentials.
 
@@ -18,13 +18,13 @@ Read [Before you enable it](#before-you-enable-it) first. The upgrade API refuse
 
 ## What an upgrade does
 
-Seven stages, in order. A failure in `DATABASE_MIGRATION` or `POST_HEALTH_CHECK` triggers a rollback; an earlier failure stops the upgrade before anything has changed.
+Seven stages, in order. A failure in `DATABASE_MIGRATION` or `POST_HEALTH_CHECK` triggers a rollback; an earlier failure stops the upgrade before migrations run.
 
 | Stage                | What happens                                                    |
 | -------------------- | --------------------------------------------------------------- |
 | `INITIALIZATION`     | Records the attempt and locks out concurrent upgrades           |
-| `PRE_VALIDATION`     | Nine checks — see below. Stops here if any fail                 |
-| `BACKUP`             | `pg_dump -Fc` of the whole database into `BACKUP_DIR`           |
+| `PRE_VALIDATION`     | Ten checks — see below. Stops here if any fail                 |
+| `BACKUP`             | `pg_dump -Fc` into `BACKUP_DIR`, excluding the upgrade audit log |
 | `CONFIG_CHECK`       | Verifies configuration is compatible with the target version    |
 | `DATABASE_MIGRATION` | `prisma migrate deploy`                                         |
 | `POST_HEALTH_CHECK`  | Connection, schema, migrations, data integrity, critical tables |
@@ -36,7 +36,7 @@ If `DATABASE_MIGRATION` or `POST_HEALTH_CHECK` fails, a `ROLLBACK` stage restore
 
 ## Before you enable it
 
-### 1. `pg_dump` and `pg_restore` must be on the server
+### 1. Install `pg_dump`, `pg_restore`, and `psql` on the server
 
 The upgrade shells out to them. If they are missing, pre-validation fails with:
 
@@ -56,7 +56,7 @@ Idenplane reads the server's major version and picks the matching client by itse
 
 1. `PG_BIN_DIR`, if you set it (for example `PG_BIN_DIR=/usr/lib/postgresql/17/bin`);
 2. `/usr/libexec/postgresqlN` (Alpine, which the official image uses) or `/usr/lib/postgresql/N/bin` (Debian and Ubuntu), where `N` is the server major;
-3. `pg_dump` and `pg_restore` on `PATH`.
+3. `pg_dump`, `pg_restore`, and `psql` on `PATH`.
 
 On bare metal with a single client installed, check that it matches:
 
@@ -71,13 +71,21 @@ psql -c 'SHOW server_version'
 BACKUP_DIR=/var/lib/idenplane/backups
 ```
 
-The default is `./backups`, which is fine locally. In a container it is not: **a backup on an ephemeral filesystem is not a backup.** Mount a volume.
+The default is `./backups`. Mount a durable volume in a container. After a successful backup, Idenplane prunes dumps older than `BACKUP_RETENTION_DAYS` (30 days by default) and always keeps the newest three.
+
+If an earlier Compose image initialized the backup volume as root, fix the existing volume before running an upgrade:
+
+```bash
+docker compose run --rm --no-deps --user root --entrypoint chown app -R node:node /var/lib/idenplane/backups
+```
 
 The dumps are files on the disk of the instance that took them, not in the database. With several instances, a rollback or a list of backups on another instance does not see them. Point `BACKUP_DIR` on every instance at the **same shared volume** (a `ReadWriteMany` volume in Kubernetes, an NFS or similar mount elsewhere), or run upgrades and rollbacks through one instance only (the next step scales to one anyway).
 
 ### 4. Scale to a single replica
 
-Rollback runs `pg_restore --clean`, which takes `ACCESS EXCLUSIVE` locks. Those conflict with any query another replica is running.
+Stop application traffic during the operation because the restore takes exclusive locks. The restore role needs `USAGE` and `CREATE` on `public` and enough privileges to drop the archived application objects. Pre-validation checks these permissions using the PostgreSQL client connection, including any `PGUSER` override. Use the same effective owner for objects created by migrations and for the restore so rollback can identify the new objects.
+
+Rollback compares the archive inventory with objects owned by the restore role in `public`. In one transaction, it drops the objects missing from the archive and restores the archived objects with `pg_restore --clean --if-exists`. The schema, its ACL and default privileges, and the live audit table are preserved. If a dependency prevents a drop, PostgreSQL rolls back the restore. Resolve the dependency before retrying.
 
 ---
 
@@ -96,6 +104,17 @@ UPGRADE_ALLOW_LIVE_RESTORE=true
 ```
 
 With `UPGRADE_API_ENABLED` unset, both endpoints return `503`.
+
+Set `DATABASE_MIGRATION_URL` when Prisma needs a separate connection, such as a direct URL that bypasses a transaction pooler. Otherwise, the API and the image entrypoint use `DATABASE_URL` and translate PostgreSQL's `sslmode=verify-full` or `verify-ca` and `sslrootcert` into Prisma's strict TLS options.
+
+| Setting | Default | Applies to |
+| --- | --- | --- |
+| `PG_BACKUP_TIMEOUT_MS` | `1800000` (30 minutes) | `pg_dump` |
+| `PG_RESTORE_TIMEOUT_MS` | `1800000` (30 minutes) | The restore stream and its database session |
+| `PG_TOOLS_TIMEOUT_MS` | `60000` (1 minute) | Archive listing and PostgreSQL client probes |
+| `PG_RESTORE_LOCK_TIMEOUT_MS` | `15000` (15 seconds) | Each PostgreSQL lock wait during a restore |
+
+Set these to positive integer milliseconds. A timed-out backup removes its partial file. If a restore fails before commit, PostgreSQL rolls back the transaction.
 
 With `UPGRADE_ALLOW_LIVE_RESTORE` unset, an upgrade is refused before it touches anything:
 
@@ -193,20 +212,51 @@ A failed upgrade looks like this:
 
 `rollbackSucceeded: true` means the database is back to its pre-upgrade state. The instance stays usable and a new upgrade can be started.
 
-If `rollbackSucceeded` is `false`, restore by hand from the file named in the `BACKUP` stage:
+### Restore an upgrade backup manually
+
+If automatic rollback fails, use the archive path reported in the `BACKUP` stage. Keep the generated filename and use a regular file directly inside `BACKUP_DIR`. The following Compose procedure stops the application, runs the same restore code against the mounted backup, and leaves the database container running. Use an image that includes this restore implementation.
 
 ```bash
-pg_restore --clean --if-exists --no-owner --single-transaction --exit-on-error \
-  -d "$DATABASE_URL" /var/lib/idenplane/backups/idenplane-backup-....dump
+archive=/var/lib/idenplane/backups/idenplane-backup-REPLACE-WITH-ARCHIVE.dump
+docker compose stop app
+docker compose run --rm --no-deps -T --entrypoint node app - "$archive" <<'NODE'
+const { PrismaService } = require('./dist/prisma/prisma.service.js');
+const { DatabaseBackupService } = require('./dist/upgrade/database-backup.service.js');
+
+async function restore() {
+  const prisma = new PrismaService();
+  try {
+    const backup = new DatabaseBackupService(prisma);
+    await backup.onModuleInit();
+    const result = await backup.restoreBackup(process.argv[2]);
+    if (!result.success) throw new Error(result.error);
+    console.log('Restore completed.');
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+restore().catch((error) => {
+  console.error(error.message);
+  process.exitCode = 1;
+});
+NODE
 ```
+
+On a server with a built checkout, run the same Node script from the Idenplane application directory with `DATABASE_URL` and any required PostgreSQL client overrides set. For example, replace the `docker compose run` line with `node - "$archive" <<'NODE'`.
+
+After the command succeeds, set `IDENPLANE_IMAGE` in your Compose environment to the image compatible with the restored database. An image with pending migrations applies them on startup. Start the application and verify readiness and sign-in:
+
+```bash
+docker compose up -d --wait app
+curl -fsS http://127.0.0.1:3000/health/ready
+```
+
+For an independently taken full backup, follow the [restore runbook](../operations/backup-and-restore.mdx#restore).
 
 ### Only one upgrade at a time
 
-A second concurrent upgrade is refused with `409`:
-
-> An upgrade to X started at T is still in progress (id …). Refusing to start an upgrade to Y concurrently — two migrations against one database can corrupt it. If that upgrade is known to have died, mark its row FAILED.
-
-The lock expires after two hours. If an upgrade died and left its row behind, mark that row `FAILED` in `upgrade_audit_log`.
+A PostgreSQL advisory lock prevents simultaneous API upgrades and rollbacks. On startup, and before a new upgrade, Idenplane marks interrupted upgrades failed once it can acquire the lock. Older audit rows without a tracked owner continue to block new upgrades for two hours. If you know an older upgrade has stopped, you can mark its row `FAILED` in `upgrade_audit_log`.
 
 ---
 
@@ -226,9 +276,9 @@ Step 5 is the one that matters. Stages 1–4 tell you the happy path works; only
 
 ## Upgrading by replacing the image
 
-The upgrade API above is optional. The usual upgrade is to start the new image on the same database: the container's entrypoint runs `prisma migrate deploy` before the server starts, so the schema is migrated on start.
+The usual upgrade starts the new image on the same database. The container entrypoint runs `prisma migrate deploy` before starting the server. Image replacement takes no automatic backup and does not run the upgrade API or its rollback. A later API call sees the migrations the entrypoint already applied. It cannot take a pre-replacement backup retroactively.
 
-1. **Back up first:** `pg_dump --format=custom` (see [backups](/deployment/production#4-backups-stored-off-the-host)).
+1. **Back up first:** `pg_dump --format=custom` (see [backups](./production.md#4-backups-stored-off-the-host)).
 2. Stop the old version. With more than one replica, stop all of them: an old process must not write while the schema changes.
 3. Start the new image with the **same** environment, in particular the same `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`. Client secrets, TOTP secrets and signing keys are stored encrypted with them, and a server started with different values refuses to start rather than misread them.
 4. Wait for `/health/ready`, then sign in.

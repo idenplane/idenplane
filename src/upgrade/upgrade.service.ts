@@ -1,5 +1,11 @@
-import { ConflictException, Injectable, Logger } from '@nestjs/common';
-import { execFileSync } from 'child_process';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import { PreUpgradeValidatorService } from './pre-upgrade-validator.service.js';
 import {
   DatabaseBackupService,
@@ -10,6 +16,10 @@ import { RollbackService } from './rollback.service.js';
 import { UpgradeHealthService } from './upgrade-health.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { APP_VERSION } from '../versioning/app-version.js';
+import { migrationDatabaseUrl } from './migration-database-url.js';
+import { acquireUpgradeLock } from './upgrade-lock.js';
+
+const exec = promisify(execFile);
 
 /**
  * Upgrade stage enumeration tracking progress through the upgrade workflow.
@@ -86,7 +96,7 @@ export interface UpgradeState {
  *   - Dry-run mode for pre-flight validation without actual changes
  */
 @Injectable()
-export class UpgradeService {
+export class UpgradeService implements OnApplicationBootstrap {
   private readonly logger = new Logger(UpgradeService.name);
 
   constructor(
@@ -97,6 +107,41 @@ export class UpgradeService {
     private readonly rollbackService: RollbackService,
     private readonly upgradeHealthService: UpgradeHealthService,
   ) {}
+
+  async onApplicationBootstrap(): Promise<void> {
+    try {
+      const lock = await acquireUpgradeLock();
+      if (!lock) return;
+      try {
+        await this.failInterruptedUpgrades(lock.signal);
+      } finally {
+        await lock.release();
+      }
+    } catch (err) {
+      this.logger.warn(
+        'Could not check for interrupted upgrades on startup',
+        err,
+      );
+    }
+  }
+
+  private async failInterruptedUpgrades(signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted();
+    // Only a lock holder can create rows with this marker. Acquiring the lock
+    // proves those operations no longer own it. Older rows still use the TTL.
+    await this.prisma.$executeRaw`
+      UPDATE public.upgrade_audit_log
+      SET status = 'FAILED',
+          completed_at = CURRENT_TIMESTAMP,
+          updated_at = CURRENT_TIMESTAMP,
+          details = details || jsonb_build_object(
+            'errorMessage', 'The process running the upgrade was interrupted.'
+          )
+      WHERE status = 'IN_PROGRESS'
+        AND details @> '{"holdsUpgradeLock": true}'::jsonb
+    `;
+    this.databaseBackupService.cleanupPartialBackups();
+  }
 
   /**
    * Execute a complete upgrade to the target version.
@@ -149,17 +194,27 @@ export class UpgradeService {
       this.assertRollbackAvailable();
     }
 
-    // Two guards against concurrent upgrades, because two processes running
-    // `prisma migrate deploy` against one database is a corruption scenario,
-    // not merely a race. docker-compose.cluster.yml runs two app replicas and
-    // the Helm chart supports autoscaling, so this is a real configuration.
-    await this.assertNoUpgradeInProgress(toVersion);
-
-    // finally, not a reset at each return site: runUpgrade has a dozen exit
-    // paths and a missed one would wedge this instance until it restarts.
+    // Set the local guard before the first await. The transaction lock also
+    // covers simultaneous requests from different workers or replicas.
+    if (this.inFlight) {
+      throw new ConflictException(
+        'An upgrade is already running on this instance.',
+      );
+    }
+    this.inFlight = true;
+    let lock: Awaited<ReturnType<typeof acquireUpgradeLock>> = null;
     try {
-      return await this.runUpgrade(toVersion, options);
+      lock = await acquireUpgradeLock();
+      if (!lock) {
+        throw new ConflictException(
+          'An upgrade is already running on another instance.',
+        );
+      }
+      await this.failInterruptedUpgrades(lock.signal);
+      await this.assertNoUpgradeInProgress(toVersion);
+      return await this.runUpgrade(toVersion, options, lock.signal);
     } finally {
+      await lock?.release();
       this.inFlight = false;
     }
   }
@@ -173,6 +228,7 @@ export class UpgradeService {
       note?: string;
       ipAddress?: string;
     },
+    signal?: AbortSignal,
   ): Promise<UpgradeResult> {
     const startTime = Date.now();
     const {
@@ -196,6 +252,7 @@ export class UpgradeService {
         this.initializeUpgrade(upgradeId, toVersion, initiatedBy, dryRun, {
           note,
           ipAddress,
+          holdsUpgradeLock: Boolean(signal),
         }),
     );
     stages.push(initResult);
@@ -240,8 +297,9 @@ export class UpgradeService {
       const backupStageResult = await this.executeStage(
         UpgradeStage.BACKUP,
         async () => {
-          backupResult = this.databaseBackupService.createBackup(
+          backupResult = await this.databaseBackupService.createBackup(
             `pre-upgrade-${toVersion}`,
+            signal,
           );
           if (!backupResult.success) {
             throw new Error(`Backup failed: ${backupResult.error}`);
@@ -329,7 +387,7 @@ export class UpgradeService {
     if (!dryRun) {
       const migrationResult = await this.executeStage(
         UpgradeStage.DATABASE_MIGRATION,
-        () => this.runDatabaseMigration(toVersion),
+        () => this.runDatabaseMigration(toVersion, signal),
       );
       stages.push(migrationResult);
 
@@ -341,6 +399,7 @@ export class UpgradeService {
             upgradeId,
             toVersion,
             backupResult,
+            signal,
           );
           stages.push(rollbackResult);
         }
@@ -382,6 +441,7 @@ export class UpgradeService {
           upgradeId,
           toVersion,
           backupResult,
+          signal,
         );
         stages.push(rollbackResult);
       }
@@ -546,27 +606,7 @@ export class UpgradeService {
     }
   }
 
-  /**
-   * Refuse to start when another upgrade is already running.
-   *
-   * Two layers, because they fail differently:
-   *
-   *   1. An in-process flag catches a double-submit against this instance,
-   *      which the database check cannot: the losing request may arrive before
-   *      the winner's audit row is committed.
-   *   2. An IN_PROGRESS audit row catches a second *instance* — the case that
-   *      actually matters, since docker-compose.cluster.yml runs two replicas.
-   *
-   * Deliberately not pg_advisory_lock: a session-level advisory lock needs a
-   * pinned connection, which the PrismaPg pool does not guarantee, and the
-   * transaction-scoped variant would have to wrap the entire upgrade — which
-   * would deadlock against `prisma migrate deploy`.
-   *
-   * The TTL exists because a process killed mid-upgrade leaves its row
-   * IN_PROGRESS forever, and a stale row must not permanently wedge the
-   * endpoint. It is bounded rather than absent so a genuinely running upgrade
-   * is not overrun.
-   */
+  /** Legacy rows without a lock marker still expire after two hours. */
   private static readonly IN_PROGRESS_TTL_MS = 2 * 60 * 60 * 1000;
   private inFlight = false;
 
@@ -595,12 +635,6 @@ export class UpgradeService {
   }
 
   private async assertNoUpgradeInProgress(toVersion: string): Promise<void> {
-    if (this.inFlight) {
-      throw new ConflictException(
-        'An upgrade is already running on this instance.',
-      );
-    }
-
     const cutoff = new Date(Date.now() - UpgradeService.IN_PROGRESS_TTL_MS);
     const running = await this.prisma.upgradeAuditLog.findFirst({
       where: { status: 'IN_PROGRESS', startedAt: { gte: cutoff } },
@@ -616,8 +650,6 @@ export class UpgradeService {
           'If that upgrade is known to have died, mark its row FAILED.',
       );
     }
-
-    this.inFlight = true;
   }
 
   /**
@@ -628,7 +660,11 @@ export class UpgradeService {
     toVersion: string,
     initiatedBy: string,
     dryRun: boolean,
-    meta: { note?: string; ipAddress?: string } = {},
+    meta: {
+      note?: string;
+      ipAddress?: string;
+      holdsUpgradeLock?: boolean;
+    } = {},
   ): Promise<{ success: boolean; message: string }> {
     try {
       const currentVersion = this.getCurrentVersion();
@@ -650,6 +686,7 @@ export class UpgradeService {
             dryRun,
             initiatedBy,
             ...(meta.note ? { note: meta.note } : {}),
+            ...(meta.holdsUpgradeLock ? { holdsUpgradeLock: true } : {}),
           },
         },
       });
@@ -732,28 +769,16 @@ export class UpgradeService {
   /**
    * Run Prisma database migrations.
    */
-  private runDatabaseMigration(toVersion: string): {
-    success: boolean;
-    message: string;
-    details?: string;
-  } {
+  private async runDatabaseMigration(
+    toVersion: string,
+    signal?: AbortSignal,
+  ): Promise<{ success: boolean; message: string; details?: string }> {
     try {
       this.logger.log(`Running database migrations for ${toVersion}...`);
 
-      // execFileSync, not execSync: no shell means no `2>&1` redirect to parse
-      // and nothing interpretable in the argument vector. The explicit --schema
-      // matters because prisma.config.ts is not present in the production image
-      // (docker-entrypoint.sh generates a prisma.config.js at runtime, which
-      // will not exist if the process was started any other way).
-      // Run Prisma's CLI entrypoint with this process's own node binary rather
-      // than going through `npx`. npx is a shell script on POSIX and npx.cmd on
-      // Windows, and execFileSync deliberately does not use a shell — so the
-      // bare name is ENOENT on Windows and the .cmd is EINVAL (Node refuses to
-      // exec a batch file without a shell since CVE-2024-27980). Resolving the
-      // entrypoint avoids the shell entirely on every platform and does not
-      // depend on PATH. `prisma` is a regular dependency, so it survives the
-      // `npm prune --omit=dev` in the production image.
-      const output = execFileSync(
+      // Run Prisma's CLI directly with this process's Node binary so it works
+      // without a shell, including on Windows. Bound output and runtime.
+      const { stdout } = await exec(
         process.execPath,
         [
           require.resolve('prisma/build/index.js'),
@@ -764,21 +789,22 @@ export class UpgradeService {
         ],
         {
           encoding: 'utf-8',
-          stdio: ['pipe', 'pipe', 'pipe'],
           timeout: 10 * 60 * 1000,
           maxBuffer: 10 * 1024 * 1024,
+          env: { ...process.env, DATABASE_URL: migrationDatabaseUrl() },
+          signal,
         },
       );
 
       return {
         success: true,
         message: 'Database migrations applied successfully',
-        details: output.trim().split('\n').slice(-3).join(' '),
+        details: stdout.trim().split('\n').slice(-3).join(' '),
       };
     } catch (err: unknown) {
       const output =
-        err instanceof Error && 'stdout' in err
-          ? String((err as NodeJS.ErrnoException & { stdout?: Buffer }).stdout)
+        err instanceof Error && 'stdout' in err && 'stderr' in err
+          ? [err.stdout, err.stderr].filter(Boolean).join('\n')
           : String(err);
 
       return {
@@ -863,6 +889,7 @@ export class UpgradeService {
     upgradeId: string,
     toVersion: string,
     backupResult: BackupResult,
+    signal?: AbortSignal,
   ): Promise<UpgradeStageResult> {
     void toVersion;
     void backupResult;
@@ -871,8 +898,10 @@ export class UpgradeService {
     try {
       this.logger.log('Attempting rollback due to upgrade failure...');
 
-      const rollbackResult =
-        await this.rollbackService.executeRollback(upgradeId);
+      const rollbackResult = await this.rollbackService.executeRollback(
+        upgradeId,
+        signal,
+      );
 
       if (rollbackResult.success) {
         return {

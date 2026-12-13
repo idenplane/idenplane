@@ -22,10 +22,17 @@ spec:
       {{- include "idenplane.selectorLabels" . | nindent 6 }}
   template:
     metadata:
-      {{- with .Values.podAnnotations }}
       annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        checksum/secret: {{ list
+          (include (print $.Template.BasePath "/secret.yaml") .)
+          (include "idenplane.keysSecret" .)
+          (include (print $.Template.BasePath "/secret-bootstrap.yaml") .)
+          .Values.postgresql.auth .Values.redis.auth
+          | toJson | sha256sum }}
+        {{- with omit (.Values.podAnnotations | default dict) "checksum/config" "checksum/secret" }}
         {{- toYaml . | nindent 8 }}
-      {{- end }}
+        {{- end }}
       labels:
         {{- include "idenplane.labels" . | nindent 8 }}
         {{- with .Values.podLabels }}
@@ -55,7 +62,7 @@ spec:
               containerPort: {{ .Values.env.PORT | default 3000 | int }}
               protocol: TCP
           # ── Environment: non-sensitive values from ConfigMap ──────────────
-          {{- if or .Values.postgresql.enabled .Values.redis.enabled .Values.bootstrap.enabled }}
+          {{- if or .Values.postgresql.enabled .Values.redis.enabled .Values.bootstrap.enabled .Values.extraEnv }}
           # Bundled dependencies: the password comes from their Secret and is
           # expanded into the URL, so it is never copied into another Secret.
           env:
@@ -87,6 +94,9 @@ spec:
               value: {{ printf "redis://%s:6379" (include "idenplane.redisHost" .) | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           {{- end }}
           envFrom:
             - secretRef:
@@ -95,6 +105,9 @@ spec:
                 name: {{ include "idenplane.fullname" . }}
             - secretRef:
                 name: {{ include "idenplane.fullname" . }}
+            {{- with .Values.extraEnvFrom }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           # ── Startup probe — gives the container time to run migrations ────
           startupProbe:
             httpGet:

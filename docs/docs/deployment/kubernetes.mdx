@@ -7,6 +7,8 @@ description: Deploy Idenplane on Kubernetes using Helm charts with production-re
 
 # Kubernetes Deployment
 
+**Browser sign-in requires HTTPS outside localhost or loopback.** Configure `ingress.tls` or terminate TLS at an external proxy, and set `env.BASE_URL` to the public HTTPS URL. For local port-forwarding, set `env.BASE_URL` to the loopback address and port you use.
+
 Idenplane provides a Helm chart for production-grade Kubernetes deployments. This guide covers installation, configuration, and common operational tasks.
 
 ---
@@ -128,6 +130,22 @@ affinity:
           topologyKey: kubernetes.io/hostname
 ```
 
+The chart validates the first-class settings under `env` and fails installation on unknown keys. Set worker count with `env.WEB_CONCURRENCY`, or configure `env.CACHE_L1` and `env.LEADER_ELECTION` if you use a PostgreSQL transaction pooler. Enable the [upgrade API](./upgrading.mdx) with `env.UPGRADE_API_ENABLED` and set `backups.enabled` to mount persistent backup storage. See `helm/idenplane/values.schema.json` for the full set of named values.
+
+For additional settings, use Kubernetes `env` entries under `extraEnv` or Kubernetes `envFrom` entries under `extraEnvFrom`. Use `valueFrom` or `secretRef` for credentials already in a Secret. Sources in `extraEnvFrom` follow the chart's own ConfigMap and Secret sources. Explicit `env` entries take precedence over `envFrom` entries.
+
+```yaml
+extraEnv:
+  - name: DATABASE_MIGRATION_URL
+    valueFrom:
+      secretKeyRef:
+        name: idenplane-migration
+        key: url
+extraEnvFrom:
+  - configMapRef:
+      name: idenplane-extra-config
+```
+
 ### 2. Secrets
 
 The chart keeps the application keys in the `<fullname>-keys` Secret (`idenplane-keys` for a release named `idenplane`): `ADMIN_API_KEY`, `ADMIN_PASSWORD` (the initial `admin` user), `WEBHOOK_SECRET_KEY` and `WEBHOOK_ENCRYPTION_SALT`. A value you set under `secrets:` is used as is. An empty one is generated on the first install and read back from the cluster on every upgrade, so it never changes. The Secret has `helm.sh/resource-policy: keep`, so `helm uninstall` leaves it in place.
@@ -148,7 +166,14 @@ kubectl create secret generic idenplane-app-keys --namespace idenplane \
 Then set `secrets.existingSecret: idenplane-app-keys`, and likewise `postgresql.auth.existingSecret` (key `password`) for the bundled database.
 :::
 
-To [rotate the encryption key](production.md#rotating-the-encryption-key), set the new values as `secrets.WEBHOOK_SECRET_KEY` / `secrets.WEBHOOK_ENCRYPTION_SALT` and the old ones as `secrets.WEBHOOK_SECRET_KEY_PREVIOUS` / `secrets.WEBHOOK_ENCRYPTION_SALT_PREVIOUS` (with `secrets.existingSecret`, add those two keys to your Secret instead). The chart never generates the previous key. Once the log reports `Key rotation complete`, remove the previous values and upgrade again. Keep the new ones set explicitly, or leave them empty: the Secret now holds the new values, and the chart keeps them.
+To [rotate the encryption key](./production.md#rotating-the-encryption-key), set the new values as `secrets.WEBHOOK_SECRET_KEY` / `secrets.WEBHOOK_ENCRYPTION_SALT` and the old ones as `secrets.WEBHOOK_SECRET_KEY_PREVIOUS` / `secrets.WEBHOOK_ENCRYPTION_SALT_PREVIOUS` (with `secrets.existingSecret`, add those two keys to your Secret instead). The chart never generates the previous key. Once the log reports `Key rotation complete`, remove the previous values and upgrade again. Keep the new ones set explicitly, or leave them empty: the Secret now holds the new values, and the chart keeps them.
+
+A Helm upgrade rolls the pods when the chart's ConfigMap or chart-managed Secret values change. After updating a Secret supplied through `secrets.existingSecret` or an external Secret or ConfigMap referenced by `extraEnv` or `extraEnvFrom`, restart the deployment so it reloads those values:
+
+```bash
+kubectl rollout restart deployment/idenplane -n idenplane
+kubectl rollout status deployment/idenplane -n idenplane
+```
 
 Rendering fails on the old placeholders (`change-me-in-production`, `REPLACE_WITH_STRONG_SECRET`, `REPLACE_WITH_STRONG_DB_PASSWORD`), on an admin API key shorter than 32 characters and on an admin password shorter than 12.
 
@@ -201,6 +226,10 @@ ingress:
     cert-manager.io/cluster-issuer: letsencrypt-prod
     kubernetes.io/ingress.class: nginx
 ```
+
+The production overlay sets `env.TRUSTED_PROXIES: "uniquelocal"`. This accepts forwarded addresses from private IPv4 and IPv6 ranges and works with many in-cluster ingress installations. Narrow it to the ingress controller's actual source IPs or pod CIDRs. For example, set `env.TRUSTED_PROXIES: "10.42.8.0/24"` if the controller reaches Idenplane from that dedicated subnet. For a chain of trusted proxies, list their addresses or CIDRs and configure the controller to forward the original client address.
+
+A direct client within a trusted range can supply its own `X-Forwarded-For` header. On a CNI that enforces [NetworkPolicy](#network-policies), restrict ingress to your controller and explicitly allow any in-cluster callers or monitoring systems that need the Service. Use selectors for your controller's namespace and labels. Without proxy trust, Idenplane uses the socket peer address for throttling, audit, and geolocation.
 
 ### Resource Limits
 
@@ -332,7 +361,7 @@ redis:
     password: ""   # generated when empty
 ```
 
-`REDIS_URL` is wired to the bundled Redis.
+`REDIS_URL` is wired to the bundled Redis. For an external Sentinel deployment, leave `redis.enabled` off and set `secrets.REDIS_URL`, `secrets.REDIS_SENTINEL_HOSTS`, and `secrets.REDIS_SENTINEL_NAME`. The URL carries the data-node username, password, TLS scheme and database index. Sentinel authentication uses `env.REDIS_SENTINEL_USERNAME` and `secrets.REDIS_SENTINEL_PASSWORD`. Set `env.REDIS_SENTINEL_TLS: "true"` when the Sentinel endpoints use TLS.
 
 ---
 
@@ -531,7 +560,7 @@ kubectl delete secret -n idenplane -l app.kubernetes.io/instance=idenplane
 | `/health` | Liveness check |
 | `/health/ready` | Readiness check |
 
-`/health/ready` answers 503 when the database is unreachable, when Redis is configured and does not answer, or when the used heap is above 90% of the heap limit of the process. The limit is the one Node.js derives from the container's memory limit, or the one set with `NODE_OPTIONS=--max-old-space-size`.
+`/health/ready` answers 503 when the database is unreachable or when the used heap is above 90% of the heap limit of the process. If Redis is configured and unavailable, readiness stays green and `details.redis` reports `enabled: true` and `degraded: true`. Idenplane serves using its PostgreSQL and local fallbacks while Redis reconnects. With no Redis configured, the Redis detail reports `enabled: false`. The limit is the one Node.js derives from the container's memory limit, or the one set with `NODE_OPTIONS=--max-old-space-size`.
 
 ### Viewing Logs
 

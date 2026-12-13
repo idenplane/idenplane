@@ -109,7 +109,7 @@ export class PreUpgradeValidatorService {
     this.databaseBackupService.setServerMajor(
       await this.readServerMajorVersion(),
     );
-    const toolingCheck = this.checkBackupTooling();
+    const toolingCheck = await this.checkBackupTooling();
     checks.push(toolingCheck);
     if (toolingCheck.status === 'pass') passed++;
     else if (toolingCheck.status === 'warn') warnings++;
@@ -128,6 +128,21 @@ export class PreUpgradeValidatorService {
     checks.push(versionCheck);
     if (versionCheck.status === 'pass') passed++;
     else if (versionCheck.status === 'warn') warnings++;
+    else failures++;
+
+    // 10. Check the role and connection that will perform the restore.
+    const permissionCheck =
+      toolingCheck.status === 'pass'
+        ? await this.checkRestorePermissions()
+        : {
+            name: 'restore_permissions',
+            status: 'warn' as const,
+            message:
+              'Restore permissions could not be checked without the PostgreSQL client tools',
+          };
+    checks.push(permissionCheck);
+    if (permissionCheck.status === 'pass') passed++;
+    else if (permissionCheck.status === 'warn') warnings++;
     else failures++;
 
     const canProceed = failures === 0;
@@ -260,12 +275,39 @@ export class PreUpgradeValidatorService {
     return pending;
   }
 
+  private async checkRestorePermissions(): Promise<PreUpgradeCheck> {
+    try {
+      const problems =
+        await this.databaseBackupService.checkRestorePermissions();
+      return problems.length === 0
+        ? {
+            name: 'restore_permissions',
+            status: 'pass',
+            message: 'The restore role can replace the application objects',
+          }
+        : {
+            name: 'restore_permissions',
+            status: 'fail',
+            message: 'The restore role lacks permissions required for rollback',
+            details: problems.join('\n'),
+          };
+    } catch (err) {
+      return {
+        name: 'restore_permissions',
+        status: 'fail',
+        message: 'Unable to verify restore role permissions',
+        details: err instanceof Error ? err.message : String(err),
+      };
+    }
+  }
+
   /**
    * Verify pg_dump / pg_restore are reachable, since the whole safety story of
    * an upgrade rests on being able to take a backup and put it back.
    */
-  private checkBackupTooling(): PreUpgradeCheck {
-    const { available, detail } = this.databaseBackupService.pgToolsAvailable();
+  private async checkBackupTooling(): Promise<PreUpgradeCheck> {
+    const { available, detail } =
+      await this.databaseBackupService.pgToolsAvailable();
 
     return available
       ? {
@@ -320,7 +362,7 @@ export class PreUpgradeValidatorService {
   private async checkPgVersionMatch(): Promise<PreUpgradeCheck> {
     const serverMajor = await this.readServerMajorVersion();
     this.databaseBackupService.setServerMajor(serverMajor);
-    const clientMajor = this.databaseBackupService.clientMajorVersion();
+    const clientMajor = await this.databaseBackupService.clientMajorVersion();
 
     if (clientMajor === null) {
       return {
