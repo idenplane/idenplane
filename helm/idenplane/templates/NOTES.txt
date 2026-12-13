@@ -1,21 +1,27 @@
+{{- if not .Values.ingress.tls }}
+WARNING: ingress.tls is empty. Browser sign-in outside loopback requires HTTPS.
+Configure ingress TLS or terminate TLS at an external proxy and set env.BASE_URL
+to the public HTTPS URL.
+
+{{- end }}
 1. Get the Idenplane application URL:
 {{- if .Values.ingress.enabled }}
 {{- range $host := .Values.ingress.hosts }}
   {{- range .paths }}
-  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
+  https://{{ $host.host }}{{ .path }}
   {{- end }}
 {{- end }}
 {{- else if contains "NodePort" .Values.service.type }}
   export NODE_PORT=$(kubectl get --namespace {{ .Release.Namespace }} -o jsonpath="{.spec.ports[0].nodePort}" services {{ include "idenplane.fullname" . }})
   export NODE_IP=$(kubectl get nodes --namespace {{ .Release.Namespace }} -o jsonpath="{.items[0].status.addresses[0].address}")
-  echo "Idenplane is available at http://$NODE_IP:$NODE_PORT"
+  echo "Idenplane service endpoint: $NODE_IP:$NODE_PORT"
 {{- else if contains "LoadBalancer" .Values.service.type }}
   NOTE: It may take a few minutes for the LoadBalancer IP to be provisioned.
   Watch the status with:
     kubectl get --namespace {{ .Release.Namespace }} svc -w {{ include "idenplane.fullname" . }}
 
   export SERVICE_IP=$(kubectl get svc --namespace {{ .Release.Namespace }} {{ include "idenplane.fullname" . }} --template "{{"{{range (index .status.loadBalancer.ingress 0)}}{{.}}{{end}}"}}")
-  echo "Idenplane is available at http://$SERVICE_IP:{{ .Values.service.port }}"
+  echo "Idenplane service endpoint: $SERVICE_IP:{{ .Values.service.port }}"
 {{- else if contains "ClusterIP" .Values.service.type }}
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "idenplane.fullname" . }} 3000:{{ .Values.service.port }}
   echo "Idenplane is available at http://127.0.0.1:3000"

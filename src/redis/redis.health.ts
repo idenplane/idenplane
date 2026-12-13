@@ -15,18 +15,19 @@ export class RedisHealthIndicator {
   async isHealthy(key: string): Promise<HealthIndicatorResult> {
     const indicator = this.healthIndicatorService.check(key);
 
-    if (!this.redis.isAvailable()) {
-      // Redis is optional, so its absence must not fail readiness or flip the
-      // overall status away from 'ok' (the Docker HEALTHCHECK and the admin
-      // dashboard both key off it). Report it as up and say it is disabled.
+    if (!this.redis.isConfigured()) {
       return indicator.up({ enabled: false });
     }
 
-    const alive = await this.redis.ping();
-    if (alive) {
-      return indicator.up();
+    if (await this.redis.ping()) {
+      return indicator.up({ enabled: true });
     }
 
-    return indicator.down({ message: 'ping returned false' });
+    // The server continues to serve using its PostgreSQL and local fallbacks.
+    return indicator.up({
+      enabled: true,
+      degraded: true,
+      message: 'Redis unavailable',
+    });
   }
 }

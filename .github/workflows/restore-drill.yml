@@ -33,6 +33,7 @@ on:
       - 'prisma/migrations/**'
       - 'prisma/schema.prisma'
       - 'src/upgrade/**'
+      - 'test/upgrade-*.e2e-spec.ts'
       - 'src/crypto/**'
       - 'src/secrets-at-rest/**'
       - 'docker-entrypoint.sh'
@@ -60,6 +61,11 @@ jobs:
 
       - name: Build the image from this commit
         run: docker build -t idenplane:drill .
+
+      - name: Check backup paths as the runtime user
+        run: >-
+          docker run --rm --volume /var/lib/idenplane/backups --entrypoint sh
+          idenplane:drill -ec 'test -w /var/lib/idenplane/backups && test -w /app/backups'
 
       - name: Drill
         env:

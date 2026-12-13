@@ -674,6 +674,7 @@
     "env": {
       "type": "object",
       "description": "Non-sensitive environment variables.",
+      "additionalProperties": false,
       "properties": {
         "PORT": {
           "type": "string",
@@ -687,7 +688,7 @@
         },
         "BASE_URL": {
           "type": "string",
-          "default": "http://idenplane.example.com",
+          "default": "https://idenplane.example.com",
           "description": "Public URL of the Idenplane instance."
         },
         "THROTTLE_TTL": {
@@ -711,6 +712,381 @@
           "pattern": "^([Oo][Ff][Ff]|[1-9][0-9]{0,2}|1[01][0-9]{2}|1200)$",
           "default": "13",
           "description": "Whole months of monthly-active-user records kept before the current month (1 to 1200), or off to keep every month."
+        },
+        "TRUSTED_PROXIES": {
+          "type": "string",
+          "description": "Trusted reverse proxy IP addresses or CIDRs, or * for one isolated proxy hop."
+        },
+        "WEB_CONCURRENCY": {
+          "type": "string",
+          "description": "Number of Node workers, or auto to use available CPUs."
+        },
+        "LEADER_ELECTION": {
+          "type": "string",
+          "description": "Set to off to disable PostgreSQL leader election."
+        },
+        "CACHE_L1": {
+          "type": "string",
+          "description": "Set to off to disable the in-process cache and PostgreSQL listener."
+        },
+        "UPGRADE_API_ENABLED": {
+          "type": "string",
+          "description": "Set to true to enable the database-changing upgrade endpoints."
+        },
+        "UPGRADE_ALLOW_LIVE_RESTORE": {
+          "type": "string",
+          "description": "Set to true to allow live database restore from one replica."
+        },
+        "BACKUP_DIR": {
+          "type": "string",
+          "description": "Backup directory when backups.enabled is false."
+        },
+        "BACKUP_RETENTION_DAYS": {
+          "type": "string",
+          "description": "Maximum backup age in days. Always keeps at least the newest three backups."
+        },
+        "PG_BACKUP_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for pg_dump in milliseconds (default 1800000)."
+        },
+        "PG_RESTORE_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for streaming and applying a restore in milliseconds (default 1800000)."
+        },
+        "PG_TOOLS_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Time limit for PostgreSQL client probes and archive listing in milliseconds (default 60000)."
+        },
+        "PG_RESTORE_LOCK_TIMEOUT_MS": {
+          "type": "string",
+          "description": "PostgreSQL lock wait limit during restore in milliseconds (default 15000)."
+        },
+        "PG_BIN_DIR": {
+          "type": "string",
+          "description": "Directory containing the PostgreSQL client tools."
+        },
+        "PGHOST": {
+          "type": "string",
+          "description": "PostgreSQL client-tool host override."
+        },
+        "PGPORT": {
+          "type": "string",
+          "description": "PostgreSQL client-tool port override."
+        },
+        "PGUSER": {
+          "type": "string",
+          "description": "PostgreSQL client-tool user override."
+        },
+        "PGSSLMODE": {
+          "type": "string",
+          "description": "TLS mode for the PostgreSQL client tools."
+        },
+        "PGSSLROOTCERT": {
+          "type": "string",
+          "description": "Root CA file for the PostgreSQL client tools."
+        },
+        "DATABASE_USERNAME": {
+          "type": "string",
+          "description": "Backup and restore user override."
+        },
+        "DATABASE_POOL_MAX": {
+          "type": "string",
+          "description": "Maximum connections in each worker database pool."
+        },
+        "DATABASE_POOL_MIN": {
+          "type": "string",
+          "description": "Minimum connections in each worker database pool."
+        },
+        "DATABASE_POOL_IDLE_TIMEOUT_MS": {
+          "type": "string",
+          "description": "Idle database connection timeout in milliseconds."
+        },
+        "ADMIN_USER": {
+          "type": "string",
+          "description": "Username for the initial admin account."
+        },
+        "ADMIN_MFA_REQUIRED": {
+          "type": "string",
+          "description": "Whether to require MFA for admin accounts."
+        },
+        "ADMIN_WEBAUTHN_RP_ID": {
+          "type": "string",
+          "description": "WebAuthn relying-party ID for the admin console."
+        },
+        "ADMIN_WEBAUTHN_ORIGINS": {
+          "type": "string",
+          "description": "Allowed WebAuthn origins for the admin console."
+        },
+        "ALLOW_INSECURE_ADMIN_PASSWORD": {
+          "type": "string",
+          "description": "Allow a weak initial admin password outside production."
+        },
+        "DEMO_MODE": {
+          "type": "string",
+          "description": "Enable the built-in demo login."
+        },
+        "BOOTSTRAP_FILE": {
+          "type": "string",
+          "description": "Path to an instance bootstrap document when bootstrap.enabled is false."
+        },
+        "ARGON2_MAX_CONCURRENCY": {
+          "type": "string",
+          "description": "Maximum concurrent password hashes per worker."
+        },
+        "LOG_ACCESS": {
+          "type": "string",
+          "description": "Whether to log HTTP requests."
+        },
+        "LOG_LEVEL": {
+          "type": "string",
+          "description": "Server log level."
+        },
+        "SWAGGER_ENABLED": {
+          "type": "string",
+          "description": "Whether to serve Swagger UI."
+        },
+        "ADMIN_IP_RL_PER_MINUTE": {
+          "type": "string",
+          "description": "Admin sign-in rate limit per IP per minute."
+        },
+        "ADMIN_IP_RL_PER_HOUR": {
+          "type": "string",
+          "description": "Admin sign-in rate limit per IP per hour."
+        },
+        "ADMIN_API_KEY_RL_PER_MINUTE": {
+          "type": "string",
+          "description": "Admin API-key rate limit per IP per minute."
+        },
+        "ADMIN_API_KEY_RL_PER_HOUR": {
+          "type": "string",
+          "description": "Admin API-key rate limit per IP per hour."
+        },
+        "CLIENT_REGISTRATION_RATE_LIMIT": {
+          "type": "string",
+          "description": "Rate limit for dynamic client registration."
+        },
+        "WEBHOOK_RETRY_DELAYS_MS": {
+          "type": "string",
+          "description": "Comma-separated retry delays for webhook deliveries."
+        },
+        "WEBHOOK_ALLOW_PRIVATE_TARGETS": {
+          "type": "string",
+          "description": "Whether webhook targets may use private addresses."
+        },
+        "BACKCHANNEL_LOGOUT_ALLOW_LINK_LOCAL": {
+          "type": "string",
+          "description": "Whether back-channel logout may use link-local addresses."
+        },
+        "GEOIP_PROVIDER": {
+          "type": "string",
+          "description": "GeoIP service to use."
+        },
+        "GEOIP_MAXMIND_CITY_DB": {
+          "type": "string",
+          "description": "Path to the MaxMind City database."
+        },
+        "GEOIP_MAXMIND_ASN_DB": {
+          "type": "string",
+          "description": "Path to the MaxMind ASN database."
+        },
+        "PWNED_PASSWORDS_API_URL": {
+          "type": "string",
+          "description": "Base URL of the breached-password range API."
+        },
+        "DPOP_PROOF_MAX_AGE_SECONDS": {
+          "type": "string",
+          "description": "Maximum age of a DPoP proof in seconds."
+        },
+        "SAML_CLOCK_SKEW_SECONDS": {
+          "type": "string",
+          "description": "Allowed SAML clock skew in seconds."
+        },
+        "SAML_REQUEST_MAX_AGE_SECONDS": {
+          "type": "string",
+          "description": "Maximum age of a SAML authentication request in seconds."
+        },
+        "AUTH_FLOW_RUNTIME_ENABLED": {
+          "type": "string",
+          "description": "Whether to use the configurable authentication flow runtime."
+        },
+        "ENFORCE_ACR_ON_FRESH_LOGIN": {
+          "type": "string",
+          "description": "Whether fresh sign-ins must meet the requested ACR."
+        },
+        "SMS_REALM_HOURLY_LIMIT": {
+          "type": "string",
+          "description": "Maximum SMS sends per realm per hour."
+        },
+        "SMS_WEBHOOK_TIMEOUT_MS": {
+          "type": "string",
+          "description": "SMS webhook request timeout in milliseconds."
+        },
+        "TWILIO_PHONE_NUMBER": {
+          "type": "string",
+          "description": "Twilio sender number."
+        },
+        "VONAGE_PHONE_NUMBER": {
+          "type": "string",
+          "description": "Vonage sender number."
+        },
+        "AWS_REGION": {
+          "type": "string",
+          "description": "AWS service region."
+        },
+        "AWS_SNS_FROM_NUMBER": {
+          "type": "string",
+          "description": "AWS SNS sender number."
+        },
+        "REDIS_SENTINEL_USERNAME": {
+          "type": "string",
+          "description": "Redis Sentinel ACL username."
+        },
+        "REDIS_SENTINEL_TLS": {
+          "type": "string",
+          "description": "Set to true to use TLS for the Sentinel endpoints."
+        },
+        "STORED_SECRETS_ACCEPT_KEY": {
+          "type": "string",
+          "description": "Accept a replacement encryption key on startup."
+        },
+        "STORED_SECRETS_ACCEPT_UNREADABLE": {
+          "type": "string",
+          "description": "Allow startup with unreadable stored secrets."
+        },
+        "OTEL_SDK_DISABLED": {
+          "type": "string",
+          "description": "Disable the OpenTelemetry SDK."
+        },
+        "OTEL_TRACES_EXPORTER": {
+          "type": "string",
+          "description": "OpenTelemetry traces exporter."
+        },
+        "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": {
+          "type": "string",
+          "description": "Trace-specific OTLP endpoint."
+        },
+        "OTEL_EXPORTER_OTLP_PROTOCOL": {
+          "type": "string",
+          "description": "Default OTLP exporter protocol."
+        },
+        "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL": {
+          "type": "string",
+          "description": "Trace-specific OTLP exporter protocol."
+        },
+        "VAULT_ADDR": {
+          "type": "string",
+          "description": "Fallback Vault server address."
+        },
+        "VAULT_NAMESPACE": {
+          "type": "string",
+          "description": "Fallback Vault namespace."
+        },
+        "MTLS_ENABLED": {
+          "type": "string",
+          "description": "Whether to enable client-certificate authentication."
+        },
+        "MTLS_LISTEN_PORT": {
+          "type": "string",
+          "description": "Port of the dedicated mTLS listener."
+        },
+        "MTLS_LISTEN_HOST": {
+          "type": "string",
+          "description": "Bind address of the dedicated mTLS listener."
+        },
+        "MTLS_TLS_CERT_FILE": {
+          "type": "string",
+          "description": "Server certificate file for the mTLS listener."
+        },
+        "MTLS_TLS_KEY_FILE": {
+          "type": "string",
+          "description": "Server private key file for the mTLS listener."
+        },
+        "MTLS_TLS_KEY_PASSPHRASE_FILE": {
+          "type": "string",
+          "description": "Private key passphrase file for the mTLS listener."
+        },
+        "MTLS_TLS_MIN_VERSION": {
+          "type": "string",
+          "description": "Minimum TLS version for the mTLS listener."
+        },
+        "MTLS_HANDSHAKE_CA_FILE": {
+          "type": "string",
+          "description": "CA bundle for client-certificate TLS handshakes."
+        },
+        "MTLS_PROXY_CERT_HEADER": {
+          "type": "string",
+          "description": "Header containing the client certificate from a trusted proxy."
+        },
+        "MTLS_PROXY_CERT_CHAIN_HEADER": {
+          "type": "string",
+          "description": "Header containing the certificate chain from a trusted proxy."
+        },
+        "MTLS_TRUSTED_PROXY_CIDRS": {
+          "type": "string",
+          "description": "Addresses or CIDRs allowed to forward client certificates."
+        },
+        "MTLS_PROXY_CERT_FORMAT": {
+          "type": "string",
+          "description": "Encoding of the forwarded client certificate."
+        },
+        "MTLS_PROXY_UNTRUSTED_HEADER_ACTION": {
+          "type": "string",
+          "description": "Action when an untrusted peer sends a certificate header."
+        },
+        "MTLS_BASE_URL": {
+          "type": "string",
+          "description": "Public URL for mTLS endpoints."
+        },
+        "MTLS_GLOBAL_TRUST_ANCHORS_FILE": {
+          "type": "string",
+          "description": "CA bundle of global client-certificate trust anchors."
+        },
+        "MTLS_MAX_CERT_HEADER_BYTES": {
+          "type": "string",
+          "description": "Maximum size of a forwarded certificate header."
+        },
+        "MTLS_MAX_CHAIN_DEPTH": {
+          "type": "string",
+          "description": "Maximum accepted client-certificate chain depth."
+        },
+        "MTLS_AUTH_FAILURE_LIMIT_PER_MINUTE": {
+          "type": "string",
+          "description": "Client-certificate failure rate limit per minute."
+        }
+      }
+    },
+    "extraEnv": {
+      "type": "array",
+      "description": "Additional Kubernetes env entries.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name"],
+        "oneOf": [
+          { "required": ["value"] },
+          { "required": ["valueFrom"] }
+        ],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+          "value": { "type": "string" },
+          "valueFrom": { "type": "object" }
+        }
+      }
+    },
+    "extraEnvFrom": {
+      "type": "array",
+      "description": "Additional Kubernetes envFrom entries for Secrets and ConfigMaps.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "oneOf": [
+          { "required": ["configMapRef"] },
+          { "required": ["secretRef"] }
+        ],
+        "properties": {
+          "prefix": { "type": "string" },
+          "configMapRef": { "type": "object", "required": ["name"] },
+          "secretRef": { "type": "object", "required": ["name"] }
         }
       }
     },
@@ -898,6 +1274,78 @@
         "REDIS_SENTINEL_NAME": {
           "type": "string",
           "description": "Redis Sentinel master name."
+        },
+        "DATABASE_MIGRATION_URL": {
+          "type": "string",
+          "description": "Optional direct PostgreSQL URL for the Prisma migration engine."
+        },
+        "DATABASE_PASSWORD": {
+          "type": "string",
+          "description": "Backup and restore password override."
+        },
+        "PGPASSWORD": {
+          "type": "string",
+          "description": "Password override for PostgreSQL client tools."
+        },
+        "REDIS_SENTINEL_PASSWORD": {
+          "type": "string",
+          "description": "Password for the Sentinel endpoints."
+        },
+        "BOOTSTRAP_JSON": {
+          "type": "string",
+          "description": "Inline instance bootstrap document."
+        },
+        "RECAPTCHA_SECRET_KEY": {
+          "type": "string",
+          "description": "Default reCAPTCHA verification secret."
+        },
+        "HCAPTCHA_SECRET_KEY": {
+          "type": "string",
+          "description": "Default hCaptcha verification secret."
+        },
+        "GEOIP_API_KEY": {
+          "type": "string",
+          "description": "GeoIP service API key."
+        },
+        "SMS_WEBHOOK_URL": {
+          "type": "string",
+          "description": "SMS webhook URL."
+        },
+        "SMS_WEBHOOK_HEADERS": {
+          "type": "string",
+          "description": "SMS webhook headers."
+        },
+        "TWILIO_ACCOUNT_SID": {
+          "type": "string",
+          "description": "Twilio account SID."
+        },
+        "TWILIO_AUTH_TOKEN": {
+          "type": "string",
+          "description": "Twilio authentication token."
+        },
+        "VONAGE_API_KEY": {
+          "type": "string",
+          "description": "Vonage API key."
+        },
+        "VONAGE_API_SECRET": {
+          "type": "string",
+          "description": "Vonage API secret."
+        },
+        "AWS_ACCESS_KEY_ID": {
+          "type": "string",
+          "description": "AWS access key ID for SMS."
+        },
+        "AWS_SECRET_ACCESS_KEY": {
+          "type": "string",
+          "description": "AWS secret access key for SMS."
+        },
+        "OTEL_EXPORTER_OTLP_TRACES_HEADERS": {
+          "type": "string",
+          "description": "Trace-specific OTLP exporter headers."
+        },
+        "VAULT_TOKEN": {
+          "type": "string",
+          "description": "Fallback Vault authentication token."
         }
       }
     },

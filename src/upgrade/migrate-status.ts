@@ -1,4 +1,5 @@
 import { execFile } from 'child_process';
+import { migrationDatabaseUrl } from './migration-database-url.js';
 
 /**
  * Runs `prisma migrate status` without blocking the event loop (the CLI
@@ -15,7 +16,15 @@ export function prismaMigrateStatus(signal?: AbortSignal): Promise<string> {
     execFile(
       process.execPath,
       [require.resolve('prisma/build/index.js'), 'migrate', 'status'],
-      { encoding: 'utf-8', signal, env: { ...process.env, NO_COLOR: '1' } },
+      {
+        encoding: 'utf-8',
+        signal,
+        env: {
+          ...process.env,
+          NO_COLOR: '1',
+          DATABASE_URL: migrationDatabaseUrl(),
+        },
+      },
       (err, stdout, stderr) => {
         const output = stdout + stderr;
         if (err) {

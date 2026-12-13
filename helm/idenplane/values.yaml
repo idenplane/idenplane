@@ -266,7 +266,18 @@ env:
   NODE_ENV: 'production'
 
   # Public URL of the Idenplane instance (used for redirect URIs, emails, etc.).
-  BASE_URL: 'http://idenplane.example.com'
+  BASE_URL: 'https://idenplane.example.com'
+
+  # Trust the configured proxies for client IP attribution (see the Kubernetes guide).
+  TRUSTED_PROXIES: ''
+
+  # Optional overrides. Uncomment to change the server defaults.
+  # WEB_CONCURRENCY: '1'
+  # LEADER_ELECTION: 'off'
+  # CACHE_L1: 'off'
+  # UPGRADE_API_ENABLED: 'true'
+  # UPGRADE_ALLOW_LIVE_RESTORE: 'true'
+  # BACKUP_RETENTION_DAYS: '30'
 
   # ── Rate Limiting ─────────────────────────────────────────────────────────
   # Time-to-live window for the throttle limiter in milliseconds.
@@ -286,6 +297,11 @@ env:
   # are deleted; "off" keeps every month. 1 to 1200: the current and the
   # previous month are never deleted. An invalid value stops the server.
   USAGE_ACTIVITY_RETENTION_MONTHS: '13'
+
+# Kubernetes env and envFrom entries. Use valueFrom or secretRef for credentials
+# held in a Secret outside this chart.
+extraEnv: []
+extraEnvFrom: []
 
 # ── Sensitive / Secret Environment Variables ─────────────────────────────────
 # Values in this section are stored in a Kubernetes Secret.
@@ -356,6 +372,10 @@ secrets:
 
   # Redis Sentinel master name.
   REDIS_SENTINEL_NAME: ''
+  # Password for the Sentinel endpoints (Redis data-node credentials are in REDIS_URL).
+  REDIS_SENTINEL_PASSWORD: ''
+  # Optional direct connection URL for Prisma migrations.
+  DATABASE_MIGRATION_URL: ''
 
 # ── Metrics: Prometheus ServiceMonitor ────────────────────────────────────────
 # Renders a ServiceMonitor (Prometheus Operator, kube-prometheus-stack) that

@@ -133,8 +133,10 @@ RUN chmod +x /docker-entrypoint.sh
 #   /app/uploads  theme assets uploaded before 0.26.0 (now in the database;
 #                 copied in once at start)
 #   /app/backups  the default BACKUP_DIR for the upgrade flow
+#   /var/lib/idenplane/backups  the named volume mount in Compose
 #   /app/themes   (copied above with --chown) a mount point in the Helm chart
-RUN mkdir -p uploads backups && chown node:node /app uploads backups
+RUN mkdir -p uploads backups /var/lib/idenplane/backups \
+    && chown node:node /app uploads backups /var/lib/idenplane/backups
 
 USER node
 ENTRYPOINT ["/docker-entrypoint.sh"]
