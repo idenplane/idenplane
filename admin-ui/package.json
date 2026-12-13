@@ -22,7 +22,7 @@
     "axios": "^1.22.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
-    "react-router": "^8.5.3"
+    "react-router": "^8.5.4"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
