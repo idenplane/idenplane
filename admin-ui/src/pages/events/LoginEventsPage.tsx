@@ -1,3 +1,4 @@
+import PaginationControls from '../../components/PaginationControls';
 import { useState } from 'react'
 import { useParams } from 'react-router'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
@@ -73,25 +74,33 @@ export default function LoginEventsPage() {
   const { name } = useParams<{ name: string }>()
   const queryClient = useQueryClient()
 
+  const PAGE_SIZE = 100
+  const [page, setPage] = useState(0)
   const [filterType, setFilterType] = useState<string>('')
   const [showClearConfirm, setShowClearConfirm] = useState(false)
 
   const {
-    data: events,
+    data: eventPage,
     isLoading,
     isError,
     error,
   } = useQuery<LoginEvent[]>({
-    queryKey: ['loginEvents', name, filterType],
+    queryKey: ['loginEvents', name, filterType, page],
     queryFn: () =>
-      getLoginEvents(name!, { type: filterType || undefined }),
+      getLoginEvents(name!, {
+        type: filterType || undefined,
+        first: page * PAGE_SIZE,
+        max: PAGE_SIZE + 1,
+      }),
     enabled: !!name,
     refetchInterval: 30000,
   })
+  const events = eventPage?.slice(0, PAGE_SIZE)
 
   const clearMutation = useMutation({
     mutationFn: () => clearLoginEvents(name!),
     onSuccess: () => {
+      setPage(0)
       queryClient.invalidateQueries({ queryKey: ['loginEvents', name] })
     },
   })
@@ -107,6 +116,7 @@ export default function LoginEventsPage() {
 
   const handleClearFilters = () => {
     setFilterType('')
+    setPage(0)
   }
 
   return (
@@ -124,6 +134,9 @@ export default function LoginEventsPage() {
               ),
             })}
           </p>
+          {events && (
+            <p className="mt-1 text-sm text-subtle">{t('pageCount', { count: events.length })}</p>
+          )}
         </div>
         {canManageServer && (
           <button
@@ -146,7 +159,7 @@ export default function LoginEventsPage() {
           <select
             id="event-type-filter"
             value={filterType}
-            onChange={(e) => setFilterType(e.target.value)}
+            onChange={(e) => { setFilterType(e.target.value); setPage(0) }}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-fg shadow-sm focus:border-blue-500 focus:outline-none focus:ring-1 focus:ring-blue-500"
           >
             <option value="">{t('login.filter.allTypes')}</option>
@@ -279,6 +292,14 @@ export default function LoginEventsPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {(page > 0 || (eventPage?.length ?? 0) > PAGE_SIZE) && (
+        <PaginationControls
+          page={page}
+          hasPrev={page > 0}
+          hasNext={(eventPage?.length ?? 0) > PAGE_SIZE}
+          onPageChange={setPage}
+        />
       )}
       <ConfirmDialog
         isOpen={showClearConfirm}

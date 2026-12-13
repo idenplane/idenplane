@@ -1,3 +1,4 @@
+import PaginationControls from '../../components/PaginationControls';
 import { useState, Fragment } from 'react'
 import { useParams } from 'react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
@@ -52,26 +53,32 @@ export default function AdminEventsPage() {
   const { t } = useT('events')
   const format = useFormat()
 
+  const PAGE_SIZE = 100
+  const [page, setPage] = useState(0)
   const [operationType, setOperationType] = useState('')
   const [resourceType, setResourceType] = useState('')
   const [expandedRow, setExpandedRow] = useState<string | null>(null)
 
-  const { data: events, isLoading, isError, error } = useQuery({
-    queryKey: ['admin-events', name, operationType, resourceType],
+  const { data: eventPage, isLoading, isError, error } = useQuery({
+    queryKey: ['admin-events', name, operationType, resourceType, page],
     queryFn: () =>
       getAdminEvents(name!, {
         operationType: operationType || undefined,
+        first: page * PAGE_SIZE,
+        max: PAGE_SIZE + 1,
         resourceType: resourceType || undefined,
       }),
     enabled: !!name,
     refetchInterval: 30000,
   })
+  const events = eventPage?.slice(0, PAGE_SIZE)
 
   const verify = useMutation({ mutationFn: () => verifyAdminEvents(name!) })
 
   const clearFilters = () => {
     setOperationType('')
     setResourceType('')
+    setPage(0)
   }
 
   const hasFilters = operationType !== '' || resourceType !== ''
@@ -82,7 +89,7 @@ export default function AdminEventsPage() {
         <h1 className="text-2xl font-bold text-fg">{t('admin.title')}</h1>
         <div className="flex items-center gap-4">
           <span className="text-sm text-subtle">
-            {t('count', { count: events?.length ?? 0 })}
+            {events && t('pageCount', { count: events.length })}
             <span className="ms-2 text-subtle">{t('admin.autoRefresh')}</span>
           </span>
           <button
@@ -113,7 +120,7 @@ export default function AdminEventsPage() {
           <select
             id="operationType"
             value={operationType}
-            onChange={(e) => setOperationType(e.target.value)}
+            onChange={(e) => { setOperationType(e.target.value); setPage(0) }}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           >
             <option value="">{t('filter.all')}</option>
@@ -132,7 +139,7 @@ export default function AdminEventsPage() {
           <select
             id="resourceType"
             value={resourceType}
-            onChange={(e) => setResourceType(e.target.value)}
+            onChange={(e) => { setResourceType(e.target.value); setPage(0) }}
             className="rounded-md border border-line-strong bg-surface px-3 py-1.5 text-sm text-muted shadow-sm focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent"
           >
             <option value="">{t('filter.all')}</option>
@@ -247,6 +254,14 @@ export default function AdminEventsPage() {
             </tbody>
           </table>
         </div>
+      )}
+      {(page > 0 || (eventPage?.length ?? 0) > PAGE_SIZE) && (
+        <PaginationControls
+          page={page}
+          hasPrev={page > 0}
+          hasNext={(eventPage?.length ?? 0) > PAGE_SIZE}
+          onPageChange={setPage}
+        />
       )}
     </div>
   )

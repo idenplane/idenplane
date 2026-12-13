@@ -87,10 +87,10 @@ export class CreateUserFederationDto {
   @IsNotEmpty()
   uuidLdapAttr?: string;
 
-  @ApiPropertyOptional()
+  @ApiPropertyOptional({ type: String, nullable: true })
   @IsOptional()
   @IsString()
-  searchFilter?: string;
+  searchFilter?: string | null;
 
   @ApiPropertyOptional({
     default: 'on_demand',

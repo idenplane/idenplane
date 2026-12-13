@@ -1,3 +1,4 @@
+import PaginationControls from '../../components/PaginationControls';
 import { useState } from 'react';
 import { useParams } from 'react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -14,14 +15,21 @@ export default function PendingRegistrationsPage() {
   const format = useFormat();
   const { name } = useParams<{ name: string }>();
   const queryClient = useQueryClient();
+  const PAGE_SIZE = 20;
+  const [page, setPage] = useState(0);
   const [rejectReason, setRejectReason] = useState('');
   const [pendingReject, setPendingReject] = useState<string | null>(null);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['pending-registrations', name],
-    queryFn: () => getPendingRegistrations(name!),
+    queryKey: ['pending-registrations', name, page],
+    queryFn: () => getPendingRegistrations(name!, page * PAGE_SIZE, PAGE_SIZE),
     enabled: !!name,
   });
+
+  // Approving or rejecting the last entry on a page can remove that page.
+  if (data && page * PAGE_SIZE >= data.total && page > 0) {
+    setPage(Math.max(0, Math.ceil(data.total / PAGE_SIZE) - 1));
+  }
 
   const approveMutation = useMutation({
     mutationFn: (userId: string) => approveRegistration(name!, userId),
@@ -142,6 +150,16 @@ export default function PendingRegistrationsPage() {
             </tbody>
           </table>
         </div>
+      )}
+
+      {(page > 0 || total > PAGE_SIZE) && (
+        <PaginationControls
+          page={page}
+          totalPages={Math.ceil(total / PAGE_SIZE)}
+          hasPrev={page > 0}
+          hasNext={(page + 1) * PAGE_SIZE < total}
+          onPageChange={setPage}
+        />
       )}
 
       <ConfirmDialog

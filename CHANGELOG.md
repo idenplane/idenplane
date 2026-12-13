@@ -27,6 +27,20 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
 - **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
 - **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
+- **Client scope settings save correctly.** The scope name is read-only after creation.
+- **Custom registration field settings save correctly.** The field name is read-only after creation.
+- **Users can be saved without an email address.** Clear a user's email address or optional names from their profile.
+- **Groups can be moved to the top level.** Choose the option for no parent on the group settings page.
+- **Optional settings can be cleared.** This includes group descriptions, client back-channel logout URLs, LDAP search filters, identity provider details, organization branding details, webhook and identity descriptions, NHI purpose, and the SMS sender.
+- **Organization members show their username, email and join date.** Search for a realm user when adding a member.
+- **Role names with characters such as `#`, `?` and `/` work in the admin console.**
+- **Active admins stay signed in as they work.** Sessions renew for up to 12 hours from sign-in. If you have to sign in again, the console returns you to the page you were using.
+- **Long lists have paging controls.** Browse older pending registrations, login events, admin events and webhook deliveries.
+- **Organization branding keeps the selected colour.** A new colour is saved only when entered, and an existing colour can be cleared.
+- **Organization portal controls are read-only for realm admins.** The console explains in English and Arabic that a super-admin is required.
+- **Blank identity provider scopes restore the defaults.** Clearing the field restores `openid email profile`.
+- **Organization colours accept hex values.** Use three or six hex digits, or clear the field.
+- **Finishing an admin step-up during session refresh keeps the console signed in.**
 - **An email conflict on first provider sign-in explains how to link the account.** Users can sign in to the existing account and link the provider from the account page.
 - **Provider sign-in works across tabs.** Starting or finishing sign-in in one tab leaves pending sign-ins in other tabs usable when they share the browser's cookie.
 - **First provider sign-in can use a numeric username suffix.** After 20 taken names, the broker tries a username based on the provider alias and subject, then reports a sign-in error if that name is taken too.
@@ -42,6 +56,9 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
+### Security
+
+- **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Identity-provider callbacks stay in the browser that started sign-in.** Hosted OpenID Connect and OAuth sign-ins require a browser cookie before exchanging the provider's code.
 - **First sign-in links accounts only with trusted email verification.** The provider must confirm the address and exactly one local account must match, ignoring letter case. The local address must already be verified or belong to an account with no sign-in credentials. In the latter case the provider's proof also verifies the local address.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.

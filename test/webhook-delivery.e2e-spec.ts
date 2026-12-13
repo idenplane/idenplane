@@ -187,6 +187,19 @@ describe('Webhook Delivery (e2e)', () => {
       expect(res.body).toHaveProperty('description', 'Updated description');
     });
 
+    it('clears the description with the console settings payload', async () => {
+      const path = `${WEBHOOKS_BASE}/${webhookId}`;
+      const current = (await withKey(request(app.getHttpServer()).get(path)).expect(200)).body;
+      await withKey(request(app.getHttpServer()).put(path).send({
+        url: current.url,
+        description: null,
+        eventTypes: current.eventTypes,
+        enabled: current.enabled,
+      })).expect(200);
+      const reloaded = await withKey(request(app.getHttpServer()).get(path)).expect(200);
+      expect(reloaded.body.description).toBeNull();
+    });
+
     it('GET .../webhooks/non-existent-id — should return 404', async () => {
       await withKey(
         request(app.getHttpServer()).get(
@@ -311,6 +324,25 @@ describe('Webhook Delivery (e2e)', () => {
       expect(delivery).toHaveProperty('eventType', 'webhook.test');
       expect(delivery).toHaveProperty('payload');
     });
+  });
+
+  it('pages delivery logs with the same lookahead as the console', async () => {
+    const realm = await ctx.prisma.realm.findUniqueOrThrow({ where: { name: REALM_NAME } });
+    const webhook = await ctx.prisma.webhook.create({
+      data: { realmId: realm.id, url: WEBHOOK_URL, secret: 'unused', enabled: false },
+    });
+    await ctx.prisma.webhookDelivery.createMany({
+      data: Array.from({ length: 101 }, (_, i) => ({
+        webhookId: webhook.id,
+        eventType: 'webhook.test',
+        payload: { index: i },
+      })),
+    });
+    const path = `${WEBHOOKS_BASE}/${webhook.id}/deliveries`;
+    const first = (await withKey(request(app.getHttpServer()).get(`${path}?first=0&max=101`)).expect(200)).body;
+    const next = (await withKey(request(app.getHttpServer()).get(`${path}?first=100&max=101`)).expect(200)).body;
+    expect(first).toHaveLength(101);
+    expect(next).toEqual(first.slice(100));
   });
 
   // ─── 5. WEBHOOK SIGNING VERIFICATION ──────────────────────────────────

@@ -23,14 +23,14 @@ export interface CustomAttribute {
 
 export async function getCustomAttributes(realmName: string): Promise<CustomAttribute[]> {
   const { data } = await apiClient.get<CustomAttribute[]>(
-    `/realms/${realmName}/custom-attributes`,
+    `/realms/${encodeURIComponent(realmName)}/custom-attributes`,
   );
   return data;
 }
 
 export async function getCustomAttribute(realmName: string, id: string): Promise<CustomAttribute> {
   const { data } = await apiClient.get<CustomAttribute>(
-    `/realms/${realmName}/custom-attributes/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`,
   );
   return data;
 }
@@ -40,7 +40,7 @@ export async function createCustomAttribute(
   payload: Partial<CustomAttribute>,
 ): Promise<CustomAttribute> {
   const { data } = await apiClient.post<CustomAttribute>(
-    `/realms/${realmName}/custom-attributes`,
+    `/realms/${encodeURIComponent(realmName)}/custom-attributes`,
     payload,
   );
   return data;
@@ -52,14 +52,14 @@ export async function updateCustomAttribute(
   payload: Partial<CustomAttribute>,
 ): Promise<CustomAttribute> {
   const { data } = await apiClient.put<CustomAttribute>(
-    `/realms/${realmName}/custom-attributes/${id}`,
+    `/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`,
     payload,
   );
   return data;
 }
 
 export async function deleteCustomAttribute(realmName: string, id: string): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/custom-attributes/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/custom-attributes/${id}`);
 }
 
 export async function getUserAttributes(
@@ -67,7 +67,7 @@ export async function getUserAttributes(
   userId: string,
 ): Promise<Record<string, unknown>> {
   const { data } = await apiClient.get<Record<string, unknown>>(
-    `/realms/${realmName}/users/${userId}/attributes`,
+    `/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`,
   );
   return data;
 }
@@ -77,7 +77,7 @@ export async function updateUserAttributes(
   userId: string,
   attrs: Record<string, unknown>,
 ): Promise<void> {
-  await apiClient.put(`/realms/${realmName}/users/${userId}/attributes`, {
+  await apiClient.put(`/realms/${encodeURIComponent(realmName)}/users/${userId}/attributes`, {
     attributes: attrs,
   });
 }

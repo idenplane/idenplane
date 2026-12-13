@@ -29,7 +29,7 @@ export async function getInitialAccessTokens(
   realmName: string,
 ): Promise<InitialAccessToken[]> {
   const { data } = await apiClient.get<InitialAccessToken[]>(
-    `/realms/${realmName}/clients-initial-access`,
+    `/realms/${encodeURIComponent(realmName)}/clients-initial-access`,
   );
   return data;
 }
@@ -39,7 +39,7 @@ export async function createInitialAccessToken(
   dto: CreateInitialAccessTokenDto,
 ): Promise<CreatedInitialAccessToken> {
   const { data } = await apiClient.post<CreatedInitialAccessToken>(
-    `/realms/${realmName}/clients-initial-access`,
+    `/realms/${encodeURIComponent(realmName)}/clients-initial-access`,
     dto,
   );
   return data;
@@ -49,5 +49,5 @@ export async function deleteInitialAccessToken(
   realmName: string,
   id: string,
 ): Promise<void> {
-  await apiClient.delete(`/realms/${realmName}/clients-initial-access/${id}`);
+  await apiClient.delete(`/realms/${encodeURIComponent(realmName)}/clients-initial-access/${id}`);
 }
