@@ -23,6 +23,7 @@
   "form.primaryColor": "Primary Color",
   "form.primaryColorPlaceholder": "e.g., #6366f1",
   "form.requireMfa": "Require MFA",
+  "portal.readOnly": "Read-only: only a super-admin can change realm settings.",
   "portal.title": "Organization admin portal",
   "portal.description": "Owners and admins of an organization manage it themselves in the account console at {{path}}: members and roles, invitations, verified domains, the organization's own SSO connection and its MFA requirement. Every change is recorded in the admin events with the acting user.",
   "portal.status": "Status: {{state}}",

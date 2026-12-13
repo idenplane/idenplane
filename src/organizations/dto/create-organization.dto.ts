@@ -8,6 +8,9 @@ import {
 } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
+export const PRIMARY_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
+export const PRIMARY_COLOR_MESSAGE = 'primaryColor must be a hex colour in #rgb or #rrggbb format';
+
 export class CreateOrganizationDto {
   @ApiProperty({ example: 'acme-corp' })
   @IsString()
@@ -45,10 +48,15 @@ export class CreateOrganizationDto {
   @IsString()
   logoUrl?: string;
 
-  @ApiPropertyOptional({ example: '#FF5733' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    pattern: PRIMARY_COLOR_PATTERN.source,
+    example: '#FF5733',
+  })
   @IsOptional()
-  @IsString()
-  primaryColor?: string;
+  @Matches(PRIMARY_COLOR_PATTERN, { message: PRIMARY_COLOR_MESSAGE })
+  primaryColor?: string | null;
 
   @ApiPropertyOptional({ default: false })
   @IsOptional()

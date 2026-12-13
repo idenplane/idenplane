@@ -55,7 +55,7 @@ describe('Console list pagination', () => {
     const user = userEvent.setup();
     render(component, {
       initialUrl: `${consoleBase}/${route}`,
-      routePattern: `/console/realms/:name/${webhook ? 'webhooks/:id' : route}`,
+      routePattern: `/console/realms/:name/${webhook ? 'webhooks/:webhookId' : route}`,
     });
 
     const pager = await screen.findByRole('navigation', { name: 'Pagination' });
@@ -66,7 +66,9 @@ describe('Console list pagination', () => {
 
     await user.click(within(pager).getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(`result-${size}`, { exact: true })).toBeVisible();
-    expect(within(pager).getByRole('button', { name: 'Next' })).toBeDisabled();
+    const lastPager = screen.getByRole('navigation', { name: 'Pagination' });
+    expect(within(lastPager).getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(within(lastPager).getByRole('button', { name: 'Next' })).toBeDisabled();
     expect(requested).toEqual([[0, pending ? size : size + 1], [size, pending ? size : size + 1]]);
     if (!pending && !webhook) expect(screen.getByText('1 event on this page')).toBeVisible();
   });

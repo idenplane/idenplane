@@ -128,7 +128,7 @@ describe('Admin settings request bodies', () => {
   it.each([
     {
       collection: 'webhooks',
-      param: 'id',
+      param: 'webhookId',
       extraPath: 'deliveries',
       component: <WebhookDetailPage />,
       fields: { url: 'https://example.com/webhook', eventTypes: ['user.login'] },

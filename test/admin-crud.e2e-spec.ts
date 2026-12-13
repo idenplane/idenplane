@@ -535,7 +535,14 @@ describe('Admin CRUD API (e2e)', () => {
       };
       const path = '/identity-providers/console-idp';
       await save(path, { ...form, clientSecret: '••••••', ...clear });
-      expect((await read(path)).body).toMatchObject(clear);
+      expect((await read(path)).body).toMatchObject({
+        ...clear,
+        defaultScopes: 'openid email profile',
+      });
+
+      await save(path, { defaultScopes: 'openid profile' });
+      await save(path, { defaultScopes: null });
+      expect((await read(path)).body.defaultScopes).toBe('openid email profile');
     });
 
     it.each(['/service-accounts', '/nhi'])('clears the description of %s', async (collection) => {
@@ -565,10 +572,27 @@ describe('Admin CRUD API (e2e)', () => {
       await save(path, { ...form, ...clear });
       expect((await read(path)).body).toMatchObject({ ...clear, primaryColor: null });
 
-      await save(path, { ...form, ...clear, primaryColor: '#008877' });
-      expect((await read(path)).body.primaryColor).toBe('#008877');
+      await withKey(adminRequest().put(base + path).send({
+        ...form,
+        ...clear,
+        primaryColor: 'red',
+      })).expect(400);
+      expect((await read(path)).body.primaryColor).toBeNull();
+
+      await save(path, { ...form, ...clear, primaryColor: '#087' });
+      expect((await read(path)).body.primaryColor).toBe('#087');
       await save(path, { ...form, ...clear, primaryColor: null });
       expect((await read(path)).body.primaryColor).toBeNull();
+    });
+
+    it('rejects invalid branding colours when creating an organization', async () => {
+      const form = { name: 'Console brand validation', slug: 'console-brand' };
+      await withKey(adminRequest().post(base + '/organizations').send({
+        ...form,
+        primaryColor: '#abcdef12',
+      })).expect(400);
+      const { body } = await create('/organizations', { ...form, primaryColor: null });
+      expect(body.primaryColor).toBeNull();
     });
 
     it('adds an organization member and returns their profile with joinedAt', async () => {

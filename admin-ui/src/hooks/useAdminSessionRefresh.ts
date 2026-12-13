@@ -15,6 +15,7 @@ export function sessionRenewalTime(token: string): number | undefined {
   } catch {
     // A token without readable timestamps cannot schedule a renewal.
   }
+  return undefined;
 }
 
 export function useAdminSessionRefresh() {

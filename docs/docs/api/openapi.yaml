@@ -19922,6 +19922,7 @@ components:
           nullable: true
         defaultScopes:
           type: string
+          nullable: true
           default: openid email profile
         trustEmail:
           type: boolean
@@ -19991,6 +19992,7 @@ components:
           nullable: true
         defaultScopes:
           type: string
+          nullable: true
           default: openid email profile
         trustEmail:
           type: boolean
@@ -21903,6 +21905,8 @@ components:
           example: https://cdn.example.com/logo.png
         primaryColor:
           type: string
+          nullable: true
+          pattern: ^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$
           example: '#FF5733'
         requireMfa:
           type: boolean
@@ -21939,6 +21943,7 @@ components:
         primaryColor:
           type: string
           nullable: true
+          pattern: ^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$
         requireMfa:
           type: boolean
         ssoRedirectByEmailDomain:

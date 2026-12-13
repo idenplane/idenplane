@@ -69,6 +69,21 @@ describe('OrganizationDetailPage settings and members', () => {
     }));
   });
 
+  it('validates short and full hex colours while allowing the input to be empty', async () => {
+    mockOrganization();
+    renderWithProviders(<OrganizationDetailPage />, route);
+    const color = await screen.findByLabelText<HTMLInputElement>('Primary Color');
+
+    for (const value of ['red', '#12345678', '#12']) {
+      fireEvent.change(color, { target: { value } });
+      expect(color.validity.patternMismatch).toBe(true);
+    }
+    for (const value of ['#Ab3', '#123456', '']) {
+      fireEvent.change(color, { target: { value } });
+      expect(color.validity.valid).toBe(true);
+    }
+  });
+
   it('sends null when a chosen colour is removed', async () => {
     mockOrganization({ primaryColor: '#008877' });
     let saved: unknown;

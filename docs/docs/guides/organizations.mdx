@@ -10,7 +10,7 @@ An organization groups users of a realm: a customer, a partner, a team. It has m
 
 The console's **Members** table shows the username, email, role and date joined. Under **Add Member**, search the realm and select a user from the results. The admin API's `GET /admin/realms/{realm}/organizations/{slug}/members` keeps the membership fields, including `joinedAt`, and includes a `user` object with `id`, `username`, `email`, `firstName` and `lastName`. The object is `null` if the user is missing.
 
-In organization settings, empty the display name, description, logo URL or primary colour and save to clear it. Enter a hex colour when you want to set the organization's primary colour.
+In organization settings, empty the display name, description, logo URL or primary colour and save to clear it. Enter a three- or six-digit hex colour, such as `#087` or `#008877`, to set the organization's primary colour.
 
 Each organization has a `slug`. It is the organization's **alias**, in Keycloak's terms: what tokens and scopes name it by.
 

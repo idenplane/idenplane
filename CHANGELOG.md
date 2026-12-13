@@ -21,10 +21,14 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Active admins stay signed in as they work.** Sessions renew for up to 12 hours from sign-in. If you have to sign in again, the console returns you to the page you were using.
 - **Long lists have paging controls.** Browse older pending registrations, login events, admin events and webhook deliveries.
 - **Organization branding keeps the selected colour.** A new colour is saved only when entered, and an existing colour can be cleared.
-- **Organization portal controls are read-only for realm admins.** The console shows that a super-admin is required.
+- **Organization portal controls are read-only for realm admins.** The console explains in English and Arabic that a super-admin is required.
+- **Blank identity provider scopes restore the defaults.** Clearing the field restores `openid email profile`.
+- **Organization colours accept hex values.** Use three or six hex digits, or clear the field.
+- **Finishing an admin step-up during session refresh keeps the console signed in.**
 
 ### Security
 
+- **Admin console sessions opened with an API key renew only while that key is current.**
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
 ## [1.1.0] - 2026-12-10

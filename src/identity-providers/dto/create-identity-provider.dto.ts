@@ -95,10 +95,10 @@ export class CreateIdentityProviderDto {
   @IsString()
   issuer?: string | null;
 
-  @ApiProperty({ required: false, default: 'openid email profile' })
+  @ApiProperty({ type: String, nullable: true, required: false, default: 'openid email profile' })
   @IsOptional()
   @IsString()
-  defaultScopes?: string;
+  defaultScopes?: string | null;
 
   @ApiProperty({ required: false, default: false })
   @IsOptional()

@@ -342,6 +342,33 @@ describe('Admin console MFA (e2e)', () => {
       await http().get('/admin/auth/refresh').set(...cookie(renewed)).expect(401);
     });
 
+    it('refuses to renew a console session after its API key changes', async () => {
+      const login = await http()
+        .post('/admin/auth/login-with-api-key')
+        .send({ apiKey: TEST_ADMIN_API_KEY })
+        .expect(200);
+      const token = login.body.access_token as string;
+      expect(String(login.headers['set-cookie'])).toContain(`admin_rt=${token}`);
+
+      const refresh = (value: string) => http()
+        .get('/admin/auth/refresh')
+        .set('Cookie', `admin_rt=${value}`);
+      const clock = jest.spyOn(Date, 'now')
+        .mockReturnValue((Number(claims(token).iat) + 1801) * 1000);
+      const originalKey = process.env['ADMIN_API_KEY'];
+      try {
+        const { body } = await refresh(token).expect(200);
+        expect(body.access_token).not.toBe(token);
+        process.env['ADMIN_API_KEY'] = 'rotated-admin-key-for-test';
+        const rejected = await refresh(token).expect(401);
+        expect(String(rejected.headers['set-cookie'])).toContain('admin_rt=;');
+      } finally {
+        clock.mockRestore();
+        if (originalKey === undefined) delete process.env['ADMIN_API_KEY'];
+        else process.env['ADMIN_API_KEY'] = originalKey;
+      }
+    });
+
     it('signs in with the code, with MFA claims, and only once per code', async () => {
       const code = await freshCode(alice.totp);
       const first = await login('alice').expect(200);

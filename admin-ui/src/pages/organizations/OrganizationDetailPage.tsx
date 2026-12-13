@@ -332,6 +332,9 @@ export default function OrganizationDetailPage() {
               id="field-org-primaryColor"
               type="text"
               dir="ltr"
+              pattern={form.primaryColor === org.primaryColor
+                ? undefined
+                : '#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})'}
               placeholder={t('form.primaryColorPlaceholder')}
               value={form.primaryColor}
               onChange={(e) => set('primaryColor', e.target.value)}

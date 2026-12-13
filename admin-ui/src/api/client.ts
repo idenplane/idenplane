@@ -48,11 +48,11 @@ export function refreshSession(): Promise<string | null> {
   pendingRefresh = axios
     .get<{ access_token: string }>('/admin/auth/refresh', { withCredentials: true })
     .then(({ data }) => {
-      if (_token !== currentToken || _apiKey !== currentApiKey) return null;
+      if (_token !== currentToken || _apiKey !== currentApiKey) return _token;
       if (data.access_token) setCredentials({ token: data.access_token });
       return data.access_token ?? null;
     })
-    .catch(() => null)
+    .catch(() => (_token !== currentToken ? _token : null))
     .finally(() => { pendingRefresh = null; });
   return pendingRefresh;
 }

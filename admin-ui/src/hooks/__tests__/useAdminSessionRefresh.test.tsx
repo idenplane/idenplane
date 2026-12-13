@@ -3,9 +3,17 @@ import { useEffect } from 'react';
 import { expect, it, vi } from 'vitest';
 import { refreshSession } from '../../api/client';
 import { AuthProvider, useAuthContext } from '../../context/AuthContext';
-import { useAdminSessionRefresh } from '../useAdminSessionRefresh';
+import { sessionRenewalTime, useAdminSessionRefresh } from '../useAdminSessionRefresh';
 
 vi.mock('../../api/client', () => ({ refreshSession: vi.fn() }));
+
+it.each([
+  'malformed',
+  `header.${btoa('{}')}.signature`,
+  `header.${btoa(JSON.stringify({ iat: 2, exp: 1 }))}.signature`,
+])('does not schedule renewal without usable timestamps', (token) => {
+  expect(sessionRenewalTime(token)).toBeUndefined();
+});
 
 it('renews after half-life when the administrator interacts and keeps the new bearer', async () => {
   vi.useFakeTimers();

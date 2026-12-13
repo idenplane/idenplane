@@ -103,7 +103,7 @@ describe('ServiceAccountDetailPage', () => {
       {
         method: 'PUT',
         path: '/admin/realms/test-realm/service-accounts/sa1',
-        body: { name: 'billing-sync', enabled: true },
+        body: { name: 'billing-sync', description: null, enabled: true },
       },
     ]);
   });

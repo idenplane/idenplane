@@ -14,7 +14,7 @@ import {
   type CertificateRequest,
 } from '../mtls/client-certificate.source.js';
 import { assertCertificateBinding } from '../mtls/certificate-binding.js';
-import { timingSafeEqual } from 'node:crypto';
+import { createHash, timingSafeEqual } from 'node:crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
@@ -467,8 +467,22 @@ export class AdminAuthService implements OnModuleDestroy {
     if (sessionEnd <= now) throw new UnauthorizedException('Session expired');
 
     if (sub === 'api-key:admin') {
-      if (!process.env['ADMIN_API_KEY']) {
+      const apiKey = process.env['ADMIN_API_KEY'];
+      if (!apiKey) {
         throw new UnauthorizedException('API key authentication not configured');
+      }
+
+      const keyHash = claims['api_key_hash'];
+      // Existing sessions can rehydrate until their current bearer expires.
+      if (keyHash === undefined) {
+        return { access_token: token, token_type: 'Bearer', expires_in: exp - now };
+      }
+      const expected = createHash('sha256').update(apiKey).digest();
+      const received = typeof keyHash === 'string'
+        ? Buffer.from(keyHash, 'base64url')
+        : Buffer.alloc(0);
+      if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+        throw new UnauthorizedException('Admin API key has changed');
       }
     } else {
       const { user, roles } = await this.adminAccount(sub);
@@ -542,6 +556,7 @@ export class AdminAuthService implements OnModuleDestroy {
       typ: 'admin',
       realm_access: { roles: ['super-admin'] },
       preferred_username: 'api-key',
+      api_key_hash: createHash('sha256').update(expectedKey).digest('base64url'),
     }, Date.now());
   }
 

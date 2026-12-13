@@ -719,6 +719,49 @@ describe('AdminAuthService', () => {
       expect(options).toEqual({ jwtId: original.jti, expiresAt: now + 3_600 });
     });
 
+    it('renews an API-key session only while its original key is configured', async () => {
+      const originalKey = 'configured-console-key';
+      const env = jest.replaceProperty(process, 'env', {
+        ...process.env,
+        ADMIN_API_KEY: originalKey,
+      });
+      await service.createAdminSession(originalKey);
+      const [issued] = jwkService.signJwt.mock.calls[0];
+      expect(issued.api_key_hash).toEqual(expect.any(String));
+      expect(JSON.stringify(issued)).not.toContain(originalKey);
+
+      const apiSession = {
+        ...issued,
+        jti: original.jti,
+        iat: original.iat,
+        exp: original.exp,
+      };
+
+      jwkService.signJwt.mockClear();
+      jwkService.verifyJwt.mockResolvedValue(apiSession);
+      await expect(service.refreshAdminSession('old-token')).resolves.toMatchObject({
+        access_token: 'new-token',
+      });
+      expect(jwkService.signJwt.mock.calls[0][0].api_key_hash).toBe(issued.api_key_hash);
+
+      jwkService.signJwt.mockClear();
+      env.replaceValue({ ...process.env, ADMIN_API_KEY: 'rotated-console-key' });
+      await expect(service.refreshAdminSession('old-token')).rejects.toThrow('Admin API key has changed');
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
+    it('rehydrates a legacy API-key session without renewing it', async () => {
+      jest.replaceProperty(process, 'env', { ...process.env, ADMIN_API_KEY: 'console-key' });
+      jwkService.verifyJwt.mockResolvedValue({ ...original, sub: 'api-key:admin' });
+
+      await expect(service.refreshAdminSession('legacy-token')).resolves.toEqual({
+        access_token: 'legacy-token',
+        token_type: 'Bearer',
+        expires_in: 1_799,
+      });
+      expect(jwkService.signJwt).not.toHaveBeenCalled();
+    });
+
     it('caps renewal and step-up at the original sign-in plus 12 hours', async () => {
       const sessionStartedAt = (now - 12 * 3600 + 2_000) * 1000;
       jwkService.verifyJwt.mockResolvedValue({ ...original, iat_ms: sessionStartedAt });

@@ -71,7 +71,7 @@ export default function OrganizationPortalSetting({
             </p>
           )}
           {!canManageServer && (
-            <p className="mt-2 text-xs text-subtle">{t('realms:readOnly')}</p>
+            <p className="mt-2 text-xs text-subtle">{t('portal.readOnly')}</p>
           )}
           <ReauthMinutes
             canManageServer={canManageServer}

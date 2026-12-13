@@ -90,7 +90,7 @@ On a user's profile, clear the email or either name and save to remove it. On a 
 | **Identity Providers** | OpenID Connect, OAuth 2.0 and SAML 2.0 providers for social and enterprise login |
 | **User Federation**    | External user stores                                                             |
 
-To remove an optional setting, empty its field and save. This works for a client's back-channel logout URL, an LDAP search filter, optional identity provider URLs and scopes, and the display name and description fields that the form allows you to leave blank.
+To remove an optional setting, empty its field and save. This works for a client's back-channel logout URL, an LDAP search filter, optional identity provider URLs, and the display name and description fields that the form allows you to leave blank. Leaving an identity provider’s **Default Scopes** blank restores `openid email profile`.
 
 ### Sign-in behaviour
 
