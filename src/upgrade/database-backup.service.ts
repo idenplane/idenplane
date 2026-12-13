@@ -1,9 +1,13 @@
 import { Injectable, Logger, OnModuleInit, Optional } from '@nestjs/common';
-import { execFileSync } from 'child_process';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
 import * as fs from 'fs';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { restoreSchema } from './restore-schema.js';
+
+const exec = promisify(execFile);
 
 export interface BackupResult {
   success: boolean;
@@ -76,7 +80,7 @@ export class DatabaseBackupService implements OnModuleInit {
   }
 
   /**
-   * Directory holding the pg_dump / pg_restore to use, or null for PATH.
+   * Directory holding the PostgreSQL client tools to use, or null for PATH.
    *
    * 1. PG_BIN_DIR, when set, always wins.
    * 2. Otherwise, when the server major is known, the version-specific
@@ -103,7 +107,7 @@ export class DatabaseBackupService implements OnModuleInit {
   }
 
   /** Command for a PostgreSQL client tool, resolved through pgBinDir. */
-  private pgTool(tool: 'pg_dump' | 'pg_restore'): string {
+  private pgTool(tool: 'pg_dump' | 'pg_restore' | 'psql'): string {
     const dir = this.pgBinDir();
     return dir ? path.join(dir, tool) : tool;
   }
@@ -114,7 +118,10 @@ export class DatabaseBackupService implements OnModuleInit {
    * @param label Optional label for the backup (e.g., 'pre-upgrade-v2.1.0')
    * @returns BackupResult with success status and backup details
    */
-  createBackup(label?: string): BackupResult {
+  async createBackup(
+    label?: string,
+    signal?: AbortSignal,
+  ): Promise<BackupResult> {
     const startTime = Date.now();
     const timestamp = new Date();
     const timestampStr = timestamp.toISOString().replace(/[:.]/g, '-');
@@ -126,6 +133,7 @@ export class DatabaseBackupService implements OnModuleInit {
     // service has ever produced.
     const backupFilename = `idenplane-backup-${timestampStr}${safeLabel}.dump`;
     const backupPath = path.join(this.backupDirectory, backupFilename);
+    const partialPath = `${backupPath}.partial`;
 
     this.logger.log(`Starting database backup: ${backupFilename}`);
 
@@ -137,20 +145,26 @@ export class DatabaseBackupService implements OnModuleInit {
       const { database: dbName } = this.pgConnParams();
 
       // Build pg_dump argument vector and run it WITHOUT a shell. Passing args
-      // as an array to execFileSync means no value is ever interpreted by a
+      // as an array to execFile means no value is ever interpreted by a
       // shell, eliminating command injection (CodeQL js/command-line-injection).
-      const pgDumpArgs = this.buildPgDumpArgs(dbName, backupPath);
+      const pgDumpArgs = this.buildPgDumpArgs(dbName, partialPath);
 
       this.logger.debug(
         `Executing: ${this.pgTool('pg_dump')} ${pgDumpArgs.join(' ')}`,
       );
 
       // Execute pg_dump (password supplied via PGPASSWORD env, never argv).
-      execFileSync(this.pgTool('pg_dump'), pgDumpArgs, {
-        encoding: 'utf-8',
-        stdio: ['pipe', 'pipe', 'pipe'],
+      await exec(this.pgTool('pg_dump'), pgDumpArgs, {
         env: this.pgEnv(),
+        signal,
       });
+      fs.renameSync(partialPath, backupPath);
+      const retentionDays = Number(process.env.BACKUP_RETENTION_DAYS || 30);
+      this.cleanupOldBackups(
+        Number.isFinite(retentionDays) && retentionDays > 0
+          ? retentionDays
+          : 30,
+      );
 
       const duration = Date.now() - startTime;
       const backupSize = this.getFileSize(backupPath);
@@ -170,6 +184,15 @@ export class DatabaseBackupService implements OnModuleInit {
       const duration = Date.now() - startTime;
       const errorMessage = err instanceof Error ? err.message : String(err);
 
+      try {
+        fs.rmSync(partialPath, { force: true });
+      } catch (cleanupError) {
+        this.logger.warn(
+          `Could not remove partial backup: ${partialPath}`,
+          cleanupError,
+        );
+      }
+
       this.logger.error(
         `Database backup failed after ${duration}ms: ${errorMessage}`,
       );
@@ -185,10 +208,13 @@ export class DatabaseBackupService implements OnModuleInit {
   /**
    * Restore a database from a backup file.
    *
-   * @param backupPath Path to the backup file (.sql or .sql.gz)
+   * @param backupPath Path to the custom-format backup file
    * @returns BackupResult with restore status
    */
-  restoreBackup(backupPath: string): BackupResult {
+  async restoreBackup(
+    backupPath: string,
+    signal?: AbortSignal,
+  ): Promise<BackupResult> {
     const startTime = Date.now();
     const timestamp = new Date();
 
@@ -204,26 +230,15 @@ export class DatabaseBackupService implements OnModuleInit {
     }
 
     try {
-      const { database: dbName } = this.pgConnParams();
-
-      // Run pg_restore WITHOUT a shell (arg array → no command injection).
-      // There is exactly one code path: pg_dump -Fc writes a custom-format
-      // archive and pg_restore reads it directly from the file. The previous
-      // zlib branch existed only to service the misleading .sql.gz name.
-      const restoreArgs = [...this.buildRestoreArgs(dbName), backupPath];
-
-      // Log the full vector including the archive. Logging buildRestoreArgs()
-      // alone omitted the one argument an operator debugging a failed rollback
-      // most needs to see — which archive was actually read.
-      this.logger.debug(
-        `Executing: ${this.pgTool('pg_restore')} ${restoreArgs.join(' ')}`,
+      const { host, port, user, database } = this.pgConnParams();
+      await restoreSchema(
+        this.pgTool('pg_restore'),
+        this.pgTool('psql'),
+        ['-h', host, '-p', port, '-U', user, '-d', database],
+        backupPath,
+        this.pgEnv(),
+        signal,
       );
-
-      execFileSync(this.pgTool('pg_restore'), restoreArgs, {
-        encoding: 'utf-8',
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: this.pgEnv(),
-      });
 
       const duration = Date.now() - startTime;
 
@@ -281,14 +296,16 @@ export class DatabaseBackupService implements OnModuleInit {
 
         const filePath = path.join(this.backupDirectory, file);
         const stats = fs.statSync(filePath);
+        const created =
+          stats.birthtime.getTime() > 0 ? stats.birthtime : stats.mtime;
 
         backups.push({
           path: filePath,
           filename: file,
           size: this.formatFileSize(stats.size),
-          created: stats.birthtime,
+          created,
           age: Math.floor(
-            (now.getTime() - stats.birthtime.getTime()) / (1000 * 60 * 60 * 24),
+            (now.getTime() - created.getTime()) / (1000 * 60 * 60 * 24),
           ),
         });
       }
@@ -302,6 +319,23 @@ export class DatabaseBackupService implements OnModuleInit {
     return backups;
   }
 
+  /** Called with the upgrade lock held, so no running dump owns a partial file. */
+  cleanupPartialBackups(): void {
+    try {
+      if (!fs.existsSync(this.backupDirectory)) return;
+      for (const name of fs.readdirSync(this.backupDirectory)) {
+        if (
+          name.startsWith('idenplane-backup-') &&
+          name.endsWith('.dump.partial')
+        ) {
+          fs.rmSync(path.join(this.backupDirectory, name), { force: true });
+        }
+      }
+    } catch (err) {
+      this.logger.warn('Could not clean up interrupted database backups', err);
+    }
+  }
+
   /**
    * Delete old backups to manage storage.
    *
@@ -310,7 +344,10 @@ export class DatabaseBackupService implements OnModuleInit {
    * @returns Number of backups deleted
    */
   cleanupOldBackups(maxAgeDays = 30, keepMinimum = 3): number {
-    const backups = this.listBackups();
+    const backups = this.listBackups().filter((backup) =>
+      backup.filename.startsWith('idenplane-backup-'),
+    );
+    const cutoff = Date.now() - maxAgeDays * 24 * 60 * 60 * 1000;
     let deletedCount = 0;
 
     // Sort by creation date, newest first
@@ -327,7 +364,7 @@ export class DatabaseBackupService implements OnModuleInit {
       }
 
       // Delete if older than maxAgeDays
-      if (backup.age > maxAgeDays) {
+      if (backup.created.getTime() < cutoff) {
         try {
           fs.unlinkSync(backup.path);
           this.logger.log(`Deleted old backup: ${backup.filename}`);
@@ -347,7 +384,7 @@ export class DatabaseBackupService implements OnModuleInit {
    * @param backupPath Path to backup file
    * @returns true if backup is valid, false otherwise
    */
-  verifyBackup(backupPath: string): boolean {
+  async verifyBackup(backupPath: string): Promise<boolean> {
     try {
       if (!fs.existsSync(backupPath)) {
         return false;
@@ -358,14 +395,10 @@ export class DatabaseBackupService implements OnModuleInit {
         return false;
       }
 
-      // A size check cannot distinguish a complete archive from one truncated
-      // by a full disk or a killed process — and this is called immediately
-      // before a rollback depends on it. `pg_restore --list` reads the archive's
-      // table of contents, which lives at the end of the file, so it fails on a
-      // truncated or wrong-format file without touching the database.
-      execFileSync(this.pgTool('pg_restore'), ['--list', backupPath], {
-        stdio: ['pipe', 'pipe', 'pipe'],
-      });
+      // Ask PostgreSQL to read the archive's header and table of contents
+      // before a rollback depends on it. Reading all the data happens during
+      // the transactional restore.
+      await exec(this.pgTool('pg_restore'), ['--list', backupPath]);
 
       return true;
     } catch (err) {
@@ -482,18 +515,16 @@ export class DatabaseBackupService implements OnModuleInit {
   }
 
   /**
-   * Whether the pg_dump / pg_restore binaries (see pgBinDir) respond.
+   * Whether the PostgreSQL client tools (see pgBinDir) respond.
    *
    * When they are missing, the pre-upgrade validator fails the run *before*
    * anything touches the database — rather than at the backup stage, or worse,
    * at rollback time when a backup is already needed.
    */
-  pgToolsAvailable(): { available: boolean; detail: string } {
-    for (const tool of ['pg_dump', 'pg_restore'] as const) {
+  async pgToolsAvailable(): Promise<{ available: boolean; detail: string }> {
+    for (const tool of ['pg_dump', 'pg_restore', 'psql'] as const) {
       try {
-        execFileSync(this.pgTool(tool), ['--version'], {
-          stdio: ['pipe', 'pipe', 'pipe'],
-        });
+        await exec(this.pgTool(tool), ['--version']);
       } catch {
         return {
           available: false,
@@ -501,19 +532,21 @@ export class DatabaseBackupService implements OnModuleInit {
         };
       }
     }
-    return { available: true, detail: 'pg_dump and pg_restore are available' };
+    return {
+      available: true,
+      detail: 'pg_dump, pg_restore and psql are available',
+    };
   }
 
   /**
    * Major version of the installed pg_dump, or null if it cannot be determined.
    */
-  clientMajorVersion(): number | null {
+  async clientMajorVersion(): Promise<number | null> {
     try {
-      const out = execFileSync(this.pgTool('pg_dump'), ['--version'], {
+      const { stdout } = await exec(this.pgTool('pg_dump'), ['--version'], {
         encoding: 'utf-8',
-        stdio: ['pipe', 'pipe', 'pipe'],
       });
-      const match = out.match(/(\d+)/);
+      const match = stdout.match(/(\d+)/);
       return match ? parseInt(match[1], 10) : null;
     } catch {
       return null;
@@ -532,7 +565,7 @@ export class DatabaseBackupService implements OnModuleInit {
   }
 
   /**
-   * pg_dump argument vector (no shell — passed straight to execFileSync).
+   * pg_dump argument vector (no shell — passed straight to execFile).
    *
    * upgrade_audit_log is deliberately excluded. It records upgrades; it is not
    * application data that should be rewound by one. Including it meant a
@@ -546,10 +579,8 @@ export class DatabaseBackupService implements OnModuleInit {
    *
    * The result was a row stuck at IN_PROGRESS with no backupId, no failure
    * reason and no rollback record — and, since #1199, a stale IN_PROGRESS row
-   * blocks every further upgrade for the two-hour TTL. Excluding the table
-   * leaves it untouched by the restore, so the audit trail survives the
-   * rollback. `--exclude-table` only affects the dump; pg_restore --clean drops
-   * what is in the archive, so a table that was never dumped is never dropped.
+   * blocks every further upgrade for the two-hour TTL. The restore moves the
+   * audit table out of the application schema before resetting it.
    *
    * Found by test/upgrade-failure-rollback.e2e-spec.ts, which is the first test
    * to run a failing upgrade against a real database.
@@ -566,48 +597,12 @@ export class DatabaseBackupService implements OnModuleInit {
       '-d',
       databaseName,
       '--exclude-table=upgrade_audit_log',
+      '--no-password',
       '-Fc', // Custom format — required for pg_restore's selective/parallel modes
       '-Z',
       '6', // Compression level 6
       '-f',
       outputPath,
-    ];
-  }
-
-  /**
-   * pg_restore argument vector (target db); the archive path is appended by the
-   * caller.
-   *
-   * The flags matter for a rollback into a database that already has a schema,
-   * which is the only situation this is ever used in:
-   *
-   *   --clean --if-exists   drop each object before recreating it. Without this
-   *                         every restore into a populated database dies on
-   *                         "relation already exists".
-   *   --no-owner            do not reassign ownership; the app's role is rarely
-   *                         --no-privileges  the owner recorded in the dump.
-   *   --single-transaction  all-or-nothing. A rollback that half-applies is
-   *                         worse than one that fails cleanly.
-   *   --exit-on-error       stop at the first failure rather than continuing and
-   *                         reporting success at the end.
-   */
-  private buildRestoreArgs(databaseName: string): string[] {
-    const { host, port, user } = this.pgConnParams();
-    return [
-      '-h',
-      host,
-      '-p',
-      port,
-      '-U',
-      user,
-      '-d',
-      databaseName,
-      '--clean',
-      '--if-exists',
-      '--no-owner',
-      '--no-privileges',
-      '--single-transaction',
-      '--exit-on-error',
     ];
   }
 

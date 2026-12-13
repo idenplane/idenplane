@@ -54,12 +54,18 @@ if ! helm install "$RELEASE" "$CHART" \
   --set image.tag="$IMAGE_TAG" \
   --set image.pullPolicy=Never \
   --set env.BASE_URL=http://localhost:3000 \
-  --wait --timeout 10m; then
+  --wait --timeout 10m | tee /tmp/idenplane-helm-install.log; then
   diagnose
   exit 1
 fi
 
+grep -Fq 'Browser sign-in outside loopback requires HTTPS.' /tmp/idenplane-helm-install.log
+
 before="$(keys)"
+config_before="$(kubectl get deploy "$RELEASE-idenplane" -o jsonpath='{.spec.template.metadata.annotations.checksum/config}')"
+secret_before="$(kubectl get deploy "$RELEASE-idenplane" -o jsonpath='{.spec.template.metadata.annotations.checksum/secret}')"
+test -n "$config_before"
+test -n "$secret_before"
 for key in ADMIN_API_KEY ADMIN_PASSWORD WEBHOOK_SECRET_KEY WEBHOOK_ENCRYPTION_SALT; do
   value="$(secret_value "$key")"
   if [ "${#value}" -lt 32 ]; then
@@ -103,6 +109,11 @@ if ! helm upgrade "$RELEASE" "$CHART" --reuse-values \
   exit 1
 fi
 after="$(keys)"
+config_after="$(kubectl get deploy "$RELEASE-idenplane" -o jsonpath='{.spec.template.metadata.annotations.checksum/config}')"
+secret_after="$(kubectl get deploy "$RELEASE-idenplane" -o jsonpath='{.spec.template.metadata.annotations.checksum/secret}')"
+test -n "$config_after"
+test "$config_before" != "$config_after"
+test "$secret_before" = "$secret_after"
 if [ "$before" != "$after" ]; then
   echo "helm upgrade changed the generated keys" >&2
   exit 1

@@ -289,18 +289,25 @@ REDIS_URL=rediss://localhost:6379
 
 ### Redis Sentinel (High Availability)
 
-For Redis Sentinel deployments:
+A configured Redis connection retries indefinitely, with a delay capped at five seconds. While it reconnects, the server uses its PostgreSQL and in-memory fallbacks and continues to pass readiness. The health response reports `details.redis.degraded: true` during the outage.
 
-| Variable               | Default    | Required | Description                                                                                |
-| ---------------------- | ---------- | -------- | ------------------------------------------------------------------------------------------ |
-| `REDIS_SENTINEL_HOSTS` | —          | No       | Comma-separated list of Sentinel host:port pairs (e.g., `sentinel1:26379,sentinel2:26379`) |
-| `REDIS_SENTINEL_NAME`  | `mymaster` | No       | Name of the Sentinel master to monitor                                                     |
+For Redis Sentinel deployments, keep `REDIS_URL` set. Sentinel discovers the data node address. The URL supplies the data-node username, password, TLS scheme (`rediss://` for TLS), and database number. Use percent encoding for reserved characters in the URL credentials.
+
+| Variable                  | Default    | Description |
+| ------------------------- | ---------- | ----------- |
+| `REDIS_SENTINEL_HOSTS`    | —          | Comma-separated Sentinel host:port pairs. The default port is 26379. |
+| `REDIS_SENTINEL_NAME`     | `mymaster` | Sentinel master name. |
+| `REDIS_SENTINEL_USERNAME` | —          | Optional Sentinel ACL username. |
+| `REDIS_SENTINEL_PASSWORD` | —          | Optional Sentinel password, separate from the data-node password. |
+| `REDIS_SENTINEL_TLS`      | —          | Set to `true` to use TLS with the Sentinel endpoints. |
 
 ```bash
-# Redis Sentinel configuration
-REDIS_URL=redis://localhost:6379
+REDIS_URL=rediss://app:data-password@redis/2
 REDIS_SENTINEL_HOSTS=sentinel1:26379,sentinel2:26379,sentinel3:26379
 REDIS_SENTINEL_NAME=mymaster
+REDIS_SENTINEL_USERNAME=monitor
+REDIS_SENTINEL_PASSWORD=sentinel-password
+REDIS_SENTINEL_TLS=true
 ```
 
 ### Session Storage

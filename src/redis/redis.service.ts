@@ -6,11 +6,15 @@ import {
 } from '@nestjs/common';
 import Redis, { type RedisOptions } from 'ioredis';
 
+/** Used for both Redis sockets and Sentinel discovery. */
+export function redisRetryDelay(attempt: number): number {
+  return Math.min(attempt * 100, 5_000);
+}
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(RedisService.name);
   private client: Redis | null = null;
-  private _available = false;
 
   onModuleInit() {
     const redisUrl = process.env['REDIS_URL'];
@@ -19,86 +23,80 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
       return;
     }
 
+    const options: RedisOptions = {
+      lazyConnect: true,
+      enableOfflineQueue: false,
+      maxRetriesPerRequest: 3,
+      retryStrategy: redisRetryDelay,
+    };
     const sentinelHosts = process.env['REDIS_SENTINEL_HOSTS'];
-    const sentinelName = process.env['REDIS_SENTINEL_NAME'] ?? 'mymaster';
-
-    let options: RedisOptions;
-
     if (sentinelHosts) {
-      const sentinels = sentinelHosts.split(',').map((h) => {
+      options.sentinels = sentinelHosts.split(',').map((h) => {
         const [host, portStr] = h.trim().split(':');
         return { host, port: parseInt(portStr ?? '26379', 10) };
       });
-      options = {
-        sentinels,
-        name: sentinelName,
-        lazyConnect: true,
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 3,
-      };
+      options.name = process.env['REDIS_SENTINEL_NAME'] ?? 'mymaster';
+      options.sentinelUsername = process.env['REDIS_SENTINEL_USERNAME'];
+      options.sentinelPassword = process.env['REDIS_SENTINEL_PASSWORD'];
+      options.sentinelTLS =
+        process.env['REDIS_SENTINEL_TLS'] === 'true' ? {} : undefined;
+      options.sentinelRetryStrategy = redisRetryDelay;
+      // In ioredis, this flag enables TLS on the Sentinel-discovered data
+      // socket. TLS to the Sentinel endpoints themselves is set separately.
+      options.enableTLSForSentinelMode = /^rediss:\/\//i.test(redisUrl);
       this.logger.log(
-        `Connecting to Redis Sentinel (${sentinels.length} hosts, name: ${sentinelName})`,
+        `Connecting to Redis via Sentinel (${options.sentinels.length} hosts)`,
       );
     } else {
-      options = {
-        lazyConnect: true,
-        enableOfflineQueue: false,
-        maxRetriesPerRequest: 3,
-        retryStrategy: (times: number) => {
-          if (times > 10) {
-            this.logger.warn(
-              'Redis: max reconnect attempts reached, giving up',
-            );
-            return null;
-          }
-          const delay = Math.min(times * 100, 3000);
-          return delay;
-        },
-      };
-      this.logger.log(`Connecting to Redis at ${redisUrl}`);
+      // Query parameters may also contain credentials. Only log the endpoint
+      // and database index, even when the URL cannot be parsed.
+      let endpoint = 'the configured endpoint';
+      try {
+        const url = new URL(redisUrl);
+        if (url.protocol === 'redis:' || url.protocol === 'rediss:') {
+          const db = url.pathname.slice(1) || url.searchParams.get('db');
+          endpoint = `${url.protocol}//${url.host}${db && /^\d+$/.test(db) ? `/${db}` : ''}`;
+        }
+      } catch {
+        // Never echo the raw configuration.
+      }
+      this.logger.log(`Connecting to Redis at ${endpoint}`);
     }
 
-    this.client = sentinelHosts
-      ? new Redis(options)
-      : new Redis(redisUrl, options);
-
-    this.client.on('connect', () => {
-      this._available = true;
-      this.logger.log('Redis connected');
+    // ioredis parses credentials, TLS and database from the URL in both
+    // modes. The Sentinel connector discovers the data node host and port.
+    try {
+      this.client = new Redis(redisUrl, options);
+    } catch {
+      throw new Error(
+        'Invalid Redis connection settings. Check REDIS_URL and the Sentinel options.',
+      );
+    }
+    let nextWarningAt = 0;
+    this.client.on('error', (err: NodeJS.ErrnoException) => {
+      if (Date.now() < nextWarningAt) return;
+      nextWarningAt = Date.now() + 30_000;
+      this.logger.warn(
+        `Redis connection error (${err.code ?? err.name}); retrying when disconnected`,
+      );
     });
+    this.client.on('ready', () => this.logger.log('Redis ready'));
 
-    this.client.on('ready', () => {
-      this._available = true;
-    });
-
-    this.client.on('error', (err: Error) => {
-      this._available = false;
-      this.logger.warn(`Redis error: ${err.message}`);
-    });
-
-    this.client.on('close', () => {
-      this._available = false;
-    });
-
-    this.client.on('reconnecting', () => {
-      this.logger.debug('Redis reconnecting...');
-    });
-
-    // Eagerly connect but don't throw if it fails
-    this.client.connect().catch((err: Error) => {
-      this.logger.warn(`Redis initial connection failed: ${err.message}`);
-    });
+    // The retry strategies keep the client alive after the initial rejection.
+    void this.client.connect().catch(() => {});
   }
 
-  async onModuleDestroy() {
-    if (this.client) {
-      await this.client.quit().catch(() => {});
-      this.client = null;
-    }
+  onModuleDestroy() {
+    this.client?.disconnect();
+    this.client = null;
+  }
+
+  isConfigured(): boolean {
+    return this.client !== null;
   }
 
   isAvailable(): boolean {
-    return this._available && this.client !== null;
+    return this.client?.status === 'ready';
   }
 
   async get(key: string): Promise<string | null> {
@@ -196,10 +194,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
    * Returns null if Redis is unavailable.
    */
   getClient(): Redis | null {
-    if (!this.client || !this._available) {
-      return null;
-    }
-    return this.client;
+    return this.isAvailable() ? this.client : null;
   }
 
   // ─── Atomic Set (SADD / SREM / SMEMBERS / EXPIRE) ───────────

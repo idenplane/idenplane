@@ -109,7 +109,7 @@ export class PreUpgradeValidatorService {
     this.databaseBackupService.setServerMajor(
       await this.readServerMajorVersion(),
     );
-    const toolingCheck = this.checkBackupTooling();
+    const toolingCheck = await this.checkBackupTooling();
     checks.push(toolingCheck);
     if (toolingCheck.status === 'pass') passed++;
     else if (toolingCheck.status === 'warn') warnings++;
@@ -264,8 +264,9 @@ export class PreUpgradeValidatorService {
    * Verify pg_dump / pg_restore are reachable, since the whole safety story of
    * an upgrade rests on being able to take a backup and put it back.
    */
-  private checkBackupTooling(): PreUpgradeCheck {
-    const { available, detail } = this.databaseBackupService.pgToolsAvailable();
+  private async checkBackupTooling(): Promise<PreUpgradeCheck> {
+    const { available, detail } =
+      await this.databaseBackupService.pgToolsAvailable();
 
     return available
       ? {
@@ -320,7 +321,7 @@ export class PreUpgradeValidatorService {
   private async checkPgVersionMatch(): Promise<PreUpgradeCheck> {
     const serverMajor = await this.readServerMajorVersion();
     this.databaseBackupService.setServerMajor(serverMajor);
-    const clientMajor = this.databaseBackupService.clientMajorVersion();
+    const clientMajor = await this.databaseBackupService.clientMajorVersion();
 
     if (clientMajor === null) {
       return {

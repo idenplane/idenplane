@@ -64,7 +64,7 @@ pg_restore -l "idenplane-$STAMP.dump" | grep -E 'TABLE DATA public (_prisma_migr
 
 Without a local `pg_restore`, run it in the database container: `docker compose exec -T db pg_restore -l < "idenplane-$STAMP.dump"`, or `kubectl exec -i -n idenplane idenplane-postgresql-0 -- pg_restore -l < "idenplane-$STAMP.dump"`.
 
-`pg_restore -l` reads the whole table of contents: a truncated or damaged file fails here. The `TABLE DATA` lines show the tables are in it, including `encryption_key_check`, the row that proves which key the secrets need. This shows the file is readable; only a restore shows it works ([below](#test-a-restore)).
+`pg_restore -l` reads the archive header and table of contents. Damage to the archived data may only show up during a restore. The `TABLE DATA` lines show the tables are in it, including `encryption_key_check`, the row that proves which key the secrets need. This shows the file is readable; only a restore shows it works ([below](#test-a-restore)).
 
 ## Restore
 

@@ -59,9 +59,9 @@ describe('PreUpgradeValidatorService', () => {
     mockBackupService = {
       pgToolsAvailable: jest
         .fn()
-        .mockReturnValue({ available: true, detail: 'ok' }),
+        .mockResolvedValue({ available: true, detail: 'ok' }),
       // Matching majors by default; the version-match tests override this.
-      clientMajorVersion: jest.fn().mockReturnValue(16),
+      clientMajorVersion: jest.fn().mockResolvedValue(16),
       setServerMajor: jest.fn(),
     } as unknown as jest.Mocked<DatabaseBackupService>;
 
@@ -173,7 +173,9 @@ describe('PreUpgradeValidatorService', () => {
     // produces backups nothing can restore onto that server — no rollback, and
     // you only find out when you need one. Equality is the requirement.
     const withVersions = (client: number | null, serverNum: string | null) => {
-      mockBackupService.clientMajorVersion = jest.fn().mockReturnValue(client);
+      mockBackupService.clientMajorVersion = jest
+        .fn()
+        .mockResolvedValue(client);
       mockPrisma.$queryRaw.mockImplementation(() =>
         serverNum === null
           ? Promise.reject(new Error('no server version'))

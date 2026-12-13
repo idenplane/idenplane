@@ -9,6 +9,7 @@ const mockPrisma = {
     findFirst: jest.fn(),
     findMany: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
   },
 };
 
@@ -16,13 +17,15 @@ jest.mock('@prisma/client', () => ({
   PrismaClient: jest.fn(() => mockPrisma),
 }));
 
-// runDatabaseMigration uses execFileSync (no shell); getCurrentVersion no
-// longer shells out at all.
+// Prisma runs without a shell.
 jest.mock('child_process', () => ({
   execSync: jest.fn(),
-  execFileSync: jest.fn(),
+  execFile: jest.fn(),
 }));
 
+jest.mock('./upgrade-lock.js', () => ({ acquireUpgradeLock: jest.fn() }));
+
+import { acquireUpgradeLock } from './upgrade-lock.js';
 import { ConflictException } from '@nestjs/common';
 import { UpgradeService, UpgradeStage } from './upgrade.service.js';
 import { PreUpgradeValidatorService } from './pre-upgrade-validator.service.js';
@@ -33,7 +36,7 @@ import {
 import { ConfigCompatibilityService } from './config-compatibility.service.js';
 import { RollbackService } from './rollback.service.js';
 import { UpgradeHealthService } from './upgrade-health.service.js';
-import { execSync, execFileSync } from 'child_process';
+import { execSync, execFile } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
@@ -47,6 +50,13 @@ describe('UpgradeService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    jest.mocked(acquireUpgradeLock).mockResolvedValue({
+      signal: new AbortController().signal,
+      release: jest.fn().mockResolvedValue(undefined),
+    });
+    (execFile as unknown as jest.Mock).mockImplementation((...args) => {
+      args.at(-1)(null, { stdout: 'Migration applied' });
+    });
 
     // Create mock services
     mockPreUpgradeValidator = {
@@ -55,6 +65,7 @@ describe('UpgradeService', () => {
 
     mockDatabaseBackupService = {
       createBackup: jest.fn(),
+      cleanupPartialBackups: jest.fn(),
     } as unknown as jest.Mocked<DatabaseBackupService>;
 
     mockConfigCompatibility = {
@@ -90,6 +101,72 @@ describe('UpgradeService', () => {
       mockRollbackService,
       mockUpgradeHealthService,
     );
+  });
+
+  describe('interrupted upgrades', () => {
+    it('marks lock-tracked interrupted upgrades failed and preserves the legacy TTL', async () => {
+      await upgradeService.onApplicationBootstrap();
+      expect(mockPrisma.upgradeAuditLog.updateMany).toHaveBeenCalledWith({
+        where: {
+          status: 'IN_PROGRESS',
+          details: { path: ['holdsUpgradeLock'], equals: true },
+        },
+        data: {
+          status: 'FAILED',
+          completedAt: expect.any(Date),
+          details: { errorMessage: expect.stringContaining('interrupted') },
+        },
+      });
+      expect(
+        mockDatabaseBackupService.cleanupPartialBackups,
+      ).toHaveBeenCalled();
+    });
+
+    it('leaves the audit and partial backups alone while another instance holds the lock', async () => {
+      jest.mocked(acquireUpgradeLock).mockResolvedValueOnce(null);
+      await upgradeService.onApplicationBootstrap();
+      expect(mockPrisma.upgradeAuditLog.updateMany).not.toHaveBeenCalled();
+      expect(
+        mockDatabaseBackupService.cleanupPartialBackups,
+      ).not.toHaveBeenCalled();
+    });
+  });
+
+  it('runs Prisma asynchronously with the migration URL and the existing limits', async () => {
+    const previousEnv = process.env;
+    const migrationUrl =
+      'postgresql://migrator@direct/idenplane?sslmode=require';
+    process.env = { ...previousEnv, DATABASE_MIGRATION_URL: migrationUrl };
+    try {
+      let finish!: (error: Error | null, output: { stdout: string }) => void;
+      (execFile as unknown as jest.Mock).mockImplementationOnce((...args) => {
+        finish = args.at(-1);
+      });
+      const result = upgradeService['runDatabaseMigration']('2.1.0');
+      expect(execFile).toHaveBeenCalledWith(
+        process.execPath,
+        [
+          expect.stringContaining('prisma'),
+          'migrate',
+          'deploy',
+          '--schema',
+          'prisma/schema.prisma',
+        ],
+        expect.objectContaining({
+          timeout: 600_000,
+          maxBuffer: 10 * 1024 * 1024,
+          env: expect.objectContaining({ DATABASE_URL: migrationUrl }),
+        }),
+        expect.any(Function),
+      );
+      finish(null, { stdout: 'Migration applied' });
+      await expect(result).resolves.toMatchObject({
+        success: true,
+        details: 'Migration applied',
+      });
+    } finally {
+      process.env = previousEnv;
+    }
   });
 
   describe('upgrade', () => {
@@ -161,10 +238,7 @@ describe('UpgradeService', () => {
         // In dry-run, backup should NOT be called
         expect(mockDatabaseBackupService.createBackup).not.toHaveBeenCalled();
         // Migration step should be skipped
-        expect(execFileSync).not.toHaveBeenCalledWith(
-          expect.stringContaining('prisma migrate deploy'),
-          expect.any(Object),
-        );
+        expect(execFile).not.toHaveBeenCalled();
       });
 
       it('should record audit log entries in dry-run mode', async () => {
@@ -341,7 +415,7 @@ describe('UpgradeService', () => {
           checks: [],
           summary: { passed: 7, warnings: 0, failures: 0 },
         });
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/x.dump',
           backupSize: '1 MB',
@@ -349,8 +423,6 @@ describe('UpgradeService', () => {
         } as BackupResult);
         mockPrisma.upgradeAuditLog.create.mockResolvedValue({ id: 'upg-1' });
         mockPrisma.upgradeAuditLog.update.mockResolvedValue({ id: 'upg-1' });
-        // runDatabaseMigration reads the child process output.
-        (execFileSync as jest.Mock).mockReturnValue('Migration applied');
       };
 
       it('refuses when another instance has an upgrade IN_PROGRESS', async () => {
@@ -393,7 +465,7 @@ describe('UpgradeService', () => {
         // every subsequent upgrade until it restarted.
         arrangeHealthyRun();
         mockPrisma.upgradeAuditLog.findFirst.mockResolvedValue(null);
-        mockDatabaseBackupService.createBackup.mockReturnValueOnce({
+        mockDatabaseBackupService.createBackup.mockResolvedValueOnce({
           success: false,
           error: 'disk full',
           timestamp: new Date(),
@@ -441,7 +513,7 @@ describe('UpgradeService', () => {
           issues: [],
           summary: { errors: 0, warnings: 0 },
         });
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/idenplane-backup-x.dump',
           backupSize: '12.5 MB',
@@ -579,7 +651,7 @@ describe('UpgradeService', () => {
           summary: { passed: 5, warnings: 1, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/backup.sql.gz',
           backupSize: '10 MB',
@@ -594,7 +666,6 @@ describe('UpgradeService', () => {
           summary: { errors: 0, warnings: 0 },
         });
 
-        (execFileSync as jest.Mock).mockReturnValue('Database reset completed');
 
         mockUpgradeHealthService.checkHealth.mockResolvedValue({
           healthy: true,
@@ -656,7 +727,7 @@ describe('UpgradeService', () => {
           summary: { passed: 6, warnings: 0, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/pre-upgrade-2.1.0.sql.gz',
           backupSize: '50 MB',
@@ -670,8 +741,6 @@ describe('UpgradeService', () => {
           issues: [],
           summary: { errors: 0, warnings: 0 },
         });
-
-        (execFileSync as jest.Mock).mockReturnValue('Migration applied');
 
         mockUpgradeHealthService.checkHealth.mockResolvedValue({
           healthy: true,
@@ -723,6 +792,7 @@ describe('UpgradeService', () => {
         // Verify backup was created with correct label
         expect(mockDatabaseBackupService.createBackup).toHaveBeenCalledWith(
           'pre-upgrade-2.1.0',
+          expect.any(AbortSignal),
         );
       });
 
@@ -733,7 +803,7 @@ describe('UpgradeService', () => {
           summary: { passed: 6, warnings: 0, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: false,
           error: 'pg_dump not found',
           timestamp: new Date(),
@@ -794,10 +864,7 @@ describe('UpgradeService', () => {
           }),
         );
         // Migration should not be attempted
-        expect(execFileSync).not.toHaveBeenCalledWith(
-          expect.stringContaining('prisma migrate deploy'),
-          expect.any(Object),
-        );
+        expect(execFile).not.toHaveBeenCalled();
       });
     });
 
@@ -809,7 +876,7 @@ describe('UpgradeService', () => {
           summary: { passed: 6, warnings: 0, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/backup.sql.gz',
           backupSize: '50 MB',
@@ -891,7 +958,7 @@ describe('UpgradeService', () => {
           summary: { passed: 6, warnings: 0, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: true,
           backupPath: '/backups/backup.sql.gz',
           backupSize: '50 MB',
@@ -905,8 +972,6 @@ describe('UpgradeService', () => {
           issues: [],
           summary: { errors: 0, warnings: 0 },
         });
-
-        (execFileSync as jest.Mock).mockReturnValue('Migration applied');
 
         // Health check fails
         mockUpgradeHealthService.checkHealth.mockResolvedValue({
@@ -984,7 +1049,7 @@ describe('UpgradeService', () => {
           summary: { passed: 6, warnings: 0, failures: 0 },
         });
 
-        mockDatabaseBackupService.createBackup.mockReturnValue({
+        mockDatabaseBackupService.createBackup.mockResolvedValue({
           success: false,
           error: 'Backup failed',
           timestamp: new Date(),

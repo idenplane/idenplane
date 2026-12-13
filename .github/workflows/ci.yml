@@ -857,6 +857,45 @@ jobs:
       - name: Render with bundled Redis
         run: helm template idenplane helm/idenplane --set redis.enabled=true > /dev/null
 
+      - name: Check environment settings and rollout checksums
+        run: |
+          chart=helm/idenplane
+          if helm template idenplane "$chart" --set-string env.TRUSTED_PROXIESS=10.0.0.0/24; then
+            echo "::error::Helm accepted an unknown env key"
+            exit 1
+          fi
+          out=$(helm template idenplane "$chart" --set-string env.TRUSTED_PROXIES=10.0.0.0/24 \
+            --set-string env.WEB_CONCURRENCY=2 --set-string env.UPGRADE_API_ENABLED=true \
+            --set-string 'extraEnv[0].name=CUSTOM_LABEL,extraEnv[0].value=test' \
+            --set-string 'extraEnv[1].name=CUSTOM_TOKEN,extraEnv[1].valueFrom.secretKeyRef.name=external,extraEnv[1].valueFrom.secretKeyRef.key=token' \
+            --set-string 'extraEnvFrom[0].configMapRef.name=external-config')
+          grep -q 'BASE_URL: "https://idenplane.example.com"' <<< "$out"
+          grep -q 'TRUSTED_PROXIES: "10.0.0.0/24"' <<< "$out"
+          grep -q 'WEB_CONCURRENCY: "2"' <<< "$out"
+          grep -q 'UPGRADE_API_ENABLED: "true"' <<< "$out"
+          grep -q 'name: CUSTOM_LABEL' <<< "$out"
+          grep -q 'name: CUSTOM_TOKEN' <<< "$out"
+          grep -q 'name: external-config' <<< "$out"
+
+          checksums() {
+            helm template idenplane "$chart" \
+              --set-string secrets.ADMIN_API_KEY=0123456789012345678901234567890123456789 \
+              --set-string secrets.ADMIN_PASSWORD=fixture-admin-password \
+              --set-string secrets.WEBHOOK_SECRET_KEY=fixture-only-webhook-key-for-rendering \
+              --set-string secrets.WEBHOOK_ENCRYPTION_SALT=fixture-salt \
+              "$@" | awk '/checksum\// { print $2 }'
+          }
+          mapfile -t before < <(checksums)
+          mapfile -t no_op < <(checksums)
+          mapfile -t config < <(checksums --set-string env.BASE_URL=https://auth.example.com)
+          mapfile -t secret < <(checksums --set-string secrets.WEBHOOK_ENCRYPTION_SALT=fixture-rotation-salt)
+          test "${#before[@]}" -eq 2
+          test "${before[*]}" = "${no_op[*]}"
+          test "${before[0]}" != "${config[0]}"
+          test "${before[1]}" = "${config[1]}"
+          test "${before[0]}" = "${secret[0]}"
+          test "${before[1]}" != "${secret[1]}"
+
       - name: Render with NetworkPolicy
         run: |
           helm template idenplane helm/idenplane --set networkPolicy.enabled=true --set redis.enabled=true > /dev/null

@@ -9,7 +9,25 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **Helm passes server settings through to pods.** The chart rejects unknown keys under `env` and supports Kubernetes `extraEnv` and `extraEnvFrom`. The ingress-nginx production values configure trusted proxy handling. The server warns once if forwarded addresses arrive in production without proxy trust configured.
+- **Redis reconnects after prolonged outages.** Readiness reports degraded Redis while the server uses its PostgreSQL and local fallbacks, then clears the degraded state when Redis is available.
+- **Redis Sentinel uses the data-node credentials, TLS and database from `REDIS_URL`.** Sentinel endpoints can also use their own credentials and TLS.
+- **Fresh Compose backup volumes are writable by the application user.**
+- **The upgrade API keeps serving requests during database tooling operations.** Failed dumps are removed, and a restarted server marks abandoned upgrades failed once their database lock has been released.
+- **API migrations respect `DATABASE_MIGRATION_URL` and use the same TLS options as startup migrations.**
+- **Upgrade backups are pruned after a successful dump.** The default retention is 30 days and the newest three backups are kept.
+- **Rollback restores a clean application schema and keeps the upgrade audit.** Objects created by failed upgrades are removed along with the attempted migration history.
+- **Helm rolls pods when chart-managed environment settings or secrets change.**
+
+### Changed
+
+- **Helm defaults to an HTTPS public URL.** Helm and the server warn when browser sign-in needs TLS.
+
 ### Security
+
+- **Redis startup logs omit connection credentials.** Standalone logs show the endpoint and database number. Sentinel logs show the number of configured endpoints.
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
