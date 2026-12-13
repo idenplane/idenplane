@@ -4,6 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.fragment.app.FragmentActivity
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
 import org.junit.After
@@ -210,6 +213,18 @@ class IdenplaneClientTest {
 
         assertEquals("at-refreshed", storage.accessToken)
         assertTrue(server.tokenRequestBodies.single().contains("grant_type=refresh_token"))
+    }
+
+    @Test
+    fun `concurrent callers share a single refresh grant`() = runTest {
+        storage.refreshToken = "old-refresh-token"
+        server.tokenBody = """{"access_token":"at-new","token_type":"Bearer","expires_in":300,"refresh_token":"rt-new"}"""
+        server.tokenBodyDelayMs = 200
+
+        List(2) { async(start = CoroutineStart.UNDISPATCHED) { client.refreshToken() } }.awaitAll()
+
+        assertEquals(1, server.tokenRequestBodies.size)
+        assertEquals("rt-new", storage.refreshToken)
     }
 
     @Test

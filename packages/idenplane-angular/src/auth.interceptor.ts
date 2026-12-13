@@ -8,37 +8,24 @@
  * ```typescript
  * // app.config.ts  (Angular 15+ standalone)
  * import { provideHttpClient, withInterceptors } from '@angular/common/http';
- * import { authInterceptor, IDENPLANE_CONFIG } from 'idenplane-angular';
+ * import { authInterceptor, provideIdenplane } from 'idenplane-angular';
  *
  * export const appConfig: ApplicationConfig = {
  *   providers: [
- *     {
- *       provide: IDENPLANE_CONFIG,
- *       useValue: {
- *         url: 'https://auth.example.com',
- *         realm: 'my-realm',
- *         clientId: 'my-app',
- *         redirectUri: 'https://app.example.com/callback',
- *         bearerTokenOrigins: ['https://api.example.com'],
- *       },
- *     },
+ *     provideIdenplane({
+ *       url: 'https://auth.example.com',
+ *       realm: 'my-realm',
+ *       clientId: 'my-app',
+ *       redirectUri: 'https://app.example.com/callback',
+ *       bearerTokenOrigins: ['https://api.example.com'],
+ *     }),
  *     provideHttpClient(withInterceptors([authInterceptor])),
  *   ],
  * };
  * ```
  *
- * Or with the class-based interceptor (NgModule style), which
- * `IdenplaneModule.forRoot()` registers for you:
- * ```typescript
- * @NgModule({
- *   providers: [
- *     { provide: HTTP_INTERCEPTORS, useClass: AuthInterceptor, multi: true },
- *   ],
- * })
- * ```
  */
 
-import { Injectable } from '@angular/core';
 import type {
   HttpInterceptor,
   HttpRequest,
@@ -47,7 +34,7 @@ import type {
   HttpInterceptorFn,
 } from '@angular/common/http';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Observable, from, throwError } from 'rxjs';
+import { Observable, defer, of, throwError } from 'rxjs';
 import { catchError, switchMap } from 'rxjs/operators';
 import { inject } from '@angular/core';
 import { AuthService } from './auth.service.js';
@@ -79,12 +66,19 @@ function intercept(
     return next(req);
   }
 
-  return next(attachToken(req, auth.getToken())).pipe(
+  const token = auth.getToken();
+  return next(attachToken(req, token)).pipe(
     catchError((err: unknown) => {
       if (err instanceof HttpErrorResponse && err.status === 401) {
-        return from(auth.client.refreshTokens()).pipe(
+        const currentToken = auth.getToken();
+        // A concurrent request may already have rotated the token since this
+        // request was sent, even if its refresh promise has already settled.
+        const refreshed: Observable<unknown> = currentToken && currentToken !== token
+          ? of(currentToken)
+          : defer(() => auth.client.refreshTokens());
+        return refreshed.pipe(
+          catchError(() => throwError(() => err)),
           switchMap(() => next(attachToken(req, auth.getToken()))),
-          catchError((refreshErr: unknown) => throwError(() => refreshErr)),
         );
       }
       return throwError(() => err);
@@ -93,11 +87,10 @@ function intercept(
 }
 
 /**
- * Class-based HTTP interceptor (NgModule-compatible).
+ * Class-based HTTP interceptor for callers that construct it with a factory.
  * Attaches the current access token as `Authorization: Bearer ...` to
  * requests for the Idenplane server and `bearerTokenOrigins` only.
  */
-@Injectable()
 export class AuthInterceptor implements HttpInterceptor {
   constructor(private readonly auth: AuthService) {}
 

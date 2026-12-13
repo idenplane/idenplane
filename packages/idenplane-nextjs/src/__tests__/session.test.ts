@@ -249,6 +249,22 @@ describe('syncSessionCookie', () => {
     vi.unstubAllGlobals();
   });
 
+  it('clears an old cookie when startup finds no browser session', async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const client = fakeClient(false);
+      const onSynced = vi.fn();
+      syncSessionCookie(client as never, { onSynced });
+      client.emit('ready', false);
+      await flush();
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/auth/session', expect.objectContaining({ method: 'DELETE' }));
+      expect(onSynced).toHaveBeenCalledWith(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('reports failures through onError', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(null, { status: 401 })));
     const onError = vi.fn();

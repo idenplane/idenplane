@@ -7,9 +7,12 @@ import android.util.Base64
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.fragment.app.FragmentActivity
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -85,6 +88,8 @@ class IdenplaneClient internal constructor(
     /** Discovery documents are re-fetched after this interval (1 hour). */
     private val discoveryTtlMs: Long = 3_600_000L
     private var refreshJob  : Job? = null
+    private val refreshMonitor = Any()
+    private var refreshInFlight: Deferred<Unit>? = null
 
     // -----------------------------------------------------------------------
     // Convenience constructor (flat parameters)
@@ -317,6 +322,19 @@ class IdenplaneClient internal constructor(
      * @throws [IdenplaneException.ServerError] if the server rejects the refresh.
      */
     suspend fun refreshToken() {
+        val operation = synchronized(refreshMonitor) {
+            refreshInFlight ?: scope.async(start = CoroutineStart.LAZY) { performRefresh() }.also { pending ->
+                refreshInFlight = pending
+                pending.invokeOnCompletion {
+                    synchronized(refreshMonitor) { refreshInFlight = null }
+                }
+                pending.start()
+            }
+        }
+        operation.await()
+    }
+
+    private suspend fun performRefresh() {
         val oidc          = fetchDiscovery()
         val refreshToken  = storage.refreshToken ?: throw IdenplaneException.NoRefreshToken()
 
@@ -340,9 +358,9 @@ class IdenplaneClient internal constructor(
             // On 5xx / network errors the tokens may still be valid, so we only
             // clear on errors that originate from a 4xx response.
             val message = e.message ?: ""
-            if (message.startsWith("HTTP 4") ||
+            if (storage.refreshToken == refreshToken && (message.startsWith("HTTP 4") ||
                 message.contains("invalid_grant") ||
-                message.contains("Token is not active")
+                message.contains("Token is not active"))
             ) {
                 cancelAutoRefresh()
                 storage.clear()
@@ -352,6 +370,7 @@ class IdenplaneClient internal constructor(
         }
 
         val tokens = json.decodeFromString<TokenResponse>(responseBody)
+        if (storage.refreshToken != refreshToken) return
         storage.store(tokens)
         _authState.value = true
         scheduleAutoRefresh()
@@ -478,6 +497,7 @@ class IdenplaneClient internal constructor(
             // swallowed. Log failures so they are at least visible in Logcat;
             // callers who need programmatic handling should call refreshToken()
             // directly and catch IdenplaneException themselves.
+            if (storage.accessToken != token) return@launch
             runCatching { refreshToken() }
                 .onFailure { err ->
                     android.util.Log.e("Idenplane", "Auto-refresh failed: ${err.message}", err)

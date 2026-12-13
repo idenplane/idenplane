@@ -3,6 +3,7 @@ package com.idenplane.sdk;
 import com.idenplane.sdk.models.TokenClaims;
 import com.idenplane.sdk.models.TokenResponse;
 import com.idenplane.sdk.models.UserInfo;
+import com.idenplane.sdk.internal.HttpTransport;
 import com.nimbusds.jwt.JWTClaimsSet;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -13,6 +14,10 @@ import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -184,6 +189,32 @@ class IdenplaneClientTest {
         assertThatThrownBy(() -> client.validateAccessToken(token))
                 .isInstanceOf(TokenValidationException.class)
                 .hasMessageContaining("audience");
+    }
+
+    @Test
+    void validateAccessToken_acceptsConfiguredResourceAudienceInEitherShape() {
+        String audience = "https://api.example.com/orders";
+        IdenplaneClient resourceClient = IdenplaneClient.builder(ISSUER, CLIENT_ID)
+                .transport(transport)
+                .clock(Clock.fixed(NOW, ZoneOffset.UTC))
+                .acceptedAudiences(List.of(audience))
+                .build();
+
+        for (Object claim : List.of(audience, List.of("https://api.example.com/profile", audience))) {
+            String token = signingKey.sign(baseClaims("Bearer", NOW.plusSeconds(300).getEpochSecond())
+                    .claim("aud", claim).build());
+            assertThat(resourceClient.validateAccessToken(token).getSub()).isEqualTo("user-123");
+        }
+        assertThatThrownBy(() -> resourceClient.validateAccessToken(validAccessToken()))
+                .isInstanceOf(TokenValidationException.class).hasMessageContaining("audience");
+        assertThat(resourceClient.validateIdToken(validIdToken()).getSub()).isEqualTo("user-123");
+    }
+
+    @Test
+    void validateAccessToken_findsTheDefaultAudienceBeyondTheFirstEntry() {
+        String token = signingKey.sign(baseClaims("Bearer", NOW.plusSeconds(300).getEpochSecond())
+                .claim("aud", List.of("other-api", CLIENT_ID)).build());
+        assertThat(client.validateAccessToken(token).getSub()).isEqualTo("user-123");
     }
 
     @Test
@@ -391,6 +422,48 @@ class IdenplaneClientTest {
         assertThat(response.getAccessToken()).isEqualTo("new-at");
         assertThat(transport.postedForms.get(0)).containsEntry("grant_type", "refresh_token");
         assertThat(transport.postedForms.get(0)).containsEntry("refresh_token", "old-refresh-token");
+    }
+
+    @Test
+    void refreshToken_concurrentCallsShareOneGrant() throws Exception {
+        CountDownLatch posted = new CountDownLatch(1);
+        CountDownLatch respond = new CountDownLatch(1);
+        AtomicInteger posts = new AtomicInteger();
+        HttpTransport blockingTransport = new HttpTransport() {
+            @Override public String get(String url) { return discoveryJson(); }
+            @Override public String getWithBearerToken(String url, String token) { throw new AssertionError(url); }
+            @Override public String postForm(String url, Map<String, String> form) {
+                posts.incrementAndGet();
+                posted.countDown();
+                try {
+                    respond.await();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new AssertionError(e);
+                }
+                return "{\"access_token\":\"new-at\",\"refresh_token\":\"new-rt\",\"token_type\":\"Bearer\"}";
+            }
+        };
+        IdenplaneClient refreshingClient = IdenplaneClient.builder(ISSUER, CLIENT_ID)
+                .transport(blockingTransport).build();
+        var first = new FutureTask<>(() -> refreshingClient.refreshToken("old-refresh-token"));
+        var second = new FutureTask<>(() -> refreshingClient.refreshToken("old-refresh-token"));
+        Thread secondCaller = new Thread(second);
+        new Thread(first).start();
+        try {
+            assertThat(posted.await(5, TimeUnit.SECONDS)).isTrue();
+            secondCaller.start();
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            while (secondCaller.getState() != Thread.State.WAITING && System.nanoTime() < deadline) {
+                Thread.sleep(1);
+            }
+            assertThat(secondCaller.getState()).isEqualTo(Thread.State.WAITING);
+        } finally {
+            respond.countDown();
+        }
+        assertThat(first.get(5, TimeUnit.SECONDS).getRefreshToken()).isEqualTo("new-rt");
+        assertThat(second.get(5, TimeUnit.SECONDS).getRefreshToken()).isEqualTo("new-rt");
+        assertThat(posts.get()).isEqualTo(1);
     }
 
     @Test

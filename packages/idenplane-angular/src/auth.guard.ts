@@ -4,33 +4,27 @@
  * @example
  * ```typescript
  * // app.routes.ts
- * import { AuthGuard } from 'idenplane-angular';
+ * import { authGuard } from 'idenplane-angular';
  *
  * export const routes: Routes = [
- *   { path: 'dashboard', component: DashboardComponent, canActivate: [AuthGuard] },
+ *   { path: 'dashboard', component: DashboardComponent, canActivate: [authGuard] },
  *   {
  *     path: 'admin',
  *     component: AdminComponent,
- *     canActivate: [AuthGuard],
+ *     canActivate: [authGuard],
  *     data: { roles: ['admin'] },
  *   },
  * ];
  * ```
  */
 
-import { Injectable } from '@angular/core';
-import type {
-  CanActivate,
-  ActivatedRouteSnapshot,
-  RouterStateSnapshot,
-  UrlTree,
-} from '@angular/router';
-import { Router } from '@angular/router';
+import { inject } from '@angular/core';
+import { Router, type CanActivateFn } from '@angular/router';
 import { firstValueFrom } from 'rxjs';
 import { filter, take } from 'rxjs/operators';
 import { AuthService } from './auth.service.js';
 
-/** Extended route data fields recognised by AuthGuard. */
+/** Extended route data fields recognised by authGuard. */
 export interface AuthRouteData {
   /** Realm roles the user must have ALL of to access this route. */
   roles?: string[];
@@ -38,44 +32,39 @@ export interface AuthRouteData {
   loginPath?: string;
 }
 
-@Injectable({ providedIn: 'root' })
-export class AuthGuard implements CanActivate {
-  constructor(
-    private readonly auth: AuthService,
-    private readonly router: Router,
-  ) {}
+export const authGuard: CanActivateFn = async (route, state) => {
+  const auth = inject(AuthService);
+  const router = inject(Router);
 
-  async canActivate(
-    route: ActivatedRouteSnapshot,
-    state: RouterStateSnapshot,
-  ): Promise<boolean | UrlTree> {
-    // Wait for auth initialization to complete
-    await firstValueFrom(
-      this.auth.isLoading$.pipe(
-        filter((loading) => !loading),
-        take(1),
-      ),
-    );
+  // Wait for auth initialization to complete
+  await firstValueFrom(
+    auth.isLoading$.pipe(
+      filter((loading) => !loading),
+      take(1),
+    ),
+  );
 
-    if (!this.auth.isAuthenticated) {
+  if (!auth.isAuthenticated) {
+    const loginPath = (route.data as AuthRouteData)?.loginPath ?? '/login';
+    return router.createUrlTree([loginPath], {
+      queryParams: { next: state.url },
+    });
+  }
+
+  // Role check
+  const requiredRoles = (route.data as AuthRouteData)?.roles ?? [];
+  if (requiredRoles.length > 0) {
+    const hasAll = requiredRoles.every((role) => auth.hasRole(role));
+    if (!hasAll) {
       const loginPath = (route.data as AuthRouteData)?.loginPath ?? '/login';
-      return this.router.createUrlTree([loginPath], {
-        queryParams: { next: state.url },
+      return router.createUrlTree([loginPath], {
+        queryParams: { error: 'forbidden' },
       });
     }
-
-    // Role check
-    const requiredRoles = (route.data as AuthRouteData)?.roles ?? [];
-    if (requiredRoles.length > 0) {
-      const hasAll = requiredRoles.every((role) => this.auth.hasRole(role));
-      if (!hasAll) {
-        const loginPath = (route.data as AuthRouteData)?.loginPath ?? '/login';
-        return this.router.createUrlTree([loginPath], {
-          queryParams: { error: 'forbidden' },
-        });
-      }
-    }
-
-    return true;
   }
-}
+
+  return true;
+};
+
+/** @deprecated Use authGuard. */
+export const AuthGuard = authGuard;

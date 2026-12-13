@@ -230,8 +230,8 @@ export interface OpenIDConfiguration {
 export type IdenplaneEventMap = {
   /** Fired after successful login or callback */
   login: TokenResponse;
-  /** Fired after logout completes */
-  logout: void;
+  /** Fired after logout or when a rejected refresh ends the session. */
+  logout: void | 'session-expired';
   /** Fired after a token refresh */
   tokenRefresh: TokenResponse;
   /** Fired on any authentication error */

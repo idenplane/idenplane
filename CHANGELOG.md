@@ -9,6 +9,29 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ## [Unreleased]
 
+### Fixed
+
+- **CLI client secret rotation works on server 1.x.** `idenplane client rotate-secret` calls the secret regeneration endpoint.
+- **CLI commands handle reserved URL characters in client IDs and role names.**
+- **CLI upgrade reports the server's health checks.** The local migration command no longer calls unavailable backup endpoints. Use the server upgrade workflow when automatic backup and recovery are needed.
+- **MCP realm creation respects key scope.** A key restricted to specific realms no longer offers the realm creation tool.
+- **MCP tools use the server's response fields and audit page limit.**
+- **Concurrent SDK refreshes preserve the session.** The browser, Android, iOS and Java clients share in-flight refreshes. Browser tabs using `localStorage` reuse tokens rotated by another tab.
+- **Expired browser sessions clear framework auth state.** React, Angular and Vue show the user as signed out when the server rejects the refresh token. Network errors and server failures preserve the stored session.
+- **Angular HTTP callers receive the original 401** when refreshing the session fails.
+- **The Vue quickstart completes sign-in at `/callback`.** The bindings stay loading during the code exchange, and the quickstart restores sessions from `sessionStorage`.
+- **Next.js clears stale session cookies** when browser startup finds no session. The quickstart includes login and callback routes and restores browser auth after a reload.
+- **Swift Package Manager resolves the iOS SDK from the repository's 1.x release tags.**
+- **The JavaScript SDK guide explains when silent refresh can use the SSO cookie** and how to configure rotating refresh tokens for cross-site applications.
+- **The Traefik forward-auth example uses Idenplane 1.1.0** and a shared cookie domain for its two local hosts.
+
+### Changed
+
+- **The Angular SDK uses functional providers, a route guard and an HTTP interceptor** for Angular 17+ AOT applications. Register `provideIdenplane` in application or module providers.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
+- **Vue `AuthProvider` defaults to memory storage**, like the plugin. Set `storage` to `sessionStorage` to restore sessions in the same tab after a reload.
+
 ### Security
 
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.

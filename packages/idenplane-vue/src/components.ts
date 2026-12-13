@@ -3,8 +3,7 @@
  *
  * An alternative to installing `IdenplanePlugin` globally — useful when you
  * want to scope the auth context to a subtree of your component tree. It
- * provides the client to its children and starts `init()` (discovery and
- * session restore) when it is set up in the browser, like the plugin does.
+ * provides the client to its children and starts session restoration or the callback exchange when it is set up in the browser, like the plugin does.
  *
  * Pass either the connection props, or `client` — an `IdenplaneClient` you
  * created yourself, for example to share it with a router guard.
@@ -61,7 +60,7 @@ export const AuthProvider = defineComponent({
     scopes: { type: Array as PropType<string[]>, default: undefined },
     storage: {
       type: String as PropType<'sessionStorage' | 'localStorage' | 'memory'>,
-      default: 'sessionStorage',
+      default: 'memory',
     },
     autoRefresh: { type: Boolean, default: true },
     /** Language(s) of the hosted login page, sent as `ui_locales` (idenplane-sdk 2.1+). */

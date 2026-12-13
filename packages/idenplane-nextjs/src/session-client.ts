@@ -10,6 +10,8 @@ export interface SyncSessionCookieOptions {
   endpoint?: string;
   /** Called when storing or clearing the cookie fails. */
   onError?: (error: Error) => void;
+  /** Called after the server stores or clears the cookie. */
+  onSynced?: (authenticated: boolean) => void;
 }
 
 type SyncableClient = Pick<IdenplaneClient, 'on' | 'getAccessToken' | 'isAuthenticated'>;
@@ -17,7 +19,7 @@ type SyncableClient = Pick<IdenplaneClient, 'on' | 'getAccessToken' | 'isAuthent
 /**
  * Store the current access token in the session cookie after sign-in, after
  * a session is restored and after every token refresh, and clear it on
- * sign-out. Requests are sent one at a time, in order, so a slow earlier
+ * sign-out or when initialization finds no session. Requests are sent one at a time, in order, so a slow earlier
  * request cannot overwrite a newer token. Returns a function that stops
  * syncing.
  *
@@ -50,6 +52,7 @@ export function syncSessionCookie(
         if (!res.ok) {
           throw new Error(`Idenplane: ${method} ${endpoint} answered ${res.status}`);
         }
+        if (!stopped) options.onSynced?.(method === 'POST');
       })
       .catch((err: unknown) => {
         options.onError?.(err instanceof Error ? err : new Error(String(err)));
@@ -66,6 +69,7 @@ export function syncSessionCookie(
     client.on('tokenRefresh', store),
     client.on('ready', (authenticated) => {
       if (authenticated) store();
+      else send('DELETE');
     }),
     client.on('logout', () => send('DELETE')),
   ];

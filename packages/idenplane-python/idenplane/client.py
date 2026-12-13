@@ -50,15 +50,16 @@ class Config:
         base_url: Base URL of the Idenplane server, e.g. ``https://auth.example.com``.
             A trailing slash is stripped automatically via :meth:`base_url_normalized`.
         realm: Realm name to operate against.
-        admin_token: Bearer token for admin API calls. When ``None`` the
-            ``Authorization`` header is omitted (useful for public discovery).
+        admin_token: Admin JWT from ``POST /admin/auth/login``, sent as Bearer
+            when ``admin_api_key`` is unset.
+        admin_api_key: Admin API key, sent in ``x-admin-api-key`` for admin calls.
         timeout_seconds: HTTP request timeout in seconds. Defaults to 30s.
         user_agent: Value sent in the ``User-Agent`` header.
         allow_insecure_http: Allow ``base_url`` to use ``http://`` for a
             non-loopback host (default: ``False``). Loopback hosts
             (``localhost``, ``127.0.0.1``, ``::1``) are always permitted over
             ``http://`` since local development has no TLS to offer.
-            Anywhere else, plaintext HTTP would send the admin token over the
+            Anywhere else, plaintext HTTP would send admin credentials over the
             wire unencrypted, so construction fails unless this is set.
     """
 
@@ -69,6 +70,7 @@ class Config:
     user_agent: str = _USER_AGENT
     extra_headers: dict[str, str] = field(default_factory=dict)
     allow_insecure_http: bool = False
+    admin_api_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.base_url:
@@ -98,9 +100,8 @@ class Config:
     def from_env(cls) -> Config:
         """Build a :class:`Config` from environment variables.
 
-        Reads ``IDENPLANE_BASE_URL``, ``IDENPLANE_REALM``, and
-        ``IDENPLANE_ADMIN_TOKEN``. The first two are required; the admin
-        token is optional.
+        Reads ``IDENPLANE_BASE_URL``, ``IDENPLANE_REALM`` and the optional
+        ``IDENPLANE_ADMIN_API_KEY`` and ``IDENPLANE_ADMIN_TOKEN``.
 
         Raises:
             ValueError: If either ``IDENPLANE_BASE_URL`` or
@@ -109,6 +110,7 @@ class Config:
         base_url = os.environ.get("IDENPLANE_BASE_URL", "").strip()
         realm = os.environ.get("IDENPLANE_REALM", "").strip()
         admin_token = os.environ.get("IDENPLANE_ADMIN_TOKEN", "").strip() or None
+        admin_api_key = os.environ.get("IDENPLANE_ADMIN_API_KEY", "").strip() or None
 
         if not base_url:
             raise ValueError("IDENPLANE_BASE_URL is required but not set")
@@ -119,6 +121,7 @@ class Config:
             base_url=base_url,
             realm=realm,
             admin_token=admin_token,
+            admin_api_key=admin_api_key,
         )
 
     def base_url_normalized(self) -> str:
@@ -233,15 +236,16 @@ class Client:
         the header/auth/timeout/error-mapping logic lives in exactly one
         place. Always attaches ``Accept`` and ``User-Agent``. Adds
         ``Content-Type: application/json`` when a body is supplied. Attaches
-        ``Authorization`` when the client has an admin token configured.
+        the configured admin API key or Bearer admin JWT.
         Non-2xx responses raise the appropriate :class:`IdenplaneError`
         subclass.
         """
         headers = self.default_headers()
         if json is not None:
             headers["Content-Type"] = "application/json"
-        auth = self.auth_header()
-        if auth:
+        if self._config.admin_api_key:
+            headers["x-admin-api-key"] = self._config.admin_api_key
+        elif auth := self.auth_header():
             headers["Authorization"] = auth
 
         try:
@@ -252,6 +256,7 @@ class Client:
                 params=params,
                 headers=headers,
                 timeout=self._config.timeout_seconds,
+                allow_redirects=not self._config.admin_api_key,
             )
         except requests.RequestException as exc:
             raise IdenplaneError(f"HTTP request failed: {exc}") from exc

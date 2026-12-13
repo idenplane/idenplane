@@ -300,7 +300,7 @@ curl -X POST https://auth.example.com/admin/realms/master/proxy-applications/gra
 
 ## Try it
 
-`examples/forward-auth-traefik/` runs a complete stack — Idenplane, Postgres, Traefik and a small protected app — with `docker compose up`.
+`examples/forward-auth-traefik/` runs a complete stack — Idenplane, Postgres, Traefik and a small protected app — with `docker compose up`. The demo uses `auth.demo.localhost` and `app.demo.localhost` so the proxy session cookie can cover both hosts under `.demo.localhost`.
 
 ## Endpoint reference
 

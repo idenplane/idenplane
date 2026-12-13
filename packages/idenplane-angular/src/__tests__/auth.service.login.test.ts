@@ -1,5 +1,8 @@
-import '@angular/compiler'; // JIT compiler for the partially compiled @angular/core services
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createEnvironmentInjector, Injector, type EnvironmentInjector } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { filter } from 'rxjs/operators';
+import { provideIdenplane } from '../auth.module.js';
 import { AuthService } from '../auth.service.js';
 import type { LoginOptions } from '../auth.service.js';
 
@@ -39,6 +42,29 @@ const config = {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('provideIdenplane', () => {
+  it('creates AuthService through its factory and clears its state on a rejected refresh', async () => {
+    stubBrowser();
+    const injector = createEnvironmentInjector([provideIdenplane(config)], Injector.NULL as EnvironmentInjector);
+    try {
+      const auth = injector.get(AuthService);
+      expect(injector.get(AuthService)).toBe(auth);
+      const claims = btoa(JSON.stringify({ sub: 'user-1', exp: Math.floor(Date.now() / 1000) + 600 }));
+      auth.client['storage'].set('access_token', `header.${claims}.signature`);
+      auth.client['storage'].set('refresh_token', 'old-refresh-token');
+      await firstValueFrom(auth.isLoading$.pipe(filter((loading) => !loading)));
+      expect(auth.isAuthenticated).toBe(true);
+
+      vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'invalid_grant' }, { status: 400 })));
+      await expect(auth.client.refreshTokens()).rejects.toThrow('invalid_grant');
+      expect(auth.isAuthenticated).toBe(false);
+      expect(auth.user).toBeNull();
+    } finally {
+      injector.destroy();
+    }
+  });
 });
 
 describe('AuthService.login() options', () => {

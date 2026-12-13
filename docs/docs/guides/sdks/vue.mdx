@@ -31,6 +31,7 @@ export const idenplane = new IdenplaneClient({
   realm: 'my-realm',
   clientId: 'my-app',
   redirectUri: 'http://localhost:5173/callback',
+  storage: 'sessionStorage',
 });
 ```
 
@@ -47,6 +48,8 @@ app.use(IdenplanePlugin, { client: idenplane });
 app.use(router);
 app.mount('#app');
 ```
+
+Register `http://localhost:5173/callback` as a redirect URI for the Idenplane client. The quickstart uses `sessionStorage` to keep tokens across reloads in the same tab. By default, the plugin and `AuthProvider` use `memory`, which discards tokens when the page reloads. Web Storage tokens are accessible to scripts on the app's origin.
 
 ### 2. Use Composables in Components
 
@@ -69,19 +72,45 @@ const { isAuthenticated, user, login, logout, isLoading } = useAuth();
 </template>
 ```
 
-### 3. Protect Routes with the Navigation Guard
+### 3. Handle the callback and protect routes
+
+```vue
+<!-- Callback.vue -->
+<script setup lang="ts">
+import { watchEffect } from 'vue';
+import { useRouter } from 'vue-router';
+import { useAuth } from 'idenplane-vue';
+
+const router = useRouter();
+const { isAuthenticated, isLoading } = useAuth();
+
+watchEffect(() => {
+  if (!isLoading.value && isAuthenticated.value) void router.replace('/dashboard');
+});
+</script>
+
+<template>
+  <p v-if="isLoading">Signing you in…</p>
+  <RouterLink v-else-if="!isAuthenticated" to="/login">Try signing in again</RouterLink>
+</template>
+```
+
+Keep `/callback` and `/login` public. The plugin exchanges the code on the callback URL, and `useAuth()` stays loading until it finishes. Use the sign-in component from the previous step on `/login`.
+
 
 ```typescript
 // router/index.ts
 import { createRouter, createWebHistory } from 'vue-router';
 import { createAuthGuard } from 'idenplane-vue';
 import { idenplane } from '../auth'; // the client the plugin was given
+import Callback from '../Callback.vue';
 
 const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/', component: Home },
     { path: '/login', component: Login },
+    { path: '/callback', component: Callback },
     {
       path: '/dashboard',
       component: Dashboard,
@@ -104,7 +133,7 @@ export default router;
 
 ## IdenplanePlugin
 
-The `IdenplanePlugin` is a Vue 3 plugin that provides one `IdenplaneClient` to every component (for the composables) and starts its `init()` (discovery and session restore) right away. Give it an existing client — `app.use(IdenplanePlugin, { client })` or `app.use(IdenplanePlugin, client)` — to share that client with code outside components, such as the router guard. Or give it a configuration and let it create the client.
+The `IdenplanePlugin` is a Vue 3 plugin that provides one `IdenplaneClient` to every component (for the composables) and immediately starts discovery and session restore or exchanges the code on a callback URL. Give it an existing client — `app.use(IdenplanePlugin, { client })` or `app.use(IdenplanePlugin, client)` — to share that client with code outside components, such as the router guard. Or give it a configuration and let it create the client.
 
 ### Plugin Options
 
@@ -534,7 +563,7 @@ import { AuthProvider } from 'idenplane-vue';
 | `client-id` | `string` | Yes* | OAuth2 client ID |
 | `redirect-uri` | `string` | Yes* | Redirect URI after login |
 | `scopes` | `string[]` | No | OAuth2 scopes |
-| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Token storage (default: `sessionStorage`) |
+| `storage` | `'sessionStorage' \| 'localStorage' \| 'memory'` | No | Token storage (default: `memory`) |
 | `auto-refresh` | `boolean` | No | Automatic token refresh (default: `true`) |
 
 *Either a `client` prop or all of `url`, `realm`, `clientId`, and `redirectUri` are required.

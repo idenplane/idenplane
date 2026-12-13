@@ -1,6 +1,21 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deployThenVerify } from '../src/commands/upgrade.js';
+import { deployThenVerify, getUpgradeHealth } from '../src/commands/upgrade.js';
+import { HttpClient } from '../src/http.js';
+
+test('upgrade reads the post-upgrade health check and its check array', async (t) => {
+  const health = {
+    healthy: true,
+    version: null,
+    checks: [{ name: 'database', status: 'pass', message: 'Database reachable' }],
+    summary: { passed: 1, warnings: 0, failures: 0 },
+  };
+  const fetch = t.mock.method(globalThis, 'fetch', async (_input: string | URL | Request, _init?: RequestInit) => Response.json(health));
+  assert.deepEqual(await getUpgradeHealth(new HttpClient({ serverUrl: 'https://idenplane.test' })), health);
+  const [url, init] = fetch.mock.calls[0].arguments;
+  assert.equal(new URL(url as string).pathname, '/admin/upgrade/health');
+  assert.equal((init as RequestInit).method, 'GET');
+});
 
 function recordingSteps(overrides: {
   deploy?: () => void;

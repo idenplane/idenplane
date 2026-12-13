@@ -136,7 +136,7 @@ export class IdenplaneClient {
   private events = new EventEmitter<IdenplaneEventMap>();
   private discoveryClient: DiscoveryClient;
   private tokenRefresher: TokenRefresher;
-  private cachedUserInfo: UserInfo | null = null;
+  private cachedUserInfo: { token: string; user: UserInfo } | null = null;
   // Keyed by the raw token string, so a token change (refresh, login, logout)
   // naturally invalidates the cache without needing to hook into every
   // storage mutation site.
@@ -197,6 +197,7 @@ export class IdenplaneClient {
       refreshStrategy: this.config.refreshStrategy,
       refreshBuffer: this.config.refreshBuffer,
       autoRefresh: this.config.autoRefresh,
+      sharedStorage: config.storage === 'localStorage' && typeof window !== 'undefined',
       tokenFetch: (url, init) => this.tokenFetch(url, init),
       codeBindingThumbprint: async () => (await this.dpop?.codeBindingThumbprint()) ?? null,
     });
@@ -261,7 +262,8 @@ export class IdenplaneClient {
           this.events.emit('ready', true);
           return true;
         } catch {
-          this.clearTokens();
+          // The refresher clears tokens on a definitive rejection. Keep them
+          // after a network or server failure so a later attempt can recover.
         }
       } else {
         this.clearTokens();
@@ -539,7 +541,7 @@ export class IdenplaneClient {
     }
     this.clearTokens();
     await this.dpop?.reset();
-    this.events.emit('logout');
+    this.events.emit('logout', undefined);
 
     if (typeof window !== 'undefined') {
       if (browserLogoutUrl) {
@@ -626,8 +628,9 @@ export class IdenplaneClient {
 
     if (!response.ok) return null;
 
-    this.cachedUserInfo = await response.json();
-    return this.cachedUserInfo;
+    const user: UserInfo = await response.json();
+    this.cachedUserInfo = { token, user };
+    return user;
   }
 
   /**
@@ -635,7 +638,10 @@ export class IdenplaneClient {
    * Call fetchUserInfo() first for fresh server data.
    */
   getUserInfo(): UserInfo | null {
-    return this.cachedUserInfo ?? this.getIdTokenClaims();
+    if (this.cachedUserInfo?.token === this.storage.get('access_token')) {
+      return this.cachedUserInfo.user;
+    }
+    return this.getIdTokenClaims();
   }
 
   // ── Role Helpers ────────────────────────────────────────────────
@@ -677,7 +683,7 @@ export class IdenplaneClient {
    * Manually refresh the access token using the refresh token.
    * This is called automatically when autoRefresh is enabled.
    */
-  async refreshTokens(): Promise<TokenResponse> {
+  refreshTokens(): Promise<TokenResponse> {
     return this.tokenRefresher.refresh();
   }
 

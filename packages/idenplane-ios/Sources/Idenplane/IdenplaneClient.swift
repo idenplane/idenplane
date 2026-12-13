@@ -40,6 +40,7 @@ public final class IdenplaneClient: NSObject {
     /// Discovery documents are re-fetched after this interval (1 hour).
     private static let discoveryTTL: TimeInterval = 3600
     private var refreshTask: Task<Void, Never>?
+    private var refreshInFlight: Task<Void, Error>?
 
     /// Retained for the duration of an active login flow.
     /// `ASWebAuthenticationSession` must be held by a strong reference or iOS will
@@ -275,6 +276,18 @@ public final class IdenplaneClient: NSObject {
 
     /// Refresh the access token using the stored refresh token.
     public func refreshToken() async throws {
+        if let refreshInFlight {
+            return try await refreshInFlight.value
+        }
+        let operation = Task {
+            defer { refreshInFlight = nil }
+            try await performRefresh()
+        }
+        refreshInFlight = operation
+        try await operation.value
+    }
+
+    private func performRefresh() async throws {
         let oidc = try await fetchDiscovery()
 
         guard let refreshTokenValue = storage.refreshToken else {
@@ -296,7 +309,9 @@ public final class IdenplaneClient: NSObject {
             if let httpResponse = response as? HTTPURLResponse,
                httpResponse.statusCode >= 400,
                httpResponse.statusCode < 500,
-               !nonceRequired {
+               !nonceRequired,
+               storage.refreshToken == refreshTokenValue {
+                cancelAutoRefresh()
                 storage.clear()
             }
             let message = parseError(from: data) ?? "Token refresh failed"
@@ -304,6 +319,7 @@ public final class IdenplaneClient: NSObject {
         }
 
         let tokens = try JSONDecoder().decode(TokenResponse.self, from: data)
+        guard storage.refreshToken == refreshTokenValue else { return }
         storage.store(tokens)
         scheduleAutoRefresh()
     }
@@ -424,7 +440,7 @@ public final class IdenplaneClient: NSObject {
         refreshTask = Task { [weak self] in
             guard let self else { return }
             try? await Task.sleep(nanoseconds: UInt64(refreshIn * 1_000_000_000))
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, storage.accessToken == token else { return }
             do {
                 try await self.refreshToken()
             } catch {

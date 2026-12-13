@@ -6,11 +6,10 @@ import { pathSegment } from '../schemas.js';
 const ClientSchema = z.object({
   id: z.string(),
   clientId: z.string(),
-  name: z.string().optional(),
-  description: z.string().optional(),
+  name: z.string().nullable(),
+  description: z.string().nullable(),
   enabled: z.boolean().optional(),
-  protocol: z.string().optional(),
-  publicClient: z.boolean().optional(),
+  clientType: z.enum(['CONFIDENTIAL', 'PUBLIC']),
   redirectUris: z.array(z.string()).optional(),
 });
 
