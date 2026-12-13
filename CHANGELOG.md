@@ -20,14 +20,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Upgrade backups are pruned after a successful dump.** The default retention is 30 days and the newest three backups are kept.
 - **Rollback preserves the database schema and its permissions.** It removes objects added by the failed upgrade that the restore role owns, restores the archived objects and migration history, and keeps the upgrade audit.
 - **Helm rolls pods when chart-managed environment settings or secrets change.**
-
-### Changed
-
-- **Helm validates `env` on upgrade.** Unknown keys previously ignored under `env` now fail `helm upgrade`. Move settings outside the chart's named `env` values to `extraEnv`.
-- **Helm defaults to an HTTPS public URL.** Helm and the server warn when browser sign-in needs TLS.
-
-### Security
-
 - **Upgrade backup operations stay inside the configured backup directory.** The service accepts its own archive filenames and rejects symbolic links.
 
 - **Redis startup logs omit connection credentials.** Standalone logs show the endpoint and database number. Sentinel logs show the number of configured endpoints.
@@ -88,6 +80,17 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 - **Active Directory account disablement ends local sessions.** Sync or sign-in revokes sessions and refresh tokens when it reads a directory disablement. A directory password lockout blocks password sign-in while existing sessions continue. An administrator’s explicit local disablement survives later directory enablement.
 
+### Changed
+
+- **Helm validates `env` on upgrade.** Unknown keys previously ignored under `env` now fail `helm upgrade`. Move settings outside the chart's named `env` values to `extraEnv`.
+- **Helm defaults to an HTTPS public URL.** Helm and the server warn when browser sign-in needs TLS.
+- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
+- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
+- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
+- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
+- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
+- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
+
 ### Fixed
 
 - **Authenticator setup keeps the same QR code.** A refresh, language change, another tab or an incorrect code keeps the setup secret for up to 15 minutes. Users can request a new secret from the hosted setup page. Admin console enrolment keeps its existing confirmation window.
@@ -125,15 +128,6 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 - **Public server URLs can end in a slash.** Issuers and endpoints use a single path separator. Production startup warns if `BASE_URL` is missing. URL normalization preserves environment overrides for other server settings.
 - **Clients without built-in scope assignments keep requested built-in scopes.** Migrated clients can receive profile and email claims alongside their custom default scopes. Authorization requests from clients with built-in assignments respect those assignments.
 - **JSON token requests ignore fields their grant does not use.** Older JSON clients can keep sending unused extension data.
-
-### Changed
-
-- **The logout guide explains what a client ID alone ends.** It clears browser sign-in. Send the ID token hint to revoke the application's token session.
-- **Refresh-token rotation allows a short retry window.** The same client can retry a rotated token for 10 seconds by default. Set `REFRESH_TOKEN_REUSE_GRACE_SECONDS` to 0 for strict rotation or up to 60 to extend the window. Apply the additive refresh-token migration before starting the new server.
-- **Introspection logs audience mismatches at debug level.** The API protection guide explains how to include a resource server in a token's audience.
-- **The Angular SDK supports production AOT startup.** Earlier packages could build successfully and then fail at startup because the SDK required JIT compilation. The new setup uses functional providers, a route guard, and an HTTP interceptor. The legacy DI interceptor has a factory provider.
-- **The Python and Go SDKs accept scoped admin API keys.** Admin JWTs from the login endpoint continue to work as Bearer credentials.
-- **The Java SDK and Spring integration accept configurable access-token audiences.** A resource URI can match anywhere in the token's audience array.
 
 ### Before you upgrade
 
