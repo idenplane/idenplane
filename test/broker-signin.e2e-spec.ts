@@ -404,22 +404,47 @@ describe('Built-in identity-provider sign-in (e2e)', () => {
   it('renders a translated cancellation and returns to the original sign-in request', async () => {
     const browser = new Browser(app);
     const { callback } = await start(browser);
+    const description =
+      '<em data-provider-error="untrusted">Provider detail</em>';
+    const descriptionParam = new URLSearchParams({
+      error_description: description,
+    });
+    const message =
+      /<div class="auth-error-page">\s*<h2>[^<]*<\/h2>\s*<p>([^<]*)<\/p>/;
+    const decodeUrl = (value: string) =>
+      value.replaceAll('&#x3D;', '=').replaceAll('&amp;', '&');
     const cancelled = await browser.get(
-      `${callback}&error=access_denied&error_description=untrusted&lang=ar`,
+      `${callback}&error=access_denied&${descriptionParam}&lang=ar`,
     );
     expect(cancelled.status).toBe(400);
     expect(cancelled.text).toContain('lang="ar" dir="rtl"');
-    expect(cancelled.text).toContain('أُلغي تسجيل الدخول عبر مزوّد الهوية.');
-    expect(cancelled.text).not.toContain('untrusted');
-    expect(tokenRequests).toBe(0);
+    expect(message.exec(cancelled.text)?.[1]).toBe(
+      'أُلغي تسجيل الدخول عبر مزوّد الهوية.',
+    );
     expect(browser.jar.has(COOKIE)).toBe(true);
+
+    const englishOption = /<option value="([^"]+)">English<\/option>/.exec(
+      cancelled.text,
+    )?.[1];
+    expect(englishOption).toBeDefined();
+    const english = await browser.get(decodeUrl(englishOption!));
+    expect(english.status).toBe(400);
+    expect(english.text).toContain('lang="en" dir="ltr"');
+    expect(message.exec(english.text)?.[1]).toBe(
+      'Sign-in with the identity provider was cancelled.',
+    );
+    for (const page of [cancelled, english]) {
+      expect(page.text).not.toContain(description);
+      expect(page.text).not.toContain(`&${descriptionParam}`);
+    }
+    expect(tokenRequests).toBe(0);
 
     const back =
       /href="(\/realms\/[^"?]+\/login\?[^"\s]+)" class="btn-secondary"/.exec(
-        cancelled.text,
+        english.text,
       )?.[1];
     expect(back).toBeDefined();
-    const href = back!.replaceAll('&#x3D;', '=').replaceAll('&amp;', '&');
+    const href = decodeUrl(back!);
     expect(Object.fromEntries(new URL(href, ISSUER).searchParams)).toEqual({
       ...CLIENT_PARAMS,
       response_type: 'code',
