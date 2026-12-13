@@ -989,6 +989,7 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/identity-providers   -H
 
 ### How the sign-in at the provider is protected
 
+- **A browser cookie** binds the hosted sign-in to the browser that started it. OpenID Connect and OAuth providers return to the broker's HTTPS callback with a top-level GET so the `SameSite=Lax` cookie is sent. The broker checks it before exchanging the code. Starting another sign-in for the same provider refreshes the cookie for ten minutes, so pending sign-ins can finish in either order. Each callback exchanges its own authorization code, which the provider must accept only once.
 - **PKCE (S256)** on every `oidc` and `oauth2` provider. The code verifier never leaves the server unencrypted: it travels in the signed state, encrypted with the server's key, so a code taken from the callback URL cannot be redeemed. A provider that does not support PKCE ignores the parameters.
 - **A nonce** on every `oidc` provider.
 - **The ID token is verified** when an `oidc` provider has a `jwksUrl` and an `issuer`. The checks are:
@@ -1002,17 +1003,25 @@ curl -X POST http://localhost:3000/admin/realms/my-realm/identity-providers   -H
 
 A provider without `jwksUrl` or `issuer` still signs in from its userinfo answer, as before. Set both for every OIDC provider: without them its ID token is not checked.
 
+When userinfo omits an email address, preferred username, or name, the broker can fill in that field from the verified ID token. An email verification claim applies only to the address it describes. For example, a Microsoft Entra token can supply an email address, but that address counts as verified only if Entra explicitly confirms it and the provider is trusted for email.
+
 ### Options that change behaviour
 
 | Field | Effect |
 |---|---|
-| `trustEmail` | Accept the provider's email as verified, skipping your own verification step |
+| `trustEmail` | Accept the provider's confirmation that it verified an email address |
 | `linkOnly` | Allow linking to existing accounts but do not create new ones from this provider |
 | `syncUserProfile` | Refresh name and email from the provider on each login |
 
 :::warning
 `trustEmail` makes the provider authoritative for email addresses. Only enable it for a provider that verifies them — otherwise someone can claim an address they do not own and, if an account already exists for it, be linked to that account.
 :::
+
+On first sign-in, the broker compares email addresses without regard to letter case. It links an existing account only when exactly one account matches and the provider's verification is trusted. The local address must already be verified, or the account must have no password, passkey, verified TOTP credential, linked identity, or LDAP federation link. For an account without those credentials, linking also marks the email address verified. If an address is already in use and the broker cannot link it, the user can sign in to their existing account and link the provider from the [account console](./account-console.mdx).
+
+If only the username is in use, the broker tries numeric suffixes. After 20 attempts including the original name, it tries a username made from the provider alias and subject. If that name is also in use, the sign-in fails.
+
+When a provider returns an error without an authorization code, the hosted error page lets the user return to sign-in with the same authorization request and choose another method.
 
 ---
 
