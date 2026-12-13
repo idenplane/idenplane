@@ -9,7 +9,8 @@ import {
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export const PRIMARY_COLOR_PATTERN = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
-export const PRIMARY_COLOR_MESSAGE = 'primaryColor must be a hex colour in #rgb or #rrggbb format';
+export const PRIMARY_COLOR_MESSAGE =
+  'primaryColor must be a hex colour in #rgb or #rrggbb format';
 
 export class CreateOrganizationDto {
   @ApiProperty({ example: 'acme-corp' })

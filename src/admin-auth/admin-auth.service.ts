@@ -14,7 +14,8 @@ import {
   type CertificateRequest,
 } from '../mtls/client-certificate.source.js';
 import { assertCertificateBinding } from '../mtls/certificate-binding.js';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { CryptoService } from '../crypto/crypto.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { PasswordVerificationService } from '../crypto/password-verification.service.js';
 import { JwkService } from '../crypto/jwk.service.js';
@@ -39,6 +40,8 @@ import {
 import { findUserByLoginName } from '../login/login-identifier.js';
 
 export { ADMIN_TOKEN_TTL_SECONDS };
+
+const API_KEY_SESSION_PURPOSE = 'admin-console-api-key';
 
 /** A signed admin token, as the sign-in routes return it. */
 export interface AdminTokenResponse {
@@ -78,6 +81,7 @@ export class AdminAuthService implements OnModuleDestroy {
     private readonly rateLimitService: RateLimitService,
     private readonly bruteForceService: BruteForceService,
     private readonly adminMfa: AdminMfaService,
+    private readonly crypto: CryptoService,
     @Optional() private readonly certificates?: ClientCertificateSource,
   ) {
     this.cleanupInterval = setInterval(() => {
@@ -344,7 +348,12 @@ export class AdminAuthService implements OnModuleDestroy {
     }
     const proof = await proofOf(admin.userId);
     if (!proof) throw new BadRequestException('Invalid code');
-    return this.reissue(admin.userId, currentToken, proof, admin.sessionStartedAt);
+    return this.reissue(
+      admin.userId,
+      currentToken,
+      proof,
+      admin.sessionStartedAt,
+    );
   }
 
   /**
@@ -358,7 +367,12 @@ export class AdminAuthService implements OnModuleDestroy {
     sessionStartedAt?: number,
   ): Promise<AdminTokenResponse> {
     const { user, roles } = await this.adminAccount(userId);
-    const issued = await this.issueAdminToken(user, roles, proof, sessionStartedAt);
+    const issued = await this.issueAdminToken(
+      user,
+      roles,
+      proof,
+      sessionStartedAt,
+    );
     if (currentToken) await this.revokeToken(currentToken);
     return issued;
   }
@@ -402,16 +416,19 @@ export class AdminAuthService implements OnModuleDestroy {
     sessionStartedAt = Date.now(),
   ): Promise<AdminTokenResponse> {
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
-    return this.signAdminSession({
-      iss: `${baseUrl}/realms/master`,
-      sub: user.id,
-      typ: 'admin',
-      realm_access: { roles },
-      preferred_username: user.username,
-      amr: proof.amr,
-      acr: proof.acr,
-      auth_time: Math.floor(Date.now() / 1000),
-    }, sessionStartedAt);
+    return this.signAdminSession(
+      {
+        iss: `${baseUrl}/realms/master`,
+        sub: user.id,
+        typ: 'admin',
+        realm_access: { roles },
+        preferred_username: user.username,
+        amr: proof.amr,
+        acr: proof.acr,
+        auth_time: Math.floor(Date.now() / 1000),
+      },
+      sessionStartedAt,
+    );
   }
 
   private async signAdminSession(
@@ -455,33 +472,49 @@ export class AdminAuthService implements OnModuleDestroy {
     const claims = await this.validateAdminTokenClaims(token, request, true);
     const { iat, exp, jti, sub } = claims;
     const now = Math.floor(Date.now() / 1000);
-    if (typeof iat !== 'number' || typeof exp !== 'number' || exp <= now ||
-        typeof jti !== 'string' || typeof sub !== 'string') {
+    if (
+      typeof iat !== 'number' ||
+      typeof exp !== 'number' ||
+      exp <= now ||
+      typeof jti !== 'string' ||
+      typeof sub !== 'string'
+    ) {
       throw new UnauthorizedException('Invalid admin session');
     }
 
     const originalIssueTime = claims[ADMIN_TOKEN_ISSUED_MS_CLAIM];
     const sessionStartedAt =
       typeof originalIssueTime === 'number' ? originalIssueTime : iat * 1000;
-    const sessionEnd = Math.floor(sessionStartedAt / 1000) + ADMIN_SESSION_MAX_AGE_SECONDS;
+    const sessionEnd =
+      Math.floor(sessionStartedAt / 1000) + ADMIN_SESSION_MAX_AGE_SECONDS;
     if (sessionEnd <= now) throw new UnauthorizedException('Session expired');
 
     if (sub === 'api-key:admin') {
       const apiKey = process.env['ADMIN_API_KEY'];
       if (!apiKey) {
-        throw new UnauthorizedException('API key authentication not configured');
+        throw new UnauthorizedException(
+          'API key authentication not configured',
+        );
       }
 
-      const keyHash = claims['api_key_hash'];
+      const keyMac = claims['api_key_mac'];
       // Existing sessions can rehydrate until their current bearer expires.
-      if (keyHash === undefined) {
-        return { access_token: token, token_type: 'Bearer', expires_in: exp - now };
+      if (keyMac === undefined) {
+        return {
+          access_token: token,
+          token_type: 'Bearer',
+          expires_in: exp - now,
+        };
       }
-      const expected = createHash('sha256').update(apiKey).digest();
-      const received = typeof keyHash === 'string'
-        ? Buffer.from(keyHash, 'base64url')
-        : Buffer.alloc(0);
-      if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+      const expected = Buffer.from(
+        this.crypto.hmac(API_KEY_SESSION_PURPOSE, apiKey),
+      );
+      const received = typeof keyMac === 'string' ? Buffer.from(keyMac) : null;
+      if (
+        !received ||
+        received.length !== expected.length ||
+        !timingSafeEqual(received, expected)
+      ) {
         throw new UnauthorizedException('Admin API key has changed');
       }
     } else {
@@ -491,7 +524,11 @@ export class AdminAuthService implements OnModuleDestroy {
     }
 
     if (now - iat <= ADMIN_TOKEN_TTL_SECONDS / 2 || exp >= sessionEnd) {
-      return { access_token: token, token_type: 'Bearer', expires_in: exp - now };
+      return {
+        access_token: token,
+        token_type: 'Bearer',
+        expires_in: exp - now,
+      };
     }
 
     // Keep the initial sign-in timestamp for account-wide revocation. Every
@@ -500,7 +537,10 @@ export class AdminAuthService implements OnModuleDestroy {
     return this.signAdminSession(claims, sessionStartedAt, jti);
   }
 
-  async revokeToken(token: string, expiresInSeconds = ADMIN_SESSION_MAX_AGE_SECONDS): Promise<void> {
+  async revokeToken(
+    token: string,
+    expiresInSeconds = ADMIN_SESSION_MAX_AGE_SECONDS,
+  ): Promise<void> {
     const jti = this.extractJti(token);
     if (!jti) return;
 
@@ -550,14 +590,17 @@ export class AdminAuthService implements OnModuleDestroy {
     }
 
     const baseUrl = process.env['BASE_URL'] ?? 'http://localhost:3000';
-    return this.signAdminSession({
-      iss: `${baseUrl}/realms/master`,
-      sub: 'api-key:admin',
-      typ: 'admin',
-      realm_access: { roles: ['super-admin'] },
-      preferred_username: 'api-key',
-      api_key_hash: createHash('sha256').update(expectedKey).digest('base64url'),
-    }, Date.now());
+    return this.signAdminSession(
+      {
+        iss: `${baseUrl}/realms/master`,
+        sub: 'api-key:admin',
+        typ: 'admin',
+        realm_access: { roles: ['super-admin'] },
+        preferred_username: 'api-key',
+        api_key_mac: this.crypto.hmac(API_KEY_SESSION_PURPOSE, expectedKey),
+      },
+      Date.now(),
+    );
   }
 
   private extractJti(token: string): string | null {
@@ -585,16 +628,20 @@ export class AdminAuthService implements OnModuleDestroy {
     request?: CertificateRequest,
   ): Promise<AuthenticatedAdmin> {
     const payload = await this.validateAdminTokenClaims(token, request);
-    const realmAccess = payload['realm_access'] as { roles?: string[] } | undefined;
+    const realmAccess = payload['realm_access'] as
+      { roles?: string[] } | undefined;
     const acr = typeof payload['acr'] === 'string' ? payload['acr'] : undefined;
     const amr = Array.isArray(payload['amr'])
       ? payload['amr'].filter((m): m is string => typeof m === 'string')
       : undefined;
     const authTime = payload['auth_time'];
     const issuedMs = payload[ADMIN_TOKEN_ISSUED_MS_CLAIM];
-    const sessionStartedAt = typeof issuedMs === 'number'
-      ? issuedMs
-      : typeof payload['iat'] === 'number' ? payload['iat'] * 1000 : undefined;
+    const sessionStartedAt =
+      typeof issuedMs === 'number'
+        ? issuedMs
+        : typeof payload['iat'] === 'number'
+          ? payload['iat'] * 1000
+          : undefined;
 
     return {
       userId: payload.sub as string,

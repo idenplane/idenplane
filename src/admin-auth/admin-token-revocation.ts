@@ -29,7 +29,9 @@ export function revokeAdminTokensOfUser(
   now: Date = new Date(),
 ) {
   const jti = adminUserRevocationKey(userId);
-  const expiresAt = new Date(now.getTime() + ADMIN_SESSION_MAX_AGE_SECONDS * 1000);
+  const expiresAt = new Date(
+    now.getTime() + ADMIN_SESSION_MAX_AGE_SECONDS * 1000,
+  );
   return prisma.adminRevokedToken.upsert({
     where: { jti },
     create: { jti, revokedAt: now, expiresAt },

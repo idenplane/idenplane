@@ -47,7 +47,7 @@ test('saves and reloads admin detail settings against the server', async ({ page
       const path = `/client-scopes/${id}`;
       await page.goto(consoleBase + path);
       const description = page.locator('#description');
-      await expect(page.getByLabel('Name', { exact: true })).not.toBeEditable();
+      await expect(page.locator('#name')).not.toBeEditable();
       await expect(description).toHaveValue('Old scope description');
       await description.fill('New scope description');
       expect(await save(apiBase + path, page.getByRole('button', { name: 'Save', exact: true })))

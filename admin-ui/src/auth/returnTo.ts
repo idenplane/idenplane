@@ -2,7 +2,11 @@
 export function consoleReturnPath(value: unknown): string {
   if (typeof value !== 'string' || !/^\/console(?:[/?#]|$)/.test(value)) return '/console';
   const path = value.split(/[?#]/, 1)[0];
-  if (path.includes('//') || path.includes('\\') || /[\u0000-\u0020]/.test(path)) return '/console';
+  if (
+    path.includes('//') ||
+    path.includes('\\') ||
+    Array.from(path).some((character) => character.charCodeAt(0) <= 0x20)
+  ) return '/console';
   const origin = 'https://console.invalid';
   const url = new URL(value, origin);
   if (

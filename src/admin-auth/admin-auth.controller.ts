@@ -137,7 +137,12 @@ export class AdminAuthController {
     }
 
     if ('access_token' in result) {
-      setAdminSessionCookie(res, result.access_token, this.config, result.expires_in);
+      setAdminSessionCookie(
+        res,
+        result.access_token,
+        this.config,
+        result.expires_in,
+      );
     }
     return result;
   }
@@ -170,7 +175,12 @@ export class AdminAuthController {
     for (const [name, value] of Object.entries(rateLimitHeaders)) {
       res.setHeader(name, value);
     }
-    setAdminSessionCookie(res, token.access_token, this.config, token.expires_in);
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
     return token;
   }
 
@@ -210,7 +220,12 @@ export class AdminAuthController {
     for (const [name, value] of Object.entries(rateLimitHeaders)) {
       res.setHeader(name, value);
     }
-    setAdminSessionCookie(res, token.access_token, this.config, token.expires_in);
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
     return token;
   }
 
@@ -238,7 +253,12 @@ export class AdminAuthController {
       bearerTokenOf(req),
       (userId) => this.adminMfa.verifyCode(userId, body.method, body.code, ip),
     );
-    setAdminSessionCookie(res, token.access_token, this.config, token.expires_in);
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
     return token;
   }
 
@@ -278,7 +298,12 @@ export class AdminAuthController {
           ip,
         ),
     );
-    setAdminSessionCookie(res, token.access_token, this.config, token.expires_in);
+    setAdminSessionCookie(
+      res,
+      token.access_token,
+      this.config,
+      token.expires_in,
+    );
     return token;
   }
 
@@ -299,7 +324,12 @@ export class AdminAuthController {
     const tokenResponse = await this.adminAuthService.createAdminSession(
       body.apiKey,
     );
-    setAdminSessionCookie(res, tokenResponse.access_token, this.config, tokenResponse.expires_in);
+    setAdminSessionCookie(
+      res,
+      tokenResponse.access_token,
+      this.config,
+      tokenResponse.expires_in,
+    );
     return tokenResponse;
   }
 
@@ -307,7 +337,9 @@ export class AdminAuthController {
   @Public()
   @HttpCode(HttpStatus.OK)
   @Header('Cache-Control', 'no-store')
-  @ApiOperation({ summary: 'Resume or renew an admin session from its HttpOnly cookie' })
+  @ApiOperation({
+    summary: 'Resume or renew an admin session from its HttpOnly cookie',
+  })
   @ApiResponse({
     status: 200,
     description: 'Session refreshed, returns access token',
@@ -325,9 +357,17 @@ export class AdminAuthController {
     }
 
     try {
-      const session = await this.adminAuthService.refreshAdminSession(token, req);
+      const session = await this.adminAuthService.refreshAdminSession(
+        token,
+        req,
+      );
       if (session.access_token !== token) {
-        setAdminSessionCookie(res, session.access_token, this.config, session.expires_in);
+        setAdminSessionCookie(
+          res,
+          session.access_token,
+          this.config,
+          session.expires_in,
+        );
       }
       return session;
     } catch (error) {

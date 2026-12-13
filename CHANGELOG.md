@@ -28,7 +28,7 @@ For full per-commit detail, see the [GitHub Releases](https://github.com/idenpla
 
 ### Security
 
-- **Admin console sessions opened with an API key renew only while that key is current.**
+- **Admin console sessions opened with an API key renew only while that key is current.** Rotating the API key or the server’s secrets key requires signing in again at renewal.
 - **Go SDK and Terraform provider build with Go 1.26.12.** It fixes GO-2026-7051 and GO-2026-7052 in `net/http`. The provider also moves to `golang.org/x/net` 0.64.0. The Go SDK still supports Go 1.24.
 
 ## [1.1.0] - 2026-12-10

@@ -235,11 +235,23 @@ export class OrganizationsService {
     if (members.length === 0) return [];
 
     const users = await this.prisma.user.findMany({
-      where: { id: { in: members.map((member) => member.userId) }, realmId: realm.id },
-      select: { id: true, username: true, email: true, firstName: true, lastName: true },
+      where: {
+        id: { in: members.map((member) => member.userId) },
+        realmId: realm.id,
+      },
+      select: {
+        id: true,
+        username: true,
+        email: true,
+        firstName: true,
+        lastName: true,
+      },
     });
     const byId = new Map(users.map((user) => [user.id, user]));
-    return members.map((member) => ({ ...member, user: byId.get(member.userId) ?? null }));
+    return members.map((member) => ({
+      ...member,
+      user: byId.get(member.userId) ?? null,
+    }));
   }
 
   async updateMemberRole(

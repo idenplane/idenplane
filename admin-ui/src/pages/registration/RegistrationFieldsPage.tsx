@@ -93,12 +93,18 @@ export default function RegistrationFieldsPage() {
   const updateMutation = useMutation({
     mutationFn: async () => {
       if (!editingField) return;
-      const { name: _name, ...fields } = form;
-      const payload = {
-        ...fields,
+      await updateRegistrationField(name!, editingField.id, {
+        displayName: form.displayName,
+        type: form.type,
+        required: form.required,
+        placeholder: form.placeholder,
+        helpText: form.helpText,
         options: form.options ? form.options.split(',').map(s => s.trim()) : [],
-      };
-      await updateRegistrationField(name!, editingField.id, payload);
+        validationPattern: form.validationPattern,
+        defaultValue: form.defaultValue,
+        sortOrder: form.sortOrder,
+        enabled: form.enabled,
+      });
     },
     onSuccess: () => {
       setEditingField(null);

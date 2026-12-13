@@ -132,7 +132,7 @@ An active console renews the one-hour admin token through `GET /admin/auth/refre
 
 Renewal keeps the original `amr`, `acr` and `auth_time` for the current proof. Actions requiring recent MFA still use the last factor verification time. A successful step-up updates that time and revokes the earlier proof. The original 12-hour session limit still applies.
 
-A console session opened with the admin API key renews only while the same key is configured. Older API-key sessions issued before key binding can resume with their current bearer until it expires.
+A console session opened with the admin API key renews only while the same key is configured. The server binds the session to the key with a message authentication code derived from its configured secrets key. Rotating either key requires signing in again to renew. Older API-key sessions without a keyed binding can resume with their current bearer until it expires.
 
 ## Recent MFA for sensitive actions (step-up)
 

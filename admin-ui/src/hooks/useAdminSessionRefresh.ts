@@ -20,12 +20,13 @@ export function sessionRenewalTime(token: string): number | undefined {
 
 export function useAdminSessionRefresh() {
   const { token, setToken } = useAuthContext();
-  const lastActivity = useRef(Date.now());
+  const lastActivity = useRef(0);
 
   useEffect(() => {
     if (!token) return;
     const renewAt = sessionRenewalTime(token);
     if (renewAt === undefined) return;
+    if (lastActivity.current === 0) lastActivity.current = Date.now();
 
     let stopped = false;
     let lastAttempt = 0;

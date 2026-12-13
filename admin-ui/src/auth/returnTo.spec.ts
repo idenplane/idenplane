@@ -16,6 +16,9 @@ describe('Admin sign-in destination', () => {
     '/console/%2e%2e/realms/master',
     '/console/\\example.com/',
     '/console/login?returnTo=/console/',
+    '/console/realms/with a space',
+    '/console/realms/with\u0000null',
+    '/console/realms/with\ttab',
   ])('refuses %s', (path) => {
     expect(consoleReturnPath(path)).toBe('/console');
   });

@@ -123,7 +123,11 @@ export class UpdateWebhookDto {
   @Validate(WebhookEventTypesConstraint)
   eventTypes?: string[];
 
-  @ApiPropertyOptional({ type: String, nullable: true, example: 'Updated description' })
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'Updated description',
+  })
   @IsOptional()
   @IsString()
   description?: string | null;

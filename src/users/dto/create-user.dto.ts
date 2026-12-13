@@ -21,21 +21,25 @@ export class CreateUserDto {
   @Matches(NO_HTML, { message: `username ${NO_HTML_MSG}` })
   username!: string;
 
-  @ApiPropertyOptional({ example: 'john@example.com', type: String, nullable: true })
-  @Transform(({ value }) => (value === '' ? null : value))
+  @ApiPropertyOptional({
+    example: 'john@example.com',
+    type: String,
+    nullable: true,
+  })
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsEmail()
   email?: string | null;
 
   @ApiPropertyOptional({ example: 'John', type: String, nullable: true })
-  @Transform(({ value }) => (value === '' ? null : value))
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsString()
   @Matches(NO_HTML, { message: `firstName ${NO_HTML_MSG}` })
   firstName?: string | null;
 
   @ApiPropertyOptional({ example: 'Doe', type: String, nullable: true })
-  @Transform(({ value }) => (value === '' ? null : value))
+  @Transform(({ value }: { value: unknown }) => (value === '' ? null : value))
   @IsOptional()
   @IsString()
   @Matches(NO_HTML, { message: `lastName ${NO_HTML_MSG}` })
